@@ -315,8 +315,13 @@ const isPromptItem = (item: StreamedModelTurnInput): item is PromptItem =>
 
 function toPromptMessage(item: PromptItem, toolNames: Map<string, string>): LanguageModelV3Message {
   if (item.type === 'message') {
-    if (item.role === 'system') return { role: 'system', content: item.content.map((part) => part.text).join('') };
-    return { role: item.role, content: item.content.map(toMessagePart) };
+    // AI SDK Google and Anthropic reject system messages after opening
+    // instructions, and input items (timing notices, recovery context,
+    // checkpoints) are historical data rather than system instructions.
+    return {
+      role: item.role === 'system' ? 'user' : item.role,
+      content: item.content.map(toMessagePart),
+    };
   }
   if (item.type === 'reasoning')
     return {

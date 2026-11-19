@@ -1268,6 +1268,42 @@ describe('provider boundary contracts through the registry', () => {
     expect(secondBody.previous_response_id).toBe('resp_prev_1');
     expect(secondBody.input.some((item: any) => item?.role === 'developer')).toBe(false);
   });
+
+  it.each([providerCases[2]!, providerCases[3]!])(
+    '$name accepts mid-conversation system items such as timing notices as non-instruction user context',
+    async (providerCase) => {
+      server = await startFakeProviderHttpServer({ scenario: 'success', protocol: providerCase.protocol });
+      const settings = createSettings(providerCase);
+      registerRuntimeProvider(providerCase, settings);
+      const model = await getProvider(providerCase.registryId)!.createStreamedModel!(providerCase.model, {
+        settingsService: settings,
+        loggingService: quietLogging,
+      });
+      const timingNotice =
+        '[Conversation timing] This human message arrived 120 minutes after the previous human message.';
+      const events = await collect(
+        model.stream({
+          ...requestFor(providerCase),
+          instructions: 'system instructions',
+          input: [
+            ...multiTurnFixture.slice(0, 2),
+            { type: 'message', role: 'system', content: [{ type: 'text', text: timingNotice }] },
+            multiTurnFixture[2]!,
+          ],
+        }),
+      );
+
+      expect(events.at(-1)).toMatchObject({ type: 'completion' });
+      const body = server.requests[0]!.body as Record<string, any>;
+      if (providerCase.protocol === 'google') {
+        expect(JSON.stringify(body.systemInstruction)).not.toContain(timingNotice);
+        expect(JSON.stringify(body.contents)).toContain(timingNotice);
+      } else {
+        expect(JSON.stringify(body.system)).not.toContain(timingNotice);
+        expect(JSON.stringify(body.messages)).toContain(timingNotice);
+      }
+    },
+  );
 });
 
 /**

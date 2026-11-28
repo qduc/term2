@@ -602,10 +602,10 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
         ).catch(() => undefined);
       });
 
-      // A headless --auto-approve run (with an explicit `off`, which keeps --auto-approve from raising the saved
-      // mode to `auto` (D014), so with no reviewer the headless policy refuses on its own), with a second client attached to its session before the run ends. An idle
-      // session closes when its last client leaves (D013, item 12), so the attached client is what keeps it live in
-      // the daemon, with the headless run's auto-approve policy, when the run exits.
+      // A headless --auto-approve run, with a second client attached to its session before the run ends. An explicit
+      // `off` keeps --auto-approve from raising the saved mode to `auto` (D014), so with no reviewer the headless
+      // policy refuses on its own. An idle session closes when its last client leaves (D013, item 12), so the
+      // attached client is what keeps it live in the daemon, with that policy, when the run exits.
       const seedRun = execFileAsync(
         process.execPath,
         [builtCli, '--quiet', '--auto-approve', '--approval-mode', 'off', 'seed auto session'],

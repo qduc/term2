@@ -323,3 +323,51 @@ minimal repro and none was re-run to confirm determinism (45-minute box). "Uncon
 No case was classified (c): no failure showed a deadline expiring on a path that was progressing. The 40 s waits in the
 (b) cases expired on state that never arrives, not on slow arrival. Not seen at 30 ms in e2e at all, so the 30 ms
 runs surfaced only `conversation-loop`.
+
+#### Resolution round (branch `claude/daemon-settled-acks`, built CLI, daemon mode, 3 workers)
+
+Resolved, with the cause and the evidence. "Pass" counts are per run of the named files together unless stated.
+
+- **Open risk, headless `queue_settled` loss: not reproduced.** `provider-session-resilience` plus `conversation-loop`
+  at 3 workers: 8 of 8 runs passed without jitter; at 30 ms (seeds 101-105) the resilience file passed 5 of 5 (its 34
+  tests, every run), the only failures being the `conversation-loop` case below. No change to `awaitSettled` or the
+  `lastTurnId` choice: `awaitSettled({ turnId })` is `awaitAccepted('queue_settled:<turnId>')`, keyed by the turn's own
+  id, and the remembered outcome is per id, so it cannot settle on another turn's fact. The 2 s cap never expired.
+- **`conversation-loop` "edits and retracts pending steering": resolved (product ordering + test wait).** The edit's
+  accepted batch (`queue_edited`) reaches the TUI before the answer to the `queue_edit` command. `submitQueueEdit`
+  restores the draft it set aside (`cancelQueueEdit`) only when that answer arrives, replacing any text typed in
+  between. The scenario waited for the batch's seq, typed `RETRACTED_STEER`, and the restore wiped it (composer revision
+  23 held the text for under one 20 ms poll, revision 24 was `""`). The TUI now counts a finished edit with its
+  acknowledged commands (`noteQueueEditApplied`, `src/clients/tui/commands.ts`), and `submitEdit` waits for that count
+  after the seq. The restore itself is unchanged: a user typing inside that window still loses the text; the guard is
+  for the harness, and a product fix (keep newly typed text) is open. Seeds 200-204 at 80 ms: 5 of 5.
+- **`cancel-resume` "cancel editing drops queued steers": resolved (test).** `send()` waited for an empty composer,
+  which Enter produces before admission. It now waits for the Nth acknowledged command (`readHarnessAcked`), also for
+  the Alt+Enter follow-up (which replaces the 500 ms sleep). Seeds 300-304 at 80 ms: 5 of 5 (with `slash-commands`,
+  36 tests each run).
+- **`goal-changed` "does not credit a goal check to a replacement goal": resolved (test).** The scenario waited for
+  the fixture to see the request, then typed `/goal set` while the TUI had not yet applied the ack of the message that
+  started the turn, and the draft stayed in the composer. It now waits for that message's ack. `/goal set` is an RPC
+  with no accepted batch of its own (its text prints when the RPC answers), so there is nothing else to count. Seeds
+  400-404 at 80 ms: 5 of 5.
+- **`slash-commands` "/model picker ... toggles favorites": resolved (product bug).** `DaemonTuiSettingsStore` applies a
+  write locally at once, serialises the writes, and applied every snapshot wholesale: the answer to write N and its
+  `settings.changed` echo replaced the local value written by N+1 until N+1's own answer arrived, and a toggle read in
+  that window started from stale favorites (a star came back; a later toggle wrote the wrong list). Keys with an
+  unanswered local write now keep their local value (`ScopeState.inFlight`, released just before the answer is applied).
+  Evidence: the same test against the pre-fix build (`dist.bak`) at 80 ms failed 3 of 3 (two at the reported
+  `❯ mock-alpha — aka "luna"` step, one earlier at `❯   mock-beta`); the fixed build passed 5 of 5 on the same seeds.
+- Without jitter, daemon and `TERM2_IN_PROCESS=1`: the four scenarios passed once each in both modes.
+- **Baseline sweep (task 3), one run per file at 80 ms, seed 500/600:** 19 of the 21 files with `inferred-absence`
+  baseline hits passed (the two provider files, and 15 of the 17 e2e files in one 3-worker run). Two failed.
+  - `tool-output` (3 cases, then 1 more in a solo run at seed 700): **resolved (test margin, class c).** The live
+    streaming rate is computed only when a delta renders and is null unless 200 ms have passed since the first delta
+    reached the client; the fixture sent its second reasoning delta 250 ms after the first, so a frame delay above
+    about 50 ms on the first delta left no rate ever (jitter 10 and 30 ms passed, 80 ms failed every case). The
+    fixture gap is now 600 ms (about 20 tok/s, inside the 500 tok/s cap). Seeds 710-711 at 80 ms: 2 of 2. A product
+    note, not changed here: nothing recomputes the live rate on a timer, so two bursts less than 200 ms apart followed
+    by a long pause show no rate until the next delta.
+  - `approval-mode` "handles root unsandboxed review (... denial=false)" for `auto` and `advisory`: **not resolved.**
+    It times out at `approval-mode.e2e.test.ts:429`, waiting for `${idlePath}.approval-review` (the review-settled
+    signal published from `approval-host.tsx`). Same review path as the notifier race recorded above and owned by
+    another agent (`step14f`); left untouched and not diagnosed further.

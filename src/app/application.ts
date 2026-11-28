@@ -49,6 +49,8 @@ export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly autoDrainBackgroundNotifications?: boolean;
   /** Optional lifecycle observer feeding a host-owned SessionIndex without reading logs. */
   readonly onSessionLifecycle?: import('../host/in-process-direct-types.js').DirectHostDeps['onSessionLifecycle'];
+  /** Close idle sessions no client uses (`DirectHostDeps.closeUnattached`); the daemon's choice. */
+  readonly closeUnattached?: import('../host/in-process-direct-types.js').DirectHostDeps['closeUnattached'];
 };
 
 /** Read from the session's own log and runtime, for clients that report it. */
@@ -209,6 +211,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     ...(options.resolveDefaultModel ? { resolveDefaultModel: options.resolveDefaultModel } : {}),
     ...(options.autoDrainBackgroundNotifications ? { autoDrainBackgroundNotifications: true } : {}),
     ...(options.onSessionLifecycle ? { onSessionLifecycle: options.onSessionLifecycle } : {}),
+    ...(options.closeUnattached ? { closeUnattached: options.closeUnattached } : {}),
     authorize: (principal, access) => authority.authorize(principal, access),
     resolveWorkspace: (principal, grant) => authority.resolveGrant(principal, grant),
     capabilities: (session) => applicationCapabilities(store, runtimes, options.conversationsDir, session),
@@ -273,9 +276,27 @@ export async function createDirectApplication(options: DirectApplicationOptions)
       // Restart carries the current selection as CLI flags. Equal selection intent
       // is not a change: preserve both the log and the accepted effective request.
       // In particular, compare effort intent, not its model-resolved effective value.
+      // A named profile is unchanged when it resolves to the identity the session runs now: the same id,
+      // version and digest. A resume rebuilds an in-process session from the profile as it is today and
+      // appends nothing; a live daemon session is not rebuilt, so a changed digest (an edited custom
+      // profile) still goes through configure and is recorded.
+      const profileUnchanged = (requested: string | undefined): boolean => {
+        if (requested === undefined) return true;
+        let named;
+        try {
+          named = getProfileMetadata(requested);
+        } catch {
+          return false;
+        }
+        return (
+          named.activeProfileId === record.profile.id &&
+          named.activeProfileVersion === record.profile.version &&
+          named.activeProfileDigest === record.profile.digest
+        );
+      };
       if (
         (approvalMode === undefined || approvalMode === record.configurationSettings.get('shell.autoApproveMode')) &&
-        configuration.profileId === undefined &&
+        profileUnchanged(configuration.profileId) &&
         configuration.temperature === undefined &&
         (configuration.model === undefined ||
           (configuration.model.provider === current.provider && configuration.model.model === current.model)) &&
@@ -320,7 +341,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
           commandRevision,
           model: capture.state.model,
           reasoningEffort: record.configurationSettings.get('agent.reasoningEffort'),
-          profileId: record.profileId,
+          profileId: record.profile.id,
           approvalMode: record.configurationSettings.get('shell.autoApproveMode'),
           workspaceAccess: capture.state.workspace.access,
         };
@@ -363,7 +384,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
         get binding() {
           return meta().binding;
         },
-        profileId: record?.profileId ?? null,
+        profileId: record?.profile.id ?? null,
         settings: record?.settings ?? null,
         rebuilt: record?.rebuilt ?? false,
         contextWindow: ({ provider, model }) => getModelContextWindow(provider, model) ?? null,

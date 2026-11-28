@@ -3,10 +3,14 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { FactLine } from '../../src/session/facts.js';
+import { directWriterLockHeld } from '../../src/session/writer-lock.js';
 import { createIsolatedWorkspaceLease, exitInteractive, writePtyTextAndSubmit } from './provider-test-harness.js';
 
 // Seed genuine CLI-produced logs as historical dropped workflows, then reopen through the real CLI.
 // This exercises persistence migration without reintroducing dropped profiles as selectable modes.
+// The historical log is written only once no process holds the session: over the daemon, leaving the
+// TUI keeps the session live in the daemon, which would otherwise refuse to write a file changed under
+// it, or reopen it, instead of reading the seeded history the way a fresh process does.
 it
   .skipIf(process.platform !== 'linux')
   .each(
@@ -151,6 +155,17 @@ it
         });
       }
       const historicalBytes = rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
+      if (process.env.TERM2_DAEMON_MODE === '1' && process.env.TERM2_IN_PROCESS !== '1') {
+        const stop = await lease.runCli({
+          cwd: lease.root,
+          cliPath: join(process.cwd(), 'dist/src/app/cli.js'),
+          args: ['daemon', 'stop'],
+          env: { TERM2_DIRECT_CONVERSATIONS_DIR: lease.paths.conversationsDir },
+        });
+        expect(stop.exitCode, stop.stderr).toBe(0);
+      }
+      // The session's writer authority is free: no live writer owns the file being seeded.
+      await expect.poll(() => directWriterLockHeld(dir, sessionId), { timeout: 10_000, interval: 50 }).toBe(false);
       await writeFile(originalPath, historicalBytes);
       child = await lease.start({
         command: process.execPath,

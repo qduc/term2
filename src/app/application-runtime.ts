@@ -113,7 +113,8 @@ export type DirectRuntimeRecord = {
   readonly settings: DirectSessionSettings;
   /** Accepted immutable selection, never the TUI's pending mutable settings. */
   readonly configurationSettings: ProfileSelection['settings'];
-  readonly profileId: string;
+  /** The profile the session runs: its id, with the version and digest it was built from. */
+  readonly profile: { readonly id: string; readonly version: string; readonly digest: string };
   /** Its tools read a copy of `settings`, so a change needs a rebuild to reach them. */
   readonly rebuilt: boolean;
   /** Set once the Session has replayed, which is before any client can reach it. */
@@ -250,6 +251,8 @@ export function createDirectRuntimes(
       );
       const scope = createSessionScope(sessionContext, context.id, new Date().toISOString());
       const profile = getProfileMetadata(String(settings.get('app.activeProfileId')));
+      const { activeProfileId: id, activeProfileVersion: version, activeProfileDigest: digest } = profile;
+      const identity = { id, version, digest };
       const {
         notice,
         profileName: _profileName,
@@ -264,7 +267,7 @@ export function createDirectRuntimes(
       const initialSettings = createDirectConfigSettings(settings, {}).settings;
       const publish = (
         published: AgentSurface,
-        profileId: string,
+        profile: DirectRuntimeRecord['profile'],
         rebuilt: boolean,
         configurationSettings: ProfileSelection['settings'],
         sessionAccount: (providerId: string) => string | null = providerModels.sessionAccount,
@@ -275,13 +278,13 @@ export function createDirectRuntimes(
           settings,
           configurationSettings,
           sessionAccount,
-          profileId,
+          profile: { id: profile.id, version: profile.version, digest: profile.digest },
           rebuilt,
           tasks: () => tasks,
           ...(prepared?.trackMcpCatalog ? { trackMcpCatalog: prepared.trackMcpCatalog } : {}),
         });
       };
-      publish(surface, profile.activeProfileId, false, initialSettings);
+      publish(surface, identity, false, initialSettings);
       options.onSurface?.(surface, profile);
       const models = withGenerationGuard(
         withSessionScope(providerModels, scope, {
@@ -380,7 +383,7 @@ export function createDirectRuntimes(
               bound: { port: bound.port, capabilities },
             };
             generations.push(dispose);
-            publish(generation.surface, nextProfile.id, true, generation.settings, generation.sessionAccount);
+            publish(generation.surface, nextProfile, true, generation.settings, generation.sessionAccount);
             queueMicrotask(() => {
               try {
                 recordDirectConfigSettings(settings, intent, nextProfile.id, {
@@ -473,11 +476,7 @@ export function createDirectRuntimes(
           ...(notice ? { notice } : {}),
           previewMode: readDirectInputPreviewConfiguration(settings, context.model).mode,
         },
-        profile: {
-          id: profile.activeProfileId,
-          version: profile.activeProfileVersion,
-          digest: profile.activeProfileDigest,
-        },
+        profile: identity,
         appVersion: installationVersion,
         onAttach: reasoning.onAttach,
         async dispose() {

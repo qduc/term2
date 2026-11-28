@@ -24,7 +24,7 @@ Tracks every step of [the singleton daemon plan](README.md), its status, key art
 | 14d | TUI zoom-in + TUI client over daemon | Done | `TuiBackend`, `daemon-tui-backend.ts`, `DaemonTuiSettingsStore`, `daemon-tui-providers.ts`, `daemon-tui.e2e.test.ts` (independent verifier: `accept`) | `54fb732` |
 | 14e (Part 1) | `term2 serve` & web UI over daemon (`daemon.serve.start`/`stop`, `local_leases`) | Done | `DaemonServeLeaseManager`, `launchServeOverDaemon`, unified D007 store/`SessionIndex`/`GlobalMutationCoordinator`, `daemon-serve-lease.integration.test.ts`, 35/35 Playwright browser flows under `TERM2_DAEMON_MODE=1` (independent verifier: `accept` on `9b3772a`) | `93be5b603` |
 | 14e (Part 2) | Control socket, Discord, and ACP over daemon (`session.control.*`, `session.acp.set_mcp`) | Done | `control-lease.ts`, `control-bridge.ts`, `daemon-acp.ts`, `launch-acp-daemon.ts`, `DaemonLaunchPolicies`; daemon TUI e2e control case, `tests/clients/acp/daemon.integration.test.ts` (D011; independent verifiers: `accept`) | `422b48691` |
-| 14f | Default flip to daemon mode + in-process escape hatch + full verification | Pending | Part 2 landed. The [first flip attempt](../../lessons/2026-11-28-daemon-step14e-orchestration.md) found daemon-only suite failures. | — |
+| 14f | Default flip to daemon mode + in-process escape hatch + full verification | In progress | Branch `claude/daemon-step14f` (D017) on top of D013-D016. Targeted suites pass in default mode; e2e lanes still fail files and run over the 120 s budget (see "Step 14f" below). The [first flip attempt](../../lessons/2026-11-28-daemon-step14e-orchestration.md) found daemon-only suite failures. | — |
 
 ### Step 14d workspace and discovery
 
@@ -160,3 +160,27 @@ the three daemon and Client API integration suites.
 - Debugging trap: suites that share one bind-mounted `/tmp` across runs leave
   state in the runner's HOME; `cli.e2e`'s skin cases then fail differently from a
   fresh run. Give each comparison run its own `/tmp`.
+
+### Step 14f: the flip (D017)
+
+Default mode, isolated HOME/XDG/TMPDIR, `scripts/run-ci-lane.mjs` with `--shard=i/2` (3 workers), a
+host shared with other test runs. Revision: the flip branch before the merge of `origin/main` #484 (a
+content-identical merge). Wall time is the whole command (it includes the build); vitest duration is
+the figure the CI budget reads.
+
+| Lane shard | Wall | Vitest duration | Files | Result |
+| --- | --- | --- | --- | --- |
+| e2e 1/2 | 123 s | 114 s | 25 | 9 failed, 96 passed |
+| e2e 2/2 | 201 s | 189 s | 25 | 7 failed, 140 passed |
+| provider-black-box 1/2 | 158 s | 147 s | 39 | all passed |
+| provider-black-box 2/2 | 152 s | 135 s | 39 | 2 failed |
+
+Over the 120 s budget: e2e 2/2 and both provider shards. Slowest files (summed test time): e2e
+`approval-mode` 104 s, `cancel-resume` 88 s, `slash-commands` 88 s, `unattended-tui` 66 s,
+`restart-native` 51 s; provider `provider-session-resilience` 45 s, `provider-session-responses-failures`
+45 s, `conversation-loop` 44 s, `effort-change` 40 s.
+
+Failures: 7 `cli.e2e` skin cases are an artefact of the isolation (those tests read settings under
+`resolveSettingsDirectory({ homeDir })` and ignore `XDG_STATE_HOME`); the rest were not triaged here. The
+lane timings and failures are to be read as a first measurement, not a verdict on the flip.
+

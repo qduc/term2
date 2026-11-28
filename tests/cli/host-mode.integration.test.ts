@@ -218,3 +218,27 @@ it(
     expect(fs.readdirSync(path.join(w.root, 'runtime'))).not.toEqual([]);
   },
 );
+
+it(
+  'accepts TERM2_IN_PROCESS=true and says no daemon is running when `daemon status` finds none',
+  { timeout: 60_000 },
+  async () => {
+    const w = await prepare();
+    const viaTrue = await runCli({ ...w, env: { ...w.env, TERM2_IN_PROCESS: 'true' } }, integrationCliPath(), [
+      '--profile',
+      'bare',
+      'Say something',
+    ]);
+    expect(viaTrue.status, viaTrue.stderr).toBe(0);
+    expect(fs.readdirSync(path.join(w.root, 'runtime'))).toEqual([]);
+
+    const status = await runCli({ ...w, env: { ...w.env, TERM2_IN_PROCESS: '0' } }, integrationCliPath(), [
+      'daemon',
+      'status',
+    ]);
+    expect(status.status).toBe(1);
+    expect(status.stderr).toContain('no term2 daemon is running');
+    expect(status.stderr).not.toContain('ECONNREFUSED');
+    expect(fs.readdirSync(path.join(w.root, 'runtime'))).toEqual([]);
+  },
+);

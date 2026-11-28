@@ -12,11 +12,12 @@
  *   item 11). `TERM2_DAEMON_MODE=1` sends these to the daemon anyway, accepting the gap.
  */
 import process from 'node:process';
+import { parseBooleanEnv } from '../../../config/settings/settings-env.js';
 import { resolveDaemonPaths } from '../daemon-paths.js';
 
 /** Pure: whether the environment asks for the in-process escape hatch. */
 function inProcessRequested(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env['TERM2_IN_PROCESS'] === '1' || env['TERM2_DAEMON_MODE'] === '0';
+  return parseBooleanEnv(env['TERM2_IN_PROCESS']) || env['TERM2_DAEMON_MODE'] === '0';
 }
 
 /**

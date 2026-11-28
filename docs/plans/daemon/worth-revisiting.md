@@ -211,6 +211,13 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       Item 18's fix makes the daemon rebuild on such a write itself, so the
       posture holds, but the projection and anything else that reads the flag
       stay wrong until the TUI refreshes it.
+    - **Status: fixed for `session.command` configure** (`claude/daemon-tui-projection`): after a
+      successful `configure` the daemon publishes settings, so a scoped `settings.subscribe` stream
+      re-reads and sends the new `rebuilt`. Still open: a launch's configure
+      (`launch-gate`, not `session.command`) publishes nothing; a rebuild by any other path
+      has the same gap. The `unattended-tui` "switches to unattended with /auto-approve"
+      case is not this: the second `submit` times out waiting for a composer revision after
+      `/auto-approve unattended` ran, with or without the fix.
 
 20. **Daemon headless runs ignore CLI `--approval-mode`** *(found verifying D012)*:
     - Under `TERM2_DAEMON_MODE=1`, a headless run with

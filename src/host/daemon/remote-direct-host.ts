@@ -182,6 +182,15 @@ export function createRemoteDirectHost(rpc: UnixRpcClient, options: RemoteDirect
         if (error.code === 'closed' || error.code === 'forbidden' || error.code === 'unauthorized') {
           throw new DirectProtocolError(toDirectProtocolCode(error.code), error.message);
         }
+        const typed = error.details?.['commandFailure'];
+        if (
+          typed &&
+          typeof typed === 'object' &&
+          ((typed as { code?: unknown }).code === 'command_rejected' ||
+            (typed as { code?: unknown }).code === 'command_interrupted')
+        ) {
+          return typed as WireCommandResult;
+        }
         const commandId =
           'commandId' in command && typeof command.commandId === 'string' ? command.commandId : undefined;
         return {

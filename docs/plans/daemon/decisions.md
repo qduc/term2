@@ -201,7 +201,7 @@ Step 14f flip work. Each has a built-CLI case in
   headless and TUI cases matched in-process except `off` with
   `--auto-approve`, where the daemon stays stricter (already so on `main`).
 
-## D013 — Small daemon-mode fixes found by the daemon-only e2e failures (2026-11-28)
+## D015 — Small daemon-mode fixes found by the daemon-only e2e failures (2026-11-28)
 
 - **Launch model at creation.** A launch's `-m` model (a `new` selection's
   `params.model`) is now carried in the launch values (`DaemonLaunchValues.model`);

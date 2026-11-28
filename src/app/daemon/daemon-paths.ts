@@ -97,7 +97,7 @@ export function resolveDaemonPaths(
     ? resolvedStorePath(env['TERM2_DAEMON_SOCKET'].trim())
     : undefined;
   // With no explicit socket or runtime directory choice, the state directory's lock holder decides
-  // where the socket is (D013): a client whose XDG_RUNTIME_DIR differs still reaches that daemon.
+  // where the socket is (D015): a client whose XDG_RUNTIME_DIR differs still reaches that daemon.
   const advertised =
     explicitSocket === undefined && !env['TERM2_DAEMON_DIR']?.trim() ? readSocketPointer(stateDir) : undefined;
   const socketPath = explicitSocket ?? advertised ?? path.join(runtimeDir, 'daemon.sock');

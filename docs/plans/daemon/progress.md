@@ -268,6 +268,7 @@ Step 14f, short-directory run (after `41a87ce5b` made the black-box worlds reall
   turn's `-partial` message, kept in the timeline as "Stopped" before the error, `clients/tui/projection.ts`). In
   process the error banner paints about 150 to 200 ms before it (measured: error at ~100 ms, `PARTIAL` at
   ~290 ms); over the daemon they paint in the same frame, so a read at the first sight of the error text sees it.
-  The test's `not.toContain('PARTIAL')` passes in-process only through that ordering. Not fixed here: a correct
-  assertion has to judge the settled screen (the last `PARTIAL` followed by `Stopped` and the error), which changes
-  what the test asserts and needs the owner's decision.
+  The test's `not.toContain('PARTIAL')` passed in-process only through that ordering. Resolved (the owner left the
+  choice open; the product's keep-the-partial design stands): the check now waits for the settled screen and requires
+  the last drawn `PARTIAL` to be followed by `Stopped` and then the error, so a partial never reads as a finished
+  answer. Daemon 5/5 runs alongside the resilience file, in-process 1/1.

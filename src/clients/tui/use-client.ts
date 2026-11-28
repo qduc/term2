@@ -4,6 +4,7 @@ import type { DirectConnection, DirectReplayConnection } from '../../host/in-pro
 import { DirectProtocolError } from '../../protocol/errors.js';
 import type { WireEvent, WireSnapshot } from '../../protocol/wire.js';
 import { reduceWireEvent } from '../../protocol/reducer.js';
+import { isWireSettled } from '../../host/session-acks.js';
 import { projectSnapshot } from './projection.js';
 import type { TuiState } from './state.js';
 
@@ -26,7 +27,15 @@ export function useClient(
     readonly disableClientNotificationDrain?: boolean;
     readonly onConnectionLost?: (reason: string, info?: { readonly terminal?: boolean }) => void;
   },
-): { state: TuiState; error: string | null; historyRevision: number; turnsSettled: number } {
+): {
+  state: TuiState;
+  error: string | null;
+  historyRevision: number;
+  turnsSettled: number;
+  /** Last accepted seq applied to the rendered state, and whether the session is idle with its queue settled there. */
+  seq: number;
+  settled: boolean;
+} {
   const callback = useRef(onSnapshot);
   callback.current = onSnapshot;
   const liveCallback = useRef(onLiveEvent);
@@ -123,5 +132,7 @@ export function useClient(
     error: visible.error,
     historyRevision: visible.historyRevision,
     turnsSettled: visible.turnsSettled,
+    seq: visible.wire.seq ?? 0,
+    settled: isWireSettled(visible.wire),
   };
 }

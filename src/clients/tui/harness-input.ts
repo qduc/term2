@@ -2,6 +2,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { WireSnapshot } from '../../protocol/wire.js';
+import { ackedCommandCount } from './commands.js';
 
 let lastIdle: boolean | null = null;
 let generation = 0;
@@ -9,6 +10,7 @@ let lastComposerValue: string | null = null;
 let composerRevision = 0;
 let approvalRevision = 0;
 let confirmationRevision = 0;
+let lastPublishedState = '';
 
 /**
  * Publish opt-in native composer acknowledgments in the harness's idle/composer file format.
@@ -23,8 +25,14 @@ export function useHarnessInput(
   processing: boolean,
   value: string,
   mounted = true,
-  turnsSettled = 0,
+  client: { readonly turnsSettled: number; readonly seq: number; readonly settled: boolean } = {
+    turnsSettled: 0,
+    seq: 0,
+    settled: false,
+  },
 ): void {
+  const { turnsSettled } = client;
+  const applied = { seq: client.seq, settled: client.settled, acked: ackedCommandCount() };
   const seenSettled = useRef(turnsSettled);
   useEffect(() => {
     const path = process.env['TERM2_HARNESS_IDLE_PATH'];
@@ -41,11 +49,15 @@ export function useHarnessInput(
     seenSettled.current = turnsSettled;
     const edge = idle !== lastIdle;
     lastIdle = idle;
-    if (!idle || !(edge || settledSinceLast)) return;
-
-    generation += 1;
-    writeAtomically(path, `${generation}\n`);
-  }, [active, processing, value, mounted, turnsSettled]);
+    const bump = idle && (edge || settledSinceLast);
+    if (bump) generation += 1;
+    // Line 1 is the idle generation (what `readHarnessIdleGeneration` parses); line 2 is the applied seq, the settled flag
+    // and the count of this client's own acknowledged commands. A change to either rewrites the file; only an idle edge advances the generation.
+    const state = JSON.stringify(applied);
+    if (!bump && state === lastPublishedState) return;
+    lastPublishedState = state;
+    writeAtomically(path, `${generation}\n${state ? `${state}\n` : ''}`);
+  }, [active, processing, value, mounted, turnsSettled, applied.seq, applied.settled, applied.acked]);
 }
 
 /** Legacy ApprovalPrompt's opt-in signal: published after the prompt's input handler is in place. */

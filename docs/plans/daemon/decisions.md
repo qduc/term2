@@ -515,3 +515,25 @@ that fails on `716f6ec23` over the daemon and passes in-process.
 - **Why:** the plan's step 0 makes "works like now" the flip criterion. Where the daemon
   cannot yet behave like today, the launch stays in-process automatically rather than
   changing behaviour silently.
+
+## D018 — Accepted/settled acks: correlation by id and read-your-writes by seq, no wire change (2026-11-28)
+
+- **Context:** Daemon flakes came from treating a side effect (the screen, a cleared input box, process exit, the
+  optimistic footer) as proof of an event the session had not yet made durable. Client and session are separate
+  processes, so those effects drift from the events they stood for.
+- **Choice: no wire change.** The log is single-writer with a strictly increasing `seq`, and every command a client
+  sends already leaves an accepted fact that carries the id it sent: a `submit`'s `requestId` is the
+  `queue_changed` / `queue_submitted` record's `clientRequestId`; a native command's `commandId` (the spec's
+  `clientRequestId` for `configure`) is `command_started` / `command_finished` `receipt.request.commandId`. A
+  turn's `queue_settled` carries its `turnId`. The client library (`src/host/session-acks.ts`, `connection.acks` on
+  every host connection, remote and in-process) folds each batch into local state and offers
+  `awaitAccepted(id)` (resolves with the batch's `seq`; rejects on a rejected admission, a rejected or interrupted
+  `command_finished`, a refused command result, disconnect or deadline), `awaitSeq(n)` and
+  `awaitSettled({ atLeastSeq?, turnId? })` (idle, no active turn, queue at rest; or that turn's `queue_settled`).
+  Every wait has a deadline (default 15 s) and ends on disconnect. "Applied" means folded into the connection's
+  state, not rendered.
+- **Not done:** an additive result field carrying the seq. Correlation by id was possible everywhere it was needed.
+  A duplicate admission or a replayed receipt answers an older fact that may predate the connection, so its wait
+  can only end by deadline; callers skip the wait for those results.
+- **Informative note:** `spec/client-api.md` section 6.2 notes that `session.accepted` facts carry the request ids above.
+

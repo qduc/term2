@@ -18,11 +18,12 @@ import type {
 } from '../../protocol/wire.js';
 import { createHeadlessAnswerer } from './approvals.js';
 import { createHeadlessOutput } from './output.js';
-import { createQueueSettleTracker } from './queue-settle.js';
 import type { DirectHeadlessOptions, DirectHeadlessOutcome, DirectHeadlessResult } from './types.js';
 
 export { decideHeadlessApproval } from './approvals.js';
 
+/** Bound for a session that will never settle the turn: the exit stays prompt. */
+const QUEUE_SETTLE_WAIT_MS = 2000;
 const DEFAULT_BACKGROUND_WAIT_MS = 60 * 60 * 1000;
 const MAX_BACKGROUND_WAIT_MS = 24 * 60 * 60 * 1000;
 /** Old non-interactive exit 2 terminal causes that are not context pauses. */
@@ -118,9 +119,14 @@ export async function runDirectHeadless(
     }
   };
 
-  const queueSettle = createQueueSettleTracker();
+  // The session appends `queue_settled` just after a turn's terminal event; returning on the terminal event
+  // could exit a daemon run before that last durable fact exists. Wait for it, bounded so a session that
+  // will never settle the turn (faulted, closing) still exits promptly; a timeout or disconnect changes nothing.
   const settledResult = async (ended: DirectHeadlessResult): Promise<DirectHeadlessResult> => {
-    await queueSettle.wait(lastTurnId);
+    if (lastTurnId !== null)
+      await connection.acks
+        ?.awaitSettled({ turnId: lastTurnId, timeoutMs: QUEUE_SETTLE_WAIT_MS })
+        .catch(() => undefined);
     return ended;
   };
 
@@ -320,14 +326,6 @@ export async function runDirectHeadless(
       return { waitMs: Math.max(0, Math.min(remaining, pending.length > 0 ? untilDrain : remaining)) };
     };
 
-    queueSettle.useReader(async (ms) => {
-      const waited = await waitEvent(ms);
-      if (waited.kind !== 'event') return 'timeout';
-      if (waited.value.done) return 'ended';
-      if (waited.value.value.sessionId === sessionId) queueSettle.observe(waited.value.value);
-      return 'event';
-    });
-
     let ready: IteratorResult<WireEvent> | null = null;
     for (;;) {
       if (background !== null && (abortedInBackground || options.signal?.aborted)) {
@@ -400,7 +398,6 @@ export async function runDirectHeadless(
       const event = next.value;
       if (event.sessionId !== sessionId) continue;
       presentation.observe(event, targetTurnId);
-      queueSettle.observe(event);
 
       if (event.type === 'goal') {
         presentation.event(event, targetTurnId);

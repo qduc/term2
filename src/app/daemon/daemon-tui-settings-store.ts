@@ -64,6 +64,12 @@ type ScopeState = {
   revision: string;
   projection: DaemonTuiProjection;
   readonly listeners: Set<(key?: string) => void>;
+  /**
+   * Keys with a local write the daemon has not answered yet, with how many. The local value of such a key is the
+   * newest the user set; an older snapshot (the answer to an earlier write, or a `settings.changed` echo of one)
+   * must not replace it, or a read in that window (a favorite toggled twice quickly) starts from a stale value.
+   */
+  readonly inFlight: Map<string, number>;
   unsubscribe?: () => Promise<void>;
   service: ISettingsService & MenuSettingsService & { reset(key: string): void };
 };
@@ -239,6 +245,8 @@ export class DaemonTuiSettingsStore {
     readonly sessionId?: string;
     readonly persist: boolean;
     readonly changes: readonly SettingsChangeV11[];
+    /** Called once when the daemon has answered (or refused) this write, just before its answer is applied. */
+    readonly onAnswered?: () => void;
   }): Promise<Record<string, unknown>> {
     const task = this.#writeQueue.then(() => this.#runUpdate(input));
     this.#writeQueue = task.catch(() => undefined);
@@ -266,6 +274,7 @@ export class DaemonTuiSettingsStore {
     readonly sessionId?: string;
     readonly persist: boolean;
     readonly changes: readonly SettingsChangeV11[];
+    readonly onAnswered?: () => void;
   }): Promise<Record<string, unknown>> {
     const state = input.sessionId ? this.#sessions.get(input.sessionId) ?? this.#global : this.#global;
     const requestId = `tui_${randomUUID()}`;
@@ -279,6 +288,7 @@ export class DaemonTuiSettingsStore {
         requestId,
         changes: [...input.changes],
       });
+      input.onAnswered?.();
       this.#applySnapshot(state, parseProjection(res));
       if (persist && state !== this.#global) {
         void this.refresh().catch(() => undefined);
@@ -293,6 +303,7 @@ export class DaemonTuiSettingsStore {
         await this.refresh(input.sessionId);
         return await attempt(state.revision);
       }
+      input.onAnswered?.();
       throw error;
     }
   }
@@ -320,16 +331,25 @@ export class DaemonTuiSettingsStore {
     state.unsubscribe = sub.unsubscribe;
   }
 
-  #applySnapshot(state: ScopeState, next: { revision: string; settings: DaemonTuiProjection }): void {
-    if (!next.settings || typeof next.settings !== 'object') return;
+  #applySnapshot(state: ScopeState, received: { revision: string; settings: DaemonTuiProjection }): void {
+    if (!received.settings || typeof received.settings !== 'object') return;
     const previous = state.projection.entries;
     const previousAccess = JSON.stringify([
       state.projection.providers,
       state.projection.credentials,
       state.projection.oauthAccounts,
     ]);
-    state.revision = next.revision;
-    state.projection = next.settings;
+    state.revision = received.revision;
+    // Keep the newest local value of every key still waiting for its own answer (see `ScopeState.inFlight`).
+    const kept = [...state.inFlight.keys()].filter((key) => previous[key] !== undefined);
+    state.projection =
+      kept.length === 0
+        ? received.settings
+        : {
+            ...received.settings,
+            entries: { ...received.settings.entries, ...Object.fromEntries(kept.map((key) => [key, previous[key]!])) },
+          };
+    const next = { revision: received.revision, settings: state.projection };
     // Name each key that changed, as an in-process settings service does. A keyless notification means "anything
     // may have changed": the model picker answers it by clearing its provider catalogs, so announcing every echo of
     // the client's own write (a favorite toggled) reloaded the list under the cursor and reset the selection.
@@ -360,6 +380,7 @@ export class DaemonTuiSettingsStore {
       revision: '',
       projection: createEmptyProjection(sessionId),
       listeners: new Set(),
+      inFlight: new Map(),
       service: null as unknown as ScopeState['service'],
     };
 
@@ -400,24 +421,43 @@ export class DaemonTuiSettingsStore {
       }
     };
 
+    // Marks `key` as written locally and not yet answered; the returned release (idempotent) lifts the mark.
+    const holdLocal = (key: string): (() => void) => {
+      state.inFlight.set(key, (state.inFlight.get(key) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const left = (state.inFlight.get(key) ?? 1) - 1;
+        if (left > 0) state.inFlight.set(key, left);
+        else state.inFlight.delete(key);
+      };
+    };
+
     const commitAsync = (key: string, value: unknown, persist: boolean): void => {
       applyLocalOptimistic(key, value);
+      const release = holdLocal(key);
       void this.updateSettings({
         ...(sessionId ? { sessionId } : {}),
         persist,
         changes: [{ key, value }],
+        onAnswered: release,
       }).catch(() => {
+        release();
         void this.refresh(sessionId).catch(() => undefined);
       });
     };
 
     const resetKey = (key: string): void => {
       applyLocalOptimistic(key, readDefault(key));
+      const release = holdLocal(key);
       void this.updateSettings({
         ...(sessionId ? { sessionId } : {}),
         persist: true,
         changes: [{ key, reset: true }],
+        onAnswered: release,
       }).catch(() => {
+        release();
         void this.refresh(sessionId).catch(() => undefined);
       });
     };

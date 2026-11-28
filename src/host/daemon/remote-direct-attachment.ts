@@ -69,6 +69,7 @@ export async function attachRemoteDirectSession(
         checkSnapshot(snapshot, sessionId, 0);
         current = snapshot;
         lastSeq = snapshot.seq;
+        queue.acks.seed(snapshot);
         resolveSnapshot?.(snapshot);
       } else if (frame.event === 'session.accepted') {
         const batch = CLIENT_API_SCHEMAS.sessionAcceptedEvent.parse(frame.payload);
@@ -126,6 +127,7 @@ export async function attachRemoteDirectSession(
     }
   }
 
+  if (fromSeq !== undefined) queue.acks.seed(null, fromSeq);
   handle = await rpc.subscribe('session.attach', fromSeq === undefined ? { sessionId } : { sessionId, fromSeq }, {
     onEvent,
     onClose(error) {
@@ -144,8 +146,12 @@ export async function attachRemoteDirectSession(
     events: queue,
     batches: () => queue.batches(),
     closeReason: () => closeReason,
+    acks: queue.acks,
     async send(command: WireCommand) {
-      return queue.closed ? ({ ok: false, code: 'closed', message: 'Connection is closed.' } as const) : send(command);
+      if (queue.closed) return { ok: false, code: 'closed', message: 'Connection is closed.' } as const;
+      const result = await send(command);
+      queue.acks.noteResult(command, result);
+      return result;
     },
     close: () => queue.close(),
   };

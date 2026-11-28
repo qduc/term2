@@ -20,8 +20,8 @@
       "reason": "Interactive modal and settings menus share picker and option contracts. Includes use-menu-interaction.ts, added on main to register all twelve menu handlers in the render commit; duplicating that layout-effect contract risks reviving the input race. Keep it with its callers and lower this ceiling when a cohesive menu group moves together."
     },
     "src/host": {
-      "files": 28,
-      "reason": "Server gateway, socket dispatch, and transport endpoints; combines direct SSE host and control socket routes."
+      "files": 29,
+      "reason": "Server gateway, socket dispatch, and transport endpoints; combines direct SSE host and control socket routes. session-acks.ts is the per-connection accepted/settled tracker (D018); both the in-process and daemon connections are fed through the same DirectEventQueue it lives on, so it sits beside that queue."
     },
     "src/model": {
       "files": 18,
@@ -54,8 +54,8 @@
       "reason": "One Unix server: accept, handshake, framing, backpressure and RPC dispatch per connection. Step 14f added 19 lines of the test-only jitter hook (unix-jitter.ts holds the mode itself): it has to sit on the one frame-write path, beside the backpressure check, and on the close and error-end paths, so delayed frames keep per-connection FIFO order and are flushed before the socket ends. Removable if connection handshake/limits move out as their own module."
     },
     "src/clients/headless/direct.ts": {
-      "lines": 516,
-      "reason": "One headless run is one event loop whose terminal branches share its closure state (targetTurnId, background phase, presentation); the queue-settle wait itself already lives in queue-settle.ts, and what remains here is the call sites that hold the run's exit until that wait. Removable if the background-drain phase moves out as its own module."
+      "lines": 513,
+      "reason": "One headless run is one event loop whose terminal branches share its closure state (targetTurnId, background phase, presentation); the queue-settle wait itself is SessionAcks.awaitSettled({ turnId }), and what remains here is the call sites that hold the run exit until that wait. Removable if the background-drain phase moves out as its own module."
     },
     "src/clients/tui/presentation/components/message/CommandMessage.tsx": {
       "lines": 1021,

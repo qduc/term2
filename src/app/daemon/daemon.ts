@@ -12,6 +12,7 @@
  * 5. Atomically write advisory `0600` `daemon.json`.
  * 6. On shutdown: drain/close, remove `daemon.json` and unlink `daemon.sock` BEFORE releasing lock.
  */
+import { mayCloseUnattached } from './launches/close-unattached.js';
 import { startIdleExit } from './lifecycle/idle-exit.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -246,10 +247,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         lifecycleObserver.current?.(event);
       },
       authority: activeServeLeases.createUnifiedAuthority(),
-      // Worth-revisiting item 12 (D013): an idle session no client uses closes, so the next resume reads its log
-      // from disk as in-process does. Not while a launch is still to attach it (item 18) or ACP holds it.
-      closeUnattached: (sessionId) =>
-        !launches.awaitedByAnother(sessionId, undefined) && daemonAcp?.holds(sessionId) !== true,
+      closeUnattached: (id) => mayCloseUnattached(id, launches, daemonAcp, app, product.settings),
     });
 
     const localOwnerApp = app;

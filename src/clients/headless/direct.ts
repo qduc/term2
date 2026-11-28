@@ -18,6 +18,7 @@ import type {
 } from '../../protocol/wire.js';
 import { createHeadlessAnswerer } from './approvals.js';
 import { createHeadlessOutput } from './output.js';
+import { createQueueSettleTracker } from './queue-settle.js';
 import type { DirectHeadlessOptions, DirectHeadlessOutcome, DirectHeadlessResult } from './types.js';
 
 export { decideHeadlessApproval } from './approvals.js';
@@ -117,7 +118,13 @@ export async function runDirectHeadless(
     }
   };
 
-  const finish = (): DirectHeadlessResult => result('completed', 0, presentation.finish());
+  const queueSettle = createQueueSettleTracker();
+  const settledResult = async (ended: DirectHeadlessResult): Promise<DirectHeadlessResult> => {
+    await queueSettle.wait(lastTurnId);
+    return ended;
+  };
+
+  const finish = (): Promise<DirectHeadlessResult> => settledResult(result('completed', 0, presentation.finish()));
 
   const failBackground = (message: string): DirectHeadlessResult => {
     cancelBackgroundWork();
@@ -313,6 +320,14 @@ export async function runDirectHeadless(
       return { waitMs: Math.max(0, Math.min(remaining, pending.length > 0 ? untilDrain : remaining)) };
     };
 
+    queueSettle.useReader(async (ms) => {
+      const waited = await waitEvent(ms);
+      if (waited.kind !== 'event') return 'timeout';
+      if (waited.value.done) return 'ended';
+      if (waited.value.value.sessionId === sessionId) queueSettle.observe(waited.value.value);
+      return 'event';
+    });
+
     let ready: IteratorResult<WireEvent> | null = null;
     for (;;) {
       if (background !== null && (abortedInBackground || options.signal?.aborted)) {
@@ -385,6 +400,7 @@ export async function runDirectHeadless(
       const event = next.value;
       if (event.sessionId !== sessionId) continue;
       presentation.observe(event, targetTurnId);
+      queueSettle.observe(event);
 
       if (event.type === 'goal') {
         presentation.event(event, targetTurnId);
@@ -462,7 +478,7 @@ export async function runDirectHeadless(
         }
         if (outcome !== 'cancelled' && terminalCause !== undefined && BLOCKED_TERMINAL_CAUSES.has(terminalCause)) {
           presentation.blockedNotice(event.payload.notice, terminalCause);
-          return result('blocked', 2);
+          return settledResult(result('blocked', 2));
         }
         if (outcome === 'completed') {
           // Both formats use accepted terminal text for completion; already
@@ -478,14 +494,14 @@ export async function runDirectHeadless(
           background.drainRequestId = null;
           continue;
         }
-        if (outcome === 'cancelled') return result('cancelled', 1);
+        if (outcome === 'cancelled') return settledResult(result('cancelled', 1));
         if (outcome === 'interrupted') {
           if (event.payload.error) errorText(event.payload.error.message, event.payload.error.kind);
           else errorText('Turn interrupted.');
-          return result('interrupted', 1);
+          return settledResult(result('interrupted', 1));
         }
-        return result(
-          ...presentation.failure(event.payload.error?.message ?? 'Turn failed.', event.payload.error?.kind),
+        return settledResult(
+          result(...presentation.failure(event.payload.error?.message ?? 'Turn failed.', event.payload.error?.kind)),
         );
       }
     }

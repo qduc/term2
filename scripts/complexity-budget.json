@@ -49,6 +49,10 @@
     }
   },
   "fileCeilings": {
+    "src/clients/headless/direct.ts": {
+      "lines": 516,
+      "reason": "One headless run is one event loop whose terminal branches share its closure state (targetTurnId, background phase, presentation); the queue-settle wait itself already lives in queue-settle.ts, and what remains here is the call sites that hold the run's exit until that wait. Removable if the background-drain phase moves out as its own module."
+    },
     "src/clients/tui/presentation/components/message/CommandMessage.tsx": {
       "lines": 1021,
       "reason": "Verbatim copy of legacy source/components/message/CommandMessage.tsx: tool rows match legacy by construction; splitting it would reintroduce a rewrite to prove. Four lines are the port exception that reads a live render's measured elapsed time (live-tool-age.ts). Three more are the accepted difference that keeps a finished row's status while a decision is open (#136 item 8)."

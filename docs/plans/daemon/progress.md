@@ -237,6 +237,17 @@ Root causes of the daemon-only failures (default vs `TERM2_IN_PROCESS=1`, same i
   right after "Queue paused" is drawn timed out waiting for the composer acknowledgement; the paused prompt's
   `useInput` mounts after its frame is visible and there is no harness readiness signal for it. Not fixed.
 
+- Fixed: a headless run over the daemon could exit before its session log held `queue_settled`
+  ("codex-websocket.incomplete-stream fails without fabricated completion" failed once in 5 daemon runs at
+  `queue_settled` missing while the failed turn fact was present). Cause (from the code): the session appends
+  `queue_settled` in `drain` after the turn's `turn_ended` is yielded, and the headless client returned on
+  `turn_ended` and closed; over the daemon the client process then exits while the daemon is still writing, and a
+  reader sees the log in between. In-process `application.close()` waits for the same drain, so it never shows.
+  Fix: `runDirectHeadless` (`src/clients/headless/direct.ts`) tracks the `queue_changed` `queue_settled` event for
+  the turn and, on every end after a turn ended (success, failed, cancelled/Ctrl+C, interrupted, blocked), waits for
+  it before returning, bounded to 2 s so a faulted or closing session (which never settles) still exits promptly
+  with the same exit code and stderr (stderr is written before the wait).
+
 Step 14f, short-directory run (after `41a87ce5b` made the black-box worlds really run over the daemon):
 
 - `conversation-time-gap-rollover` / `-native-rollover` ("invalid baseline", "missing receipt", "invalid receipt"; a

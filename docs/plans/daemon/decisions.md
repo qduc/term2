@@ -439,3 +439,66 @@ that fails on `716f6ec23` over the daemon and passes in-process.
 - **Why:** `details` is already optional on every error in v1.1, so a v1.0 or v1.1 client
   that ignores it behaves as before. Changing `session.command` to return failures in `result`
   would have reopened the frozen contract.
+
+
+## D017 — Daemon mode is the default; in-process is the escape hatch (Step 14f, 2026-11-28)
+
+- **Context:** after Step 14e every local surface could run over the daemon, opt-in
+  through `TERM2_DAEMON_MODE=1`. The parity gaps the opt-in suites had not reached were
+  fixed on their own branches first (D012 launch fixes, D013 launch parity, D014 log
+  guard and session lifetime, D015 small fixes, D016 typed command outcomes); this entry
+  is the switch itself.
+- **Choice: the default and the escape hatch.** `daemonModeEnabled()`
+  (`src/app/daemon/host-mode/daemon-mode.ts`) is true unless `--in-process`,
+  `TERM2_IN_PROCESS=1` or `TERM2_DAEMON_MODE=0` asks for in-process. `--in-process` is a
+  global flag (`takeInProcessFlag`) that sets `TERM2_IN_PROCESS=1` for the process, so a
+  TUI `/restart` keeps it. `TERM2_DAEMON_MODE=1` restates the default and also sends ACP
+  v1 clients to the daemon; it cannot override a fallback the daemon has no way to serve.
+  A daemon that cannot be reached fails with the reason and the `--in-process` hint.
+- **Choice: automatic in-process fallbacks**, each with a stated reason (logged by the
+  TUI and headless, printed by `term2 serve` and `term2 acp`):
+
+  | Launch fact | Why it stays in-process | Where recorded |
+  | --- | --- | --- |
+  | SSH (`--ssh`) | the daemon has no SSH execution target | |
+  | Configured public hooks (user, or trusted project) | the daemon composes no hook runtime | item 27 |
+  | Hook discovery itself failed | **fails closed**: unknown means stay in-process, with the error in the reason, never the daemon where hooks would silently not fire | item 27 |
+  | Terminal answers the program-status probe (OSC 7501) | only the launching process owns that terminal | item 27 |
+  | Socket path longer than `sun_path`; Windows | no usable daemon socket | |
+  | `term2 serve` with a custom issuer or audience | the daemon's gateway listener takes the defaults | item 10 |
+  | ACP v1 client (peeked from the first `initialize` frame) | over the daemon v1 loses "Run outside sandbox once" and cannot choose Assisted or Unattended | item 11 |
+
+  `term2 serve` and ACP compose no hooks in-process either, so they need no hook check.
+- **Choice: an idle daemon of another term2 version is replaced** by the next client
+  (`replaceIdleDaemonOfOtherVersion`: no turn, no background task, no other client). A
+  busy one keeps serving and the client says so. Before, an upgrade kept running the old
+  daemon's code. This needs `socket.resume()` in `sendSingleRpc`, because the handshake
+  leaves the socket paused.
+- **Choice: unreadable logs keep their reason.** The daemon reports a corrupt or
+  unsupported-version log as `not_found`; the headless client reads the log itself
+  (`logReadFailure`, read only) so the message names the file and reason as in-process.
+- **Choice: an auto-started daemon exits after ten idle minutes** (owner decision).
+  `spawnDetachedDaemon` passes `--idle-exit-ms 600000`; `term2 daemon` started by hand
+  has no idle exit unless given the flag. Idle means `daemon.status` shows zero attached
+  clients, zero sessions, zero turns and zero background tasks, held for the whole
+  duration (a poll in `daemon.ts`, unref'd, reset by any non-idle observation). Then it
+  shuts down gracefully through `performShutdown`, which also removes `daemon.json`, the
+  socket and the socket-path pointer. A client dialling during that shutdown takes the
+  existing draining recovery. It depends on item 12 (D014): idle sessions close when the
+  last client leaves, so `activeSessionCount` reaches 0. The next cold start also picks
+  up a fresh environment, which bounds items 9 and 26. Covered by
+  `tests/cli/host-mode.integration.test.ts` with a one-second window. Worth-revisiting
+  item 28 records what to revisit.
+- **Not ported from the parked flip branch:** whole-environment forwarding to the daemon
+  (D013 forwards what term2 reads, by name, and never the posture variables) and the
+  close-on-exit machinery (D014's `closeUnattached` replaces it).
+- **CI:** the behavioural lanes run daemon mode, the default. The escape hatch is covered
+  by the automatic fallbacks (SSH, hooks and ACP v1 cases keep running in-process), by
+  tests that construct in-process applications directly, and by
+  `tests/cli/host-mode.integration.test.ts`. A second full run per lane with
+  `TERM2_IN_PROCESS=1` would double every lane past the budget. The owner's decision stays:
+  two shards and the 120 s budget (`scripts/ci-budget.json`); lane timing in daemon mode is
+  recorded in the progress ledger, and bringing it under budget is separate work.
+- **Why:** the plan's step 0 makes "works like now" the flip criterion. Where the daemon
+  cannot yet behave like today, the launch stays in-process automatically rather than
+  changing behaviour silently.

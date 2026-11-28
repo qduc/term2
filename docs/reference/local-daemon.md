@@ -1,18 +1,27 @@
 # Running Term2 with the local daemon
 
 The daemon hosts local sessions over a Unix socket. Clients using the same
-daemon share its conversation store and live session state. This mode is
-experimental and opt-in. Set `TERM2_DAEMON_MODE=1` on each client you want to
-connect. A client starts the daemon in the background when needed.
-`TERM2_IN_PROCESS=1` takes precedence and selects the in-process host for that
-launch.
+daemon share its conversation store and live session state. Daemon mode is the
+default: the first launch starts the daemon in the background, and the terminal
+UI, headless runs, `term2 serve` and the web UI, and `term2 acp` all connect to it.
+An auto-started daemon exits after ten minutes with no attached client, session,
+turn or background task; one you start yourself with `term2 daemon` stays up
+until you stop it (or pass `--idle-exit-ms <ms>`).
 
-| Client | How opt-in applies |
+To run a launch in-process instead, pass `--in-process` or set
+`TERM2_IN_PROCESS=1` (`TERM2_DAEMON_MODE=0` does the same). Some launches run
+in-process on their own and say why: SSH, configured hooks (or a hook check that
+failed), a terminal that takes program-status reports, a socket path longer than
+a Unix socket allows, Windows, `term2 serve` with a custom `--issuer` or
+`--audience`, and ACP v1 clients. When the daemon cannot be reached, the error
+names `--in-process` as the way out.
+
+| Client | Behaviour |
 | --- | --- |
 | Interactive terminal | `term2` uses the daemon for a local session. A session launched with `--ssh` uses the existing SSH path. |
 | Headless | `term2 "<prompt>"` uses the daemon for a local run. A run launched with `--ssh` uses the existing SSH path. |
 | Web and gateway | `term2-web` passes the environment to `term2 serve`. The daemon hosts the gateway listener while the serve client holds its lease. Serve with a custom issuer or audience uses the in-process host. |
-| ACP | `term2 acp` supports daemon-backed sessions. Set `TERM2_IN_PROCESS=1` for Assisted or Unattended approval mode. |
+| ACP | `term2 acp` uses the daemon for ACP v2 clients. ACP v1 clients, which choose Assisted or Unattended approval mode, run in-process. |
 
 ## Inspect and stop the daemon
 
@@ -38,17 +47,21 @@ The default daemon socket is `$XDG_RUNTIME_DIR/term2-daemon/daemon.sock` when
 `XDG_STATE_HOME` is unset. `TERM2_DAEMON_DIR` changes the runtime directory and
 `TERM2_DAEMON_SOCKET` selects an explicit socket path.
 
-`TERM2_CONVERSATIONS_DIR` selects a separate native conversation store. With this
-override, the daemon puts its state directory beside the store (in its parent
-directory) and uses that state directory to derive the socket location. Use
-separate parent directories for separate stores, and give clients that should
-share a daemon the same environment. A custom `term2 serve --state-dir` can also
+`TERM2_CONVERSATIONS_DIR` selects a separate native conversation store. A store
+other than the default gets its own state directory,
+`<xdg-state>/term2/stores/<sha256(store)[:12]>`, which derives the socket
+location, so separate stores get separate daemons and never change the
+permissions of the store's parent directory. Give clients that should share a
+daemon the same environment. A custom `term2 serve --state-dir` can also
 isolate the store when neither `TERM2_DAEMON_SOCKET` nor
 `TERM2_CONVERSATIONS_DIR` is set.
 
-Provider credentials taken from the environment are inherited when the client
-starts the daemon. After changing them, check for active work, then stop the
-daemon and let a new client launch it with the new environment.
+The client that starts the daemon passes it the variables term2 reads (provider
+credentials and endpoints, proxies, `TERM2_*`); a client that connects later does
+not change them. After changing them, check for active work, then stop the daemon
+(or wait for the idle exit) and let a new client launch it with the new
+environment. A daemon started by another term2 version is replaced by the next
+client when it is idle, and keeps serving, with a notice, when it is busy.
 
 The path rules live in `resolveDaemonPaths` and startup is handled by
 `connectOrStartDaemon` in [`src/app/daemon/`](../../src/app/daemon/).

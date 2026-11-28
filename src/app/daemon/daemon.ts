@@ -69,7 +69,7 @@ export type StartTerm2DaemonOptions = {
   /**
    * Shut down gracefully once the daemon has been idle this long: no attached client, no session,
    * no turn and no background task, held for the whole duration. Unset, the daemon runs until
-   * stopped. Only an auto-started daemon sets it (D017, worth-revisiting item 25).
+   * stopped. Only an auto-started daemon sets it (D017, worth-revisiting item 28).
    */
   readonly idleExitMs?: number;
 };

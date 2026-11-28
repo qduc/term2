@@ -51,7 +51,7 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
      commands in daemon sessions see only the forwarded variables, not the user's
      whole shell environment as in-process (for example `GITHUB_TOKEN` or a
      virtualenv's `VIRTUAL_ENV` and `PATH`); deciding what tool processes inherit
-     belongs here too.
+     belongs here too. The flip (D017) keeps this allowlist; items 26 and 28 bound how stale it gets.
 
 10. **Custom `--issuer` / `--audience` on `term2 serve`** *(Step 14e Part 1)*:
     - Frozen Client API v1.1 `daemon.serve.start` binds the standard `chatforge-bff` / `term2-gateway` issuer and audience (used by `term2-web` and default `term2 serve`). Deployments overriding `--issuer` or `--audience` fall back cleanly to in-process `term2 serve`. Consider adding optional `issuer` / `audience` fields in a future Client API minor bump if custom BFF deployments need daemon sharing.
@@ -333,3 +333,32 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
     - The D015 pointer is written only after the winner binds, and a client never re-resolves
       it while waiting, so it does not help the loser. Fix idea: re-read the pointer on each dial
       retry in `dialWithAutoStart`.
+
+26. **A later client's environment does not reach a running daemon** *(Step 14f, D017; extends item 9)*:
+    - Accepted gap, now bounded by the idle exit (item 28): after the daemon has been idle
+      ten minutes the next client starts a new one with its own environment. A client
+      started while the daemon is busy still talks to it with the first client's values
+      (a new API key, a base URL, a proxy). In-process every launch read its own.
+    - A candidate if the gap bites: record a digest of the forwarded variables in
+      `daemon.json` and replace an idle daemon whose digest differs, as an idle daemon of
+      another version is replaced now (`replaceIdleDaemonOfOtherVersion`); a busy one
+      keeps serving with a notice. Replacing on any key rotation loses warm state, so it
+      is an owner decision.
+
+27. **Hooks and terminal program status over the daemon** *(Step 14f, D017)*:
+    - The daemon composes no hook runtime (`hooks: null`), and only the launching process
+      owns the terminal for OSC 7501 program status. Launches with configured hooks, a
+      hook check that failed (fails closed), or a terminal that answers the program-status
+      probe therefore stay in-process automatically; the reason is logged (TUI, headless).
+      Running hooks in the daemon needs a design: a hook runtime per workspace,
+      `session.start`/`session.end` tied to a client's session rather than the daemon's
+      lifetime, and status sent to the client's terminal.
+
+28. **Daemon idle exit** *(Step 14f, D017)*:
+    - Ten minutes (`--idle-exit-ms 600000`, only for an auto-started daemon) is the
+      owner's number, not a measured one. It trades a cold start (about half a second)
+      against a stale environment (item 26) and a resident process. Idle is zero attached
+      clients, sessions, turns and background tasks; a daemon serving only a `term2 serve`
+      lease stays up because the serve client is attached. Revisit with real usage: a
+      setting instead of a constant, and whether a live background-notice drain or an
+      open web session should count as use.

@@ -184,3 +184,11 @@ Failures: 7 `cli.e2e` skin cases are an artefact of the isolation (those tests r
 `resolveSettingsDirectory({ homeDir })` and ignore `XDG_STATE_HOME`); the rest were not triaged here. The
 lane timings and failures are to be read as a first measurement, not a verdict on the flip.
 
+
+Triage rerun of the failing e2e files (default vs `TERM2_IN_PROCESS=1`, same isolation): daemon-only are
+`resume-picker` ("a failed resume leaves the composer usable at 160 columns", "restores a synthetic saved
+Codex configuration at 160 columns"), `slash-commands` (`/model` picker) and `unattended-tui`
+(`/auto-approve` refusal). `first-run-setup` (two Ollama cases) fails in both modes, so it is not the flip.
+`tool-output` passed on rerun (load). The other lane failures (`approval-mode` root unsandboxed review,
+`cancel-resume`, `restart-native`, and two provider cases in `conversation-loop` and `provider-cli`) were not
+rerun.

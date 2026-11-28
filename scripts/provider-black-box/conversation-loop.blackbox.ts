@@ -69,14 +69,21 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     arguments: JSON.stringify({ command: 'printf x >> approval-effects.txt', sandbox: 'unsandboxed' }),
   });
   const message = (text: string) => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
+  // The composer clears on Enter, before the daemon has admitted the steer, so an empty composer (or the
+  // typed text still on screen) proves nothing about admission. A steer is admitted once the queued-steer
+  // panel lists it; keying on that keeps the parent turn from finishing, or the next key from landing,
+  // before the steer exists.
+  const submitSteer = async (text: string) => {
+    const submitted = child.getVisibleOutput().length;
+    await writePtyTextAndSubmit(child, text);
+    await child.waitForState((s) => new RegExp(`\u2502\\s+${text}`).test(s.visibleOutput.slice(submitted)));
+  };
   try {
     await child.waitForIdleInput();
     await writePtyTextAndSubmit(child, 'FIRST_LOOP_INPUT');
     await child.waitForState(() => requests.length === 1);
-    let revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'ORIGINAL_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
-    await child.waitForVisibleOutput('ORIGINAL_STEER');
+    let revision: number;
+    await submitSteer('ORIGINAL_STEER');
     await child.write('\u001b[A');
     await child.waitForVisibleOutput('e edit');
     revision = child.readComposerRevision();
@@ -87,12 +94,8 @@ it('edits and retracts pending steering while one turn crosses two manual approv
       await child.write('\u007f');
       await child.waitForComposerValue('ORIGINAL_STEER'.slice(0, remaining), { afterRevision: revision });
     }
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'EDITED_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'RETRACTED_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
+    await submitSteer('EDITED_STEER');
+    await submitSteer('RETRACTED_STEER');
     const selectMarker = child.getOutput().length;
     await child.write('\u001b[A');
     await child.waitForState((s) => s.output.slice(selectMarker).includes('e edit'));
@@ -135,9 +138,7 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     const idle = child.readIdleGeneration();
     await writePtyTextAndSubmit(child, 'FALLBACK_PARENT');
     await child.waitForState(() => requests.length === 4);
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'RELEASED_FOLLOWUP');
-    await child.waitForComposerValue('', { afterRevision: revision });
+    await submitSteer('RELEASED_FOLLOWUP');
     complete(3, [message('PARENT_DONE')]);
     await child.waitForState(() => requests.length === 5);
     expect(JSON.stringify(requests[4]!.input).match(/RELEASED_FOLLOWUP/g)).toHaveLength(1);
@@ -148,9 +149,7 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     const beforeStop = child.readIdleGeneration();
     await writePtyTextAndSubmit(child, 'STOP_PARENT');
     await child.waitForState(() => requests.length === 6);
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'CANCELLED_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
+    await submitSteer('CANCELLED_STEER');
     await child.write('\u0003');
     await child.waitForIdleInput({ after: beforeStop });
     expect(pending[5]!.destroyed).toBe(true);

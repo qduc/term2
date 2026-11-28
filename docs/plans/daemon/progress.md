@@ -215,3 +215,24 @@ Root causes of the daemon-only failures (default vs `TERM2_IN_PROCESS=1`, same i
 - `conversation-loop` steering across two approvals: the test's composer-clear waits did not prove the steer was
   admitted; it now waits for the queued-steer row after each steer (`conversation-loop.blackbox.ts`). No product
   change (item 30).
+- `restart-native` "reloads real native command code" (timed out waiting for PTY child state in daemon mode under
+  3-worker load, 3 of 3 runs; in-process passed 2 of 2): after `/clear` the test typed `/restart` as soon as the new
+  log file appeared. Over the daemon the replacement session is published after `/clear`'s send settled, so for a
+  moment the old keyed session component was released (composer active, idle flag published) while still mounted.
+  The `/restart` and its Enter went to the component that was about to unmount, and the new session never saw
+  them (the screen showed "Still sending the previous message" or an unsent `/restart`). Product: `session.tsx`
+  keeps the component busy once `/clear` has attached its replacement, so the old composer never looks ready.
+  Test: it now waits for the replacement session's opening line before typing. Note the idle file flickers while
+  a slash command is typed (the slash menu briefly owns input), so an idle generation read before Enter cannot
+  prove `/clear` finished.
+- `restart-work`: `ENOENT owned-child.pid`. A background task reporting `running` only means the shell started; the
+  node child writes the pid file after booting, which can lag under load. The test polls for the pid file.
+- `cli.e2e` skin cases (`'bare'`/`'lite'`, empty output in daemon mode): not test isolation. The idle file is
+  written when the composer mounts, before Ink flushes that frame to the PTY, so `getVisibleOutput()` read right
+  after the idle wait can be empty. The test now polls for the header (`mock-alpha`) first.
+- `task-menu-row-wrap` and `tool-output` did not reproduce in 15 loaded daemon runs each at 3 workers (after the
+  fixes above: 10 of 10; `tool-output` failed once, in a run before them: "reasoning follows display mode",
+  `tok/s` absent while the turn still showed "Waiting for model", a load-sensitive wait). Open: `restart-native`
+  "retains a real native paused text admission" failed once in about 20 loaded daemon runs: `/restart` typed
+  right after "Queue paused" is drawn timed out waiting for the composer acknowledgement; the paused prompt's
+  `useInput` mounts after its frame is visible and there is no harness readiness signal for it. Not fixed.

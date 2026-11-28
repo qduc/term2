@@ -1,7 +1,18 @@
+// Runs one CI lane (or one shard of it) through Vitest.
+//
+//   node scripts/run-ci-lane.mjs <lane> [--shard=i/n] [--list] [--durations-out=<vitest json file>]
+//
+// Shards are balanced by measured duration (scripts/ci-test-durations.json, see
+// scripts/ci-duration-plan.mjs). Refresh that map with scripts/update-ci-durations.mjs; the
+// testing skill documents the procedure. --durations-out keeps Vitest's JSON report, the
+// input the refresh script reads.
 import { execFile, spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { driftWarnings, observedSeconds, partitionFiles } from './ci-duration-plan.mjs';
 
 // Each CI lane owns exactly one test tier; heavy tiers run in parallel shards via --shard=i/n.
 const tiers = {
@@ -70,22 +81,45 @@ const allFiles = JSON.parse(stdout)
 if (allFiles.length === 0 || new Set(allFiles).size !== allFiles.length) {
   throw new Error(`Invalid ${tier} inventory`);
 }
-// Deterministic round-robin partition over the sorted file list guarantees every file runs in
-// exactly one shard (no cache-dependent drift between shards) while spreading sibling files
-// that share a filename prefix across different shards.
-const files = shard.total === 1 ? allFiles : allFiles.filter((_, index) => index % shard.total === shard.index - 1);
+// Duration-weighted partition (see ci-duration-plan.mjs): deterministic for one inventory and map,
+// and every file lands in exactly one shard, which partitionFiles verifies before returning.
+const durationMap = JSON.parse(readFileSync(new URL('./ci-test-durations.json', import.meta.url), 'utf8'));
+const files = partitionFiles(allFiles, shard, durationMap[tier] ?? {}).files;
 const plan = [{ tier, config, total: allFiles.length, shard, files }];
 console.log(JSON.stringify({ lane, shard, maxWorkers, plan }, null, 2));
 await build;
 if (!listOnly) {
-  const result = spawnSync(process.execPath, [vitest, 'run', '--config', 'vitest.ci.config.ts', '--reporter=verbose'], {
-    env: {
-      ...env,
-      TERM2_CI_PLAN: JSON.stringify(plan),
-      TERM2_CI_MAX_WORKERS: String(maxWorkers),
+  const outFlag = process.argv.find((arg) => arg.startsWith('--durations-out='));
+  const scratch = outFlag ? undefined : mkdtempSync(join(tmpdir(), 'term2-ci-lane-'));
+  const reportFile = outFlag ? resolve(outFlag.slice('--durations-out='.length)) : join(scratch, 'report.json');
+  const result = spawnSync(
+    process.execPath,
+    [
+      vitest,
+      'run',
+      '--config',
+      'vitest.ci.config.ts',
+      '--reporter=verbose',
+      '--reporter=json',
+      `--outputFile.json=${reportFile}`,
+    ],
+    {
+      env: {
+        ...env,
+        TERM2_CI_PLAN: JSON.stringify(plan),
+        TERM2_CI_MAX_WORKERS: String(maxWorkers),
+      },
+      stdio: 'inherit',
     },
-    stdio: 'inherit',
-  });
+  );
+  // Reminder only: a stale duration map skews the balance but never fails the lane.
+  try {
+    const observed = observedSeconds(JSON.parse(readFileSync(reportFile, 'utf8')), process.cwd());
+    for (const line of driftWarnings(observed, durationMap[tier] ?? {})) console.warn(`[ci] warning: ${line}`);
+  } catch {
+    // No report (collection crashed): the failure path below already reports the run.
+  }
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
   // Run all assigned files even after a test fails. The single invocation
   // reports collection/unhandled errors and propagates its failure status.
   if (result.status !== 0 || result.error) {

@@ -462,9 +462,11 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       const rawSettings = await inspector.host.readSettings({ view: 'tui' });
       expect(JSON.stringify(rawSettings)).not.toContain('secret-daemon-key');
 
+      // This case asserts what reaches settings.json. A TUI under a test runner saves nothing, in-process or
+      // over the daemon (D014), so this TUI runs as production; the daemon it reaches is already running.
       const tui = spawnTerminal(process.execPath, [builtCli], {
         cwd: fixture.workspace,
-        env: fixture.env,
+        env: { ...fixture.env, NODE_ENV: 'production' },
         cols: 100,
         rows: 30,
       });
@@ -600,14 +602,19 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
         ).catch(() => undefined);
       });
 
-      // A headless --auto-approve run, with a second client attached to its session before the run ends. An idle
+      // A headless --auto-approve run (with an explicit `off`, which keeps --auto-approve from raising the saved
+      // mode to `auto` (D014), so with no reviewer the headless policy refuses on its own), with a second client attached to its session before the run ends. An idle
       // session closes when its last client leaves (D013, item 12), so the attached client is what keeps it live in
       // the daemon, with the headless run's auto-approve policy, when the run exits.
-      const seedRun = execFileAsync(process.execPath, [builtCli, '--quiet', '--auto-approve', 'seed auto session'], {
-        cwd: fixture.workspace,
-        env: daemonEnv,
-        timeout: 25_000,
-      });
+      const seedRun = execFileAsync(
+        process.execPath,
+        [builtCli, '--quiet', '--auto-approve', '--approval-mode', 'off', 'seed auto session'],
+        {
+          cwd: fixture.workspace,
+          env: daemonEnv,
+          timeout: 25_000,
+        },
+      );
       await expect.poll(() => provider.requests().length, { timeout: 25_000, interval: 50 }).toBe(2);
       expect(JSON.stringify(provider.requests()[1]?.messages.at(-1))).toContain('No person is available');
       const inspector = await connectRemoteDirectHost({

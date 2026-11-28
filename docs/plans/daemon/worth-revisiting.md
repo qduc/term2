@@ -363,21 +363,31 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       setting instead of a constant, and whether a live background-notice drain or an
       open web session should count as use.
 
-29. **A menu command's composer text outlives the command when the user types ahead over the daemon** *(Step 14f; `unattended-tui` "/auto-approve" refusal)*:
+29. **A menu command's composer text outlived the command when the user typed ahead over the daemon** *(Step 14f; `unattended-tui` "/auto-approve" refusal)* **(resolved)**:
     - Cause: Enter on the `/auto-approve <mode>` value menu issues an `apply-settings` intent and the frame stays
       open until the command returns. In-process that is within the same turn of the event loop; over the daemon it
       spans two RPCs (`flushSettings`, `saveApprovalPreference`), and the footer already shows the new mode from
-      the optimistic projection. Text typed in that window edits the frame's draft, the frame no longer parses, and
-      `MenuController.dispatch` drops the intent result (`sourceFrame.id !== result.sourceFrameId`), so nothing
-      clears the composer: the next submit is `/auto-approve unattendedCheck the runtime`. The test waits for the
-      footer's `Unattended`, which is not the end of the command over the daemon. With a 5 s pause instead of
-      typing the case passes.
-    - Not fixed here: the options are holding keystrokes while an intent is pending (a controller change) or
-      clearing the composer before the intent runs. A real user needs to type within tens of milliseconds to hit it.
-30. **`conversation-loop` steering across two approvals is timing sensitive over the daemon** *(Step 14f)*:
-    - Fails in 4 of 5 runs of `conversation-loop` + `provider-cli` at 3 workers over the daemon; passes alone, at
-      one worker, and 8 of 8 in-process. At failure the released follow-up is returned to the composer ("The turn
-      stopped; your message is back in the input.") instead of becoming the fifth request, i.e. the steer reached
-      the daemon after the parent turn finished. Not diagnosed further: the likely cause is the test's composer
-      acknowledgement (`waitForComposerValue('', { afterRevision })`) being satisfied by the previous submission's
-      late clear, so the fixture completes the parent turn before the steer is admitted.
+      the optimistic projection. Text typed in that window edited the frame's draft, the frame no longer parsed, and
+      `MenuController.dispatch` dropped the intent result (`sourceFrame.id !== result.sourceFrameId`), so nothing
+      cleared the composer: the next submit was `/auto-approve unattendedCheck the runtime`. The test waits for the
+      footer's `Unattended`, which is not the end of the command over the daemon. A real user typing within tens of
+      milliseconds lost input the same way.
+    - Fix (`src/clients/tui/menus/menu-controller.ts`): the controller counts menu intents in flight and holds
+      every event routed to the active menu (`dispatchActiveEvent`) until the last result has been applied, then
+      replays them in order: against the frame if one is still open (an error leaves it open), otherwise as
+      composer edits through `applyMenuEditorEvent`. The held keys never touch the draft the intent was issued for,
+      so the result still finds its frame and the declared close policy clears the command. Keys only a menu can
+      act on (Enter, arrows) are dropped when the frame has closed; Escape is not held, so a stuck intent cannot
+      trap the user. Checked on the e2e in both modes (3 of 3 each, repeated 4 times over the daemon).
+30. **`conversation-loop` steering across two approvals was timing sensitive over the daemon** *(Step 14f)* **(resolved)**:
+    - Cause (test synchronisation, no product change): the composer is cleared on Enter, before the daemon has
+      admitted the steer, so `waitForComposerValue('')` and `waitForVisibleOutput('ORIGINAL_STEER')` (cumulative,
+      satisfied by the typed composer frame) did not prove admission. Under load the fixture completed the parent
+      turn first and the steer, carrying the finished turn's `expectedSteerTurnId`, was correctly rejected as
+      `steer_target_stopped` and returned to the composer. The same gap let the Up arrow that selects the queued
+      steer land before its row existed (no "e edit" hint), a second failure mode seen in the same runs. Before the
+      fix: 2 of 3 daemon runs at 3 workers alongside `provider-cli` failed, one of each mode.
+    - Fix (`scripts/provider-black-box/conversation-loop.blackbox.ts`): a `submitSteer` helper waits for the
+      queued-steer panel row (`│   <text>`, drawn from the daemon's state) after the submit, for every steer in
+      the scenario. The late-steer rejection is the designed outcome for a steer that reaches a stopped turn, so
+      it is not changed.

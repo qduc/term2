@@ -210,5 +210,8 @@ Root causes of the daemon-only failures (default vs `TERM2_IN_PROCESS=1`, same i
   product change.
 - `approval-mode`, `restart-native` and the `provider-cli` headless resume pass in both modes at `bb88054b3`
   (the earlier failures were fixed by D014/D015 or were load).
-- `unattended-tui` `/auto-approve` refusal: not fixed, deferred (worth-revisiting item 29).
-- `conversation-loop` steering across two approvals: not fixed, deferred (item 30).
+- `unattended-tui` `/auto-approve` refusal: the menu controller now holds keys typed while a menu intent is in
+  flight and replays them after the result (`menu-controller.ts`). Passes in both modes (worth-revisiting item 29).
+- `conversation-loop` steering across two approvals: the test's composer-clear waits did not prove the steer was
+  admitted; it now waits for the queued-steer row after each steer (`conversation-loop.blackbox.ts`). No product
+  change (item 30).

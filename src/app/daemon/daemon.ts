@@ -66,6 +66,12 @@ export type StartTerm2DaemonOptions = {
   readonly socketPath?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly onShutdownRequested?: () => void;
+  /**
+   * Shut down gracefully once the daemon has been idle this long: no attached client, no session,
+   * no turn and no background task, held for the whole duration. Unset, the daemon runs until
+   * stopped. Only an auto-started daemon sets it (D017, worth-revisiting item 25).
+   */
+  readonly idleExitMs?: number;
 };
 
 export type Term2DaemonHandle =
@@ -315,6 +321,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     };
 
     let shutdownPromise: Promise<void> | null = null;
+    let idleTimer: NodeJS.Timeout | undefined;
     let resolveClosed!: () => void;
     const closed = new Promise<void>((resolve) => {
       resolveClosed = resolve;
@@ -326,6 +333,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       const mode = params.mode ?? 'graceful';
       const timeoutMs = params.timeoutMs ?? DEFAULT_GRACEFUL_SHUTDOWN_MS;
       rpcHolder.current?.markShuttingDown();
+      if (idleTimer) clearInterval(idleTimer);
       shutdownPromise = (async () => {
         try {
           if (mode === 'graceful') {
@@ -497,6 +505,27 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     });
     advertisementWritten = true;
     writeSocketPointer(paths.stateDir, paths.socketPath);
+    if (options.idleExitMs !== undefined && options.idleExitMs > 0) {
+      // A reminder-sized guard, not a policy engine: poll `status()` and exit once nothing has used
+      // the daemon for the whole window. Unref'd, so it never keeps the process alive by itself.
+      const idleExitMs = options.idleExitMs;
+      let idleSince: number | null = null;
+      idleTimer = setInterval(() => {
+        const now = status();
+        const idle =
+          now.attachedClientCount === 0 &&
+          now.activeSessionCount === 0 &&
+          now.activeTurnCount === 0 &&
+          now.activeBackgroundTaskCount === 0;
+        if (!idle) {
+          idleSince = null;
+          return;
+        }
+        idleSince ??= Date.now();
+        if (Date.now() - idleSince >= idleExitMs) void performShutdown({ mode: 'graceful' });
+      }, Math.max(100, Math.min(30_000, Math.floor(idleExitMs / 4))));
+      idleTimer.unref();
+    }
     return { kind: 'started', daemonId, paths, status, shutdown: performShutdown, closed };
   } catch (error) {
     await Promise.allSettled([

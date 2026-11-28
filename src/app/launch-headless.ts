@@ -1,5 +1,6 @@
 /** One headless run as a client of the direct host. `cli.ts` owns signals, through the returned handle. */
 import fs from 'node:fs';
+import path from 'node:path';
 import process from 'node:process';
 import { probeTerminal } from '../clients/terminal-probe.js';
 import { openDirectApplicationMcp } from './application-mcp.js';
@@ -13,6 +14,10 @@ import { LOCAL_PRINCIPAL } from './application-workspaces.js';
 import { connectRemoteDirectHost } from './daemon/connect-daemon-host.js';
 import { launchOverrides } from './daemon/launches/launch-overrides.js';
 import { announceHeadlessMcpNotices } from './daemon/launches/headless-mcp-notice.js';
+import { IN_PROCESS_HINT } from './daemon/host-mode/daemon-mode.js';
+import { daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
+import { ClientApiRpcError } from '../host/daemon/daemon-errors.js';
+import { logReadFailure } from '../session/log.js';
 
 function mapHeadlessOutcome(outcome: string): DirectHeadlessResult {
   switch (outcome) {
@@ -41,34 +46,46 @@ async function runHeadlessOverDaemon(
     minSupportedVersion: '1.1',
     defaultApprovalPolicy: { mode: 'headless', autoApprove },
     env: process.env,
+    onNotice: (message) => {
+      if (!request.quiet) io.stderr.write(`term2: ${message}\n`);
+    },
+  }).catch((error: unknown) => {
+    throw new Error(
+      `cannot reach the term2 daemon: ${error instanceof Error ? error.message : String(error)}; ${IN_PROCESS_HINT}`,
+    );
   });
   try {
     const { settings } = selection;
-    const launched = await connected.host.launchSession({
-      cwd: fs.realpathSync(process.cwd()),
-      selection:
-        resumeId === undefined
-          ? { kind: 'new' }
-          : request.fork
-          ? { kind: 'fork', sessionId: resumeId }
-          : { kind: 'resume', sessionId: resumeId },
-      approvalPolicy: { mode: 'headless', autoApprove },
-      clientMode: 'headless',
-      // This run's --model/--effort and its posture (--approval-mode, --show-review, --auto-approve's
-      // raise of `off`, SANDBOX_ENABLED): an in-process run reads them from its own settings (D014).
-      ...launchOverrides(settings, request.resumeConfiguration),
-      ...(request.profileExplicit
-        ? { profileId: String(settings.get('app.activeProfileId')), profileExplicit: true }
-        : {}),
-      ...(request.goal
-        ? {
-            goal: {
-              text: request.goal.outcome,
-              ...(request.goal.successCriteria ? { successCriteria: request.goal.successCriteria } : {}),
-            },
-          }
-        : {}),
-    });
+    const resuming = resumeId !== undefined && !request.fork;
+    const launched = await connected.host
+      .launchSession({
+        cwd: fs.realpathSync(process.cwd()),
+        selection:
+          resumeId === undefined
+            ? { kind: 'new' }
+            : request.fork
+            ? { kind: 'fork', sessionId: resumeId }
+            : { kind: 'resume', sessionId: resumeId },
+        approvalPolicy: { mode: 'headless', autoApprove },
+        clientMode: 'headless',
+        // This run's --model/--effort and its posture (--approval-mode, --show-review, --auto-approve's
+        // raise of `off`, SANDBOX_ENABLED): an in-process run reads them from its own settings (D014).
+        ...launchOverrides(settings, request.resumeConfiguration),
+        ...(request.profileExplicit
+          ? { profileId: String(settings.get('app.activeProfileId')), profileExplicit: true }
+          : {}),
+        ...(request.goal
+          ? {
+              goal: {
+                text: request.goal.outcome,
+                ...(request.goal.successCriteria ? { successCriteria: request.goal.successCriteria } : {}),
+              },
+            }
+          : {}),
+      })
+      .catch((error: unknown) => {
+        throw resuming ? unreadableLogReason(conversationsDir, resumeId, error) : error;
+      });
     if (launched.forkedFrom) {
       io.stderr.write(
         `Forked conversation ${displaySessionId(launched.forkedFrom)} → ${displaySessionId(launched.session.id)}\n`,
@@ -100,13 +117,31 @@ async function runHeadlessOverDaemon(
   }
 }
 
+/**
+ * The daemon reports a log it cannot read as an unknown session, where an in-process host named
+ * the file and the reason (an unsupported log version, a corrupt line). Read the log here, read
+ * only, to give that reason; any other failure keeps the daemon's error.
+ */
+function unreadableLogReason(conversationsDir: string, sessionId: string, error: unknown): unknown {
+  if (!(error instanceof ClientApiRpcError) || error.code !== 'not_found') return error;
+  return logReadFailure(path.join(conversationsDir, `${sessionId}.jsonl`)) ?? error;
+}
+
 export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectHeadlessHandle {
   const stop = new AbortController();
   let active = false;
 
   const execute = async (): Promise<DirectHeadlessResult> => {
     const { io, prompt, resumeId, conversationsDir, selection, autoApprove = false, output = 'plain' } = request;
-    if (process.env['TERM2_DAEMON_MODE'] === '1' && process.env['TERM2_IN_PROCESS'] !== '1' && !request.ssh) {
+    // Only a run attached to a terminal on both ends is probed (e.g. inside hc);
+    // pipes and redirects answer "no" at once. Sent first so it overlaps startup.
+    const programStatus = probeTerminal({
+      stdin: process.stdin,
+      stdout: process.stdout,
+      background: false,
+      programStatus: true,
+    }).then((result) => result.programStatus);
+    if (await daemonAllowedFor(request, programStatus)) {
       try {
         return await runHeadlessOverDaemon(request, stop, (v) => {
           active = v;
@@ -120,14 +155,6 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
     let target: DirectSessionTarget | null = null;
     let mcp: DirectMcp | undefined;
     let profileMetadata: Readonly<Record<string, unknown>> = {};
-    // Only a run attached to a terminal on both ends is probed (e.g. inside hc);
-    // pipes and redirects answer "no" at once. Sent first so it overlaps startup.
-    const programStatus = probeTerminal({
-      stdin: process.stdin,
-      stdout: process.stdout,
-      background: false,
-      programStatus: true,
-    }).then((result) => result.programStatus);
     try {
       const opened = await openDirectSessionTarget(request.ssh, request.lite === true, stop.signal);
       target = opened;

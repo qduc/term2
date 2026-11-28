@@ -64,7 +64,7 @@ const weakerApproval = (mode: unknown) => mode === 'auto' || mode === 'unattende
 const unreviewed = () =>
   new ClientApiRpcError(
     'unavailable',
-    'Assisted and Unattended approval are not available for ACP sessions over the term2 daemon yet; run term2 acp with TERM2_IN_PROCESS=1 to use them.',
+    'Assisted and Unattended approval are not available for ACP sessions over the term2 daemon yet; run term2 acp --in-process (or TERM2_IN_PROCESS=1) to use them.',
   );
 const sandboxRequired = () => new ClientApiRpcError('invalid_request', 'ACP sessions require the sandbox.');
 

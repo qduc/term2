@@ -54,6 +54,7 @@ import {
   checkConversationsDirectory,
   resolveConversationsDirectory as conversationsDirectory,
 } from './daemon/store-paths.js';
+import { takeInProcessFlag } from './daemon/host-mode/daemon-mode.js';
 
 const HOME_DIRECTORY_REFUSAL =
   'Headless startup refused from the home or root directory. Start in a project directory.';
@@ -367,7 +368,10 @@ async function runServe(args: ServeArgs): Promise<number> {
   return launchDirect({ kind: 'serve', ...(await launcherBase()), args });
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+async function main(args: readonly string[]): Promise<number> {
+  const { argv, inProcess } = takeInProcessFlag(args);
+  // Through the environment, so a TUI `/restart` replacement and every launcher see it (D017).
+  if (inProcess) process.env['TERM2_IN_PROCESS'] = '1';
   const command: Command = parseCommandLine(argv);
   switch (command.kind) {
     case 'help':

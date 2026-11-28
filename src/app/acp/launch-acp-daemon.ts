@@ -14,7 +14,13 @@ import fs from 'node:fs';
 import * as acp from '@agentclientprotocol/sdk';
 import type { McpServer } from '@agentclientprotocol/sdk';
 import { installationVersion } from '../../model/providers/fetch/logging-middleware.js';
-import { createAcpBackend, createStdioAcpIo, serveAcp, type AcpWorkspaces } from '../../clients/acp/index.js';
+import {
+  createAcpBackend,
+  createStdioAcpIo,
+  serveAcp,
+  type AcpIo,
+  type AcpWorkspaces,
+} from '../../clients/acp/index.js';
 import type { AcpSessionSetup } from '../../clients/acp/contract.js';
 import { ClientApiRpcError } from '../../host/daemon/daemon-errors.js';
 import type { RemoteDirectHost } from '../../host/daemon/remote-direct-host.js';
@@ -23,6 +29,7 @@ import type { SessionLaunchParams } from '../../protocol/client-api/client-api-s
 import { DirectProtocolError } from '../../protocol/errors.js';
 import { LOCAL_PRINCIPAL, localGrant } from '../application-workspaces.js';
 import { connectRemoteDirectHost } from '../daemon/connect-daemon-host.js';
+import { IN_PROCESS_HINT } from '../daemon/host-mode/daemon-mode.js';
 import { warnIfSandboxUnavailable } from '../sandbox-warning.js';
 import {
   acpApprovalMode,
@@ -202,9 +209,13 @@ function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags) {
   };
 }
 
-export async function launchAcpOverDaemon(request: AcpRequest): Promise<number> {
-  const io = createStdioAcpIo();
-  const flags = await applyAcpModelFlags(request, io);
+/** `prepared` carries the stdio and model flags `launchAcp` already consumed to choose this host. */
+export async function launchAcpOverDaemon(
+  request: AcpRequest,
+  prepared?: { readonly io: AcpIo; readonly flags: AcpModelFlags },
+): Promise<number> {
+  const io = prepared?.io ?? createStdioAcpIo();
+  const flags = prepared?.flags ?? (await applyAcpModelFlags(request, io));
   if (!flags) return 1;
   await warnIfSandboxUnavailable('acp', (line) => io.writeStderr(line));
 
@@ -217,6 +228,7 @@ export async function launchAcpOverDaemon(request: AcpRequest): Promise<number> 
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',
       env: process.env,
+      onNotice: (message) => io.writeStderr(`term2 acp: ${message}`),
     });
     host = connected.host;
     if (!connected.welcome.capabilities.includes('local_leases')) {
@@ -225,7 +237,7 @@ export async function launchAcpOverDaemon(request: AcpRequest): Promise<number> 
       return 1;
     }
   } catch (error) {
-    io.writeStderr(`term2 acp: cannot reach the term2 daemon: ${messageOf(error)}`);
+    io.writeStderr(`term2 acp: cannot reach the term2 daemon: ${messageOf(error)}; ${IN_PROCESS_HINT}`);
     return 1;
   }
 

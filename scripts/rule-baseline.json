@@ -180,10 +180,6 @@
       "reason": "Internal session helper function \"captureDirectFinalWindow\" in session/final.ts used within its file; export keyword retained pending Phase 3 module cleanup."
     },
     {
-      "export": "session/hooks/hook-discovery.ts discoverHookFiles",
-      "reason": "Pre-existing unused export \"discoverHookFiles\" in session/hooks/hook-discovery.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
       "export": "session/hooks/hook-module-loader.ts NativeHookModuleLoader",
       "reason": "Pre-existing unused export \"NativeHookModuleLoader\" in session/hooks/hook-module-loader.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
     },

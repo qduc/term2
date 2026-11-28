@@ -5,6 +5,8 @@ export type DaemonCliArgs = {
   readonly socketPath?: string;
   readonly stateDir?: string;
   readonly force?: boolean;
+  /** Exit when idle this many milliseconds; set by the auto-start path only. */
+  readonly idleExitMs?: number;
 };
 
 export function parseDaemonArgs(
@@ -14,6 +16,7 @@ export function parseDaemonArgs(
   let socketPath: string | undefined;
   let stateDir: string | undefined;
   let force = false;
+  let idleExitMs: number | undefined;
   let index = 0;
 
   const first = argv[0];
@@ -27,6 +30,15 @@ export function parseDaemonArgs(
     if (token === '--foreground') continue;
     if (token === '--force') {
       force = true;
+      continue;
+    }
+    if (token === '--idle-exit-ms' || token.startsWith('--idle-exit-ms=')) {
+      const value = token === '--idle-exit-ms' ? argv[++index] : token.slice('--idle-exit-ms='.length);
+      const parsed = Number(value);
+      if (!value || !Number.isInteger(parsed) || parsed <= 0) {
+        return { ok: false, error: '--idle-exit-ms requires a positive number of milliseconds' };
+      }
+      idleExitMs = parsed;
       continue;
     }
     if (token === '--socket' || token.startsWith('--socket=')) {
@@ -51,6 +63,7 @@ export function parseDaemonArgs(
       ...(socketPath ? { socketPath } : {}),
       ...(stateDir ? { stateDir } : {}),
       ...(force ? { force: true } : {}),
+      ...(idleExitMs ? { idleExitMs } : {}),
     },
   };
 }

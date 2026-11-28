@@ -35,6 +35,7 @@ import type { DirectMcp } from './mcp.js';
 import { displaySessionId } from '../protocol/session-id.js';
 import { createInProcessTuiBackend, type TuiBackend } from './lib/tui-backend.js';
 import { runDaemonTuiSession } from './daemon/daemon-tui-backend.js';
+import { daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
 
 type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;
 type TerminalProbe = { readonly background: TerminalBackground; readonly programStatus: TerminalProgramStatus };
@@ -444,7 +445,7 @@ async function runTui(
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
 export async function launchTui(request: InteractiveRequest, terminal: TerminalProbe): Promise<number> {
   const pending: Restart = {};
-  const useDaemon = process.env['TERM2_DAEMON_MODE'] === '1' && process.env['TERM2_IN_PROCESS'] !== '1' && !request.ssh;
+  const useDaemon = await daemonAllowedFor(request, terminal.programStatus);
   let exitCode: number;
   try {
     if (useDaemon) {

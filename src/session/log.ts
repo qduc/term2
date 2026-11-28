@@ -458,3 +458,13 @@ export function readFactLines(path: string, options: LogContinuationOptions = {}
 export function readFacts(path: string, options: LogContinuationOptions = {}): readonly Fact[] {
   return readFactLines(path, options).map((entry) => entry.fact);
 }
+
+/** Why the log at `path` cannot be read (an unknown version, a corrupt line), or null when it reads. */
+export function logReadFailure(path: string): Error | null {
+  try {
+    readFactLines(path);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}

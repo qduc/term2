@@ -1,0 +1,152 @@
+// Step 14f: which host a built-CLI launch uses. Daemon mode is the default; `--in-process` is the
+// escape hatch. Each world isolates HOME, XDG and the runtime directory, so the daemons here never
+// meet the developer's own.
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { copyBuiltCli } from '../helpers/copy-built-cli.js';
+import { integrationCliPath } from '../helpers/integration-cli.js';
+import {
+  createWorld,
+  removeWorld,
+  runCli,
+  startLoopbackProvider,
+  writeWorldSettings,
+  type LoopbackProvider,
+  type World,
+} from '../helpers/loopback-chat-world.js';
+
+const projectRoot = path.resolve(import.meta.dirname, '../..');
+const ANSWER = 'HOST-MODE-ANSWER';
+
+let world: World | undefined;
+let provider: LoopbackProvider | undefined;
+let oldDaemon: ChildProcess | undefined;
+
+afterEach(async () => {
+  oldDaemon?.kill('SIGKILL');
+  oldDaemon = undefined;
+  await provider?.close();
+  provider = undefined;
+  removeWorld(world);
+  world = undefined;
+});
+
+async function prepare(): Promise<World> {
+  world = createWorld('term2-host-mode');
+  provider = await startLoopbackProvider({ turns: [{ text: ANSWER }, { text: ANSWER }] });
+  writeWorldSettings(world, provider.baseUrl, { sandbox: { enabled: false } });
+  return world;
+}
+
+function daemonStatus(env: NodeJS.ProcessEnv, cwd: string) {
+  return runCli({ ...world!, env }, integrationCliPath(), ['daemon', 'status'], { cwd }).then((result) => {
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout) as {
+      pid: number;
+      daemonVersion: string;
+      activeSessionCount: number;
+      attachedClientCount: number;
+    };
+  });
+}
+
+it('runs a headless turn in-process with --in-process and starts no daemon', { timeout: 60_000 }, async () => {
+  const w = await prepare();
+  const result = await runCli(w, integrationCliPath(), ['--in-process', '--profile', 'bare', 'Say something']);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain(ANSWER);
+  expect(provider!.requests()).toHaveLength(1);
+  // No daemon was started for this world: no socket or lock under its runtime directory.
+  expect(fs.readdirSync(path.join(w.root, 'runtime'))).toEqual([]);
+});
+
+it(
+  'replaces an idle daemon from another term2 version on the default store, which `term2 daemon status` finds, and closes the headless session',
+  { timeout: 90_000 },
+  async () => {
+    const w = await prepare();
+    // The default store (no TERM2_CONVERSATIONS_DIR): clients, `term2 serve` and `term2 daemon` must agree on one socket.
+    const { TERM2_CONVERSATIONS_DIR: _store, ...rest } = w.env;
+    // About the daemon itself, so an in-process run of the suite must not reach it.
+    const env = { ...rest, TERM2_IN_PROCESS: '0' };
+    const cwd = w.workspace;
+
+    // An "older installation": the same build, but its package.json names another version.
+    const oldRoot = path.join(w.root, 'old-install');
+    copyBuiltCli(path.join(projectRoot, 'dist'), path.join(oldRoot, 'dist'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
+      version: string;
+    };
+    fs.writeFileSync(path.join(oldRoot, 'package.json'), JSON.stringify({ ...manifest, version: '0.0.1-old' }));
+    fs.symlinkSync(path.join(projectRoot, 'node_modules'), path.join(oldRoot, 'node_modules'), 'dir');
+    const oldEntry = path.join(oldRoot, 'dist', path.relative(path.join(projectRoot, 'dist'), integrationCliPath()));
+    oldDaemon = spawn(process.execPath, [oldEntry, 'daemon'], { env, cwd, stdio: 'ignore' });
+    const socket = path.join(w.root, 'runtime', 'term2-daemon', 'daemon.sock');
+    await expect.poll(() => fs.existsSync(socket), { timeout: 20_000, interval: 50 }).toBe(true);
+
+    const before = await daemonStatus(env, cwd);
+    expect(before).toMatchObject({ pid: oldDaemon.pid, daemonVersion: '0.0.1-old' });
+
+    const result = await runCli({ ...w, env }, integrationCliPath(), ['--profile', 'bare', 'Say something'], { cwd });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(ANSWER);
+    // The client shut the idle old daemon down and started its own.
+    await expect.poll(() => oldDaemon!.exitCode !== null, { timeout: 15_000, interval: 50 }).toBe(true);
+
+    // The replacement is this installation's daemon, on the same socket; the run closed its session.
+    const after = await daemonStatus(env, cwd);
+    expect(after.daemonVersion).toBe(manifest.version);
+    expect(after.pid).not.toBe(before.pid);
+    // The idle close runs a turn of the event loop after the client leaves, so poll for it.
+    await expect
+      .poll(async () => (await daemonStatus(env, cwd)).activeSessionCount, { timeout: 10_000, interval: 100 })
+      .toBe(0);
+    const store = path.join(w.home, '.local', 'share', 'term2-nodejs', 'conversations-next');
+    expect(fs.readdirSync(store).filter((name) => name.endsWith('.jsonl'))).toHaveLength(1);
+
+    const stopped = await runCli({ ...w, env }, integrationCliPath(), ['daemon', 'stop'], { cwd });
+    expect(stopped.status, stopped.stderr).toBe(0);
+    await expect.poll(() => fs.existsSync(socket), { timeout: 10_000, interval: 50 }).toBe(false);
+  },
+);
+
+it(
+  'exits an auto-start daemon after its idle window and removes its socket and pointer',
+  { timeout: 60_000 },
+  async () => {
+    const w = await prepare();
+    // The default store, as an auto-started daemon uses.
+    const { TERM2_CONVERSATIONS_DIR: _store, ...rest } = w.env;
+    const env = { ...rest, TERM2_IN_PROCESS: '0' };
+    const cwd = w.workspace;
+    const socket = path.join(w.root, 'runtime', 'term2-daemon', 'daemon.sock');
+
+    // The flag the auto-start path passes (with 600000); one second here keeps the case fast.
+    const idleDaemon = spawn(process.execPath, [integrationCliPath(), 'daemon', '--idle-exit-ms', '1000'], {
+      env,
+      cwd,
+      stdio: 'ignore',
+    });
+    oldDaemon = idleDaemon;
+    await expect.poll(() => fs.existsSync(socket), { timeout: 20_000, interval: 50 }).toBe(true);
+    // A client attaches and leaves: the daemon is idle again from that moment, not from its start.
+    const before = await daemonStatus(env, cwd);
+    expect(before.pid).toBe(idleDaemon.pid);
+
+    await expect.poll(() => idleDaemon.exitCode !== null, { timeout: 15_000, interval: 100 }).toBe(true);
+    expect(idleDaemon.exitCode).toBe(0);
+    expect(fs.existsSync(socket)).toBe(false);
+    const leftovers = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        return entry.isDirectory()
+          ? leftovers(full)
+          : /daemon\.(sock|json)$|socket-path/.test(entry.name)
+          ? [full]
+          : [];
+      });
+    expect(leftovers(w.root)).toEqual([]);
+  },
+);

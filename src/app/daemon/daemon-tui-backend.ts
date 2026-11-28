@@ -22,6 +22,7 @@ import { createDaemonControlBridge, type DaemonControlBridge } from './leases/co
 import type { UnixRpcClient } from '../../host/daemon/unix-rpc-client.js';
 import type { TuiBackend, TuiSkillEntry } from '../lib/tui-backend.js';
 import { connectRemoteDirectHost } from './connect-daemon-host.js';
+import { IN_PROCESS_HINT } from './host-mode/daemon-mode.js';
 import { createDaemonProviderMenu } from './daemon-tui-providers.js';
 import { DaemonTuiSettingsStore } from './daemon-tui-settings-store.js';
 import {
@@ -86,9 +87,15 @@ async function openDaemonTuiSession(
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',
       env: process.env,
+      // The TUI takes the screen next, so this goes to the log rather than stderr.
+      onNotice: (message) => request.selection.logger.warn(message),
     });
 
-  let connected = await connect();
+  let connected = await connect().catch((error: unknown) => {
+    throw new Error(
+      `cannot reach the term2 daemon: ${error instanceof Error ? error.message : String(error)}; ${IN_PROCESS_HINT}`,
+    );
+  });
   let host: RemoteDirectHost = connected.host;
   const store = new DaemonTuiSettingsStore(host, {
     persists: request.selection.settings.persistsToFile?.() !== false,

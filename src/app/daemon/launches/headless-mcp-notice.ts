@@ -11,8 +11,11 @@ export async function announceHeadlessMcpNotices(request: {
   readonly io: { readonly stderr: { write(text: string): unknown } };
 }): Promise<void> {
   if (request.quiet) return;
+  // The daemon reads the settings directory its client's environment names, so this does too.
+  const settingsDir = process.env['TERM2_SETTINGS_DIR']?.trim();
   await loadMcpConfig({
     workspaceRoot: fs.realpathSync(process.cwd()),
+    ...(settingsDir ? { settingsDir } : {}),
     onNote: (message) => request.io.stderr.write(`MCP: ${message}\n`),
   }).catch(() => undefined);
 }

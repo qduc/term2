@@ -10,8 +10,11 @@ import {
   createStdioAcpIo,
   serveAcp,
   type AcpApprovalMode,
+  type AcpIo,
   type AcpWorkspaces,
 } from '../../clients/acp/index.js';
+import { daemonModeEnabled, daemonModeForced, daemonUnavailableReason } from '../daemon/host-mode/daemon-mode.js';
+import { peekAcpProtocolVersion } from './acp-version-peek.js';
 import { createDirectApplication, type DirectApplication } from '../application.js';
 import { createLocalAuthority, LOCAL_PRINCIPAL, localGrant } from '../application-workspaces.js';
 import { warnIfSandboxUnavailable } from '../sandbox-warning.js';
@@ -40,12 +43,35 @@ function acpWorkspaces(app: DirectApplication): AcpWorkspaces {
   };
 }
 
+/**
+ * Daemon mode is the default (D017). The in-process host serves `--in-process` /
+ * `TERM2_IN_PROCESS=1`, and ACP v1 clients unless `TERM2_DAEMON_MODE=1`: over the daemon a
+ * v1 session loses "Run outside sandbox once" and cannot choose Assisted or Unattended
+ * (worth-revisiting item 11). The first frame decides, before any session exists.
+ */
 export async function launchAcp(request: AcpRequest): Promise<number> {
-  // Opt-in until the Step 14f flip; TERM2_IN_PROCESS=1 always keeps the in-process host.
-  if (process.env['TERM2_DAEMON_MODE'] === '1' && process.env['TERM2_IN_PROCESS'] !== '1')
-    return await (await import('./launch-acp-daemon.js')).launchAcpOverDaemon(request);
-  const io = createStdioAcpIo();
-  if (!(await applyAcpModelFlags(request, io))) return 1;
+  const stdio = createStdioAcpIo();
+  if (!daemonModeEnabled()) return await launchAcpInProcess(request, stdio, false);
+  const unavailable = daemonUnavailableReason({ conversationsDir: request.conversationsDir });
+  if (unavailable !== null) {
+    stdio.writeStderr(`term2 acp: running in-process: ${unavailable}`);
+    return await launchAcpInProcess(request, stdio, false);
+  }
+  const flags = await applyAcpModelFlags(request, stdio);
+  if (!flags) return 1;
+  const peeked = await peekAcpProtocolVersion(stdio.stdin);
+  const io = { ...stdio, stdin: peeked.stdin };
+  if (peeked.v1 && !daemonModeForced()) {
+    io.writeStderr(
+      'term2 acp: running in-process: the term2 daemon cannot keep ACP v1 approval behaviour yet (TERM2_DAEMON_MODE=1 uses it anyway)',
+    );
+    return await launchAcpInProcess(request, io, true);
+  }
+  return await (await import('./launch-acp-daemon.js')).launchAcpOverDaemon(request, { io, flags });
+}
+
+async function launchAcpInProcess(request: AcpRequest, io: AcpIo, flagsApplied: boolean): Promise<number> {
+  if (!flagsApplied && !(await applyAcpModelFlags(request, io))) return 1;
   await warnIfSandboxUnavailable('acp', (line) => io.writeStderr(line));
 
   const { conversationsDir, selection } = request;

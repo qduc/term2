@@ -492,6 +492,11 @@ function createWorkspaceEnvironment(
   // Do not let the host runner's non-interactive marker change child input
   // behavior; callers can still opt into CI semantics through an override.
   delete env.CI;
+  // Since Step 14f the CLI auto-starts a daemon: keep its socket and state under this root, never
+  // in the runner's own runtime directory or a daemon the host environment names.
+  delete env.XDG_RUNTIME_DIR;
+  delete env.TERM2_DAEMON_DIR;
+  delete env.TERM2_DAEMON_SOCKET;
   for (const [key, value] of Object.entries(overrides ?? {})) {
     if (value === undefined) delete env[key];
     else env[key] = value;

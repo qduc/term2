@@ -35,6 +35,7 @@ export async function launchDirectDaemon(args: DaemonCliArgs): Promise<number> {
   const handle = await startTerm2Daemon({
     ...(args.socketPath ? { socketPath: args.socketPath } : {}),
     ...(args.stateDir ? { stateDir: args.stateDir } : {}),
+    ...(args.idleExitMs ? { idleExitMs: args.idleExitMs } : {}),
   });
   if (handle.kind === 'already_running') {
     return 0;

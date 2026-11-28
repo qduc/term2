@@ -78,7 +78,10 @@ function normalizeProvider(raw: Record<string, unknown>): DaemonProviderProjecti
     label: String(raw['label'] ?? raw['id'] ?? ''),
     isCustom: raw['isCustom'] === true,
     isActive: raw['isActive'] === true || raw['active'] === true,
-    hasCredentials: raw['hasCredentials'] === true || credential?.['configured'] === true,
+    // `hasProviderCredentials` in-process: a provider that needs no credential (local Ollama) counts as configured.
+    hasCredentials:
+      raw['hasCredentials'] === true ||
+      (credential !== undefined && (credential['configured'] === true || credential['required'] !== true)),
     isDisabled: raw['isDisabled'] === true || raw['disabled'] === true,
     ...(typeof raw['type'] === 'string' ? { type: raw['type'] } : {}),
     ...(raw['hasBaseUrl'] === true ? { hasBaseUrl: true } : {}),
@@ -203,6 +206,28 @@ export class DaemonTuiSettingsStore {
     return this.#global.projection;
   }
 
+  /**
+   * Shows a custom provider the client has just asked the daemon to save, before the daemon's answer arrives.
+   * In-process the provider list is current when `save` returns and the user can act on the new row at once; over
+   * the daemon the next snapshot would otherwise leave a window where Enter lands on the row that was under the
+   * cursor before. The snapshot that follows replaces this entry, credentials and all.
+   */
+  showSavedProvider(sessionId: string, entry: DaemonProviderProjection, replacesId?: string): void {
+    for (const state of [this.#global, this.#sessions.get(sessionId)]) {
+      if (!state) continue;
+      const kept = state.projection.providers.filter((item) => item.id !== entry.id && item.id !== replacesId);
+      const providers = [...kept, entry].sort((a, b) => a.label.localeCompare(b.label, 'en'));
+      state.projection = { ...state.projection, providers };
+      for (const listener of [...state.listeners]) {
+        try {
+          listener();
+        } catch {
+          // Keep listener notifications isolated.
+        }
+      }
+    }
+  }
+
   async refresh(sessionId?: string): Promise<void> {
     const state = sessionId ? this.#sessions.get(sessionId) : this.#global;
     if (!state) return;
@@ -298,6 +323,11 @@ export class DaemonTuiSettingsStore {
   #applySnapshot(state: ScopeState, next: { revision: string; settings: DaemonTuiProjection }): void {
     if (!next.settings || typeof next.settings !== 'object') return;
     const previous = state.projection.entries;
+    const previousAccess = JSON.stringify([
+      state.projection.providers,
+      state.projection.credentials,
+      state.projection.oauthAccounts,
+    ]);
     state.revision = next.revision;
     state.projection = next.settings;
     // Name each key that changed, as an in-process settings service does. A keyless notification means "anything
@@ -306,7 +336,14 @@ export class DaemonTuiSettingsStore {
     const keys = Object.keys({ ...previous, ...next.settings.entries }).filter(
       (key) => JSON.stringify(previous[key]?.value) !== JSON.stringify(next.settings.entries[key]?.value),
     );
-    for (const key of keys) {
+    // Providers, credentials and OAuth accounts are not settings entries, yet in-process a saved provider or key
+    // is a settings write that notifies. The first-run gate waits on that to learn that a provider it just saved
+    // has credentials; without it the daemon TUI never left the provider step.
+    const accessChanged =
+      previousAccess !==
+      JSON.stringify([next.settings.providers, next.settings.credentials, next.settings.oauthAccounts]);
+    const notifications: (string | undefined)[] = keys.length === 0 && accessChanged ? [undefined] : keys;
+    for (const key of notifications) {
       for (const listener of [...state.listeners]) {
         try {
           listener(key);

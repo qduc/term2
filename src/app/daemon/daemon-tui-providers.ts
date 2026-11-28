@@ -66,14 +66,23 @@ export function createDaemonProviderMenu(
       return PROVIDER_PRESETS.filter((preset) => !preset.builtinProviderId || getProvider(preset.builtinProviderId));
     },
     list(sessionId): MenuProviderItem[] {
-      return store.projection(sessionId).providers.map((entry) => ({
-        id: entry.id,
-        label: entry.label,
-        isCustom: entry.isCustom,
-        isActive: entry.isActive,
-        hasCredentials: entry.hasCredentials,
-        isDisabled: entry.isDisabled,
-      }));
+      // The projection also carries every built-in with no credential, for clients (the web UI) that configure
+      // one from the list. The TUI's `/providers` list is `loadProviderItems`: credentialed built-ins and custom
+      // providers; a built-in with no key is added through "Add Provider" and its template (first-run setup).
+      return store
+        .projection(sessionId)
+        .providers.filter((entry) => entry.isCustom || entry.hasCredentials)
+        .map((entry) => ({
+          id: entry.id,
+          label: entry.label,
+          isCustom: entry.isCustom,
+          isActive: entry.isActive,
+          hasCredentials: entry.hasCredentials,
+          isDisabled: entry.isDisabled,
+        }));
+    },
+    subscribe(sessionId, listener) {
+      return (store.liveSettings(sessionId) ?? store.globalSettings).onChange(() => listener());
     },
     save(sessionId, draft: MenuProviderDraft, editingOriginalName: string | null): ReturnType<TuiProviderMenu['save']> {
       if (editingOriginalName && isProviderBuiltIn(editingOriginalName)) {
@@ -102,6 +111,21 @@ export function createDaemonProviderMenu(
 
       const apiKey = draft.apiKey?.trim();
       const baseUrl = draft.baseUrl?.trim();
+      const shownBaseUrl = baseUrl || existing?.baseUrl;
+      store.showSavedProvider(
+        sessionId,
+        {
+          id: resolveProviderId({ name: draft.name.trim() }) ?? draft.name.trim().toLowerCase(),
+          label: draft.name.trim(),
+          isCustom: true,
+          isActive: existing?.isActive ?? false,
+          hasCredentials: Boolean(apiKey) || existing?.hasCredentials === true,
+          isDisabled: existing?.isDisabled ?? false,
+          type: draft.type,
+          ...(shownBaseUrl ? { hasBaseUrl: true, baseUrl: shownBaseUrl } : {}),
+        },
+        editingOriginalName ?? undefined,
+      );
       track(
         sessionId,
         getHost().upsertProvider({

@@ -334,6 +334,7 @@ export function createDirectRuntimes(
           sessionAccountStore,
           surfaceOptions,
           configuration: { ...configuration, approvalMode },
+          providers: options.selection.settings.getDynamic('providers'),
           capabilities: bound.capabilities,
           memoryBinding,
           authorizeModel: (next, previous) =>

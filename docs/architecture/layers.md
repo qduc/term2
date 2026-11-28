@@ -83,6 +83,7 @@ requests. The `port` check aggregates the lanes.
 | ---- | ----- |
 | Dependency direction and log-reader boundaries | `check-layers.mjs` |
 | Event projection, one-fold boundary, job names, runtime exports and unique basenames | `check-rules.mjs` |
+| Tests asserting absence from one screen read right after a wait for other text (`absence-ok` comment or per-file ceiling; reminder-sized) | `check-rules.mjs` (`scripts/gates/inferred-absence.mjs`) |
 | Runtime reachability from `app/cli.ts` | `check-reachability.mjs` |
 | File, folder and layer-edge budgets | `check-complexity.mjs` |
 | Reasons for new exceptions and raised ceilings | `check-baselines.mjs` |

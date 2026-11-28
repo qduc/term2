@@ -396,3 +396,12 @@ Resolved, with the cause and the evidence. "Pass" counts are per run of the name
   Predating: the parent of `162e92f9f` (`310db9646`) fails the corrected scenario at 80 ms seed 201 because it
   replaced the typed `Z` with the set-aside draft (composer shown empty); that is the loss `162e92f9f` fixes, not a
   deaf editor. The scenario now types `Z` after the applied seq and a second message after the ack.
+- **`retry-cancel` "retries a failed turn..." (second composer symptom, final lane run, no jitter, loaded host):
+  resolved (test, same baseline class).** The wait for the failed turn's idle used `after:` the startup generation.
+  A temporary trace (80 ms, seeds 1-3) showed the idle generation already at 3 once the provider held the request
+  (the `/retry-turn` refusal and the gap before the turn starts each publish one), so that wait is satisfied while the
+  turn is still failing. The next `/retry-turn` is typed into a busy session: the text reaches the editor (drawn
+  narrow under the failure banner) and Enter is held, so request 2 never arrives. The wait now counts from the
+  generation read when the provider holds the request. It shares the cause class, not the code, with the
+  `conversation-loop` item above: a baseline taken after the event it must precede. Not reproducible on an idle host
+  before the fix; after: 6 of 6 at 80 ms, no jitter twice, in-process once.

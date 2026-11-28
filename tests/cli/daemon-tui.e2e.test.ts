@@ -445,9 +445,11 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       const rawSettings = await inspector.host.readSettings({ view: 'tui' });
       expect(JSON.stringify(rawSettings)).not.toContain('secret-daemon-key');
 
+      // This case asserts what reaches settings.json. A TUI under a test runner saves nothing, in-process or
+      // over the daemon (D013), so this TUI runs as production; the daemon it reaches is already running.
       const tui = spawnTerminal(process.execPath, [builtCli], {
         cwd: fixture.workspace,
-        env: fixture.env,
+        env: { ...fixture.env, NODE_ENV: 'production' },
         cols: 100,
         rows: 30,
       });
@@ -577,12 +579,18 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
         ).catch(() => undefined);
       });
 
-      // The headless run leaves its session live in the daemon, with its auto-approve policy.
-      await execFileAsync(process.execPath, [builtCli, '--quiet', '--auto-approve', 'seed auto session'], {
-        cwd: fixture.workspace,
-        env: daemonEnv,
-        timeout: 25_000,
-      });
+      // The headless run leaves its session live in the daemon, with its auto-approve policy. An explicit `off`
+      // keeps `--auto-approve` from raising the saved mode to `auto` (D013), so with no reviewer the headless
+      // policy refuses on its own, as in-process.
+      await execFileAsync(
+        process.execPath,
+        [builtCli, '--quiet', '--auto-approve', '--approval-mode', 'off', 'seed auto session'],
+        {
+          cwd: fixture.workspace,
+          env: daemonEnv,
+          timeout: 25_000,
+        },
+      );
       expect(JSON.stringify(provider.requests()[1]?.messages.at(-1))).toContain('No person is available');
       const inspector = await connectRemoteDirectHost({
         clientKind: 'control',

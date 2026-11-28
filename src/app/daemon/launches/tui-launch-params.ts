@@ -8,12 +8,9 @@ import type { SessionLaunchParams } from '../../../protocol/client-api/client-ap
 import type { DirectConnection, DirectReplayConnection } from '../../../host/in-process-direct-types.js';
 import { LOCAL_PRINCIPAL } from '../../application-workspaces.js';
 import type { DirectLaunchRequest } from '../../launch-types.js';
+import { launchOverrides, launchPostureOverrides } from './launch-overrides.js';
 
 export type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;
-
-function isLaunchOverrideSource(source: string | undefined): boolean {
-  return source === 'cli' || source === 'env';
-}
 
 export function buildLaunchParams(request: InteractiveRequest, root: string): SessionLaunchParams {
   const { settings } = request.selection;
@@ -23,39 +20,14 @@ export function buildLaunchParams(request: InteractiveRequest, root: string): Se
       : request.fork
       ? { kind: 'fork', sessionId: request.resumeId }
       : { kind: 'resume', sessionId: request.resumeId };
-
-  const cliModel =
-    request.resumeConfiguration?.model ??
-    (isLaunchOverrideSource(settings.getSource?.('agent.modelSelection'))
-      ? settings.get('agent.modelSelection')
-      : undefined);
-  const cliReasoning =
-    request.resumeConfiguration?.reasoning ??
-    (isLaunchOverrideSource(settings.getSource?.('agent.reasoningEffort'))
-      ? settings.get('agent.reasoningEffort')
-      : undefined);
-  const cliApproval = isLaunchOverrideSource(settings.getSource?.('shell.autoApproveMode'))
-    ? settings.get('shell.autoApproveMode')
-    : undefined;
-  const cliShowReview = isLaunchOverrideSource(settings.getSource?.('shell.showReview'))
-    ? settings.get('shell.showReview')
-    : undefined;
-  const cliSandbox = isLaunchOverrideSource(settings.getSource?.('sandbox.enabled'))
-    ? settings.get('sandbox.enabled')
-    : undefined;
-
   return {
     cwd: root,
     selection,
     clientMode: 'interactive',
-    ...(cliModel ? { model: { provider: cliModel.provider, model: cliModel.model } } : {}),
-    ...(cliReasoning ? { reasoning: cliReasoning } : {}),
+    ...launchOverrides(settings, request.resumeConfiguration),
     ...(request.profileExplicit
       ? { profileId: String(settings.get('app.activeProfileId')), profileExplicit: true }
       : {}),
-    ...(cliApproval ? { approvalMode: cliApproval } : {}),
-    ...(cliShowReview !== undefined ? { showReview: cliShowReview } : {}),
-    ...(cliSandbox !== undefined ? { sandboxEnabled: cliSandbox } : {}),
     ...(request.goal
       ? {
           goal: {
@@ -97,14 +69,11 @@ async function readmitDaemonTuiSession(
 
 /** A `/resume` target's launch: only the posture flags, so the session keeps its own model, profile and goal. */
 export function resumeLaunchParams(request: InteractiveRequest, root: string, sessionId: string): SessionLaunchParams {
-  const { clientMode, approvalMode, showReview, sandboxEnabled } = buildLaunchParams(request, root);
   return {
     cwd: root,
     selection: { kind: 'resume', sessionId },
-    clientMode,
-    ...(approvalMode !== undefined ? { approvalMode } : {}),
-    ...(showReview !== undefined ? { showReview } : {}),
-    ...(sandboxEnabled !== undefined ? { sandboxEnabled } : {}),
+    clientMode: 'interactive',
+    ...launchPostureOverrides(request.selection.settings),
   };
 }
 

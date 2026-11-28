@@ -152,6 +152,8 @@ export class SettingsService {
     settingsDir?: string;
     disableLogging?: boolean;
     disableFilePersistence?: boolean;
+    /** False: loading never creates, migrates, fills in or quarantines the file; changes still save (D013). */
+    startupWrites?: boolean;
     cli?: Partial<SettingsData>;
     env?: Partial<SettingsData>;
     loggingService?: LoggingService;
@@ -161,6 +163,7 @@ export class SettingsService {
       settingsDir = resolveSettingsDirectory(),
       disableLogging = false,
       disableFilePersistence,
+      startupWrites = true,
       cli = {},
       env = {},
       loggingService,
@@ -188,9 +191,10 @@ export class SettingsService {
     // Disk persistence can be explicitly disabled (e.g., for tests), and is
     // also automatically disabled when running under a known test runner.
     this.disableFilePersistence = disableFilePersistence ?? isTestEnvironment();
+    const writesAtStartup = startupWrites && !this.disableFilePersistence;
 
     // Ensure settings directory exists
-    if (disableFilePersistence !== true && !fs.existsSync(this.settingsDir)) {
+    if (disableFilePersistence !== true && startupWrites && !fs.existsSync(this.settingsDir)) {
       try {
         fs.mkdirSync(this.settingsDir, { recursive: true });
       } catch (error: any) {
@@ -234,7 +238,7 @@ export class SettingsService {
       // from its bytes. Move the original bytes aside for diagnosis (only when
       // persistence is enabled; otherwise the corrupt file is left untouched
       // and every startup re-recovers), then continue with the salvaged state.
-      const quarantinedPath = this.disableFilePersistence ? undefined : quarantineCorruptSettingsFile(this.settingsDir);
+      const quarantinedPath = writesAtStartup ? quarantineCorruptSettingsFile(this.settingsDir) : undefined;
       this.recoveryResult = {
         recovered: true,
         reason: recovery.reason,
@@ -352,7 +356,7 @@ export class SettingsService {
     // manual change). saveToFile is safe and handles errors/logging internally.
     // Also update the file if new settings have been added since the file was created.
     if (!configFileExisted) {
-      if (!this.disableFilePersistence) {
+      if (writesAtStartup) {
         this.saveToFile();
         if (!this.disableLogging) {
           this.loggingService.debug('Created settings file at startup', {
@@ -363,7 +367,7 @@ export class SettingsService {
     } else if (this.recoveryResult.recovered) {
       // The corrupt file was quarantined above; write a fresh replacement now
       // so the recovery happens once instead of on every startup.
-      if (!this.disableFilePersistence) {
+      if (writesAtStartup) {
         this.saveToFile();
         if (!this.disableLogging) {
           this.loggingService.debug('Rewrote settings file after corruption recovery', {
@@ -381,7 +385,7 @@ export class SettingsService {
         migratedApprovalPolicy) &&
       !fileHadErrors
     ) {
-      if (!this.disableFilePersistence) {
+      if (writesAtStartup) {
         this.saveToFile();
         if (!this.disableLogging) {
           this.loggingService.debug('Updated settings file with defaults and/or migrations', {
@@ -575,6 +579,11 @@ export class SettingsService {
   /**
    * Get the source of a setting
    */
+  /** False when no change is saved: persistence disabled, or by default under a test runner. */
+  persistsToFile(): boolean {
+    return !this.disableFilePersistence;
+  }
+
   getSource(key: string): SettingSource {
     return this.sources.get(key) || 'default';
   }

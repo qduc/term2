@@ -11,6 +11,7 @@ import type { DirectHeadlessHandle, DirectHeadlessRequest, DirectHeadlessResult 
 import { displaySessionId } from '../protocol/session-id.js';
 import { LOCAL_PRINCIPAL } from './application-workspaces.js';
 import { connectRemoteDirectHost } from './daemon/connect-daemon-host.js';
+import { launchOverrides } from './daemon/launches/launch-overrides.js';
 
 function mapHeadlessOutcome(outcome: string): DirectHeadlessResult {
   switch (outcome) {
@@ -41,12 +42,6 @@ async function runHeadlessOverDaemon(
   });
   try {
     const { settings } = selection;
-    const cliModel =
-      request.resumeConfiguration?.model ??
-      (settings.getSource?.('agent.modelSelection') === 'cli' ? settings.get('agent.modelSelection') : undefined);
-    const cliReasoning =
-      request.resumeConfiguration?.reasoning ??
-      (settings.getSource?.('agent.reasoningEffort') === 'cli' ? settings.get('agent.reasoningEffort') : undefined);
     const launched = await connected.host.launchSession({
       cwd: fs.realpathSync(process.cwd()),
       selection:
@@ -57,8 +52,9 @@ async function runHeadlessOverDaemon(
           : { kind: 'resume', sessionId: resumeId },
       approvalPolicy: { mode: 'headless', autoApprove },
       clientMode: 'headless',
-      ...(cliModel ? { model: { provider: cliModel.provider, model: cliModel.model } } : {}),
-      ...(cliReasoning ? { reasoning: cliReasoning } : {}),
+      // This run's --model/--effort and its posture (--approval-mode, --show-review, --auto-approve's
+      // raise of `off`, SANDBOX_ENABLED): an in-process run reads them from its own settings (D013).
+      ...launchOverrides(settings, request.resumeConfiguration),
       ...(request.profileExplicit
         ? { profileId: String(settings.get('app.activeProfileId')), profileExplicit: true }
         : {}),

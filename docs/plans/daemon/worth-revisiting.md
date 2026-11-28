@@ -39,6 +39,19 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
      choices, and provider credentials explicit in the TUI API review. Review
      the chosen client-visible environment behavior with the SSH agent case in
      item 6.
+   - **Forwarding and this gap (D013):** the auto-started daemon now gets every
+     variable term2's host-side code reads (`FORWARDED_DAEMON_ENV_KEYS` in
+     `daemon-bootstrap.ts`), but only from the client that starts it. A later
+     client with another `CODEX_HOME`, `OPENROUTER_BASE_URL` or `NODE_OPTIONS`
+     still runs with the first client's values; a second Codex account in another
+     shell gets the first one's login. The posture variables
+     (`SHELL_AUTO_APPROVE_MODE`, `SANDBOX_ENABLED`, `TERM2_SHOW_REVIEW`) are the
+     exception: they are no longer forwarded and travel with each launch, so they
+     do not have this problem. `TERM2_SUPERVISED` does (item 21). Unsandboxed shell
+     commands in daemon sessions see only the forwarded variables, not the user's
+     whole shell environment as in-process (for example `GITHUB_TOKEN` or a
+     virtualenv's `VIRTUAL_ENV` and `PATH`); deciding what tool processes inherit
+     belongs here too.
 
 10. **Custom `--issuer` / `--audience` on `term2 serve`** *(Step 14e Part 1)*:
     - Frozen Client API v1.1 `daemon.serve.start` binds the standard `chatforge-bff` / `term2-gateway` issuer and audience (used by `term2-web` and default `term2 serve`). Deployments overriding `--issuer` or `--audience` fall back cleanly to in-process `term2 serve`. Consider adding optional `issuer` / `audience` fields in a future Client API minor bump if custom BFF deployments need daemon sharing.
@@ -227,3 +240,42 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       refuses what in-process runs after review. Stricter, but a parity gap.
     - Also failing only in daemon mode on that base: `/usage separates actual
       model request usage` and `last-request context survives resume…`.
+    - **Status: fixed** (D013, `claude/daemon-launch-parity`). The headless client
+      sends its launch choices (`launchOverrides`): `--approval-mode`,
+      `--show-review`, `SANDBOX_ENABLED` and the `--auto-approve` raise of `off`
+      reach the session through the launch gate, as the TUI's already did. Covered
+      by the "headless posture parity" cases in
+      `tests/host/daemon-local-launch.integration.test.ts` (both hosts), and the two
+      `unattended-approval.e2e` cases now pass under `TERM2_DAEMON_MODE=1`.
+    - Still failing only in daemon mode, not caused by posture: the two `/usage`
+      cases above, and `quiet-profile.e2e` "omits an MCP config notice under
+      --quiet and still prints it otherwise" (the daemon reads MCP configuration;
+      its notices never reach the headless client's stderr), and
+      `provider-session-grok.blackbox.ts` `grok-http.native-error` (a partial reply
+      stays on screen after the native error; on the base it timed out earlier).
+
+21. **`TERM2_SUPERVISED` caps are daemon-wide** *(found fixing item 20)*:
+    - `buildEnvOverrides` reads `TERM2_SUPERVISED=1` once, in the daemon, so its
+      budget caps (`maxRequestInputTokens` 80 000, `maxOutputTokens` 8 192,
+      compaction at 60 000 tokens) follow whichever client started the daemon.
+      Probe on `716f6ec23` (two headless runs, loopback provider, `max_tokens` of
+      the second run's request): in-process supervised 8192 and unsupervised
+      32000; a daemon started unsupervised gave a later supervised client 32000,
+      and a daemon started supervised gave a later unsupervised client 8192.
+    - Fixing it needs the caps (or a supervised flag) in `session.launch`, a Client
+      API change. Until then a supervised run should start with no daemon running,
+      or use `TERM2_IN_PROCESS=1`.
+
+22. **A deliberate save drops an `agent.openrouter` endpoint from memory** *(found fixing D013)*:
+    - Any save goes through `stripSensitiveSettings`, which removes
+      `agent.openrouter.baseUrl`, `referrer` and `title` from the file, and
+      `SettingsService.reconcileCommittedSettings` then rebuilds memory from what it
+      wrote (plus environment, CLI and runtime overrides). With D013 the daemon no
+      longer saves at startup, but after the first deliberate save from any client
+      (a `/settings` write, `/model`, an approval preference) the daemon's settings
+      owner no longer holds a file-only OpenRouter endpoint until the daemon
+      restarts. Read from code, not probed: which live sessions keep their copy.
+      An in-process TUI's settings owner does the same within its process, and the
+      file loses the value in both. The supported place for these values is the
+      environment (`OPENROUTER_BASE_URL`), which survives. Decide whether a save
+      should keep, in memory, sensitive values it read from the file.

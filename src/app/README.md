@@ -525,6 +525,16 @@ them. A session's surface reads them once, when it is built, and a live session
 keeps that surface and any session-only settings a launch applied
 (`approvalMode`, `sandboxEnabled`). In-process, every run builds its own.
 
+What a launch asks for comes from the client. The TUI and headless clients send
+the launch choices their own command line and launch environment made
+(`launchOverrides` in `src/app/daemon/launches/launch-overrides.ts`): any of
+`agent.modelSelection`, `agent.reasoningEffort`, `shell.autoApproveMode`,
+`shell.showReview` and `sandbox.enabled` whose source is `cli` or `env`.
+`--auto-approve` raising a saved `off` to `auto` is a `persist: false` set, so
+it reads as `cli`. An in-process host reads the same values from its own
+settings; a daemon client that left them out would run with the daemon's saved
+values instead (D013).
+
 `src/app/daemon/launches/launch-gate.ts` makes a daemon launch behave like that:
 
 - A resume or fork that names a live session compares its posture with the one a
@@ -574,3 +584,33 @@ keeps that surface and any session-only settings a launch applied
 
 ACP sessions are left to `admitLaunch` and the holder rule. A plain attach with
 no launch before it (another viewer) sees the session as it is.
+
+## Daemon environment and settings file
+
+An auto-started daemon (`connectOrStartDaemon` in
+`src/app/daemon/daemon-bootstrap.ts`) gets an allowlisted copy of the starting
+client's environment (`buildDaemonEnv`): what term2's own host-side code reads,
+named in `FORWARDED_DAEMON_ENV_KEYS` (provider endpoints and credential homes
+such as `CODEX_HOME`, `CODEX_BASE_URL`, `GROK_BASE_URL`, `OPENROUTER_BASE_URL`;
+logging switches; paths; `NODE_COMPILE_CACHE`; TLS and proxy settings, with
+`NODE_USE_ENV_PROXY`) or matched
+by a prefix rule (`TERM2_*`, `*_API_KEY`, `OPENAI_*`, `ANTHROPIC_*`, `GOOGLE_*`,
+`GEMINI_*`). The posture variables `SHELL_AUTO_APPROVE_MODE`, `SANDBOX_ENABLED`
+and `TERM2_SHOW_REVIEW` are never forwarded: each client sends what they set with
+its launch, and in the daemon's environment they would become every later
+client's default. A new `process.env` read in code that runs in the daemon needs
+an entry there. The daemon keeps the environment it started with; a later client's
+different values never reach it (D013, worth-revisiting item 9).
+
+The client respawns a daemon candidate once, and only after the first one has
+exited without the socket appearing (a draining daemon still held the lock, or
+it crashed). A candidate that is still alive is still starting (400–700 ms).
+
+The daemon's `SettingsService` is built with `startupWrites: false`: starting it
+creates, migrates, fills in or quarantines no `settings.json`, as an in-process
+headless run does not. A save would also reload memory from the stripped file
+(`stripSensitiveSettings` drops `agent.openrouter.baseUrl` and friends), so a
+startup save used to drop an OpenRouter endpoint read from the file. Deliberate
+changes from a client still save. A daemon TUI whose own settings service does
+not persist (`persistsToFile()`, false under a test runner, as for an in-process
+TUI) sends its settings writes with `persist: false`.

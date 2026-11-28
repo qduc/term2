@@ -65,6 +65,9 @@ const CHILD_ENV_KEYS = [
   'TERM2_EXIT_CONFIRM_WINDOW_MS',
   'TERM2_DAEMON_MODE',
   'TERM2_IN_PROCESS',
+  // Test-only daemon frame jitter (src/host/daemon/unix-jitter.ts).
+  'TERM2_TEST_DAEMON_JITTER_MS',
+  'TERM2_TEST_DAEMON_JITTER_SEED',
 ];
 
 /** Build a child environment without leaking ambient credentials or service URLs. */

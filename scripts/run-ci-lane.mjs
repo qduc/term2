@@ -88,6 +88,8 @@ const files = partitionFiles(allFiles, shard, durationMap[tier] ?? {}).files;
 const plan = [{ tier, config, total: allFiles.length, shard, files }];
 console.log(JSON.stringify({ lane, shard, maxWorkers, plan }, null, 2));
 await build;
+// TEMPORARY Step 14f diagnostic.
+if (lane === 'provider-black-box' && shard.index === 1) spawnSync(process.execPath, ['scripts/tmp-ci-probe.mjs'], { env, stdio: 'inherit' });
 if (!listOnly) {
   const outFlag = process.argv.find((arg) => arg.startsWith('--durations-out='));
   const scratch = outFlag ? undefined : mkdtempSync(join(tmpdir(), 'term2-ci-lane-'));

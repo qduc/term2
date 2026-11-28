@@ -15,12 +15,14 @@ export const TEST_OWNER_ENV = 'TERM2_TEST_OWNER';
  * harness runs clients with the repository as cwd, so a cwd rule alone never saw those daemons
  * (83 of them once reached 13 GB and got a run OOM-killed).
  *
- * A process counts as leaked only when it carries this worker's owner marker and the isolated
- * directory it ran against is gone: its working directory is a deleted directory under the temp
- * dir, or its `HOME` (or the `--socket` / `--state-dir` a daemon was started with) was a path
- * under the temp dir that no longer exists. A live workspace, another worker's process, or any
- * term2 process outside the tests is never touched. Linux only: elsewhere there is no /proc and
- * it does nothing.
+ * A process counts as leaked only when it carries this worker's owner marker and its isolated
+ * directory was provably removed: its working directory is a deleted directory under the temp
+ * dir, or it is a term2 daemon whose `daemon.lock.sqlite` (held open for the daemon's life, in
+ * its state directory) is a deleted file under the temp dir. Absence of a path proves nothing:
+ * `describe.concurrent` siblings run CLIs whose HOME is never created, and a first sweep that
+ * reaped on a missing HOME killed 17 live ACP children in `acp/v1.integration`. A live
+ * workspace, another worker's process, or any term2 process outside the tests is never touched.
+ * Linux only: elsewhere there is no /proc and it does nothing.
  */
 export function killLeakedWorkspaceProcesses(owner = process.env[TEST_OWNER_ENV]): number {
   if (process.platform !== 'linux' || !owner) return 0;
@@ -33,9 +35,8 @@ export function killLeakedWorkspaceProcesses(owner = process.env[TEST_OWNER_ENV]
     for (const entry of fs.readdirSync('/proc')) {
       if (!/^\d+$/.test(entry) || Number(entry) === process.pid) continue;
       try {
-        const environ = fs.readFileSync(`/proc/${entry}/environ`, 'latin1').split('\0');
-        if (!environ.includes(marker)) continue;
-        if (!outlivedWorkspace(entry, environ, tmp)) continue;
+        if (!fs.readFileSync(`/proc/${entry}/environ`, 'latin1').split('\0').includes(marker)) continue;
+        if (!outlivedWorkspace(entry, tmp)) continue;
         process.kill(Number(entry), 'SIGKILL');
         found += 1;
       } catch {
@@ -48,31 +49,22 @@ export function killLeakedWorkspaceProcesses(owner = process.env[TEST_OWNER_ENV]
   return killed;
 }
 
-function outlivedWorkspace(pid: string, environ: readonly string[], tmp: string): boolean {
-  const cwd = fs.readlinkSync(`/proc/${pid}/cwd`);
-  if (cwd.startsWith(tmp) && cwd.endsWith(' (deleted)')) return true;
-  const home = environ.find((pair) => pair.startsWith('HOME='))?.slice('HOME='.length);
-  if (home && removedTempPath(home, tmp)) return true;
+function outlivedWorkspace(pid: string, tmp: string): boolean {
+  const deletedUnderTmp = (target: string) => target.startsWith(tmp) && target.endsWith(' (deleted)');
+  if (deletedUnderTmp(fs.readlinkSync(`/proc/${pid}/cwd`))) return true;
+  // The CLI auto-starts a daemon as `<node> <cli> daemon --socket ...`, detached into its own
+  // session; with the repository as cwd (the provider harness) the cwd rule never sees it.
   const argv = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
-  for (const flag of ['--socket', '--state-dir']) {
-    const value = argv[argv.indexOf(flag) + 1];
-    if (argv.includes(flag) && value && removedTempPath(flag === '--socket' ? path.dirname(value) : value, tmp))
-      return true;
+  if (!argv.includes('daemon')) return false;
+  for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) {
+    try {
+      const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+      if (deletedUnderTmp(target) && target.includes(`${path.sep}daemon.lock.sqlite`)) return true;
+    } catch {
+      // closed meanwhile
+    }
   }
   return false;
-}
-
-/** An absolute path under the temp dir that no longer exists: its test removed it. */
-function removedTempPath(candidate: string, tmp: string): boolean {
-  if (!path.isAbsolute(candidate)) return false;
-  let resolved = candidate;
-  try {
-    // Compare canonical paths: the temp dir itself may be a symlink (macOS-style /tmp).
-    resolved = fs.realpathSync(path.dirname(candidate)) + path.sep + path.basename(candidate);
-  } catch {
-    // The parent is gone too; compare as given.
-  }
-  return (resolved + path.sep).startsWith(tmp) && resolved + path.sep !== tmp && !fs.existsSync(candidate);
 }
 
 /**

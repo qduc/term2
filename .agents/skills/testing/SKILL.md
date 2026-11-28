@@ -173,8 +173,9 @@ CPU. The attribution and measurements are in
   output that could no longer come. The shared waits (`tests/helpers/fail-fast.ts`)
   keep their timeouts and reject at once, with what matched and the output tail,
   when the child that would produce the output exited, rendered a default fatal
-  marker (`DEFAULT_FATAL_MARKERS`: an uncertain command receipt, "Not logged in
-  to Codex/Grok."), or rendered a caller's `failOn` text. In a new or changed test:
+  marker (`DEFAULT_FATAL_MARKERS`: an uncertain command receipt; Codex "Not logged
+  in" for a child whose `CODEX_HOME` holds the login the test wrote), or rendered a
+  caller's `failOn` text. In a new or changed test:
   - import `waitForHarnessIdleGeneration`/`waitForHarnessComposerValue` from
     `tests/helpers/harness-waits.ts`, not from `src/shared/lib/harness-input-idle.ts`;
     they then fail fast for the child whose `TERM2_HARNESS_IDLE_PATH` they read;
@@ -192,16 +193,23 @@ CPU. The attribution and measurements are in
   off for a run; `TERM2_FAIL_FAST_LOG=<file>` records each fail-fast stop as JSON.
   There is no generic "the turn ended without the needle" signal: idle and output
   quiescence also precede legitimate late output (quota fetches, background
-  notices), so absence alone never fails a wait early.
+  notices), so absence alone never fails a wait early. Nor is "the composer
+  already holds the typed text after another draft": a candidate check for that
+  stopped `approval-mode.e2e` › "Ctrl+U deletes only the current line" on
+  `abcXYZ`, because the Ctrl+U sent before the wait was still in flight. Keys a
+  test wrote before a wait can still change the state it reads.
 - **Reap what a test started, scoped by its isolated directories.** An
   auto-started daemon (`TERM2_DAEMON_MODE=1`) is detached from the CLI's process
   group and never exits; with the repository as cwd (the provider harness) the old
   cwd-only sweep never saw it, and 83 of them reached 13 GB in one run.
   `killLeakedWorkspaceProcesses()` (every tier's `workspace-process-sweep.ts`
   `afterEach`) kills processes carrying the worker's `TERM2_TEST_OWNER` marker whose
-  cwd, `HOME`, daemon `--socket` directory or `--state-dir` was a removed temp
-  path; the provider lease also kills processes with its `HOME` before removing its
-  root. Never reap by process name: other runs share the machine.
+  cwd is a deleted temp directory, or daemons whose open `daemon.lock.sqlite` is a
+  deleted temp file; the provider lease also kills processes with its `HOME` before
+  removing its root. Reap only on proof of removal: a first version that treated a
+  missing HOME as removed killed 17 live children of `describe.concurrent` siblings
+  in `acp/v1.integration` (their HOME is never created). Never reap by process name:
+  other runs share the machine.
 - **Don't add a "settle" sleep after a wait that succeeded,** unless you can
   name what changes after the wait passes. If the next key could reach a
   component before it listens (Ink subscribes `useInput` in a passive effect,

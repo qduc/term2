@@ -236,3 +236,28 @@ Root causes of the daemon-only failures (default vs `TERM2_IN_PROCESS=1`, same i
   "retains a real native paused text admission" failed once in about 20 loaded daemon runs: `/restart` typed
   right after "Queue paused" is drawn timed out waiting for the composer acknowledgement; the paused prompt's
   `useInput` mounts after its frame is visible and there is no harness readiness signal for it. Not fixed.
+
+Step 14f, short-directory run (after `41a87ce5b` made the black-box worlds really run over the daemon):
+
+- `conversation-time-gap-rollover` / `-native-rollover` ("invalid baseline", "missing receipt", "invalid receipt"; a
+  time-gap notice on request 4, which cases failed varied per run; in-process passed). Not the D013 idle close
+  (traced: the session did close and reopen from disk at the resume) and not the dormant record refresh as such.
+  Cause: `readDirectLogLineage` cached a parsed lineage with file stamps taken AFTER reading the segments. The
+  daemon re-reads a closed session's lineage (listing and index refresh) at the moment the client has gone and the
+  test edits the predecessor log; an edit landing between the read and the stamp left stale content (the receipt just
+  deleted) under the new stamp, and the resume reused it (the notice named the first human's receipt as the previous
+  one). In-process nothing re-reads the lineage in that window. Fix: stamps come from the stat taken before the read
+  (`readFactLinesStamped` records `stamp`; `rolling-log.ts` caches it), so a change during or after a read never
+  matches. Evidence: before the fix 3 of 6 daemon runs failed one of the cases; after it, 0 assertion failures in
+  more than 30 daemon runs.
+- Open, separate: the `rollover` case (legacy/invalid baseline) timed out about 1 in 10 daemon runs at 3 workers
+  in `send()` waiting for an idle generation (`got 5`), while the screen showed the finished reply and an idle
+  composer. `useHarnessInput` publishes only on a busy-to-idle render transition; a daemon turn whose busy state is
+  never rendered publishes nothing. Present before the fix; in-process never showed it. Not fixed.
+- Grok `native-error` / `incomplete-stream` `PARTIAL`: not a daemon-only partial. Both modes draw `PARTIAL` (the
+  turn's `-partial` message, kept in the timeline as "Stopped" before the error, `clients/tui/projection.ts`). In
+  process the error banner paints about 150 to 200 ms before it (measured: error at ~100 ms, `PARTIAL` at
+  ~290 ms); over the daemon they paint in the same frame, so a read at the first sight of the error text sees it.
+  The test's `not.toContain('PARTIAL')` passes in-process only through that ordering. Not fixed here: a correct
+  assertion has to judge the settled screen (the last `PARTIAL` followed by `Stopped` and the error), which changes
+  what the test asserts and needs the owner's decision.

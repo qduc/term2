@@ -23,7 +23,12 @@ async function hooksNeedInProcess(settings: ISettingsService, cwd: string): Prom
       projectEnabled: settings.get('hooks.project.enabled') !== false,
       trustedProjectRoots: (settings.get('hooks.trustedProjectRoots') as string[] | undefined) ?? [],
     });
-    return discovered.files.length > 0 ? 'the term2 daemon does not run public hooks yet' : null;
+    if (discovered.files.length > 0) return 'the term2 daemon does not run public hooks yet';
+    // Discovery reports I/O trouble as diagnostics with no files, not as a throw: unknown is not "none".
+    const failed = discovered.diagnostics.find((diagnostic) => diagnostic.code === 'discovery_failed');
+    return failed
+      ? `could not check for hooks (${failed.message}${failed.source?.path ? `: ${failed.source.path}` : ''})`
+      : null;
   } catch (error) {
     // Fail closed: if hooks cannot be checked, the daemon (which runs none) must not be assumed fine.
     return `could not check for hooks (${error instanceof Error ? error.message : String(error)})`;

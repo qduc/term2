@@ -193,3 +193,25 @@ it(
     expect(provider!.requests()).toHaveLength(1);
   },
 );
+
+it(
+  'stays in-process, saying why, when hook discovery fails, and takes the daemon when it does not',
+  { timeout: 120_000 },
+  async () => {
+    const w = await prepare();
+    // A file where the user hooks directory belongs: discovery reports "not a directory" as a
+    // diagnostic with no files (running as root, chmod 000 would not stop the read).
+    fs.mkdirSync(path.join(w.home, '.term2'), { recursive: true });
+    fs.writeFileSync(path.join(w.home, '.term2', 'hooks'), 'not a directory');
+    const env = { ...w.env, TERM2_IN_PROCESS: '0' };
+    const failed = await runCli({ ...w, env }, integrationCliPath(), ['--profile', 'bare', 'Say something']);
+    expect(failed.status, failed.stderr).toBe(0);
+    expect(fs.readdirSync(path.join(w.root, 'runtime'))).toEqual([]);
+
+    fs.rmSync(path.join(w.home, '.term2', 'hooks'));
+    const clean = await runCli({ ...w, env }, integrationCliPath(), ['--profile', 'bare', 'Say something']);
+    expect(clean.status, clean.stderr).toBe(0);
+    expect(clean.stderr).not.toContain('running in-process');
+    expect(fs.readdirSync(path.join(w.root, 'runtime'))).not.toEqual([]);
+  },
+);

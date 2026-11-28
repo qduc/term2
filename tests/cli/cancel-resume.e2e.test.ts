@@ -490,7 +490,7 @@ it.skipIf(process.platform !== 'linux')(
       .find((name) => name.endsWith('.jsonl'))!
       .replace('.jsonl', '');
     fs.rmSync(idlePath, { force: true });
-    if (process.env.TERM2_DAEMON_MODE === '1' && process.env.TERM2_IN_PROCESS !== '1') {
+    if (process.env.TERM2_IN_PROCESS !== '1' && process.env.TERM2_DAEMON_MODE !== '0') {
       // Over the daemon the turn outlives its killed client and keeps running (worth-revisiting item 12, D013):
       // only an idle session closes when its last client leaves. Interrupt it from a second client, leave, and
       // the next resume reads the interrupted turn from disk as in-process does.

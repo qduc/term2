@@ -71,7 +71,11 @@ exactly one shard. The lane prints a warning, never a failure, when a file's dur
 (and 10 s) from the map. Refresh the map after adding or reshaping slow files: run each tier once
 with `node scripts/run-ci-lane.mjs <lane> --durations-out=<file>.json`, then
 `node scripts/update-ci-durations.mjs integration=<f> e2e=<f> provider=<f>` (the tier keys are
-`integration`, `e2e` and `provider`; relative weights matter, so any idle machine will do). `bench` owns `bench/headless.mjs`, `bench/hops.mts`, and packed-tarball
+`integration`, `e2e` and `provider`; relative weights matter). An idle local machine is not always a
+fair proxy: the provider tier's daemon-mode weights from a 4-core sandbox put CI at 124 s / 101 s
+(Step 14f). When a lane is near its budget, weigh files by CI's own numbers instead: the lane's
+verbose log prints each test's duration, and summing them per file across both shards' logs gave
+a plan that scored back to CI's observed split exactly. `bench` owns `bench/headless.mjs`, `bench/hops.mts`, and packed-tarball
 smoke; `e2e` shard 1 owns golden parity.
 `bench/headless.mjs` runs its isolated rows through a core-sized pool (`HEADLESS_CONCURRENCY=1`
 for serial debugging); serially it added ~30 s to the integration lane's critical path.

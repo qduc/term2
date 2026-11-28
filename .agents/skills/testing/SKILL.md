@@ -134,6 +134,31 @@ requires the same transcript.
 - Failure screenshots go to `TERM2_WEB_FLOW_OUTPUT` (a new temp directory when unset), never into the
   repository. Locally, Chromium comes from `pnpm exec playwright install chromium`.
 
+## Daemon latency/jitter injection (test-only)
+
+Daemon mode is the default, so e2e and provider black-box scenarios cross the Unix socket. In-process,
+"a side effect happened" and "the event was delivered" coincide; over the socket they drift apart, and a test
+(or product code) that reads one as proof of the other fails about 1 run in 10. To make those failures
+reproducible, delay every frame:
+
+```
+NODE_ENV=test TERM2_TEST_DAEMON_JITTER_MS=30 TERM2_TEST_DAEMON_JITTER_SEED=1 \
+  node scripts/run-ci-lane.mjs e2e --shard=1/2
+```
+
+- `TERM2_TEST_DAEMON_JITTER_MS=<max>` adds a random 0..max ms delay to each frame the client writes and each
+  frame the daemon writes (`session.accepted`, `session.live`, responses, requests). Delivery stays FIFO per
+  connection, as a real socket is; only timing relative to other connections, the local UI and process events moves.
+- `TERM2_TEST_DAEMON_JITTER_SEED=<int>` makes the delays reproducible per connection (the daemon and the client
+  each derive their own stream from it). Timer and scheduling noise still varies, so a seed narrows a failure, it
+  does not replay it exactly.
+- Active only when `NODE_ENV=test` or `TERM2_TEST_MODE=true` is set in the process; otherwise the variable is ignored.
+  Off, it costs one null check per write. The `TERM2_` prefix already forwards it to a spawned daemon.
+- Implementation: `src/host/daemon/unix-jitter.ts`, used by `daemon-unix.ts` and `unix-rpc-client.ts`.
+- Classify a failure that appears only under jitter before touching it: a product that infers an event from a side
+  effect; a test waiting on a stand-in signal (a file, a screen string, a sleep) instead of the event; or a deadline
+  that does not scale with the added latency. Only the first two are bugs to fix. Wait for the event itself.
+
 ## Keeping the slow tiers fast
 
 Every integration, e2e and provider test pays its cost on every CI run, and these

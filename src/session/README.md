@@ -34,6 +34,23 @@ replay aggregation and final/legacy JSON projection. Usage facts count all input
 formatting recombines creation once, while total tokens count each token once.
 Old facts without optional creation counters remain readable.
 
+## A log changed by another program
+
+`log.ts` writes each log in append mode and only extends bytes it wrote or read.
+Before every append it checks (an `fstat` of its descriptor and a `stat` of the
+path) that the path still names the file it opened and that the file ends where
+its own last write ended. If not, it throws `ConversationLogChangedError` naming
+the file, writes nothing, and is dead from then on, so the Session latches as for
+any failed append. `openLog` refuses a file that changed between its read and its
+open. `FileConversationLog.unwritable()` reports, without writing, why a writer
+can no longer extend its file; `DirectSessionStore.unwritable(id)` exposes it for
+a live Session, and the host uses it to reopen that Session from disk once
+nothing uses it. It also reads back the file's last 64 bytes before appending, so
+a rewrite to the same length is refused unless it keeps them; one that changes only
+earlier bytes is not detected. `rolling-log.ts` checks `unwritable()` before a
+rollover creates the successor.
+See [D013](../../docs/plans/daemon/decisions.md).
+
 ## Approval review before a request opens
 
 `approval/approval-arbiter.ts` owns automatic approval for root and task

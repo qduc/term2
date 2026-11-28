@@ -70,28 +70,96 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
 
   /** Attachments whose open has finished, so a grant change can close them without waiting. */
   const settled = new WeakMap<Promise<DirectAttachment>, DirectAttachment>();
+  /** Connects and commands on a session that have started and not finished: an unattached close waits for them. */
+  const inUse = new Map<string, number>();
   const attachSession = (session: DirectSession, knownWorkspace?: ReturnType<typeof sessionWorkspace>) => {
     const workspace = knownWorkspace ?? sessionWorkspace(session);
     return new DirectAttachment(session, {
-      autoDrainBackgroundNotifications: deps.autoDrainBackgroundNotifications,
-      ...(deps.onSessionLifecycle
+      autoDrainBackgroundNotifications:
+        typeof deps.autoDrainBackgroundNotifications === 'function'
+          ? deps.autoDrainBackgroundNotifications(session.id)
+          : deps.autoDrainBackgroundNotifications,
+      ...(deps.onSessionLifecycle || deps.closeUnattached
         ? {
-            onProjectionUpdate: (snapshot, batch) =>
+            onProjectionUpdate: (snapshot, batch) => {
+              // A turn, interaction or background task finishing with no client attached closes the session.
+              closeWhenUnattached(session.id);
               deps.onSessionLifecycle?.({
                 kind: 'snapshot',
                 sessionId: session.id,
                 workspace,
                 snapshot,
                 batch,
-              }),
+              });
+            },
           }
         : {}),
     });
   };
 
+  /**
+   * With `deps.closeUnattached` (the daemon), a live session closes once nothing uses it: no connection, no
+   * connect or command in flight, and no running turn, open interaction or active background task, unless the
+   * predicate vetoes it (a launch reservation still to attach, an ACP holder). The check runs on the next turn of
+   * the event loop, so a client that reconnects at once, or a close and a turn's end landing together, are seen
+   * as they settle; and it starts the close without yielding after deciding. The next open reads the log from disk.
+   */
+  const unattachedChecks = new Set<string>();
+  function closeWhenUnattached(sessionId: string): void {
+    if (!deps.closeUnattached || disposed || unattachedChecks.has(sessionId)) return;
+    for (const id of connections.values()) if (id === sessionId) return;
+    unattachedChecks.add(sessionId);
+    setImmediate(() => {
+      unattachedChecks.delete(sessionId);
+      if (disposed || (inUse.get(sessionId) ?? 0) > 0 || !idleAttachment(sessionId)) return;
+      if (!deps.closeUnattached!(sessionId)) return;
+      void release(sessionId).catch(() => undefined);
+    });
+  }
+  async function using<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+    inUse.set(sessionId, (inUse.get(sessionId) ?? 0) + 1);
+    try {
+      return await operation();
+    } finally {
+      const left = (inUse.get(sessionId) ?? 1) - 1;
+      if (left > 0) inUse.set(sessionId, left);
+      else inUse.delete(sessionId);
+      closeWhenUnattached(sessionId);
+    }
+  }
+
+  /**
+   * The live attachment of `sessionId` when nothing uses it: no connection (live or replay) is open on it, it is
+   * not closing, and it has no running turn, open interaction or active background task. Synchronous, so a
+   * caller can start a close before anything else attaches.
+   */
+  function idleAttachment(sessionId: string): DirectAttachment | undefined {
+    const pending = attachments.get(sessionId);
+    const attached = pending ? settled.get(pending) : undefined;
+    if (!attached || closingSessions.has(sessionId)) return undefined;
+    for (const id of connections.values()) if (id === sessionId) return undefined;
+    const summary = deriveSnapshotSummary(attached.snapshot);
+    if (summary.status === 'running' || summary.status === 'awaiting_interaction') return undefined;
+    if (summary.activeBackgroundTaskCount > 0) return undefined;
+    return attached;
+  }
+
   async function attachment(id: string): Promise<DirectAttachment> {
-    await closingSessions.get(id);
+    // A failed close still drops its attachment (release), so this open starts from disk either way.
+    await closingSessions.get(id)?.catch(() => undefined);
     open();
+    // A live session whose log can no longer be written as it knows it (another program changed the file, or
+    // an append failed) is opened again from disk once nothing uses it, instead of handing out the stale one.
+    if (idleAttachment(id) && deps.sessions.unwritable?.(id)) {
+      // release() drops the attachment even when the session's own shutdown reports a failure, which a
+      // session whose writer failed may well do; the fresh open below is what this caller needs.
+      await release(id).catch(() => undefined);
+      open();
+    } else if (closingSessions.has(id)) {
+      // Another caller started that close after this one's first wait: do not hand out the closing session.
+      await closingSessions.get(id)!.catch(() => undefined);
+      open();
+    }
     let pending = attachments.get(id);
     if (!pending) {
       pending = deps.sessions.open(id).then((session) => {
@@ -120,7 +188,10 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
     const view = fromSeq === undefined ? attached.connect() : directReplayView(attached.session, fromSeq);
     if (view.events.closed) throw new DirectProtocolError('internal_error', 'Session attachment failed.');
     connections.set(view.events, attached.session.id);
-    view.events.onClose = () => connections.delete(view.events);
+    view.events.onClose = () => {
+      connections.delete(view.events);
+      closeWhenUnattached(attached.session.id);
+    };
     let closed = false;
     const result = {
       sessionId: attached.session.id,
@@ -194,6 +265,9 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       await deps.authorize(principal, { kind: 'write', sessionId });
       await release(sessionId);
     },
+    closeIfUnattached(sessionId) {
+      closeWhenUnattached(sessionId);
+    },
     connectionCount(sessionId) {
       let count = 0;
       for (const id of connections.values()) if (id === sessionId) count += 1;
@@ -204,13 +278,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       await deps.authorize(principal, { kind: 'write', sessionId });
       open();
       // From here to release() starting the close, nothing yields.
-      const pending = attachments.get(sessionId);
-      const attached = pending ? settled.get(pending) : undefined;
-      if (!attached || closingSessions.has(sessionId)) return false;
-      for (const id of connections.values()) if (id === sessionId) return false;
-      const summary = deriveSnapshotSummary(attached.snapshot);
-      if (summary.status === 'running' || summary.status === 'awaiting_interaction') return false;
-      if (summary.activeBackgroundTaskCount > 0 || !unused()) return false;
+      if (!idleAttachment(sessionId) || !unused()) return false;
       await release(sessionId);
       return true;
     },
@@ -281,15 +349,17 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
     },
     connect: (async (principal: Principal, sessionId: string, fromSeq?: number) => {
       open();
-      await deps.authorize(principal, { kind: 'read', sessionId });
-      open();
-      if (fromSeq !== undefined && (!Number.isSafeInteger(fromSeq) || fromSeq < 0)) {
-        throw new DirectProtocolError('invalid_command', 'Invalid durable replay cursor.');
-      }
-      const attached = await attachment(sessionId);
-      return fromSeq === undefined
-        ? connection({ ...principal }, attached)
-        : connection({ ...principal }, attached, fromSeq);
+      return await using(sessionId, async () => {
+        await deps.authorize(principal, { kind: 'read', sessionId });
+        open();
+        if (fromSeq !== undefined && (!Number.isSafeInteger(fromSeq) || fromSeq < 0)) {
+          throw new DirectProtocolError('invalid_command', 'Invalid durable replay cursor.');
+        }
+        const attached = await attachment(sessionId);
+        return fromSeq === undefined
+          ? connection({ ...principal }, attached)
+          : connection({ ...principal }, attached, fromSeq);
+      });
     }) as DirectHost['connect'],
     async sendCommand(principal, sessionId, command) {
       open();
@@ -299,11 +369,13 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
           command.type === 'preview' ||
           command.type === 'command_status' ||
           command.type === 'command_revision';
-        await deps.authorize(principal, { kind: readOnly ? 'read' : 'write', sessionId });
-        open();
-        const attached = await attachment(sessionId);
-        open();
-        return await applyDirectCommand(attached.session, command, deps.capabilities?.(attached.session));
+        return await using(sessionId, async () => {
+          await deps.authorize(principal, { kind: readOnly ? 'read' : 'write', sessionId });
+          open();
+          const attached = await attachment(sessionId);
+          open();
+          return await applyDirectCommand(attached.session, command, deps.capabilities?.(attached.session));
+        });
       } catch (error) {
         if (error instanceof DirectProtocolError) return { ok: false, code: error.code, message: error.message };
         return { ok: false, code: 'internal_error', message: 'Host command failed.' };

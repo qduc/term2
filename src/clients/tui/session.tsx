@@ -301,6 +301,8 @@ export function TuiSession({
       confirmation.holdSend(hold, retry, footerState.lastUsage);
       return true;
     };
+    // True once /clear has attached its replacement session: this component is about to be unmounted.
+    let replaced = false;
     try {
       if (editing) {
         const notice = await submitQueueEdit(connection, clean, submittedImages, submission.submissionEpoch);
@@ -339,6 +341,7 @@ export function TuiSession({
           editor.accepted(input, true, []);
           return;
         }
+        replaced = true;
       } else if (/^\/handoff(?:\s|$)/.test(command)) {
         handoffFlow.start();
       } else if (/^\/providers(?:\s|$)/.test(command)) {
@@ -403,8 +406,13 @@ export function TuiSession({
       }
     } finally {
       steerRecovery.endSubmission(submission.requestId);
-      pending.current = false;
-      setBusy(false);
+      // The replacement session is published separately, so for a moment after /clear resolves this component
+      // is still mounted. Releasing it would show the old composer as ready (and the harness idle flag) and take
+      // keys the new session never sees, so it stays busy until the keyed session component is replaced.
+      if (!replaced) {
+        pending.current = false;
+        setBusy(false);
+      }
     }
   };
   submitRef.current = (text) => void submit(text, [], undefined, false, true);

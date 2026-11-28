@@ -388,7 +388,7 @@ export async function runDirectHeadless(
         }
         if (background !== null) {
           if (pendingNotices().length === 0 && activeTasks().length === 0 && expectedCompletion.size === 0)
-            return finish();
+            return await finish();
           return failBackground('Connection ended before background work settled.');
         }
         if (abortedBeforeStart || options.signal?.aborted) return result('cancelled', 1);
@@ -475,7 +475,7 @@ export async function runDirectHeadless(
         }
         if (outcome !== 'cancelled' && terminalCause !== undefined && BLOCKED_TERMINAL_CAUSES.has(terminalCause)) {
           presentation.blockedNotice(event.payload.notice, terminalCause);
-          return settledResult(result('blocked', 2));
+          return await settledResult(result('blocked', 2));
         }
         if (outcome === 'completed') {
           // Both formats use accepted terminal text for completion; already
@@ -491,13 +491,13 @@ export async function runDirectHeadless(
           background.drainRequestId = null;
           continue;
         }
-        if (outcome === 'cancelled') return settledResult(result('cancelled', 1));
+        if (outcome === 'cancelled') return await settledResult(result('cancelled', 1));
         if (outcome === 'interrupted') {
           if (event.payload.error) errorText(event.payload.error.message, event.payload.error.kind);
           else errorText('Turn interrupted.');
-          return settledResult(result('interrupted', 1));
+          return await settledResult(result('interrupted', 1));
         }
-        return settledResult(
+        return await settledResult(
           result(...presentation.failure(event.payload.error?.message ?? 'Turn failed.', event.payload.error?.kind)),
         );
       }
@@ -506,6 +506,8 @@ export async function runDirectHeadless(
     errorText(error instanceof Error ? error.message : String(error));
     return result('error', 1);
   } finally {
+    // Every return above that waits for queue_settled is `return await`: a bare `return promise` would run
+    // this close first, and closing rejects the pending settle wait, so the run would exit before the fact lands.
     options.signal?.removeEventListener('abort', onAbort);
     if (options.closeConnection !== false) connection.close();
     if (iterator) await iterator.return?.();

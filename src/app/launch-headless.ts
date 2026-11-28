@@ -33,6 +33,7 @@ async function runHeadlessOverDaemon(
   request: DirectHeadlessRequest,
   stop: AbortController,
   setActive: (value: boolean) => void,
+  onDecided: (outcome: string) => void,
 ): Promise<DirectHeadlessResult> {
   const { io, prompt, resumeId, conversationsDir, selection, autoApprove = false, output = 'plain' } = request;
   await announceHeadlessMcpNotices(request);
@@ -96,6 +97,7 @@ async function runHeadlessOverDaemon(
         ...(request.showReasoning === undefined ? {} : { showReasoning: request.showReasoning }),
         ...(request.quiet === undefined ? {} : { quiet: request.quiet }),
         signal: stop.signal,
+        onDecided,
         sessionHandlesHeadlessApprovals: true,
         ...(resumeId === undefined ? {} : { expectedSessionId: launched.session.id }),
       });
@@ -112,6 +114,10 @@ async function runHeadlessOverDaemon(
 export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectHeadlessHandle {
   const stop = new AbortController();
   let active = false;
+  let decided: DirectHeadlessResult | undefined;
+  const onDecided = (outcome: string): void => {
+    decided = mapHeadlessOutcome(outcome);
+  };
 
   const execute = async (): Promise<DirectHeadlessResult> => {
     const { io, prompt, resumeId, conversationsDir, selection, autoApprove = false, output = 'plain' } = request;
@@ -129,9 +135,14 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
       })
     ) {
       try {
-        return await runHeadlessOverDaemon(request, stop, (v) => {
-          active = v;
-        });
+        return await runHeadlessOverDaemon(
+          request,
+          stop,
+          (v) => {
+            active = v;
+          },
+          onDecided,
+        );
       } catch (error) {
         io.stderr.write(`error ${error instanceof Error ? error.message : String(error)}\n`);
         return { kind: 'failed' };
@@ -192,6 +203,7 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
         ...(request.showReasoning === undefined ? {} : { showReasoning: request.showReasoning }),
         ...(request.quiet === undefined ? {} : { quiet: request.quiet }),
         signal: stop.signal,
+        onDecided,
         sessionHandlesHeadlessApprovals: true,
         ...(sessionId === undefined ? {} : { expectedSessionId: sessionId }),
       });
@@ -220,6 +232,7 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
 
   return {
     result: execute(),
+    decided: () => decided,
     turnActive: () => active,
     cancel: () => stop.abort(),
   };

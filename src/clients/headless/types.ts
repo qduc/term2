@@ -43,6 +43,8 @@ export type DirectHeadlessOptions = {
   readonly expectedSessionId?: string;
   /** The one-shot CLI's cancellation source; an abort sends `cancel`, never a process exit. */
   readonly signal?: AbortSignal;
+  /** Called once the outcome is decided, before the run waits (bounded) for the session to settle the turn. */
+  readonly onDecided?: (outcome: DirectHeadlessOutcome) => void;
   /** App-composed policy. When absent, the conservative headless policy below is used. */
   readonly decideApproval?: HeadlessApprovalDecider;
   /** True when the session itself settles headless interactions by policy (D003); client only observes wire events. */

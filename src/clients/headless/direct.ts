@@ -123,6 +123,7 @@ export async function runDirectHeadless(
   // could exit a daemon run before that last durable fact exists. Wait for it, bounded so a session that
   // will never settle the turn (faulted, closing) still exits promptly; a timeout or disconnect changes nothing.
   const settledResult = async (ended: DirectHeadlessResult): Promise<DirectHeadlessResult> => {
+    options.onDecided?.(ended.outcome);
     if (lastTurnId !== null)
       await connection.acks
         ?.awaitSettled({ turnId: lastTurnId, timeoutMs: QUEUE_SETTLE_WAIT_MS })

@@ -19,6 +19,7 @@ import type {
 } from './menu-types.js';
 import { reconcileEditorTriggers, TriggerRuleRegistry } from './editor-triggers.js';
 import { applyMenuEffect, closeMenuFrame } from './frame-transitions.js';
+import { applyMenuEditorEvent } from './menu-editor.js';
 export { TriggerRuleRegistry } from './editor-triggers.js';
 
 function createInteractionRegistry(): MenuInteractionRegistry {
@@ -48,6 +49,12 @@ export class MenuControllerImpl implements MenuController {
   private triggerRegistry: TriggerRuleRegistry;
   private intentHost?: IntentHost;
   private nextFrameId = 1;
+  // Menu intents issued by `dispatch` that have not returned. The frame that issued one stays open until its
+  // result arrives, which over the daemon spans RPCs. Keys the user types in that window are held in `heldEvents`
+  // and replayed against whatever owns input once the result has been applied, so they neither edit the frame's
+  // draft (which would orphan the result) nor are lost.
+  private pendingIntents = 0;
+  private heldEvents: MenuEvent[] = [];
 
   constructor(options?: {
     initialText?: string;
@@ -175,7 +182,18 @@ export class MenuControllerImpl implements MenuController {
     this.notify();
 
     if (effect.intent && this.intentHost) {
-      Promise.resolve(this.intentHost({ intentRequest: effect.intent }))
+      this.pendingIntents += 1;
+      const settle = (): void => {
+        this.pendingIntents -= 1;
+        if (this.pendingIntents === 0) this.replayHeldEvents();
+      };
+      let hostResult: Promise<IntentResult | void>;
+      try {
+        hostResult = Promise.resolve(this.intentHost({ intentRequest: effect.intent }));
+      } catch {
+        hostResult = Promise.resolve();
+      }
+      hostResult
         .then((result) => {
           if (!result) return;
           const sourceFrame = this.state.stack.at(-1);
@@ -189,13 +207,34 @@ export class MenuControllerImpl implements MenuController {
             });
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .then(settle);
+    }
+  }
+
+  private replayHeldEvents(): void {
+    const held = this.heldEvents;
+    this.heldEvents = [];
+    for (const event of held) {
+      if (this.pendingIntents > 0) {
+        // A replayed accept issued another intent: hold the rest behind it.
+        this.heldEvents.push(event);
+      } else if (this.state.stack.length > 0) {
+        this.dispatchActiveEvent(event);
+      } else {
+        // The frame closed: the typing belongs to the composer. Keys that only a menu can act on are dropped.
+        applyMenuEditorEvent(this, event);
+      }
     }
   }
 
   public dispatchActiveEvent(event: MenuEvent): void {
     const topFrame = this.state.stack.at(-1);
     if (!topFrame) return;
+    if (this.pendingIntents > 0) {
+      this.heldEvents.push(event);
+      return;
+    }
 
     const result = this.interactionRegistry.dispatch(topFrame.id, event);
     if (result && typeof result === 'object' && 'stack' in result) {

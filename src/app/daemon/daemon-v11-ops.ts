@@ -142,6 +142,7 @@ async function launchDaemonSession(
     ...(launchFlags ? { flags: launchFlags } : {}),
     ...(params.approvalMode !== undefined ? { approvalMode: params.approvalMode } : {}),
     ...(params.sandboxEnabled !== undefined ? { sandboxEnabled: params.sandboxEnabled } : {}),
+    ...(params.selection.kind === 'new' && launchConfig.model ? { model: launchConfig.model } : {}),
   };
 
   if (params.selection.kind === 'new') {

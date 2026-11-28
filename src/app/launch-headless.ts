@@ -11,6 +11,7 @@ import type { DirectHeadlessHandle, DirectHeadlessRequest, DirectHeadlessResult 
 import { displaySessionId } from '../protocol/session-id.js';
 import { LOCAL_PRINCIPAL } from './application-workspaces.js';
 import { connectRemoteDirectHost } from './daemon/connect-daemon-host.js';
+import { announceHeadlessMcpNotices } from './daemon/launches/headless-mcp-notice.js';
 import { launchOverrides } from './daemon/launches/launch-overrides.js';
 
 function mapHeadlessOutcome(outcome: string): DirectHeadlessResult {
@@ -32,6 +33,7 @@ async function runHeadlessOverDaemon(
   setActive: (value: boolean) => void,
 ): Promise<DirectHeadlessResult> {
   const { io, prompt, resumeId, conversationsDir, selection, autoApprove = false, output = 'plain' } = request;
+  await announceHeadlessMcpNotices(request);
   const connected = await connectRemoteDirectHost({
     clientKind: 'headless',
     conversationsDir,

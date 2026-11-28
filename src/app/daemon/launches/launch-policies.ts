@@ -4,6 +4,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DaemonRpcConnectionContext } from '../../../host/daemon/daemon-rpc.js';
+import type { ModelRef } from '../../../model/index.js';
 import type { SessionApprovalPolicy, SessionLaunchParams } from '../../../protocol/client-api/client-api-schema.js';
 
 /** Launch-only surface flags; the daemon records them for the runtime the launch opens. */
@@ -17,12 +18,15 @@ export type DaemonLaunchValues = {
   /** Session-only settings the launch applies once the session is open; unset ones take the saved value. */
   readonly approvalMode?: string;
   readonly sandboxEnabled?: boolean;
+  /** The model a new session starts with, as an in-process launch's selection gives it. */
+  readonly model?: ModelRef;
 };
 
 /** One create's or launch's values while it starts its session (see `DaemonLaunchPolicies.withLaunch`). */
 type LaunchFrame = {
   readonly policy: SessionApprovalPolicy | undefined;
   readonly flags: DaemonLaunchFlags | undefined;
+  readonly model: ModelRef | undefined;
   /** The session these values belong to: named by a resume or fork, else the first one built in the frame. */
   sessionId: string | undefined;
   /** False once the create or open has returned. */
@@ -58,6 +62,7 @@ export class DaemonLaunchPolicies {
     const frame: LaunchFrame = {
       policy: values.policy,
       flags: values.flags,
+      model: values.model,
       sessionId: values.sessionId,
       open: true,
     };
@@ -75,6 +80,12 @@ export class DaemonLaunchPolicies {
     if (!frame?.open) return undefined;
     frame.sessionId ??= sessionId;
     return frame.sessionId === sessionId ? frame : undefined;
+  }
+
+  /** The model the session being created inside the current launch starts with, if the launch named one. */
+  launchModel(): ModelRef | undefined {
+    const frame = this.#launch.getStore();
+    return frame?.open && frame.sessionId === undefined ? frame.model : undefined;
   }
 
   /** The session's approval policy, adopting its own launch's values on first sight. */

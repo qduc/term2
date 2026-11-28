@@ -12,6 +12,7 @@
  * 5. Atomically write advisory `0600` `daemon.json`.
  * 6. On shutdown: drain/close, remove `daemon.json` and unlink `daemon.sock` BEFORE releasing lock.
  */
+import { startIdleExit } from './lifecycle/idle-exit.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -506,25 +507,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     advertisementWritten = true;
     writeSocketPointer(paths.stateDir, paths.socketPath);
     if (options.idleExitMs !== undefined && options.idleExitMs > 0) {
-      // A reminder-sized guard, not a policy engine: poll `status()` and exit once nothing has used
-      // the daemon for the whole window. Unref'd, so it never keeps the process alive by itself.
-      const idleExitMs = options.idleExitMs;
-      let idleSince: number | null = null;
-      idleTimer = setInterval(() => {
-        const now = status();
-        const idle =
-          now.attachedClientCount === 0 &&
-          now.activeSessionCount === 0 &&
-          now.activeTurnCount === 0 &&
-          now.activeBackgroundTaskCount === 0;
-        if (!idle) {
-          idleSince = null;
-          return;
-        }
-        idleSince ??= Date.now();
-        if (Date.now() - idleSince >= idleExitMs) void performShutdown({ mode: 'graceful' });
-      }, Math.max(100, Math.min(30_000, Math.floor(idleExitMs / 4))));
-      idleTimer.unref();
+      idleTimer = startIdleExit(options.idleExitMs, status, () => void performShutdown({ mode: 'graceful' }));
     }
     return { kind: 'started', daemonId, paths, status, shutdown: performShutdown, closed };
   } catch (error) {

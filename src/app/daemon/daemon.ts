@@ -176,7 +176,15 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     app = await createDirectApplication({
       conversationsDir: paths.conversationsDir,
       selection,
-      resolveDefaultModel: () => launches.launchModel() ?? configuration.currentModelSelection(),
+      resolveDefaultModel: async () => {
+        const saved = await configuration.currentModelSelection();
+        const launch = launches.launchModel();
+        if (!launch) return saved;
+        // The creation model takes the same serve-lease model lock the follow-up configure used to apply
+        // (launch against the saved default); creating with it would otherwise make that configure a no-op.
+        await activeServeLeases.authorizeModel(launch, saved);
+        return launch;
+      },
       authorizeModel: (next, previous) => activeServeLeases.authorizeModel(next, previous),
       sessionPolicy: (sessionId, { binding }) => {
         if (binding) return undefined;

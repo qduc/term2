@@ -227,3 +227,12 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       refuses what in-process runs after review. Stricter, but a parity gap.
     - Also failing only in daemon mode on that base: `/usage separates actual
       model request usage` and `last-request context survives resume…`.
+
+21. **Concurrent cold starts from clients with different `XDG_RUNTIME_DIR`** *(found verifying D013; present on `716f6ec23`)*:
+    - With no daemon running, two clients whose `XDG_RUNTIME_DIR` values differ (or one has none)
+      resolve different socket paths for the same state directory and each spawns a daemon.
+      One wins the lock; the other finds it busy and exits, and its client waits on a socket
+      that never appears until the 10 s deadline.
+    - The D013 pointer is written only after the winner binds, and a client never re-resolves
+      it while waiting, so it does not help the loser. Fix idea: re-read the pointer on each dial
+      retry in `dialWithAutoStart`.

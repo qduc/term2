@@ -120,7 +120,9 @@ const SOCKET_POINTER_FILE = 'daemon.socket-path';
  * The socket path the daemon holding `stateDir`'s lock wrote there, or undefined. Trust: the pointer
  * is only read from a real, private directory and a regular file this user owns; it names a path,
  * and the client still runs `verifySocketOwnership` on that path (real directory and socket owned
- * by this user) before it dials. A pointer to a directory that no longer exists is stale and ignored.
+ * by this user) before it dials. The target's parent must already be a real, user-owned 0700 directory,
+ * so a pointer never leads to a chmod or mkdir; anything else, or a path that fails
+ * `verifySocketOwnership`, is stale and ignored (the caller falls back to the runtime-directory path).
  */
 function readSocketPointer(stateDir: string): string | undefined {
   try {
@@ -136,7 +138,14 @@ function readSocketPointer(stateDir: string): string | undefined {
     if (uid !== undefined && fileStat.uid !== uid) return undefined;
     const target = fs.readFileSync(file, 'utf8').trim();
     if (!path.isAbsolute(target) || target.includes('\0')) return undefined;
-    return fs.existsSync(path.dirname(target)) ? target : undefined;
+    // Only a directory that is already a private runtime directory of ours: the daemon started from this
+    // path would otherwise chmod (or create) whatever the pointer names.
+    const parent = fs.lstatSync(path.dirname(target));
+    if (parent.isSymbolicLink() || !parent.isDirectory() || (parent.mode & 0o777) !== 0o700) return undefined;
+    if (uid !== undefined && parent.uid !== uid) return undefined;
+    // A pointer-derived path that fails the client's own ownership check is stale: fall back, don't fail.
+    verifySocketOwnership(target);
+    return target;
   } catch {
     return undefined;
   }

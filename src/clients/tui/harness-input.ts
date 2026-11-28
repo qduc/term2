@@ -74,8 +74,13 @@ export function publishHarnessApprovalReady(callId: string): void {
  * ends with in one burst, so the reviewing prompt is never drawn) and publishes once for each request
  * that was under review in one state and is not in a later one.
  */
+const underReview = new Set<string>();
+
+/**
+ * `underReview` is module state, not per component: the hook's `useMemo` state is lost on a remount,
+ * and a review that was under way then never fired its signal. One TUI process holds one session.
+ */
 function createReviewSettledObserver(): (reviewing: readonly { readonly requestId: string }[] | undefined) => void {
-  const underReview = new Set<string>();
   return (reviewing) => {
     const now = new Set((reviewing ?? []).map((item) => item.requestId));
     for (const requestId of underReview)

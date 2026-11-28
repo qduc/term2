@@ -3,6 +3,14 @@ import type { WireSnapshot } from '../../../../protocol/wire.js';
 type Sendable = { send(command: never): unknown };
 
 /**
+ * Answers remembered for requests that have not opened yet. An answer normally resolves its request
+ * (pruned in `onState`); one whose request never appears open (the review closed it, or another client
+ * answered first) would stay forever. The bound only costs a suppressed notice for an answer older than
+ * this many later ones, and a person answers far fewer approvals than this in a session.
+ */
+const MAX_UNMATCHED_ANSWERS = 256;
+
+/**
  * Decides when an opened approval needs an "approval needed" notice.
  *
  * An approval opens only once a person must decide: the session reviews first and never publishes a
@@ -26,7 +34,10 @@ export function createApprovalNotices(notify: () => void) {
         get(target, property) {
           if (property === 'send') {
             return (command: { readonly type: string; readonly requestId?: string }) => {
-              if (command.type === 'answer' && command.requestId !== undefined) answeredHere.add(command.requestId);
+              if (command.type === 'answer' && command.requestId !== undefined) {
+                answeredHere.add(command.requestId);
+                if (answeredHere.size > MAX_UNMATCHED_ANSWERS) answeredHere.delete(answeredHere.values().next().value!);
+              }
               return (target as unknown as Sendable).send(command as never);
             };
           }

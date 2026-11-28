@@ -206,8 +206,12 @@ type ChildOutputMarker = {
   visibleLength: number;
 };
 
+// The loopback fixture always accepts the connection and injects its failures at the HTTP or
+// stream level, so a transport "Connection error." means the turn ended without reaching it.
+const UNREACHED = 'Connection error.';
+
 async function waitForCompletedTurn(child: PtyChildDriver, response: string, idle: number): Promise<void> {
-  await child.waitForVisibleOutput(response);
+  await child.waitForVisibleOutput(response, { failOn: UNREACHED });
   await child.waitForIdleInput({ after: idle });
 }
 
@@ -230,7 +234,7 @@ async function waitForNewVisibleOutput(
       snapshot.output.length > outputMarker.outputLength &&
       snapshot.visibleOutput.length > outputMarker.visibleLength &&
       snapshot.output.slice(outputMarker.outputLength).includes(text),
-    timeoutMs,
+    { timeoutMs, failOn: UNREACHED },
   );
 }
 

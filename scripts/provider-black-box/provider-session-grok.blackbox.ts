@@ -118,7 +118,7 @@ describe('Grok lifecycle through the shipped CLI (Responses over HTTP, stateless
   it('grok-http.native-error surfaces a response.failed event and fabricates no completion', async () => {
     await start('native-error');
     await submitPrompt('exercise native error');
-    await child!.waitForVisibleOutput('Injected native provider failure', 20_000);
+    await child!.waitForVisibleOutput('Injected native provider failure', { timeoutMs: 20_000, failOn: UNREACHED });
     // Text that arrived before the failure is not promoted to an answer.
     expect(child!.getVisibleOutput()).not.toContain('PARTIAL');
     expect(server!.requests).toHaveLength(1);
@@ -129,7 +129,10 @@ describe('Grok lifecycle through the shipped CLI (Responses over HTTP, stateless
     await start('incomplete');
     await submitPrompt('exercise the truncated case');
     // The shared Responses adapter's wording names no provider.
-    await child!.waitForVisibleOutput('Streamed response ended without a completion.', 20_000);
+    await child!.waitForVisibleOutput('Streamed response ended without a completion.', {
+      timeoutMs: 20_000,
+      failOn: UNREACHED,
+    });
     const visible = child!.getVisibleOutput();
     // The partial text was not promoted to an answer.
     expect(visible).not.toContain('PARTIAL');
@@ -212,6 +215,10 @@ function reply(mode: Mode, request: GrokCapturedRequest, response: import('node:
     );
 }
 
+// The loopback fixture always accepts the connection and injects its failures at the HTTP or
+// stream level, so a transport "Connection error." means the turn ended without reaching it.
+const UNREACHED = 'Connection error.';
+
 async function submitPrompt(text: string): Promise<void> {
   await writePtyTextAndSubmit(child!, text);
 }
@@ -219,21 +226,21 @@ async function submitPrompt(text: string): Promise<void> {
 async function sendUserTurn(prompt: string, expected: string): Promise<void> {
   const idle = child!.readIdleGeneration();
   await submitPrompt(prompt);
-  await child!.waitForVisibleOutput(expected);
+  await child!.waitForVisibleOutput(expected, { failOn: UNREACHED });
   await child!.waitForIdleInput({ after: idle });
 }
 
 async function sendApprovalTurn(prompt: string, expected: string, decision: 'y' | 'n'): Promise<void> {
   const idle = child!.readIdleGeneration();
   await submitPrompt(prompt);
-  await child!.waitForVisibleOutput('Allow this action?');
+  await child!.waitForVisibleOutput('Allow this action?', { failOn: UNREACHED });
   // ApprovalPrompt takes y/n as single-key shortcuts, not as a submitted line.
   await child!.write(decision);
   if (decision === 'n') {
-    await child!.waitForVisibleOutput('Why?');
+    await child!.waitForVisibleOutput('Why?', { failOn: UNREACHED });
     await submitPrompt('black-box rejection');
   }
-  await child!.waitForVisibleOutput(expected);
+  await child!.waitForVisibleOutput(expected, { failOn: UNREACHED });
   await child!.waitForIdleInput({ after: idle });
 }
 

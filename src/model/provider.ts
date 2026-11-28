@@ -144,7 +144,14 @@ function lazyModel(
   const compactionByRecovery = new WeakMap<object, ContextCompactionSessionState>();
   const owner = randomUUID();
   const capabilities: ModelCapabilities = {
-    continuity: provider.capabilities?.supportsConversationChaining === true,
+    // Codex uses store: false, so previous_response_id chaining only exists on
+    // a stateful WebSocket connection; stateless HTTP POST /responses rejects it.
+    get continuity() {
+      return (
+        provider.capabilities?.supportsConversationChaining === true &&
+        !(ref.provider === 'codex' && (deps.settings.get('agent.transport') ?? 'websocket') === 'http')
+      );
+    },
     standardServiceTier:
       provider.id === 'openai' && !provider.isRuntimeDefined && provider.capabilities?.supportsFlexServiceTier === true,
     httpTransportDowngrade: !provider.isRuntimeDefined && (provider.id === 'openai' || provider.id === 'codex'),

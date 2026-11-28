@@ -159,7 +159,13 @@ export function registerResponsesContinuityScenarios(): void {
       expect(requests).toHaveLength(2);
       // The opening turn is cold for every provider and transport: nothing to chain onto.
       expect(requests[0]?.body.previous_response_id).toBeUndefined();
-      expect(requests[1]?.body.previous_response_id).toBe(FIRST_RESPONSE_ID);
+      // Codex HTTP uses store: false and the backend rejects previous_response_id.
+      if (providerCase.provider === 'codex' && providerCase.transport === 'http') {
+        expect(requests[1]?.body.previous_response_id).toBeUndefined();
+        expect(requests.every((request) => request.body.store === false)).toBe(true);
+      } else {
+        expect(requests[1]?.body.previous_response_id).toBe(FIRST_RESPONSE_ID);
+      }
       expect(
         server.served
           .filter((item) => item.request.body.generate !== false && item.terminalType === 'response.completed')
@@ -554,7 +560,12 @@ function assertApprovalResume(
 
   const resumed = toolResultRequests(server.requests);
   expect(resumed).toHaveLength(1);
-  expect(resumed[0]?.body.previous_response_id).toBe(TOOL_RESPONSE_ID);
+  if (providerCase.provider === 'codex' && providerCase.transport === 'http') {
+    expect(resumed[0]?.body.previous_response_id).toBeUndefined();
+    expect(resumed[0]?.body.store).toBe(false);
+  } else {
+    expect(resumed[0]?.body.previous_response_id).toBe(TOOL_RESPONSE_ID);
+  }
 
   const input = Array.isArray(resumed[0]?.body.input) ? resumed[0]?.body.input : [];
   const toolResults = input.filter((item) => isRecord(item) && item.type === 'function_call_output');

@@ -216,6 +216,18 @@ CPU. The attribution and measurements are in
   missing HOME as removed killed 17 live children of `describe.concurrent` siblings
   in `acp/v1.integration` (their HOME is never created). Never reap by process name:
   other runs share the machine.
+- **A zombie is not alive.** `process.kill(pid, 0)` succeeds for an exited process nobody has
+  reaped. An auto-started daemon's parent is the CLI, which has gone by teardown, so the daemon
+  sits as a zombie until PID 1 reaps it: 1.5-1.9 s in a container whose PID 1 reaps slowly, though the
+  daemon exited 15 ms after SIGTERM. `removeWorld()` waited that out for every headless world
+  (`tests/helpers/loopback-chat-world.ts`, 1.8 s vs 4 ms in-process); it now reads the state from
+  `/proc/<pid>/stat`. Measure teardown with timestamps before blaming the product's shutdown: the
+  daemon's own shutdown body took 2 ms.
+- **Daemon mode costs a cold start per world, about 0.5 s.** Each isolated HOME starts its own
+  daemon: a cold daemon binds 0.5-0.7 s after the spawn (bundle load ~0.4 s, then 0.16 s to listen),
+  and the client's connect poll is 20 ms (`daemon-bootstrap.ts`). The first launch of a world pays
+  it; later launches in that world connect to the warm daemon (0.64 s vs 0.61 s in-process to an
+  idle composer). Count worlds, not launches, when estimating a daemon-mode file.
 - **Don't add a "settle" sleep after a wait that succeeded,** unless you can
   name what changes after the wait passes. If the next key could reach a
   component before it listens (Ink subscribes `useInput` in a passive effect,

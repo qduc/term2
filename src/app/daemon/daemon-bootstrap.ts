@@ -29,8 +29,10 @@ const BACKOFF_SCHEDULE_MS = [25, 50, 100, 200] as const;
  *
  * Deliberately not forwarded:
  * - Per-launch posture (`DAEMON_LAUNCH_ONLY_ENV_KEYS`). A client sends what these set with each
- *   `session.launch` (`launch-overrides.ts`); in the daemon's environment they would become every later
- *   client's default.
+ *   `session.launch` (`launch-overrides.ts`). Only `TERM2_SHOW_REVIEW` was forwarded on `main` (via the
+ *   `TERM2_*` prefix); `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` matched no rule and are listed so a
+ *   future prefix cannot forward them. A daemon started directly with them in its own environment uses
+ *   them as defaults for clients that send none: unchanged, and a deliberate act of whoever starts it.
  * - The client's terminal identity (`TERM_PROGRAM`, `TMUX`, `COLORFGBG`, `SSH_*`): the client reads them.
  * - `SSH_AUTH_SOCK`: SSH sessions stay in-process; per-client forwarding is worth-revisiting item 6.
  *

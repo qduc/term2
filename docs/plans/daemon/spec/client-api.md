@@ -120,6 +120,8 @@ Normative `ClientApiErrorCode` values:
 - `env_disconnected`: Execution environment (e.g., SSH target) is unavailable; Host MUST fail closed.
 - `unavailable`: Optional capability or subsystem is not configured/available.
 - `closed`: Connection, session, or host is closed.
+
+Informative (v1.1 Unix, D016): when a `session.command` (or `session.create`'s initial configure) ends `command_rejected` or `command_interrupted`, the error's `details.commandFailure` carries the host's original failure result and receipt, for the requesting connection only. It adds no code and changes no existing field; a client that ignores `details` sees the same `code` and `message` as before.
 - `internal_error`: Unexpected host failure (MUST NOT leak raw secrets or stack traces to `scoped` principals).
 
 ### 4.2 Normative Authorization Matrix

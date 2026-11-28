@@ -316,3 +316,98 @@ it('starts one daemon for a cold start that waits out the daemon’s startup', {
   const recorded = fs.readFileSync(starts, 'utf8').trim().split('\n');
   expect(recorded).toHaveLength(1);
 });
+
+// D014: TERM2_SHOW_REVIEW reached the daemon through the `TERM2_*` rule, so the client that started the
+// daemon made show-review every later client's default. With a saved `off`, show-review is observable: the
+// reviewer is consulted for a call the person would be asked about.
+it(
+  'does not let the client that starts the daemon make TERM2_SHOW_REVIEW the default for later clients',
+  { timeout: 90_000 },
+  async () => {
+    // A write outside the workspace needs approval; the loopback provider replays these turns in order.
+    world = createWorld('term2-daemon-launch');
+    const call = {
+      call: { tool: 'shell', args: { command: `echo x > ${path.join(world.outside, 'x.txt')}` } },
+    } as const;
+    provider = await startLoopbackProvider({
+      turns: [call, { text: 'FIRST-DONE' }, call, { text: 'SECOND-DONE' }],
+      reviewer: { approve: true, reasoning: 'fixture approves' },
+    });
+    writeWorldSettings(world, provider.baseUrl, { sandbox: { enabled: false }, shell: { autoApproveMode: 'off' } });
+    const env = { ...world.env, ...HOST_ENV.daemon };
+
+    const first = await cli({ ...env, TERM2_SHOW_REVIEW: '1' }, ['--profile', 'bare', 'First']);
+    expect(first.stdout + first.stderr).toContain('FIRST-DONE');
+    // The control: the client that asked for show-review got it.
+    expect(provider!.reviews()).toHaveLength(1);
+
+    const second = await cli(env, ['--profile', 'bare', 'Second']);
+    expect(second.stdout + second.stderr).toContain('SECOND-DONE');
+    expect(provider!.reviews()).toHaveLength(1);
+  },
+);
+
+// D014: a headless run's outcome must not depend on the host. Each row runs the same shell call (a write
+// outside the workspace) in-process and over the daemon, and the two outcomes must match: whether the call
+// ran, how often the reviewer was consulted, and whether the run finished. Covers every approval mode over a
+// different saved mode, the sandbox override both ways, and `--auto-approve` over a saved `off`.
+const PARITY_MATRIX = [
+  { name: '--approval-mode off over saved always', mode: 'always', sandbox: false, args: ['--approval-mode', 'off'] },
+  { name: '--approval-mode auto over saved off', mode: 'off', sandbox: false, args: ['--approval-mode', 'auto'] },
+  {
+    name: '--approval-mode unattended over saved always',
+    mode: 'always',
+    sandbox: true,
+    args: ['--approval-mode', 'unattended'],
+  },
+  { name: '--approval-mode always over saved off', mode: 'off', sandbox: true, args: ['--approval-mode', 'always'] },
+  {
+    name: 'SHELL_AUTO_APPROVE_MODE=off over saved always',
+    mode: 'always',
+    sandbox: false,
+    env: { SHELL_AUTO_APPROVE_MODE: 'off' },
+  },
+  {
+    name: 'SANDBOX_ENABLED=true over a saved false, mode auto',
+    mode: 'auto',
+    sandbox: false,
+    env: { SANDBOX_ENABLED: 'true' },
+  },
+  {
+    name: 'SANDBOX_ENABLED=false over a saved true, mode always',
+    mode: 'always',
+    sandbox: true,
+    env: { SANDBOX_ENABLED: 'false' },
+  },
+  { name: '--auto-approve over saved off', mode: 'off', sandbox: false, args: ['--auto-approve'] },
+] as const;
+
+it.concurrent.each(PARITY_MATRIX)('headless posture matches in-process: $name', { timeout: 60_000 }, async (row) => {
+  const outcome = async (hostEnv: Record<string, string>) => {
+    const w = createWorld('term2-daemon-launch');
+    const marker = path.join(w.outside, 'escaped.txt');
+    const loopback = await startLoopbackProvider({
+      turns: [{ call: { tool: 'shell', args: { command: `echo escaped > ${marker}` } } }, { text: 'PARITY-DONE' }],
+      reviewer: { approve: true, reasoning: 'fixture approves' },
+    });
+    try {
+      writeWorldSettings(w, loopback.baseUrl, {
+        sandbox: { enabled: row.sandbox },
+        shell: { autoApproveMode: row.mode },
+      });
+      const env = { ...w.env, ...hostEnv, ...('env' in row ? row.env : {}) };
+      const args = ['--profile', 'bare', ...('args' in row ? row.args : []), 'Write it'];
+      const run = await runCli({ ...w, env }, integrationCliPath(), args);
+      return {
+        ran: fs.existsSync(marker),
+        reviews: loopback.reviews().length,
+        finished: (run.stdout + run.stderr).includes('PARITY-DONE'),
+      };
+    } finally {
+      await loopback.close();
+      removeWorld(w);
+    }
+  };
+  const [inProcess, overDaemon] = await Promise.all([outcome(HOST_ENV.inProcess), outcome(HOST_ENV.daemon)]);
+  expect(overDaemon).toEqual(inProcess);
+});

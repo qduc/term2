@@ -228,7 +228,7 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       Item 18's fix makes the daemon rebuild on such a write itself, so the
       posture holds, but the projection and anything else that reads the flag
       stay wrong until the TUI refreshes it.
-    - **Status: fixed for `session.command` configure** (`claude/daemon-tui-projection`): after a
+    - **Status: fixed for `session.command` configure** (D016): after a
       successful `configure` the daemon publishes settings, so a scoped `settings.subscribe` stream
       re-reads and sends the new `rebuilt`. Still open: a launch's configure
       (`launch-gate`, not `session.command`) publishes nothing; a rebuild by any other path

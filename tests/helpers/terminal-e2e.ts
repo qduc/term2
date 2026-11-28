@@ -173,6 +173,13 @@ export function spawnTerminal(command: string, args: string[], options: SpawnTer
     output += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
   });
 
+  // A keystroke sent while the bridge is exiting (tests retry Ctrl+C until the exit lands) hits a closed
+  // pipe. That EPIPE says only that the child is gone, which the exit itself reports; without a listener
+  // it is an uncaught exception that fails the whole run.
+  terminal.stdin?.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+
   terminal.on('error', (error) => {
     exitReject?.(error instanceof Error ? error : new Error(String(error)));
     exitReject = null;

@@ -26,7 +26,7 @@ import {
 } from '../../protocol/client-api/client-api-schema.js';
 import { CLIENT_API_VERSION } from '../../protocol/client-api/version-negotiation.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
-import type { DirectHostLifecycleEvent, Principal } from '../../host/in-process-direct-types.js';
+import type { DirectHostLifecycleEvent } from '../../host/in-process-direct-types.js';
 import { createSessionIndex } from '../../host/daemon/session-index.js';
 import { GlobalMutationCoordinator } from '../../host/daemon/global-mutations.js';
 import { ClientApiRpcError, DaemonRpc } from '../../host/daemon/daemon-rpc.js';
@@ -34,11 +34,10 @@ import { DaemonUnixServer } from '../../host/daemon/daemon-unix.js';
 import { createDirectApplication } from '../application.js';
 import { LOCAL_PRINCIPAL, localGrant, requireLocalCaller } from '../application-workspaces.js';
 import { createDirectProductPorts, DirectGlobalConfiguration } from '../host-config.js';
-import { scanDirectoryEntries } from '../file-service.js';
 import { SessionContextService } from '../../model/traffic-context.js';
 import { buildEnvOverrides } from '../../config/settings/settings-env.js';
 import { createDaemonMcp } from './daemon-mcp.js';
-import { applyDaemonSetGoal, prepareDaemonSkillText, readDaemonSessionQuota } from './daemon-session-ops.js';
+import { applyDaemonSetGoal, createDaemonWorkspaceDiscovery, readDaemonSessionQuota } from './daemon-session-ops.js';
 import { createDaemonV11Port } from './daemon-v11-ops.js';
 import { createDaemonLaunchGate } from './launches/launch-gate.js';
 import { DaemonLaunchPolicies } from './launches/launch-policies.js';
@@ -292,17 +291,12 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       const { isHeadless, isAcp } = launchMode(sessionId);
       return !isHeadless && !isAcp;
     });
-    const discoveryRoot = async (
-      principal: Principal,
-      { workspaceId, sessionId }: { workspaceId?: string; sessionId?: string },
-    ): Promise<string> => {
-      requireLocalCaller(principal);
-      if (workspaceId) return resolveWorkspaceRoot(workspaceId);
-      if (!sessionId) return process.cwd();
-      const session = await sessionIndex.get(principal, sessionId);
-      if (!session) throw new DirectProtocolError('not_found', 'Unknown local session workspace.');
-      return resolveWorkspaceRoot(session.workspaceId);
-    };
+    const discovery = createDaemonWorkspaceDiscovery({
+      app: localOwnerApp,
+      sessionIndex,
+      mcp: activeDaemonMcp,
+      resolveWorkspaceRoot,
+    });
 
     const getCounts = () => sessionIndex.counts();
 
@@ -408,14 +402,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       mutations,
       configuration,
       models: () => configuration.listModels(),
-      skills: async (principal, scope) => {
-        const root = await discoveryRoot(principal, scope);
-        return localOwnerApp.skills(root).map(({ name, description, isProjectLevel }) => ({
-          name,
-          description,
-          isProjectLevel,
-        }));
-      },
+      skills: discovery.skills,
       v11: v11Port,
       control: {
         daemonId,
@@ -455,29 +442,11 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         handoffSession: (_principal, sourceSessionId, input) =>
           localOwnerApp.handoff(sourceSessionId, undefined, input.text ?? ''),
         setGoal: (principal, sessionId, command) => applyDaemonSetGoal(localOwnerApp, principal, sessionId, command),
-        async prepareSkillText(principal, sessionId, skillName, text) {
-          const root = await discoveryRoot(principal, { sessionId });
-          return prepareDaemonSkillText(localOwnerApp, root, skillName, text);
-        },
+        prepareSkillText: discovery.prepareSkillText,
         quota: (principal, sessionId) => readDaemonSessionQuota(localOwnerApp, principal, sessionId),
-        async mcpStatus(principal, scope) {
-          requireLocalCaller(principal);
-          const root =
-            scope.workspaceId || scope.sessionId
-              ? await discoveryRoot(principal, scope)
-              : activeDaemonMcp.singleActiveRoot();
-          return await activeDaemonMcp.status(root);
-        },
-        async mcpLogin(principal, { serverId, workspaceId }) {
-          requireLocalCaller(principal);
-          const root = workspaceId ? resolveWorkspaceRoot(workspaceId) : activeDaemonMcp.singleActiveRoot();
-          return await activeDaemonMcp.login(root, serverId);
-        },
-        async files(principal, scope) {
-          const root = await discoveryRoot(principal, scope);
-          const scanned = await scanDirectoryEntries(root, { maxDepth: 12, maxTotalEntries: 2_000 });
-          return { entries: scanned.entries, truncated: scanned.truncated };
-        },
+        mcpStatus: discovery.mcpStatus,
+        mcpLogin: discovery.mcpLogin,
+        files: discovery.files,
       },
     });
     rpcHolder.current = rpc;

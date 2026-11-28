@@ -200,3 +200,27 @@ Step 14f flip work. Each has a built-CLI case in
   keeps its grants, and ACP never had them. An independent parity run over 61
   headless and TUI cases matched in-process except `off` with
   `--auto-approve`, where the daemon stays stricter (already so on `main`).
+
+## D013 — Small daemon-mode fixes found by the daemon-only e2e failures (2026-11-28)
+
+- **Launch model at creation.** A launch's `-m` model (a `new` selection's
+  `params.model`) is now carried in the launch values (`DaemonLaunchValues.model`);
+  the daemon's default-model resolver returns it for the session being created
+  (`DaemonLaunchPolicies.launchModel()`), so `session_started.fact.model` records
+  the launch model, not the saved default. The configure that follows is unchanged.
+- **Socket location follows the lock holder.** The daemon holding a state
+  directory's lock writes its socket path to `<stateDir>/daemon.socket-path`
+  (0600, atomic rename, removed on shutdown if it still names its socket).
+  `resolveDaemonPaths` uses it when no explicit socket (`socketPath`,
+  `TERM2_DAEMON_SOCKET`) or runtime directory (`TERM2_DAEMON_DIR`) is given, so
+  a client with a different or no `XDG_RUNTIME_DIR` dials the daemon that owns
+  the lock instead of auto-starting one that finds the lock busy.
+  - **Trust:** the pointer is read only from a real, owner-only state directory
+    and a regular 0600 file owned by this user, and a pointer to a missing
+    directory is ignored. It only names a path: `verifySocketOwnership` still
+    requires a real directory and socket owned by this user before any connect,
+    and no directory is created or chmodded because of it. Whoever can write the
+    pointer can already write the lock.
+- **Headless MCP notice.** A headless run over the daemon reads the MCP config
+  itself, read only (`announceHeadlessMcpNotices`), and prints the `MCP:` notices
+  the daemon's loader sends to its log; `--quiet` suppresses them as in-process.

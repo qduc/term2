@@ -91,11 +91,16 @@ export function resolveDaemonPaths(
     runtimeDir = path.join(stateDir, 'run');
   }
 
-  const socketPath = options.socketPath
+  const explicitSocket = options.socketPath
     ? resolvedStorePath(options.socketPath)
     : env['TERM2_DAEMON_SOCKET']?.trim()
     ? resolvedStorePath(env['TERM2_DAEMON_SOCKET'].trim())
-    : path.join(runtimeDir, 'daemon.sock');
+    : undefined;
+  // With no explicit socket or runtime directory choice, the state directory's lock holder decides
+  // where the socket is (D013): a client whose XDG_RUNTIME_DIR differs still reaches that daemon.
+  const advertised =
+    explicitSocket === undefined && !env['TERM2_DAEMON_DIR']?.trim() ? readSocketPointer(stateDir) : undefined;
+  const socketPath = explicitSocket ?? advertised ?? path.join(runtimeDir, 'daemon.sock');
 
   return {
     stateDir,
@@ -103,8 +108,62 @@ export function resolveDaemonPaths(
     runtimeDir,
     socketPath,
     lockPath: path.join(stateDir, 'daemon.lock.sqlite'),
-    advertisementPath: path.join(runtimeDir, 'daemon.json'),
+    advertisementPath: advertised
+      ? path.join(path.dirname(advertised), 'daemon.json')
+      : path.join(runtimeDir, 'daemon.json'),
   };
+}
+
+const SOCKET_POINTER_FILE = 'daemon.socket-path';
+
+/**
+ * The socket path the daemon holding `stateDir`'s lock wrote there, or undefined. Trust: the pointer
+ * is only read from a real, private directory and a regular file this user owns; it names a path,
+ * and the client still runs `verifySocketOwnership` on that path (real directory and socket owned
+ * by this user) before it dials. A pointer to a directory that no longer exists is stale and ignored.
+ */
+function readSocketPointer(stateDir: string): string | undefined {
+  try {
+    const uid = process.getuid?.();
+    const dirStat = fs.lstatSync(stateDir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory() || (dirStat.mode & 0o077) !== 0) return undefined;
+    if (uid !== undefined && dirStat.uid !== uid) return undefined;
+    const file = path.join(stateDir, SOCKET_POINTER_FILE);
+    const fileStat = fs.lstatSync(file);
+    if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.size > 4096 || (fileStat.mode & 0o077) !== 0) {
+      return undefined;
+    }
+    if (uid !== undefined && fileStat.uid !== uid) return undefined;
+    const target = fs.readFileSync(file, 'utf8').trim();
+    if (!path.isAbsolute(target) || target.includes('\0')) return undefined;
+    return fs.existsSync(path.dirname(target)) ? target : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Lock holder: records where its socket is, for clients that resolve a different runtime directory. */
+export function writeSocketPointer(stateDir: string, socketPath: string): void {
+  const file = path.join(stateDir, SOCKET_POINTER_FILE);
+  const tmp = path.join(stateDir, `.${SOCKET_POINTER_FILE}.${process.pid}.${Date.now()}.tmp`);
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0);
+  const fd = fs.openSync(tmp, flags, 0o600);
+  try {
+    fs.writeFileSync(fd, `${socketPath}\n`, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, file);
+}
+
+/** Removes the pointer when it still names `socketPath` (a successor daemon may have replaced it). */
+export function removeSocketPointer(stateDir: string, socketPath: string): void {
+  const file = path.join(stateDir, SOCKET_POINTER_FILE);
+  try {
+    if (fs.readFileSync(file, 'utf8').trim() === socketPath) fs.unlinkSync(file);
+  } catch {
+    // Absent or unreadable: nothing of ours to remove.
+  }
 }
 
 /**

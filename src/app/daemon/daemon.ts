@@ -51,6 +51,8 @@ import {
   prepareSocketForBind,
   readCurrentProcStartTime,
   removeFileIfPresent,
+  removeSocketPointer,
+  writeSocketPointer,
   resolveDaemonPaths,
   writeDaemonAdvertisement,
   type DaemonPaths,
@@ -174,7 +176,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     app = await createDirectApplication({
       conversationsDir: paths.conversationsDir,
       selection,
-      resolveDefaultModel: () => configuration.currentModelSelection(),
+      resolveDefaultModel: () => launches.launchModel() ?? configuration.currentModelSelection(),
       authorizeModel: (next, previous) => activeServeLeases.authorizeModel(next, previous),
       sessionPolicy: (sessionId, { binding }) => {
         if (binding) return undefined;
@@ -329,6 +331,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
               // Step 6: remove daemon.json and unlink daemon.sock BEFORE releasing daemon.lock.sqlite.
               if (advertisementWritten) {
                 removeFileIfPresent(paths.advertisementPath);
+                removeSocketPointer(paths.stateDir, paths.socketPath);
                 advertisementWritten = false;
               }
               if (socketBound) {
@@ -473,6 +476,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       protocolVersion: CLIENT_API_VERSION,
     });
     advertisementWritten = true;
+    writeSocketPointer(paths.stateDir, paths.socketPath);
     return { kind: 'started', daemonId, paths, status, shutdown: performShutdown, closed };
   } catch (error) {
     await Promise.allSettled([
@@ -482,7 +486,10 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       app?.close(),
       closeMcp(),
     ]);
-    if (advertisementWritten) removeFileIfPresent(paths.advertisementPath);
+    if (advertisementWritten) {
+      removeFileIfPresent(paths.advertisementPath);
+      removeSocketPointer(paths.stateDir, paths.socketPath);
+    }
     if (socketBound) removeFileIfPresent(paths.socketPath);
     releaseLock();
     throw error;

@@ -317,6 +317,11 @@ it.each(['runner', 'missing-entry', 'cleanup', 'lock', 'writer-close', 'native-e
       const child = await workspace.start({
         command: process.execPath,
         args: [...(fault === 'runner' ? ['--trace-warnings'] : []), entry, '--profile', 'bare'],
+        // The cleanup, lock and writer-close patches target `launch-tui.js` (`await backend.close()` and the
+        // in-process writer lock), which a daemon-mode TUI never runs: pin those cases to the in-process host.
+        ...(fault === 'cleanup' || fault === 'lock' || fault === 'writer-close'
+          ? { env: { TERM2_IN_PROCESS: '1' } }
+          : {}),
         cwd: join(workspace.root, 'work'),
         cols: 180,
         rows: 50,

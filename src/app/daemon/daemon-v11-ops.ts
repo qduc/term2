@@ -118,6 +118,8 @@ async function launchDaemonSession(
   if ('ssh' in params) {
     throw new ClientApiRpcError('unavailable', 'SSH session launch over daemon is not enabled yet.');
   }
+  // Each launch sees settings.json as it is now, as each in-process run reads it at start.
+  deps.productSettings.reloadIfChangedOnDisk();
 
   const root = 'cwd' in params ? canonicalizeLocalCwd(params.cwd) : deps.resolveWorkspaceRoot(params.workspaceId);
   const workspaceId = deps.localWorkspaceIdForRoot(root);

@@ -52,16 +52,19 @@ const get = (name: string): string | undefined => {
 };
 const has = (name: string): boolean => args.includes(name);
 const root = mkdtempSync(join(tmpdir(), 'term2-release-smoke-'));
+let installedCli: string | undefined;
 const tgz = get('--tgz');
 if (!tgz || !existsSync(tgz)) fail('--tgz <path to the packed term2 tarball> is required (run `pnpm pack`).');
 try {
   const cli = install(resolve(tgz!));
+  installedCli = cli;
   if (has('--record')) await record(cli);
   else {
     await smokeWeb(join(dirname(cli), 'term2-web'));
     await replayAll(cli);
   }
 } finally {
+  stopDaemon();
   if (!has('--keep')) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   else console.error(`[release-smoke] kept ${root}`);
 }
@@ -366,8 +369,15 @@ async function listen(
   };
 }
 
+/** The CLI starts a daemon under the isolated home on first use; it would outlive this run and keep writing there. */
+function stopDaemon(): void {
+  if (installedCli)
+    spawnSync(installedCli, ['daemon', 'stop'], { encoding: 'utf8', env: isolatedEnv(), timeout: 30_000 });
+}
+
 function fail(message: string): never {
   console.error(`[release-smoke] ${message}`);
-  if (!has('--keep')) rmSync(root, { recursive: true, force: true });
+  stopDaemon();
+  if (!has('--keep')) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   process.exit(1);
 }

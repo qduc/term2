@@ -28,6 +28,8 @@ const TIMEOUT_MS = 120_000;
 type ScriptedProvider = {
   readonly baseUrl: string;
   readonly requests: () => Array<{ model?: string; messages: Array<{ role: string; content?: unknown }> }>;
+  /** Answers the request held by `holdRequest`. */
+  readonly release: () => void;
   readonly close: () => Promise<void>;
 };
 
@@ -36,8 +38,31 @@ type ScriptedReply =
   | string
   | { readonly toolCall: { readonly id: string; readonly name: string; readonly args: object } };
 
-async function startProvider(replies: readonly ScriptedReply[]): Promise<ScriptedProvider> {
+async function startProvider(replies: readonly ScriptedReply[], holdRequest?: number): Promise<ScriptedProvider> {
   const requests: Array<{ model?: string; messages: Array<{ role: string; content?: unknown }> }> = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const answer = (res: http.ServerResponse, index: number): void => {
+    const reply = replies[index - 1] ?? `daemon-reply-${index}`;
+    const id = `chatcmpl-${index}`;
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (typeof reply === 'string') {
+      res.write(`data: ${JSON.stringify({ id, choices: [{ delta: { role: 'assistant', content: reply } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id, choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+    } else {
+      const call = {
+        index: 0,
+        id: reply.toolCall.id,
+        type: 'function',
+        function: { name: reply.toolCall.name, arguments: JSON.stringify(reply.toolCall.args) },
+      };
+      res.write(`data: ${JSON.stringify({ id, choices: [{ delta: { tool_calls: [call] } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id, choices: [{ delta: {}, finish_reason: 'tool_calls' }] })}\n\n`);
+    }
+    res.end('data: [DONE]\n\n');
+  };
   const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -52,23 +77,8 @@ async function startProvider(replies: readonly ScriptedReply[]): Promise<Scripte
       const parsed = JSON.parse(body) as { model?: string; messages: Array<{ role: string; content?: unknown }> };
       requests.push(parsed);
       const index = requests.length;
-      const reply = replies[index - 1] ?? `daemon-reply-${index}`;
-      const id = `chatcmpl-${index}`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (typeof reply === 'string') {
-        res.write(`data: ${JSON.stringify({ id, choices: [{ delta: { role: 'assistant', content: reply } }] })}\n\n`);
-        res.write(`data: ${JSON.stringify({ id, choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
-      } else {
-        const call = {
-          index: 0,
-          id: reply.toolCall.id,
-          type: 'function',
-          function: { name: reply.toolCall.name, arguments: JSON.stringify(reply.toolCall.args) },
-        };
-        res.write(`data: ${JSON.stringify({ id, choices: [{ delta: { tool_calls: [call] } }] })}\n\n`);
-        res.write(`data: ${JSON.stringify({ id, choices: [{ delta: {}, finish_reason: 'tool_calls' }] })}\n\n`);
-      }
-      res.end('data: [DONE]\n\n');
+      if (index === holdRequest) void held.then(() => answer(res, index));
+      else answer(res, index);
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -77,6 +87,7 @@ async function startProvider(replies: readonly ScriptedReply[]): Promise<Scripte
   return {
     baseUrl: `http://127.0.0.1:${port}/v1`,
     requests: () => [...requests],
+    release: () => release(),
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();
@@ -557,7 +568,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
   );
 
   it(
-    'asks the person after /resume of a session the daemon still has live from a headless --auto-approve run',
+    'refuses /resume of a session another client holds live with a headless --auto-approve policy, and asks the person once it is released',
     async () => {
       const touch = (file: string) => ({
         toolCall: {
@@ -566,7 +577,8 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
           args: { command: `touch ${file}`, description: 'Create a file' },
         },
       });
-      const provider = await startProvider([touch('seed.txt'), 'seed-done', touch('tui.txt'), 'tui-done']);
+      // The headless run's second request (after its refused tool call) is held so a second client can attach.
+      const provider = await startProvider([touch('seed.txt'), 'seed-done', touch('tui.txt'), 'tui-done'], 2);
       cleanups.push(() => provider.close());
       const fixture = createFixture(provider.baseUrl, 'term2-daemon-tui-resume-posture-e2e');
       cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
@@ -579,12 +591,15 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
         ).catch(() => undefined);
       });
 
-      // The headless run leaves its session live in the daemon, with its auto-approve policy.
-      await execFileAsync(process.execPath, [builtCli, '--quiet', '--auto-approve', 'seed auto session'], {
+      // A headless --auto-approve run, with a second client attached to its session before the run ends. An idle
+      // session closes when its last client leaves (D013, item 12), so the attached client is what keeps it live in
+      // the daemon, with the headless run's auto-approve policy, when the run exits.
+      const seedRun = execFileAsync(process.execPath, [builtCli, '--quiet', '--auto-approve', 'seed auto session'], {
         cwd: fixture.workspace,
         env: daemonEnv,
         timeout: 25_000,
       });
+      await expect.poll(() => provider.requests().length, { timeout: 25_000, interval: 50 }).toBe(2);
       expect(JSON.stringify(provider.requests()[1]?.messages.at(-1))).toContain('No person is available');
       const inspector = await connectRemoteDirectHost({
         clientKind: 'control',
@@ -595,6 +610,17 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       });
       cleanups.push(() => inspector.host.dispose());
       const [seeded] = (await inspector.host.listSessionsByCwd(fixture.workspace)).sessions;
+      const holder = await inspector.host.connect(LOCAL_PRINCIPAL, seeded!.id);
+      const holderLoop = (async () => {
+        for await (const event of holder.events) void event;
+      })();
+      cleanups.push(async () => {
+        holder.close();
+        await holderLoop.catch(() => undefined);
+      });
+      provider.release();
+      await seedRun;
+      expect((await inspector.host.status()).activeSessionCount).toBe(1);
 
       const tui = spawnTerminal(process.execPath, [builtCli], {
         cwd: fixture.workspace,
@@ -605,10 +631,32 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       cleanups.push(() => tui.dispose());
       await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
       const resumeCmd = `/resume ${displaySessionId(seeded!.id)}`;
-      tui.write(resumeCmd);
-      await waitForHarnessComposerValue(fixture.idlePath, resumeCmd, { timeoutMs: 30_000 });
-      await tui.waitForOutput('seed auto session', 30_000);
-      tui.write('\r');
+      const resume = async (): Promise<void> => {
+        const mark = tui.getOutput().length;
+        tui.write(resumeCmd);
+        await waitForHarnessComposerValue(fixture.idlePath, resumeCmd, { timeoutMs: 30_000 });
+        await expect
+          .poll(() => tui.getOutput().slice(mark).includes('seed auto session'), { timeout: 30_000 })
+          .toBe(true);
+        tui.write('\r');
+      };
+
+      // While the other client holds it live, the session keeps the headless run's policy, which is wider than this
+      // terminal asks for, and it cannot be reopened: the resume is refused instead of joining that policy (item 18).
+      await resume();
+      await tui.waitForOutput('open elsewhere with a wider approval posture', 30_000);
+      expect(tui.getOutput()).not.toContain('seed-done');
+      // The terminal's own fresh session and the held one.
+      expect((await inspector.host.status()).activeSessionCount).toBe(2);
+
+      // Released, the idle session closes (item 12), and the resume reopens it from disk with this terminal's posture.
+      holder.close();
+      await holderLoop.catch(() => undefined);
+      await expect
+        .poll(async () => (await inspector.host.status()).activeSessionCount, { timeout: 15_000, interval: 100 })
+        .toBe(1);
+      await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
+      await resume();
       await tui.waitForOutput('seed-done', 30_000);
       await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
 

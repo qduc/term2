@@ -45,7 +45,10 @@ any failed append. `openLog` refuses a file that changed between its read and it
 open. `FileConversationLog.unwritable()` reports, without writing, why a writer
 can no longer extend its file; `DirectSessionStore.unwritable(id)` exposes it for
 a live Session, and the host uses it to reopen that Session from disk once
-nothing uses it. An in-place rewrite of exactly the same length is not detected.
+nothing uses it. It also reads back the file's last 64 bytes before appending, so
+a rewrite to the same length is refused unless it keeps them; one that changes only
+earlier bytes is not detected. `rolling-log.ts` checks `unwritable()` before a
+rollover creates the successor.
 See [D013](../../docs/plans/daemon/decisions.md).
 
 ## Approval review before a request opens

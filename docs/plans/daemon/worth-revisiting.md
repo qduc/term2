@@ -231,3 +231,36 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       refuses what in-process runs after review. Stricter, but a parity gap.
     - Also failing only in daemon mode on that base: `/usage separates actual
       model request usage` and `last-request context survives resume…`.
+
+21. **Polling an unattached session reopens it every time** *(found verifying D013 item 12)*:
+    - Since item 12, a daemon session with no attached client closes once idle.
+      A control-socket or web client that polls such a session (`term2 control`
+      per command, a web view refreshing a conversation it does not hold) now
+      reopens it from disk on each command and closes it again afterwards. A
+      reopen parses the whole log and rebuilds the session's tools and MCP
+      connections, so a long conversation or slow MCP servers make every poll
+      cost that, where before item 12 the session stayed live and the poll was
+      cheap. Correctness is unaffected; the cost grows with log size and MCP
+      start-up.
+    - Options: a short linger (close an unattached idle session only after a few
+      seconds with no command, cancelled by the next attach or command); cache
+      the parsed history between closes while the file stamp is unchanged; or let
+      read-only control commands answer from the daemon index or the log without
+      opening a session. A linger is the smallest change, but it reopens the
+      window D013 closed (a live session whose file another program changes) for
+      that long, which the writer guard already refuses and the reopen path
+      recovers.
+
+22. **The log writer guard has no off switch** *(found verifying D013)*:
+    - `log.ts` refuses an append when the file's dev/ino, its size or its last
+      64 bytes differ from what the writer left, and `stat` of the path must name
+      the same inode. On filesystems that do not keep inode numbers stable for an
+      open file (some FUSE filesystems such as sshfs, which generate inode
+      numbers themselves, and some network mounts after a reconnect), the identity check could
+      refuse a log nothing else changed, and every append to that conversation
+      would fail until it is resumed, and fail again. Nothing reports such a
+      refusal yet; none is known.
+    - No switch now: a switch is a way to turn data-loss protection off, and the
+      risk is unobserved. If a report shows a false refusal, prefer narrowing the
+      check (size and tail only, dropping dev/ino) for that filesystem over an
+      off switch, and record the filesystem here.

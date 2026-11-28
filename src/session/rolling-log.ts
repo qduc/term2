@@ -437,6 +437,9 @@ export function createDirectRollingLog(
           rotation.sessionId === logicalSessionId
         )
           throw new Error('rotation does not match the current physical acceptance boundary');
+        // The successor continues the predecessor as written; one another program changed is refused, as appends are.
+        const changed = current.unwritable();
+        if (changed !== null) throw new Error(changed);
         directLogNames(directory);
         successor = createLog(directory, rotation.sessionId, { afterSeq: head.seq, prefix: acceptedEntries });
         const accepted = successor.append(facts);

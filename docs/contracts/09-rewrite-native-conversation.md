@@ -57,7 +57,10 @@ the in-process host and the [daemon](15-daemon-session-ownership.md).
    recovery is a fresh open, which reads the file as it is now: the store's
    `unwritable(id)` reports such a Session, and the host reopens it from disk
    at the next attach once nothing uses it ([D013](../plans/daemon/decisions.md)).
-   An in-place rewrite of exactly the same length is not detected.
+   The writer also compares the file's last 64 bytes with the ones it wrote, so a
+   rewrite to the same length is refused unless it keeps those bytes; one that
+   changes only earlier bytes is not detected. A rollover checks the current
+   file the same way before it creates the successor.
 
 ## Shutdown failure ownership
 

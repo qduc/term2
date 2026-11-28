@@ -64,8 +64,14 @@ also runs, unless every changed file in a pull request is inert (the `changes` j
 `.github/workflows/ci.yml` defines inert); then only the expensive test work skips.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`)
 and shards its inventory across two parallel runners via `scripts/run-ci-lane.mjs <lane>
---shard=i/2` (deterministic round-robin over the sorted file list so every file runs in
-exactly one shard). `bench` owns `bench/headless.mjs`, `bench/hops.mts`, and packed-tarball
+--shard=i/2`. Files are assigned by measured duration (longest-first greedy onto the lightest
+shard, from `scripts/ci-test-durations.json`; a file missing from the map weighs the tier's median),
+so adding a file moves only that file instead of reshuffling a round-robin, and every file runs in
+exactly one shard. The lane prints a warning, never a failure, when a file's duration drifts 3x
+(and 10 s) from the map. Refresh the map after adding or reshaping slow files: run each tier once
+with `node scripts/run-ci-lane.mjs <lane> --durations-out=<file>.json`, then
+`node scripts/update-ci-durations.mjs integration=<f> e2e=<f> provider=<f>` (the tier keys are
+`integration`, `e2e` and `provider`; relative weights matter, so any idle machine will do). `bench` owns `bench/headless.mjs`, `bench/hops.mts`, and packed-tarball
 smoke; `e2e` shard 1 owns golden parity.
 `bench/headless.mjs` runs its isolated rows through a core-sized pool (`HEADLESS_CONCURRENCY=1`
 for serial debugging); serially it added ~30 s to the integration lane's critical path.

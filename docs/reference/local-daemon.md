@@ -58,10 +58,31 @@ isolate the store when neither `TERM2_DAEMON_SOCKET` nor
 
 The client that starts the daemon passes it the variables term2 reads (provider
 credentials and endpoints, proxies, `TERM2_*`); a client that connects later does
-not change them. After changing them, check for active work, then stop the daemon
-(or wait for the idle exit) and let a new client launch it with the new
-environment. A daemon started by another term2 version is replaced by the next
-client when it is idle, and keeps serving, with a notice, when it is busy.
+not change them. A running daemon keeps the environment it started with: a later
+client's `PATH` and proxy variables, a new API key or a changed base URL do not
+reach tools or providers until the daemon restarts or idle-exits after ten
+minutes. To pick them up now, run that launch with `--in-process`, or check for
+active work and run `term2 daemon stop`, then let a new client start the daemon
+with the new environment (worth-revisiting items 9 and 26). A daemon started by
+another term2 version is replaced by the next client when it is idle, and keeps
+serving, with a notice on stderr, while it is in use (an active turn or another
+attached client). Replacement compares version strings only, so a development
+rebuild of the same version does not replace a running daemon (worth-revisiting
+item 31).
+
+Which variables are forwarded to a daemon the client starts: the named list in
+`daemon-bootstrap.ts` (proxies, provider endpoints, credential homes, logging),
+every `TERM2_*` variable, and by prefix or suffix `OPENAI_*`, `ANTHROPIC_*`,
+`GOOGLE_*`, `GEMINI_*` and any name ending in `_API_KEY`. The `_API_KEY` suffix
+rule forwards any such key, including an unrelated one such as `STRIPE_API_KEY`,
+into the daemon's environment, where the daemon's tool processes can read it.
+
+`TERM2_SETTINGS_DIR` is honoured only by the daemon (it is read when the daemon
+starts; an in-process host ignores it and uses `TERM2_CONFIG_DIR` or the home
+directory) and is not part of the daemon's identity: the socket follows the
+conversation store, so a client with another `TERM2_SETTINGS_DIR` and the same
+store reaches the daemon that started with the first one's settings directory.
+Give such clients a different `TERM2_CONVERSATIONS_DIR`, or `--in-process`.
 
 The path rules live in `resolveDaemonPaths` and startup is handled by
 `connectOrStartDaemon` in [`src/app/daemon/`](../../src/app/daemon/).

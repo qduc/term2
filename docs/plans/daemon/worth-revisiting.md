@@ -391,3 +391,13 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       queued-steer panel row (`│   <text>`, drawn from the daemon's state) after the submit, for every steer in
       the scenario. The late-steer rejection is the designed outcome for a steer that reaches a stopped turn, so
       it is not changed.
+
+31. **Daemon replacement compares version strings only, and `TERM2_SETTINGS_DIR` is not part of the daemon identity** *(Step 14f verifier findings F5 and F6)*:
+    - `replaceIdleDaemonOfOtherVersion` compares the client's and the daemon's version strings, so a
+      development rebuild of the same version is not replaced; stop it with `term2 daemon stop`.
+    - `TERM2_SETTINGS_DIR` is forwarded to the daemon by the `TERM2_` prefix rule and read only in
+      `startTerm2Daemon`; in-process hosts ignore it. The socket is derived from the conversation store,
+      so two clients with different settings directories and one store share the first one's daemon.
+      A candidate with item 26: include the settings directory in the daemon identity or digest.
+    - The `*_API_KEY` suffix rule forwards any such variable (for example `STRIPE_API_KEY`) to a daemon
+      the client starts. Extends item 26; the allowlist alternative is an owner decision.

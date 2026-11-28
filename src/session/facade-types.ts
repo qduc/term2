@@ -295,5 +295,11 @@ export interface DirectSessionStore {
     }[];
     readonly cursor?: string;
   }>;
+  /**
+   * Why the live Session `id` can no longer write its log as it knows it (an append failed or was refused, or
+   * another program changed the file since its last write), or null. Null too when `id` is not live here. Only
+   * stats the file. A Session it names has to be closed and opened again, which reads the file as it is now.
+   */
+  unwritable?(id: string): string | null;
   close(): Promise<void>;
 }

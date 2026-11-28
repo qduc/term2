@@ -14,6 +14,20 @@
  * non-empty append truncates it first. Opening alone changes no bytes. That is
  * what keeps a killed process's half-line from becoming history or from
  * swallowing the next fact.
+ *
+ * A writer only ever extends bytes it wrote or read. It opens with O_APPEND and
+ * remembers the file's identity (dev/ino) and where its own last write ended.
+ * Before each append it checks both, and that the path still names that file.
+ * If anything else changed the file (a manual edit, a restore, a sync tool, a
+ * checkout), it refuses: nothing is written, the log is dead, and the error
+ * names the file. Writing on would put the next facts mid-file or after a
+ * rewrite whose seq this writer does not know, and `readFacts` would then reject
+ * the whole conversation. The recovery is reading the file again (a fresh open).
+ * It also keeps the last bytes it left at the end of the file (up to
+ * TAIL_BYTES) and reads them back before appending, so a rewrite to the same
+ * length is refused unless it also keeps those last bytes unchanged. One that
+ * changes only earlier bytes is not detected: this writer still appends after
+ * its own last line, but the file may already be unreadable.
  */
 
 import {
@@ -38,6 +52,67 @@ export interface ConversationLog {
   /** Hydrated accepted envelopes, returned only after the write and required fsync succeed. */
   append(facts: readonly Fact[]): readonly FactLine[];
   close(): void;
+}
+
+/** A log this process writes, which can tell whether it may still extend its file. */
+export interface FileConversationLog extends ConversationLog {
+  /**
+   * Why this writer can no longer extend its file as it knows it: an earlier append failed or was refused, or
+   * the file now differs from what it wrote. Null while it may be written, and after a clean close. Never writes.
+   */
+  unwritable(): string | null;
+}
+
+/** An append refused because the file changed under its writer. Nothing was written. */
+class ConversationLogChangedError extends Error {
+  readonly code = 'conversation_log_changed';
+  constructor(readonly path: string, readonly reason: string) {
+    super(
+      `conversation log ${path} was changed by another program (${reason}); ` +
+        'refusing to write to it, so nothing was written. Resume the conversation to load the file as it is now.',
+    );
+    this.name = 'ConversationLogChangedError';
+  }
+}
+
+/** How many of the file's last bytes a writer remembers and compares before each append. */
+const TAIL_BYTES = 64;
+
+/**
+ * What a writer knows about its file: which file it is, where its own last write ended, and the bytes just
+ * before that end (at most TAIL_BYTES).
+ */
+type FileStamp = { readonly dev: number; readonly ino: number; size: number; tail: Buffer };
+
+/** The last bytes of `fd` before `end`, at most TAIL_BYTES. */
+function readTail(fd: number, end: number): Buffer {
+  const length = Math.min(TAIL_BYTES, end);
+  const tail = Buffer.alloc(length);
+  let read = 0;
+  while (read < length) {
+    const n = readSync(fd, tail, read, length - read, end - length + read);
+    if (n <= 0) break;
+    read += n;
+  }
+  return tail.subarray(0, read);
+}
+
+/** How the file at `fd` and `path` differs from what its writer last left there, or null. */
+function fileChange(fd: number, path: string, expected: FileStamp): string | null {
+  const actual = fstatSync(fd);
+  if (actual.dev !== expected.dev || actual.ino !== expected.ino) return 'its descriptor names a different file';
+  if (actual.size !== expected.size) return `expected ${expected.size} bytes, found ${actual.size}`;
+  if (!readTail(fd, expected.size).equals(expected.tail)) return 'its last bytes differ from what was written there';
+  let named;
+  try {
+    named = statSync(path);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? 'the file was removed or renamed'
+      : `cannot stat it: ${errorMessage(error)}`;
+  }
+  if (named.dev !== expected.dev || named.ino !== expected.ino) return 'the path now names a different file';
+  return null;
 }
 
 const NEWLINE = 0x0a;
@@ -145,26 +220,63 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * `expectedSize` is the length the caller read (0 for a file it just created). A file that already differs
+ * from that is refused here, before anything can be written.
+ */
 function createConversationLog(
   path: string,
   fd: number,
+  expectedSize: number,
   firstSeq: number,
   prefix: readonly FactLine[] = [],
   tornFrom?: number,
   timestamp: () => string = () => new Date().toISOString(),
-): ConversationLog {
+): FileConversationLog {
+  let stamp: FileStamp;
+  try {
+    const opened = fstatSync(fd);
+    const tail = opened.size === expectedSize ? readTail(fd, expectedSize) : Buffer.alloc(0);
+    stamp = { dev: opened.dev, ino: opened.ino, size: expectedSize, tail };
+    const change = fileChange(fd, path, stamp);
+    if (change !== null) throw new ConversationLogChangedError(path, `${change} since it was read`);
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
   const payloads = new LogPayloads(prefix);
   let sequence = firstSeq;
   let handle: number | null = fd;
-  let dead = false;
+  let dead: string | null = null;
   let pendingTruncate = tornFrom;
+
+  const kill = (fd: number, reason: string): void => {
+    dead = reason;
+    handle = null;
+    try {
+      closeSync(fd);
+    } catch {
+      // The write failure or refusal is the one worth reporting.
+    }
+  };
 
   return {
     path,
 
+    unwritable(): string | null {
+      if (dead !== null) return dead;
+      if (handle === null) return null;
+      try {
+        const change = fileChange(handle, path, stamp);
+        return change === null ? null : new ConversationLogChangedError(path, change).message;
+      } catch (error) {
+        return `conversation log ${path} cannot be checked: ${errorMessage(error)}`;
+      }
+    },
+
     append(facts: readonly Fact[]): readonly FactLine[] {
-      if (dead) {
-        throw new Error(`conversation log ${path} is unusable after an earlier write failure`);
+      if (dead !== null) {
+        throw new Error(`conversation log ${path} is unusable after an earlier write failure: ${dead}`);
       }
       if (handle === null) {
         throw new Error(`conversation log ${path} is closed`);
@@ -172,6 +284,19 @@ function createConversationLog(
       if (facts.length === 0) return [];
 
       const fd = handle;
+
+      // Before encoding: a refused batch must not advance the seq or the payload table.
+      let change: string | null;
+      try {
+        change = fileChange(fd, path, stamp);
+      } catch (error) {
+        change = `cannot check it: ${errorMessage(error)}`;
+      }
+      if (change !== null) {
+        const refusal = new ConversationLogChangedError(path, change);
+        kill(fd, refusal.message);
+        throw refusal;
+      }
 
       try {
         const entries: FactLine[] = [];
@@ -197,30 +322,35 @@ function createConversationLog(
         const buffer = Buffer.from(lines.join(''), 'utf8');
         if (pendingTruncate !== undefined) {
           ftruncateSync(fd, pendingTruncate);
+          stamp.size = pendingTruncate;
+          stamp.tail = readTail(fd, pendingTruncate);
           pendingTruncate = undefined;
         }
         let offset = 0;
         while (offset < buffer.length) {
+          // O_APPEND: each write lands at the file's end, never at a remembered position.
           const written = writeSync(fd, buffer, offset, buffer.length - offset);
           if (written <= 0) {
             throw new Error(`short write: wrote ${written} of ${buffer.length - offset} bytes`);
           }
           offset += written;
+          stamp.size += written;
         }
+        // A copy, so the tail never keeps a large batch buffer alive.
+        stamp.tail = Buffer.from(
+          buffer.length >= TAIL_BYTES
+            ? buffer.subarray(-TAIL_BYTES)
+            : Buffer.concat([stamp.tail, buffer]).subarray(-TAIL_BYTES),
+        );
         // Deltas may be lost on power failure; every other fact may not.
         if (!facts.every((fact) => fact.type === 'text_delta')) {
           fsyncSync(fd);
         }
         return entries;
       } catch (error) {
-        dead = true;
-        handle = null;
-        try {
-          closeSync(fd);
-        } catch {
-          // The write failure is the one worth reporting.
-        }
-        throw new Error(`conversation log ${path} write failed: ${errorMessage(error)}`, { cause: error });
+        const failure = new Error(`conversation log ${path} write failed: ${errorMessage(error)}`, { cause: error });
+        kill(fd, failure.message);
+        throw failure;
       }
     },
 
@@ -245,16 +375,17 @@ export type LogContinuationOptions = {
   readonly prefix?: readonly FactLine[];
 };
 
-/** Opens `<dir>/<id>.jsonl` with 'wx'. The directory refusal (D9) happens in app before this. */
+/** Creates `<dir>/<id>.jsonl` with 'ax+': exclusive, in append mode, readable for the tail check. The directory refusal (D9) happens in app before this. */
 export function createLog(
   dir: string,
   id: string,
   options: LogContinuationOptions & { readonly timestamp?: () => string } = {},
-): ConversationLog {
+): FileConversationLog {
   const path = join(dir, `${id}.jsonl`);
   return createConversationLog(
     path,
-    openSync(path, 'wx'),
+    openSync(path, 'ax+'),
+    0,
     continuationSeq(options.afterSeq) + 1,
     options.prefix,
     undefined,
@@ -263,7 +394,7 @@ export function createLog(
 }
 
 /** Changes no bytes: continues the seq, and leaves a torn final line for the next append to remove. */
-export function openLog(path: string, options: LogContinuationOptions = {}): ConversationLog {
+export function openLog(path: string, options: LogContinuationOptions = {}): FileConversationLog {
   const known = options.parsed;
   let reuse: StampedLogRead | undefined;
   if (known) {
@@ -277,10 +408,11 @@ export function openLog(path: string, options: LogContinuationOptions = {}): Con
     ({ lastSeq, complete, entries } = parseLog(data, path, continuationSeq(options.afterSeq), options.prefix));
     size = data.length;
   }
-  // Append mode: after the truncate, writes land at the new end without a position.
+  // Append mode ('a+', readable for the tail check): after the truncate, writes land at the new end without a position.
   return createConversationLog(
     path,
-    openSync(path, 'a'),
+    openSync(path, 'a+'),
+    size,
     lastSeq + 1,
     [...(options.prefix ?? []), ...entries],
     complete !== size ? complete : undefined,

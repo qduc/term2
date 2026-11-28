@@ -396,6 +396,9 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
     liveListings() {
       return [...live.values()].map((session) => ({ id: session.id, ...session.listingHints() }));
     },
+    unwritable(id) {
+      return writers.get(id)?.unwritable() ?? null;
+    },
     metadata(id, throughSeq) {
       requireDirectId(id);
       const summary = writers.get(id)?.summary(throughSeq);

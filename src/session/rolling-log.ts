@@ -3,7 +3,7 @@ import { closeSync, lstatSync, openSync, readSync, readdirSync, realpathSync, st
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { FactLine, SessionStartedFact } from './facts.js';
-import { createLog, openLog, readFactLinesStamped, type ConversationLog, type StampedLogRead } from './log.js';
+import { createLog, openLog, readFactLinesStamped, type FileConversationLog, type StampedLogRead } from './log.js';
 import { parseDirectSessionRotation, type DirectSessionRotationFact } from './session-rotation.js';
 
 const DIRECT_ID = /^conv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -36,7 +36,7 @@ export type DirectLogSummary = {
   readonly first: FactLine;
   readonly last: FactLine;
 };
-export interface DirectRollingLog extends ConversationLog {
+export interface DirectRollingLog extends FileConversationLog {
   /** Read-only acceptance boundary; app preparation cannot append or rotate it. */
   head(): DirectLogBoundary;
   /** Accepted-history facts from memory, optionally cut at an accepted seq. Undefined before the first fact. */
@@ -381,13 +381,17 @@ export function createDirectRollingLog(
   const physical: { path: string; afterSeq: number }[] = lineage
     ? lineage.segments.map((entry) => ({ path: entry.path, afterSeq: entry.afterSeq }))
     : [{ path: current.path, afterSeq: 0 }];
-  let dead = false;
+  let failure: string | null = null;
   let closed = false;
   return {
     get path() {
       return current.path;
     },
     head: () => ({ ...head }),
+    unwritable() {
+      if (failure !== null) return failure;
+      return closed ? null : current.unwritable();
+    },
     summary(throughSeq) {
       const first = acceptedEntries[0];
       if (!first) return undefined;
@@ -411,9 +415,9 @@ export function createDirectRollingLog(
       return { logicalSessionId, path: file.path, metadata: first.fact, first, last };
     },
     append(facts) {
-      if (dead || closed) throw new Error('direct rolling log is closed or unusable after a write failure');
+      if (failure !== null || closed) throw new Error('direct rolling log is closed or unusable after a write failure');
       if (!facts.length) return [];
-      let successor: ConversationLog | undefined;
+      let successor: FileConversationLog | undefined;
       try {
         const first = facts[0]!;
         if (facts.slice(1).some((fact) => fact.type === 'session_rotated'))
@@ -433,6 +437,9 @@ export function createDirectRollingLog(
           rotation.sessionId === logicalSessionId
         )
           throw new Error('rotation does not match the current physical acceptance boundary');
+        // The successor continues the predecessor as written; one another program changed is refused, as appends are.
+        const changed = current.unwritable();
+        if (changed !== null) throw new Error(changed);
         directLogNames(directory);
         successor = createLog(directory, rotation.sessionId, { afterSeq: head.seq, prefix: acceptedEntries });
         const accepted = successor.append(facts);
@@ -446,7 +453,7 @@ export function createDirectRollingLog(
         predecessor.close();
         return accepted;
       } catch (error) {
-        dead = true;
+        failure = error instanceof Error ? error.message : String(error);
         try {
           successor?.close();
         } catch {

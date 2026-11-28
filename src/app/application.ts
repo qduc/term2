@@ -273,9 +273,27 @@ export async function createDirectApplication(options: DirectApplicationOptions)
       // Restart carries the current selection as CLI flags. Equal selection intent
       // is not a change: preserve both the log and the accepted effective request.
       // In particular, compare effort intent, not its model-resolved effective value.
+      // A named profile is unchanged when it resolves to the identity the session runs now: the same id,
+      // version and digest. A resume rebuilds an in-process session from the profile as it is today and
+      // appends nothing; a live daemon session is not rebuilt, so a changed digest (an edited custom
+      // profile) still goes through configure and is recorded.
+      const profileUnchanged = (requested: string | undefined): boolean => {
+        if (requested === undefined) return true;
+        let named;
+        try {
+          named = getProfileMetadata(requested);
+        } catch {
+          return false;
+        }
+        return (
+          named.activeProfileId === record.profile.id &&
+          named.activeProfileVersion === record.profile.version &&
+          named.activeProfileDigest === record.profile.digest
+        );
+      };
       if (
         (approvalMode === undefined || approvalMode === record.configurationSettings.get('shell.autoApproveMode')) &&
-        configuration.profileId === undefined &&
+        profileUnchanged(configuration.profileId) &&
         configuration.temperature === undefined &&
         (configuration.model === undefined ||
           (configuration.model.provider === current.provider && configuration.model.model === current.model)) &&
@@ -320,7 +338,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
           commandRevision,
           model: capture.state.model,
           reasoningEffort: record.configurationSettings.get('agent.reasoningEffort'),
-          profileId: record.profileId,
+          profileId: record.profile.id,
           approvalMode: record.configurationSettings.get('shell.autoApproveMode'),
           workspaceAccess: capture.state.workspace.access,
         };
@@ -363,7 +381,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
         get binding() {
           return meta().binding;
         },
-        profileId: record?.profileId ?? null,
+        profileId: record?.profile.id ?? null,
         settings: record?.settings ?? null,
         rebuilt: record?.rebuilt ?? false,
         contextWindow: ({ provider, model }) => getModelContextWindow(provider, model) ?? null,

@@ -28,6 +28,17 @@ values when it is built. Concurrent attachment to a different dormant session
 keeps that session’s own posture. In particular, it cannot inherit a headless
 launch’s unattended approval policy.
 
+## A live session whose log changed on disk
+
+A daemon session stays live after its client leaves, and a later attach
+re-attaches to it without reading its file. If another program changed the
+file meanwhile, or its writer has already refused or failed an append, the
+store's `unwritable(id)` says so, and `attachment()` in
+[in-process-direct.ts](../../src/host/in-process-direct.ts) closes the session
+and opens it again from disk, provided nothing uses it (the test
+`closeSessionIfUnused` applies). A session still in use keeps its refused writer
+until it is idle and unattached ([D013](../plans/daemon/decisions.md)).
+
 Graceful shutdown starts draining the daemon and gives active turns and
 background tasks time to finish. The daemon then closes transports and the
 application before relinquishing singleton authority. On reopen, the native
@@ -44,3 +55,5 @@ session uses its durable facts to recover an interrupted turn.
 - [ACP over daemon](../../tests/clients/acp/daemon.integration.test.ts) and
   [built TUI over daemon](../../tests/cli/daemon-tui.e2e.test.ts) exercise the
   client entry points.
+- [Log changed by another program](../../tests/session/log-outside-change.integration.test.ts)
+  exercises the refused append and both reopen paths, over the daemon and in-process.

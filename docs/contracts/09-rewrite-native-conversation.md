@@ -48,6 +48,16 @@ the in-process host and the [daemon](15-daemon-session-ownership.md).
 5. Queue steering remains FIFO and completion is held until the settled root's
    boundary policy has released it. Child/background completion releases its
    parent through the engine boundary, not by bypassing the journal.
+6. The log writer (`src/session/log.ts`) only extends bytes it wrote or read. It
+   writes in append mode and, before each append, checks that its path still
+   names the file it opened and that the file ends where its own last write
+   ended. A file another program changed is refused with
+   `ConversationLogChangedError`, which names the file; nothing is written and
+   the refusal latches the Session like any failed append (invariant 2). The
+   recovery is a fresh open, which reads the file as it is now: the store's
+   `unwritable(id)` reports such a Session, and the host reopens it from disk
+   at the next attach once nothing uses it ([D013](../plans/daemon/decisions.md)).
+   An in-place rewrite of exactly the same length is not detected.
 
 ## Shutdown failure ownership
 

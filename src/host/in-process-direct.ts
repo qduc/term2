@@ -89,9 +89,37 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
     });
   };
 
+  /**
+   * The live attachment of `sessionId` when nothing uses it: no connection (live or replay) is open on it, it is
+   * not closing, and it has no running turn, open interaction or active background task. Synchronous, so a
+   * caller can start a close before anything else attaches.
+   */
+  function idleAttachment(sessionId: string): DirectAttachment | undefined {
+    const pending = attachments.get(sessionId);
+    const attached = pending ? settled.get(pending) : undefined;
+    if (!attached || closingSessions.has(sessionId)) return undefined;
+    for (const id of connections.values()) if (id === sessionId) return undefined;
+    const summary = deriveSnapshotSummary(attached.snapshot);
+    if (summary.status === 'running' || summary.status === 'awaiting_interaction') return undefined;
+    if (summary.activeBackgroundTaskCount > 0) return undefined;
+    return attached;
+  }
+
   async function attachment(id: string): Promise<DirectAttachment> {
     await closingSessions.get(id);
     open();
+    // A live session whose log can no longer be written as it knows it (another program changed the file, or
+    // an append failed) is opened again from disk once nothing uses it, instead of handing out the stale one.
+    if (idleAttachment(id) && deps.sessions.unwritable?.(id)) {
+      // release() drops the attachment even when the session's own shutdown reports a failure, which a
+      // session whose writer failed may well do; the fresh open below is what this caller needs.
+      await release(id).catch(() => undefined);
+      open();
+    } else if (closingSessions.has(id)) {
+      // Another caller started that close after this one's first wait: do not hand out the closing session.
+      await closingSessions.get(id)!.catch(() => undefined);
+      open();
+    }
     let pending = attachments.get(id);
     if (!pending) {
       pending = deps.sessions.open(id).then((session) => {
@@ -204,13 +232,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       await deps.authorize(principal, { kind: 'write', sessionId });
       open();
       // From here to release() starting the close, nothing yields.
-      const pending = attachments.get(sessionId);
-      const attached = pending ? settled.get(pending) : undefined;
-      if (!attached || closingSessions.has(sessionId)) return false;
-      for (const id of connections.values()) if (id === sessionId) return false;
-      const summary = deriveSnapshotSummary(attached.snapshot);
-      if (summary.status === 'running' || summary.status === 'awaiting_interaction') return false;
-      if (summary.activeBackgroundTaskCount > 0 || !unused()) return false;
+      if (!idleAttachment(sessionId) || !unused()) return false;
       await release(sessionId);
       return true;
     },

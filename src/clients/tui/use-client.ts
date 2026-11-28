@@ -26,7 +26,7 @@ export function useClient(
     readonly disableClientNotificationDrain?: boolean;
     readonly onConnectionLost?: (reason: string, info?: { readonly terminal?: boolean }) => void;
   },
-): { state: TuiState; error: string | null; historyRevision: number } {
+): { state: TuiState; error: string | null; historyRevision: number; turnsSettled: number } {
   const callback = useRef(onSnapshot);
   callback.current = onSnapshot;
   const liveCallback = useRef(onLiveEvent);
@@ -39,17 +39,21 @@ export function useClient(
     wire: initialSnapshot(connection, retained),
     error: null as string | null,
     historyRevision: 0,
+    turnsSettled: 0,
   }));
   const visible =
     current.connection === connection
       ? current
-      : { connection, wire: initialSnapshot(connection, retained), error: null, historyRevision: 0 };
+      : { connection, wire: initialSnapshot(connection, retained), error: null, historyRevision: 0, turnsSettled: 0 };
   useEffect(() => {
     let active = true;
     let wire = initialSnapshot(connection, retained);
     let historyRevision = 0;
+    // Counts turns seen ending on the wire, event by event. React batches the setCurrent calls of a burst, so a
+    // turn that starts and ends inside one burst never renders as active; this still counts it.
+    let turnsSettled = 0;
     let awaitingReplacement = false;
-    setCurrent({ connection, wire, error: null, historyRevision });
+    setCurrent({ connection, wire, error: null, historyRevision, turnsSettled });
     callback.current?.(wire);
     void (async () => {
       try {
@@ -75,12 +79,14 @@ export function useClient(
           // Snapshots and replay at/before the attached cut are not new work.
           const live = event.type !== 'snapshot' && event.seq !== null && event.seq > (wire.seq ?? -1);
           if (event.type === 'history_replaced' && !event.payload.retainTranscript) awaitingReplacement = true;
+          const turnWasActive = Boolean(wire.activeTurnId);
           wire = reduceWireEvent(wire, event);
+          if (turnWasActive && !wire.activeTurnId) turnsSettled++;
           if (event.type === 'snapshot' && awaitingReplacement) {
             historyRevision++;
             awaitingReplacement = false;
           }
-          setCurrent({ connection, wire, error: null, historyRevision });
+          setCurrent({ connection, wire, error: null, historyRevision, turnsSettled });
           callback.current?.(wire);
           if (live) liveCallback.current?.(event);
           // Await admission, not completion. Keep one attempt in flight without
@@ -112,5 +118,10 @@ export function useClient(
   // Viewport measurements update local React state. Keep their unchanged wire
   // input stable so those updates do not schedule another transcript render.
   const state = useMemo(() => projectSnapshot(visible.wire), [visible.wire]);
-  return { state, error: visible.error, historyRevision: visible.historyRevision };
+  return {
+    state,
+    error: visible.error,
+    historyRevision: visible.historyRevision,
+    turnsSettled: visible.turnsSettled,
+  };
 }

@@ -78,7 +78,8 @@ export function TuiSession({
 }): React.ReactElement {
   const goalClosed = useRef<(event: WireEvent) => void>(() => undefined);
   const live = (event: WireEvent) => (goalClosed.current(event), onLiveEvent?.(event));
-  const { state, error: connError, historyRevision } = useClient(connection, retained, onSnapshot, live, integration);
+  const client = useClient(connection, retained, onSnapshot, live, integration);
+  const { state, error: connError, historyRevision } = client;
   const preferences = integration.preferences?.(connection.sessionId) ?? terminalPreferenceDefaults();
   const { columns, rows } = useTerminalSize();
   const liveTps = useLiveStreamingSpeed(state);
@@ -259,7 +260,7 @@ export function TuiSession({
   const harnessActive = composerActive && !menuStack.owns && !busy;
   // Not under an Esc-closed menu's placeholder: the input that takes the next keys mounts a render later.
   const harnessMounted = (menuStack.open || !rewindHidden) && !menuStack.closedEmpty;
-  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted);
+  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, client.turnsSettled);
   const submit = async (
     input: string,
     submittedImages: ImageRef[] = images,

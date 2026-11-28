@@ -250,10 +250,20 @@ Step 14f, short-directory run (after `41a87ce5b` made the black-box worlds reall
   (`readFactLinesStamped` records `stamp`; `rolling-log.ts` caches it), so a change during or after a read never
   matches. Evidence: before the fix 3 of 6 daemon runs failed one of the cases; after it, 0 assertion failures in
   more than 30 daemon runs.
-- Open, separate: the `rollover` case (legacy/invalid baseline) timed out about 1 in 10 daemon runs at 3 workers
-  in `send()` waiting for an idle generation (`got 5`), while the screen showed the finished reply and an idle
-  composer. `useHarnessInput` publishes only on a busy-to-idle render transition; a daemon turn whose busy state is
-  never rendered publishes nothing. Present before the fix; in-process never showed it. Not fixed.
+- Fixed: the `rollover` case (legacy/invalid baseline) timed out about 1 in 10 daemon runs at 3 workers in `send()`
+  waiting for an idle generation (`got 5`) while the screen showed the finished reply and an idle composer. Cause:
+  `useHarnessInput` published a generation only on a rendered busy-to-idle edge. The Discord-driven turn never sets
+  the composer's local busy flag, so only `activeTurnId` marks it, and over the daemon `turn_started` and
+  `turn_ended` can arrive in one burst that React batches into a single render. Trace (temporary logging of wire
+  `activeTurnId` transitions and of each effect run, in the failing run): `turn_started` and `turn_ended` at the same
+  millisecond for turn-7, no render between them and none after, while every earlier turn showed
+  render idle=false then idle=true. Per process, idle edges = turn ends + 1 in every passing process and = turn ends
+  in the failing one. Fix: `useClient` counts turns seen ending event by event (`turnsSettled`) and
+  `useHarnessInput` also publishes when that count advanced and the rendered composer is idle now, so every
+  completed turn yields a new generation. Idle is still published only when `active && !processing`, never during a
+  turn or with the composer disabled. Evidence: 12 of 12 daemon runs of both time-gap files at 3 workers pass (3
+  of 3 failing runs reproduced the timeout within 3 runs before); in-process passes; `cancel-resume` and
+  `slash-commands` e2e pass in both modes.
 - Grok `native-error` / `incomplete-stream` `PARTIAL`: not a daemon-only partial. Both modes draw `PARTIAL` (the
   turn's `-partial` message, kept in the timeline as "Stopped" before the error, `clients/tui/projection.ts`). In
   process the error banner paints about 150 to 200 ms before it (measured: error at ~100 ms, `PARTIAL` at

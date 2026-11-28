@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testCliPath } from '../../tests/helpers/terminal-e2e.js';
 import {
   GROK_CONSTANT_CLIENT_VERSION,
@@ -120,7 +120,7 @@ describe('Grok lifecycle through the shipped CLI (Responses over HTTP, stateless
     await submitPrompt('exercise native error');
     await child!.waitForVisibleOutput('Injected native provider failure', { timeoutMs: 20_000, failOn: UNREACHED });
     // Text that arrived before the failure is not promoted to an answer.
-    expect(child!.getVisibleOutput()).not.toContain('PARTIAL');
+    await expectPartialShownOnlyAsStopped('Injected native provider failure');
     expect(server!.requests).toHaveLength(1);
     assertEveryRequestIsGrokShaped(server!.requests);
   });
@@ -133,14 +133,42 @@ describe('Grok lifecycle through the shipped CLI (Responses over HTTP, stateless
       timeoutMs: 20_000,
       failOn: UNREACHED,
     });
-    const visible = child!.getVisibleOutput();
     // The partial text was not promoted to an answer.
-    expect(visible).not.toContain('PARTIAL');
+    await expectPartialShownOnlyAsStopped('Streamed response ended without a completion.');
     expect(server!.requests).toHaveLength(1);
   });
 });
 
 /* ---- scenario plumbing -------------------------------------------------- */
+
+/**
+ * A failed turn keeps the text that streamed before the failure where it was said, marked `Stopped`
+ * above the error (projection.ts `-partial` messages, views.tsx). The failure is that text read as a
+ * finished answer: the last frame that draws it must also draw `Stopped` and then the error after it.
+ * In-process the error used to paint before the partial and a single read saw no partial; over the
+ * daemon both arrive in one frame, so the check waits for the settled screen instead of one paint.
+ */
+async function expectPartialShownOnlyAsStopped(errorText: string): Promise<void> {
+  // Settled: no new output for half a second, so a partial painted after the error is still checked.
+  let last = child!.getVisibleOutput();
+  let quietSince = Date.now();
+  await vi.waitFor(
+    () => {
+      const now = child!.getVisibleOutput();
+      if (now !== last) {
+        last = now;
+        quietSince = Date.now();
+      }
+      expect(Date.now() - quietSince, 'the screen settles').toBeGreaterThanOrEqual(500);
+    },
+    { timeout: 10_000, interval: 50 },
+  );
+  const partialAt = last.lastIndexOf('PARTIAL');
+  if (partialAt === -1) return;
+  const stoppedAt = last.indexOf('Stopped', partialAt);
+  expect(stoppedAt, 'the partial text is marked Stopped').toBeGreaterThan(partialAt);
+  expect(last.indexOf(errorText, stoppedAt), 'the error follows the stopped partial').toBeGreaterThan(stoppedAt);
+}
 
 async function start(mode: Mode): Promise<void> {
   server = await startGrokFixtureServer((request, _number, response) => reply(mode, request, response));

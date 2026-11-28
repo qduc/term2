@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 let lastIdle: boolean | null = null;
 let generation = 0;
@@ -9,8 +9,22 @@ let composerRevision = 0;
 let approvalRevision = 0;
 let confirmationRevision = 0;
 
-/** Publish opt-in native composer acknowledgments in the harness's idle/composer file format. */
-export function useHarnessInput(active: boolean, processing: boolean, value: string, mounted = true): void {
+/**
+ * Publish opt-in native composer acknowledgments in the harness's idle/composer file format.
+ *
+ * A new idle generation is published on each render edge into idle, and also when `turnsSettled` (a count of
+ * turns seen ending on the wire) advanced while the composer is idle now: a daemon turn can start and end in
+ * one batched burst, so its busy state is never rendered and there is no edge to publish on. Both paths
+ * require `active && !processing` in the rendered state, so idle is never published during a turn.
+ */
+export function useHarnessInput(
+  active: boolean,
+  processing: boolean,
+  value: string,
+  mounted = true,
+  turnsSettled = 0,
+): void {
+  const seenSettled = useRef(turnsSettled);
   useEffect(() => {
     const path = process.env['TERM2_HARNESS_IDLE_PATH'];
     if (!path) return;
@@ -22,13 +36,15 @@ export function useHarnessInput(active: boolean, processing: boolean, value: str
     }
 
     const idle = active && !processing;
-    if (idle === lastIdle) return;
+    const settledSinceLast = turnsSettled !== seenSettled.current;
+    seenSettled.current = turnsSettled;
+    const edge = idle !== lastIdle;
     lastIdle = idle;
-    if (!idle) return;
+    if (!idle || !(edge || settledSinceLast)) return;
 
     generation += 1;
     writeAtomically(path, `${generation}\n`);
-  }, [active, processing, value, mounted]);
+  }, [active, processing, value, mounted, turnsSettled]);
 }
 
 /** Legacy ApprovalPrompt's opt-in signal: published after the prompt's input handler is in place. */

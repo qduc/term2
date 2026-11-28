@@ -215,7 +215,9 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       },
       mcpCatalog: null,
       hooks: null,
-      autoDrainBackgroundNotifications: true,
+      // A headless client drives its own drains, as in-process: the daemon draining first would run the
+      // follow-up turn where the client cannot see its final text. TUI, web and ACP sessions drain here.
+      autoDrainBackgroundNotifications: (sessionId) => !launchMode(sessionId, policyForSession(sessionId)).isHeadless,
       onSessionLifecycle: (event) => {
         if (event.kind === 'closed') {
           launches.forget(event.sessionId);

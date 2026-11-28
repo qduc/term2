@@ -75,7 +75,10 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
   const attachSession = (session: DirectSession, knownWorkspace?: ReturnType<typeof sessionWorkspace>) => {
     const workspace = knownWorkspace ?? sessionWorkspace(session);
     return new DirectAttachment(session, {
-      autoDrainBackgroundNotifications: deps.autoDrainBackgroundNotifications,
+      autoDrainBackgroundNotifications:
+        typeof deps.autoDrainBackgroundNotifications === 'function'
+          ? deps.autoDrainBackgroundNotifications(session.id)
+          : deps.autoDrainBackgroundNotifications,
       ...(deps.onSessionLifecycle || deps.closeUnattached
         ? {
             onProjectionUpdate: (snapshot, batch) => {

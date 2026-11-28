@@ -45,8 +45,8 @@ export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly hooks: DirectHookOptions | null;
   /** Live default for new sessions; serve reads global settings, other modes the launch selection. */
   readonly resolveDefaultModel?: () => ModelRef | Promise<ModelRef>;
-  /** Automatically drain idle background check-in/completion notices on the host (term2 serve). */
-  readonly autoDrainBackgroundNotifications?: boolean;
+  /** Automatically drain idle background notices on the host (term2 serve, the daemon); a function decides per session when it attaches. */
+  readonly autoDrainBackgroundNotifications?: boolean | ((sessionId: string) => boolean);
   /** Optional lifecycle observer feeding a host-owned SessionIndex without reading logs. */
   readonly onSessionLifecycle?: import('../host/in-process-direct-types.js').DirectHostDeps['onSessionLifecycle'];
   /** Close idle sessions no client uses (`DirectHostDeps.closeUnattached`); the daemon's choice. */
@@ -209,7 +209,9 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     sessions,
     defaultModel: selection.settings.get('agent.modelSelection') as ModelRef,
     ...(options.resolveDefaultModel ? { resolveDefaultModel: options.resolveDefaultModel } : {}),
-    ...(options.autoDrainBackgroundNotifications ? { autoDrainBackgroundNotifications: true } : {}),
+    ...(options.autoDrainBackgroundNotifications
+      ? { autoDrainBackgroundNotifications: options.autoDrainBackgroundNotifications }
+      : {}),
     ...(options.onSessionLifecycle ? { onSessionLifecycle: options.onSessionLifecycle } : {}),
     ...(options.closeUnattached ? { closeUnattached: options.closeUnattached } : {}),
     authorize: (principal, access) => authority.authorize(principal, access),

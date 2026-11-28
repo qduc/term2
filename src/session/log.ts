@@ -23,8 +23,11 @@
  * names the file. Writing on would put the next facts mid-file or after a
  * rewrite whose seq this writer does not know, and `readFacts` would then reject
  * the whole conversation. The recovery is reading the file again (a fresh open).
- * An in-place rewrite of exactly the same length is not detected; O_APPEND still
- * keeps it from being written over.
+ * It also keeps the last bytes it left at the end of the file (up to
+ * TAIL_BYTES) and reads them back before appending, so a rewrite to the same
+ * length is refused unless it also keeps those last bytes unchanged. One that
+ * changes only earlier bytes is not detected: this writer still appends after
+ * its own last line, but the file may already be unreadable.
  */
 
 import {
@@ -72,14 +75,34 @@ class ConversationLogChangedError extends Error {
   }
 }
 
-/** What a writer knows about its file: which file it is, and where its own last write ended. */
-type FileStamp = { readonly dev: number; readonly ino: number; size: number };
+/** How many of the file's last bytes a writer remembers and compares before each append. */
+const TAIL_BYTES = 64;
+
+/**
+ * What a writer knows about its file: which file it is, where its own last write ended, and the bytes just
+ * before that end (at most TAIL_BYTES).
+ */
+type FileStamp = { readonly dev: number; readonly ino: number; size: number; tail: Buffer };
+
+/** The last bytes of `fd` before `end`, at most TAIL_BYTES. */
+function readTail(fd: number, end: number): Buffer {
+  const length = Math.min(TAIL_BYTES, end);
+  const tail = Buffer.alloc(length);
+  let read = 0;
+  while (read < length) {
+    const n = readSync(fd, tail, read, length - read, end - length + read);
+    if (n <= 0) break;
+    read += n;
+  }
+  return tail.subarray(0, read);
+}
 
 /** How the file at `fd` and `path` differs from what its writer last left there, or null. */
 function fileChange(fd: number, path: string, expected: FileStamp): string | null {
   const actual = fstatSync(fd);
   if (actual.dev !== expected.dev || actual.ino !== expected.ino) return 'its descriptor names a different file';
   if (actual.size !== expected.size) return `expected ${expected.size} bytes, found ${actual.size}`;
+  if (!readTail(fd, expected.size).equals(expected.tail)) return 'its last bytes differ from what was written there';
   let named;
   try {
     named = statSync(path);
@@ -213,7 +236,8 @@ function createConversationLog(
   let stamp: FileStamp;
   try {
     const opened = fstatSync(fd);
-    stamp = { dev: opened.dev, ino: opened.ino, size: expectedSize };
+    const tail = opened.size === expectedSize ? readTail(fd, expectedSize) : Buffer.alloc(0);
+    stamp = { dev: opened.dev, ino: opened.ino, size: expectedSize, tail };
     const change = fileChange(fd, path, stamp);
     if (change !== null) throw new ConversationLogChangedError(path, `${change} since it was read`);
   } catch (error) {
@@ -299,6 +323,7 @@ function createConversationLog(
         if (pendingTruncate !== undefined) {
           ftruncateSync(fd, pendingTruncate);
           stamp.size = pendingTruncate;
+          stamp.tail = readTail(fd, pendingTruncate);
           pendingTruncate = undefined;
         }
         let offset = 0;
@@ -311,6 +336,12 @@ function createConversationLog(
           offset += written;
           stamp.size += written;
         }
+        // A copy, so the tail never keeps a large batch buffer alive.
+        stamp.tail = Buffer.from(
+          buffer.length >= TAIL_BYTES
+            ? buffer.subarray(-TAIL_BYTES)
+            : Buffer.concat([stamp.tail, buffer]).subarray(-TAIL_BYTES),
+        );
         // Deltas may be lost on power failure; every other fact may not.
         if (!facts.every((fact) => fact.type === 'text_delta')) {
           fsyncSync(fd);
@@ -344,7 +375,7 @@ export type LogContinuationOptions = {
   readonly prefix?: readonly FactLine[];
 };
 
-/** Creates `<dir>/<id>.jsonl` with 'ax': exclusive, in append mode. The directory refusal (D9) happens in app before this. */
+/** Creates `<dir>/<id>.jsonl` with 'ax+': exclusive, in append mode, readable for the tail check. The directory refusal (D9) happens in app before this. */
 export function createLog(
   dir: string,
   id: string,
@@ -353,7 +384,7 @@ export function createLog(
   const path = join(dir, `${id}.jsonl`);
   return createConversationLog(
     path,
-    openSync(path, 'ax'),
+    openSync(path, 'ax+'),
     0,
     continuationSeq(options.afterSeq) + 1,
     options.prefix,
@@ -377,10 +408,10 @@ export function openLog(path: string, options: LogContinuationOptions = {}): Fil
     ({ lastSeq, complete, entries } = parseLog(data, path, continuationSeq(options.afterSeq), options.prefix));
     size = data.length;
   }
-  // Append mode: after the truncate, writes land at the new end without a position.
+  // Append mode ('a+', readable for the tail check): after the truncate, writes land at the new end without a position.
   return createConversationLog(
     path,
-    openSync(path, 'a'),
+    openSync(path, 'a+'),
     size,
     lastSeq + 1,
     [...(options.prefix ?? []), ...entries],

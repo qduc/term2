@@ -223,10 +223,20 @@ built-CLI case that fails with its fix taken out of `dist/src/app/cli.bundle.cjs
     file is the same one at that length. Otherwise it refuses: nothing is written,
     the log is dead, and `ConversationLogChangedError` names the file. `openLog`
     refuses a file that changed between the read and the open the same way.
-  - A same-length in-place rewrite is not detected; O_APPEND still keeps it from
-    being written over. Modification time is not compared: our own unsynced
-    `text_delta` writes and network filesystems can move it, and a refusal there
-    would be a false positive.
+  - The writer also keeps the last 64 bytes it left at the end of the file and
+    reads them back (one positional read) before each append. A rewrite to the
+    same length is refused unless it keeps those last bytes unchanged; one that
+    changes only earlier bytes is not detected. O_APPEND still keeps the writer
+    from writing over it, but the file may already be unreadable, and the next
+    open reports that. Hashing the whole file per append would close the gap at a
+    cost that grows with the log, so it was not done. Modification time is not
+    compared: our own unsynced `text_delta` writes and network filesystems can
+    move it, and a refusal there would be a false positive.
+  - Rollover is guarded the same way: `createDirectRollingLog` checks the current
+    file with `unwritable()` before it creates the successor, so a predecessor
+    another program changed is refused before any new file exists. Otherwise the
+    successor's `predecessor.throughSeq` would name a boundary that no longer
+    matches the predecessor's bytes.
   - Recovery: a fresh open reads the file as it is. The store reports
     `unwritable(id)` for a live session whose writer failed, refused, or finds
     its file changed since its last write; the host's `attachment()` closes such
@@ -247,8 +257,11 @@ built-CLI case that fails with its fix taken out of `dist/src/app/cli.bundle.cjs
     no size or identity, and it publishes with an exclusive `link`; fork only reads
     the source and writes new files (`'wx'`); the v3 migration publishes through
     import. None changes a file a live writer holds.
-  - Cost: two stat calls per append, a few microseconds against an append of tens
-    of microseconds (`text_delta`, unsynced) or milliseconds (fsynced facts).
+  - Cost: two stat calls and one 64-byte positional read per append, a few
+    microseconds (about 2.4–3.9 µs for the stats and 0.7–1.1 µs for the read on
+    the dev container, under load) against an append of tens of microseconds
+    (`text_delta`, unsynced, 16–29 µs with the checks) or milliseconds (fsynced
+    facts).
   - `dropped-profile-restart.blackbox.ts` rewrote a log a live writer owned. Over
     the daemon it never tested the migration it names. It now stops that world's
     daemon and waits for the writer lock to be free before seeding the history.

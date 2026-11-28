@@ -117,7 +117,7 @@ When a local CLI launches in default daemon mode (without `--in-process` / `TERM
 1. Client verifies `<runtimeDir>` / `<socketPath>` ownership (`lstat`) if present and attempts `connect(socketPath)`.
 2. On `ENOENT` or `ECONNREFUSED`:
    - Client spawns a detached `term2 daemon` process (`detached: true`, `stdio: 'ignore'`, forwarding isolation env vars such as `TERM2_CONVERSATIONS_DIR`, `TERM2_DAEMON_DIR`, `TERM2_DAEMON_SOCKET`, `TERM2_SETTINGS_DIR`).
-   - Client retries `connect()` with exponential backoff (`25ms → 50ms → 100ms → 200ms`, bounded total deadline `10_000 ms`).
+   - Client retries `connect()` every `20ms` (a cold daemon binds after 0.5-0.7 s, and a backoff that grew to `200ms` found a socket bound at 590 ms only at 775 ms), bounded total deadline `10_000 ms`.
    - If the socket remains absent (`ENOENT`/`ECONNREFUSED`) across retries (e.g., an old draining daemon just finished exiting while an earlier candidate backed off), Client MUST re-trigger one fresh daemon spawn before exhausting the deadline.
 3. Once connected, Client runs `protocol.hello`:
    - On `protocol.welcome`: proceed normally.

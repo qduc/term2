@@ -661,11 +661,15 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       // the daemon, with the headless run's auto-approve policy, when the run exits. An explicit `off` keeps
       // `--auto-approve` from raising the saved mode to `auto` (D014), so with no reviewer the headless policy refuses
       // on its own, as in-process.
-      const seedRun = execFileAsync(process.execPath, [builtCli, '--quiet', '--auto-approve', '--approval-mode', 'off', 'seed auto session'], {
-        cwd: fixture.workspace,
-        env: daemonEnv,
-        timeout: 25_000,
-      });
+      const seedRun = execFileAsync(
+        process.execPath,
+        [builtCli, '--quiet', '--auto-approve', '--approval-mode', 'off', 'seed auto session'],
+        {
+          cwd: fixture.workspace,
+          env: daemonEnv,
+          timeout: 25_000,
+        },
+      );
       await expect.poll(() => provider.requests().length, { timeout: 25_000, interval: 50 }).toBe(2);
       expect(JSON.stringify(provider.requests()[1]?.messages.at(-1))).toContain('No person is available');
       const inspector = await connectRemoteDirectHost({

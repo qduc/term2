@@ -139,3 +139,24 @@ the three daemon and Client API integration suites.
   overwrote another's backup of `dist/src/app/cli.bundle.cjs` mid red-proof. Keep
   bundle backups in a per-agent folder and confirm restores with `cmp`.
 
+
+### Step 14f prerequisite: launch parity (D014)
+
+- Branch `claude/daemon-launch-parity` (base `716f6ec23`): headless posture,
+  daemon environment, settings file, and the duplicate cold-start spawn.
+- Evidence, all under isolated HOME/XDG/TMPDIR (private mount namespace):
+  - `tests/host/daemon-local-launch.integration.test.ts`: posture rows,
+    Codex environment, settings file and one-daemon cases fail on the base over the
+    daemon and pass in-process; each fix reverted alone in
+    `dist/src/app/cli.bundle.cjs` fails only its own case(s).
+  - Under `TERM2_DAEMON_MODE=1`, the six named e2e files went from 22 failures
+    (of 69) to 3, and fourteen provider files (tool retries, run-code, Bare file
+    tools, OpenRouter, Codex Responses, resilience, Grok client) from 79 (of 143)
+    to 0 once `NODE_USE_ENV_PROXY` was forwarded too.
+- Still failing only in daemon mode: the two `/usage` e2e cases, the quiet-profile
+  MCP notice case (item 20), and `grok-http.native-error` in
+  `provider-session-grok.blackbox.ts` (a partial reply stays on screen after the
+  native error; it timed out before it got that far on the base).
+- Debugging trap: suites that share one bind-mounted `/tmp` across runs leave
+  state in the runner's HOME; `cli.e2e`'s skin cases then fail differently from a
+  fresh run. Give each comparison run its own `/tmp`.

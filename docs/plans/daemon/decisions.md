@@ -318,3 +318,134 @@ built-CLI case that fails with its fix taken out of `dist/src/app/cli.bundle.cjs
     the TUI leaves, or a killed TUI's idle session, closes), `cancel-resume.e2e`
     (over the daemon the killed TUI's turn keeps running: a second client
     interrupts it before the resume that shows the hint).
+
+
+## D014 — Daemon launches run with the client's posture, environment and settings file (2026-11-28)
+
+Three daemon-only gaps that blocked the Step 14f flip, plus one auto-start defect.
+Each has a built-CLI case in `tests/host/daemon-local-launch.integration.test.ts`
+that fails on `716f6ec23` over the daemon and passes in-process.
+
+- **Headless posture.** `runHeadlessOverDaemon` sent no `approvalMode`,
+  `showReview` or `sandboxEnabled`, so a headless run kept the daemon's saved
+  values: `--approval-mode off` over a saved `always` ran a command in-process
+  refuses, and a client's `SANDBOX_ENABLED=true` over a saved `false` ran it
+  unsandboxed. `--auto-approve` raising `off` to `auto` was dropped too (stricter,
+  but it broke the provider tool-retry and run-code cases).
+  - **Choice:** both local clients build their launch from one function,
+    `launchOverrides` (`src/app/daemon/launches/launch-overrides.ts`): a setting
+    whose source is `cli` or `env` is a launch choice. The launch gate (item 18)
+    applies them unchanged, so a headless launch is held to the same rules as a
+    TUI's: it cannot loosen a session another client holds, a refused launch rolls
+    its settings back, and the posture in force is `enforcedSettings`.
+  - **Not fixed:** `TERM2_SUPERVISED=1` budget caps are daemon-wide, set by
+    whichever client started the daemon (worth-revisiting item 21). A per-launch
+    field needs a Client API change.
+- **Settings file.** The daemon's `SettingsService` rewrote `settings.json` at
+  startup (missing defaults, migrations) because `createDirectProductPorts`
+  forces persistence on. The save reloads memory from the written file, which
+  `stripSensitiveSettings` had stripped of `agent.openrouter.baseUrl`, so
+  OpenRouter requests left for openrouter.ai instead of the configured endpoint.
+  - **Choice:** `SettingsService` takes `startupWrites: false` (the daemon only):
+    loading never creates, migrates, fills in or quarantines the file. Deliberate
+    client changes still save, as in-process. `term2 serve` in-process keeps its
+    startup writes.
+  - **Test runners:** an in-process TUI under a test runner never writes the file
+    (`isTestEnvironment` is its settings service's default). The daemon TUI now
+    asks its own settings service (`persistsToFile()`) and sends `persist: false`
+    when it would not save. No new test switch: the rule stays where in-process
+    applies it. `tests/cli/daemon-tui.e2e.test.ts`, which asserts persistence over
+    the daemon, now runs its TUI as `NODE_ENV=production`, like the persistence
+    case in `settings.e2e`.
+- **Daemon environment.** `buildDaemonEnv` forwarded a fixed list plus `TERM2_*`,
+  `*_API_KEY`, `OPENAI_*`, `ANTHROPIC_*`, `GOOGLE_*`, `GEMINI_*`, and dropped
+  `CODEX_HOME`, `CODEX_BASE_URL`, `CHATGPT_LOCAL_HOME`, `GROK_HOME`,
+  `GROK_BASE_URL`, `OPENROUTER_BASE_URL` and others. A dropped `CODEX_HOME` made
+  the daemon read `~/.codex`, which can be another account's login, and made the
+  sandbox hide the wrong credential file (`agent-credential-paths.ts`).
+  - **Choice:** forward exactly what term2's host-side code reads, by name, plus
+    the old prefix rules (`FORWARDED_DAEMON_ENV_KEYS`). `TERM2_CACHE_DIR`,
+    `TERM2_CONFIG_DIR` and `TERM2_GROK_API` already travelled by the `TERM2_*`
+    rule. Also added: `NODE_COMPILE_CACHE` (about 200 ms per cold start) and
+    `NODE_USE_ENV_PROXY`, without which Node's fetch ignores the proxy variables: with
+    every provider variable forwarded, three Grok client-version cases in the
+    provider suite still sent `1.0.92`, a version none of the fixture's sources
+    holds (the daemon's fetch went around the fixture's refusing proxy, so most
+    likely online), until it was. `TERM2_SHOW_REVIEW` is
+    no longer forwarded: it was, through the `TERM2_*` prefix, and in the daemon's
+    environment it became every later client's default; a client sends it per launch.
+    `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` were not forwarded on `main`
+    either (they matched no list and no prefix rule); they are now named in
+    `DAEMON_LAUNCH_ONLY_ENV_KEYS` so a future prefix rule cannot start forwarding them.
+    A daemon started directly (`term2 daemon`) with `SANDBOX_ENABLED` or
+    `SHELL_AUTO_APPROVE_MODE` in its own environment still uses them as its defaults
+    for clients that send none: unchanged from `main`, and a deliberate act of
+    whoever starts the daemon. Terminal identity (`TMUX`, `TERM_PROGRAM`, `SSH_*`) and
+    `SSH_AUTH_SOCK` (item 6) stay out. Whole-environment forwarding (the parked
+    flip branch) was not chosen: the daemon outlives the client and serves others.
+  - Unsandboxed shell commands in a daemon session see only this environment, not
+    the user's whole shell (for example `GITHUB_TOKEN`, a virtualenv's variables).
+    Recorded with item 9.
+- **Duplicate daemon on a cold start.** `dialWithAutoStart` respawned at its
+  fourth retry (about 375 ms), before a daemon finishes starting (400–700 ms), so
+  every cold start spawned two daemons, the second losing the lock. It now
+  respawns once, only after the first candidate has exited (`exit` or `error`)
+  and the socket is still absent, which is the draining-peer case §4.3 names.
+  Interleavings it must survive, each checked: candidate still starting (no
+  respawn; the cold-start case counts one daemon), candidate exited on a lock
+  another daemon holds (respawn once), candidate failed to spawn (`error` event:
+  counted as exited, and no longer an unhandled error), candidate exits after the
+  client connected (listener inert, child stays unref'd).
+
+## D015 — Small daemon-mode fixes found by the daemon-only e2e failures (2026-11-28)
+
+- **Launch model at creation.** A launch's `-m` model (a `new` selection's
+  `params.model`) is now carried in the launch values (`DaemonLaunchValues.model`);
+  the daemon's default-model resolver returns it for the session being created
+  (`DaemonLaunchPolicies.launchModel()`), so `session_started.fact.model` records
+  the launch model, not the saved default. The configure that follows is unchanged.
+  The creation model also goes through `authorizeModel` (launch against the saved default), as the
+  follow-up configure used to. That lock is scoped to serve-lease request contexts, so a local launch is
+  not subject to it either way; the call keeps the creation path from becoming a way around it.
+- **Socket location follows the lock holder.** The daemon holding a state
+  directory's lock writes its socket path to `<stateDir>/daemon.socket-path`
+  (0600, atomic rename, removed on shutdown if it still names its socket).
+  `resolveDaemonPaths` uses it when no explicit socket (`socketPath`,
+  `TERM2_DAEMON_SOCKET`) or runtime directory (`TERM2_DAEMON_DIR`) is given, so
+  a client with a different or no `XDG_RUNTIME_DIR` dials the daemon that owns
+  the lock instead of auto-starting one that finds the lock busy.
+  - **Trust:** the pointer is read only from a real, owner-only state directory
+    and a regular 0600 file owned by this user. It is used only when the
+    target's parent is already a real, user-owned 0700 directory and the target
+    passes `verifySocketOwnership`; otherwise it is ignored and the client falls
+    back to the runtime-directory path. So a pointer never causes a directory to
+    be created or chmodded (a daemon started on a pointer-named path would
+    otherwise chmod it), and a stale or hostile pointer cannot fail a client.
+    Explicit `socketPath`, `TERM2_DAEMON_SOCKET` and `TERM2_DAEMON_DIR` skip the
+    pointer and keep their hard failures. Whoever can write the pointer can
+    already write the lock.
+- **Headless MCP notice.** A headless run over the daemon reads the MCP config
+  itself, read only (`announceHeadlessMcpNotices`), and prints the `MCP:` notices
+  the daemon's loader sends to its log; `--quiet` suppresses them as in-process.
+
+## D016 — Typed command outcomes ride in the error `details` (2026-11-28)
+
+(Written on `claude/daemon-tui-projection`; other branches may also take D013 or D014, so renumber on merge.)
+
+- **Context:** `session.command` (frozen in D010) returns `{ result }` only for a
+  successful command. A failed `WireCommandResult` was thrown as an RPC error, so
+  `command_rejected` and `command_interrupted`, which carry a durable receipt, reached the
+  TUI as `unavailable`. `nativeResult` then showed "Command … uncertain: unavailable …
+  Outcome may be unknown" instead of "Nothing to compact", "No tool call to retry" or
+  "Context compaction failed".
+- **Choice:** No wire shape changes. For those two codes only, the error keeps its
+  mapped code and message and adds `details.commandFailure`, the original failure
+  result (code, message, `commandId`, receipt). `createRemoteDirectHost` returns it as
+  the command's result when it finds a failure of one of those two codes there; every other
+  failure maps as before.
+- **Why:** `details` is already optional on every error in v1.1, so a v1.0 or v1.1 client
+  that ignores it behaves as before. Changing `session.command` to return failures in `result`
+  would have reopened the frozen contract.
+
+- **Evidence note (from the independent review):** E1 (catalog errors surfaced) and E2 (the provider filter reads the daemon's own status) are a coupled pair. Reverting E1 alone regresses `/model <provider>/<model>`, and the e2e fixture passes on `716f6ec23` without either, so the pair has no base-red e2e evidence; each has red proofs only against the branch.
+- **Wire note:** `details.commandFailure` rides inside the existing `ClientApiError.details` record (`looseObject`), so a client that ignores `details` sees the same `code` and `message` as before; `session.create`'s configure failure carries it to its creator the same way.

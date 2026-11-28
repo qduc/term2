@@ -252,6 +252,8 @@ export interface ISettingsService {
   setPersistent<K extends SettingKey>(key: K, value: SettingValue<K>): void;
   setPersistentDynamic(key: string, value: unknown): void;
   onChange?: (listener: (key?: string) => void) => () => void;
+  /** False when this owner never writes settings.json (disabled persistence, or a process under a test runner). */
+  persistsToFile?(): boolean;
 }
 
 /**

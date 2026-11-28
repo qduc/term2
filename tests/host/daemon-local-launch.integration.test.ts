@@ -3,6 +3,7 @@
 // directory such as /tmp itself as the conversations directory's parent.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
@@ -11,6 +12,7 @@ import {
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
+import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import { spawnTerminal, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {
@@ -147,3 +149,265 @@ it.each([
     expect((await terminal.waitForExit(20_000)).exitCode).toBe(0);
   },
 );
+
+// D014: a headless run sends the posture its own command line and environment set, as the TUI does, so a
+// daemon run matches an in-process one. Each row runs the same shell call; whether it ran must not depend
+// on the host. The call writes outside the workspace, which the sandbox does not allow; the last row shows the
+// same call does run when the posture allows it.
+/** Both switches pinned, so an inherited TERM2_IN_PROCESS or TERM2_DAEMON_MODE cannot pick the host. */
+const HOST_ENV = {
+  daemon: { TERM2_DAEMON_MODE: '1', TERM2_IN_PROCESS: '0' },
+  inProcess: { TERM2_DAEMON_MODE: '0', TERM2_IN_PROCESS: '1' },
+} as const;
+
+const POSTURE_ROWS = [
+  {
+    name: 'an explicit --approval-mode off over a saved always refuses the call',
+    saved: { shell: { autoApproveMode: 'always' } },
+    args: ['--approval-mode', 'off'],
+    env: {},
+    ran: false,
+  },
+  {
+    name: 'SANDBOX_ENABLED=true over a saved false keeps the call inside the sandbox',
+    saved: { shell: { autoApproveMode: 'auto' } },
+    args: [],
+    env: { SANDBOX_ENABLED: 'true' },
+    ran: false,
+  },
+  {
+    name: '--auto-approve over a saved off raises it to auto and runs the call after review',
+    saved: { shell: { autoApproveMode: 'off' } },
+    args: ['--auto-approve'],
+    env: {},
+    ran: true,
+  },
+] as const;
+
+for (const [mode, hostEnv] of [
+  ['over the daemon', HOST_ENV.daemon],
+  ['in-process', HOST_ENV.inProcess],
+] as const) {
+  for (const row of POSTURE_ROWS) {
+    it(`headless posture parity: ${row.name}, ${mode}`, { timeout: 60_000 }, async () => {
+      world = createWorld('term2-daemon-launch');
+      const marker = path.join(world.outside, 'escaped.txt');
+      provider = await startLoopbackProvider({
+        turns: [{ call: { tool: 'shell', args: { command: `echo escaped > ${marker}` } } }, { text: 'POSTURE-DONE' }],
+        reviewer: { approve: true, reasoning: 'fixture approves' },
+      });
+      writeWorldSettings(world, provider.baseUrl, { sandbox: { enabled: false }, ...row.saved });
+      const run = await cli({ ...world.env, ...hostEnv, ...row.env }, ['--profile', 'bare', ...row.args, 'Write it']);
+      expect(run.stdout + run.stderr).toContain('POSTURE-DONE');
+      expect(fs.existsSync(marker), run.stdout + run.stderr).toBe(row.ran);
+    });
+  }
+}
+
+it.each([
+  ['over the daemon', HOST_ENV.daemon],
+  ['in-process', HOST_ENV.inProcess],
+])(
+  'reaches Codex through the CODEX_HOME and CODEX_BASE_URL of the run that starts the host, %s',
+  { timeout: 60_000 },
+  async (_mode, hostEnv) => {
+    world = createWorld('term2-daemon-launch');
+    // A login only this run's CODEX_HOME holds; the world's HOME has no ~/.codex.
+    const codexHome = path.join(world.root, 'codex');
+    fs.mkdirSync(codexHome);
+    const jwt = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const token = `${jwt({ alg: 'none' })}.${jwt({ exp: Math.floor(Date.now() / 1000) + 3600 })}.fixture`;
+    fs.writeFileSync(
+      path.join(codexHome, 'auth.json'),
+      JSON.stringify({ tokens: { access_token: token, refresh_token: 'fixture', account_id: 'fixture' } }),
+    );
+    const seen: { url: string; authorization: string | undefined }[] = [];
+    const server = http.createServer((req, res) => {
+      seen.push({ url: req.url ?? '', authorization: req.headers.authorization });
+      req.resume();
+      req.on('end', () => {
+        const frames = [
+          { type: 'response.created', response: { id: 'resp_1', status: 'in_progress' } },
+          { type: 'response.output_text.delta', delta: 'CODEX-REPLY' },
+          {
+            type: 'response.completed',
+            response: {
+              id: 'resp_1',
+              status: 'completed',
+              output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'CODEX-REPLY' }] }],
+            },
+          },
+        ];
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    provider = {
+      baseUrl: '',
+      requests: () => [],
+      reviews: () => [],
+      close: () => new Promise((r) => server.close(() => r())),
+    };
+    const port = (server.address() as { port: number }).port;
+    const settingsDir = resolveSettingsDirectory({ homeDir: world.home, env: world.env });
+    fs.mkdirSync(settingsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(settingsDir, 'settings.json'),
+      JSON.stringify({
+        agent: { modelSelection: { provider: 'codex', model: 'gpt-5.6-luna' }, transport: 'http', retryAttempts: 0 },
+        sandbox: { enabled: false },
+      }),
+    );
+    const env = { ...world.env, ...hostEnv, CODEX_HOME: codexHome, CODEX_BASE_URL: `http://127.0.0.1:${port}` };
+    const run = await cli(env, ['--profile', 'bare', 'Say something']);
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain('CODEX-REPLY');
+    expect(seen.map((request) => request.authorization)).toEqual([`Bearer ${token}`]);
+  },
+);
+
+it.each([
+  ['over the daemon', HOST_ENV.daemon],
+  ['in-process', HOST_ENV.inProcess],
+])(
+  'leaves settings.json as written and keeps its OpenRouter endpoint for the run, %s',
+  { timeout: 60_000 },
+  async (_mode, hostEnv) => {
+    world = createWorld('term2-daemon-launch');
+    provider = await startLoopbackProvider({ turns: [{ text: 'OPENROUTER-REPLY' }] });
+    const settingsFile = path.join(resolveSettingsDirectory({ homeDir: world.home, env: world.env }), 'settings.json');
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    // Hand-written and incomplete (no version, most defaults missing): a host that rewrote it at startup
+    // would fill it in and strip the endpoint, which a save never keeps (`stripSensitiveSettings`).
+    const written = JSON.stringify({
+      agent: {
+        retryAttempts: 0,
+        modelSelection: { provider: 'openrouter', model: 'mock-alpha' },
+        openrouter: { apiKey: 'fixture', baseUrl: provider.baseUrl },
+      },
+      sandbox: { enabled: false },
+    });
+    fs.writeFileSync(settingsFile, written);
+    const run = await cli({ ...world.env, ...hostEnv }, ['--profile', 'bare', 'Say something']);
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain('OPENROUTER-REPLY');
+    expect(provider.requests()).toHaveLength(1);
+    expect(fs.readFileSync(settingsFile, 'utf8')).toBe(written);
+  },
+);
+
+it('starts one daemon for a cold start that waits out the daemon’s startup', { timeout: 60_000 }, async () => {
+  const w = await prepare({}, [{ text: 'ONE-DAEMON' }]);
+  // Every node process the run starts loads this; a daemon records its pid. The daemon takes longer to
+  // start (400–700 ms) than the client's first four connect retries (375 ms).
+  const starts = path.join(w.root, 'daemon-starts.log');
+  const preload = path.join(w.root, 'record-daemon.cjs');
+  fs.writeFileSync(
+    preload,
+    `if (process.argv[2] === 'daemon') require('node:fs').appendFileSync(${JSON.stringify(
+      starts,
+    )}, process.pid + '\\n');\n`,
+  );
+  const env = { ...w.env, ...HOST_ENV.daemon, NODE_OPTIONS: `--require ${preload}` };
+  const run = await cli(env, ['--profile', 'bare', 'Say something']);
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.stdout).toContain('ONE-DAEMON');
+  const recorded = fs.readFileSync(starts, 'utf8').trim().split('\n');
+  expect(recorded).toHaveLength(1);
+});
+
+// D014: TERM2_SHOW_REVIEW reached the daemon through the `TERM2_*` rule, so the client that started the
+// daemon made show-review every later client's default. With a saved `off`, show-review is observable: the
+// reviewer is consulted for a call the person would be asked about.
+it(
+  'does not let the client that starts the daemon make TERM2_SHOW_REVIEW the default for later clients',
+  { timeout: 90_000 },
+  async () => {
+    // A write outside the workspace needs approval; the loopback provider replays these turns in order.
+    world = createWorld('term2-daemon-launch');
+    const call = {
+      call: { tool: 'shell', args: { command: `echo x > ${path.join(world.outside, 'x.txt')}` } },
+    } as const;
+    provider = await startLoopbackProvider({
+      turns: [call, { text: 'FIRST-DONE' }, call, { text: 'SECOND-DONE' }],
+      reviewer: { approve: true, reasoning: 'fixture approves' },
+    });
+    writeWorldSettings(world, provider.baseUrl, { sandbox: { enabled: false }, shell: { autoApproveMode: 'off' } });
+    const env = { ...world.env, ...HOST_ENV.daemon };
+
+    const first = await cli({ ...env, TERM2_SHOW_REVIEW: '1' }, ['--profile', 'bare', 'First']);
+    expect(first.stdout + first.stderr).toContain('FIRST-DONE');
+    // The control: the client that asked for show-review got it.
+    expect(provider!.reviews()).toHaveLength(1);
+
+    const second = await cli(env, ['--profile', 'bare', 'Second']);
+    expect(second.stdout + second.stderr).toContain('SECOND-DONE');
+    expect(provider!.reviews()).toHaveLength(1);
+  },
+);
+
+// D014: a headless run's outcome must not depend on the host. Each row runs the same shell call (a write
+// outside the workspace) in-process and over the daemon, and the two outcomes must match: whether the call
+// ran, how often the reviewer was consulted, and whether the run finished. Covers every approval mode over a
+// different saved mode, the sandbox override both ways, and `--auto-approve` over a saved `off`.
+const PARITY_MATRIX = [
+  { name: '--approval-mode off over saved always', mode: 'always', sandbox: false, args: ['--approval-mode', 'off'] },
+  { name: '--approval-mode auto over saved off', mode: 'off', sandbox: false, args: ['--approval-mode', 'auto'] },
+  {
+    name: '--approval-mode unattended over saved always',
+    mode: 'always',
+    sandbox: true,
+    args: ['--approval-mode', 'unattended'],
+  },
+  { name: '--approval-mode always over saved off', mode: 'off', sandbox: true, args: ['--approval-mode', 'always'] },
+  {
+    name: 'SHELL_AUTO_APPROVE_MODE=off over saved always',
+    mode: 'always',
+    sandbox: false,
+    env: { SHELL_AUTO_APPROVE_MODE: 'off' },
+  },
+  {
+    name: 'SANDBOX_ENABLED=true over a saved false, mode auto',
+    mode: 'auto',
+    sandbox: false,
+    env: { SANDBOX_ENABLED: 'true' },
+  },
+  {
+    name: 'SANDBOX_ENABLED=false over a saved true, mode always',
+    mode: 'always',
+    sandbox: true,
+    env: { SANDBOX_ENABLED: 'false' },
+  },
+  { name: '--auto-approve over saved off', mode: 'off', sandbox: false, args: ['--auto-approve'] },
+] as const;
+
+it.concurrent.each(PARITY_MATRIX)('headless posture matches in-process: $name', { timeout: 60_000 }, async (row) => {
+  const outcome = async (hostEnv: Record<string, string>) => {
+    const w = createWorld('term2-daemon-launch');
+    const marker = path.join(w.outside, 'escaped.txt');
+    const loopback = await startLoopbackProvider({
+      turns: [{ call: { tool: 'shell', args: { command: `echo escaped > ${marker}` } } }, { text: 'PARITY-DONE' }],
+      reviewer: { approve: true, reasoning: 'fixture approves' },
+    });
+    try {
+      writeWorldSettings(w, loopback.baseUrl, {
+        sandbox: { enabled: row.sandbox },
+        shell: { autoApproveMode: row.mode },
+      });
+      const env = { ...w.env, ...hostEnv, ...('env' in row ? row.env : {}) };
+      const args = ['--profile', 'bare', ...('args' in row ? row.args : []), 'Write it'];
+      const run = await runCli({ ...w, env }, integrationCliPath(), args);
+      return {
+        ran: fs.existsSync(marker),
+        reviews: loopback.reviews().length,
+        finished: (run.stdout + run.stderr).includes('PARITY-DONE'),
+      };
+    } finally {
+      await loopback.close();
+      removeWorld(w);
+    }
+  };
+  const [inProcess, overDaemon] = await Promise.all([outcome(HOST_ENV.inProcess), outcome(HOST_ENV.daemon)]);
+  expect(overDaemon).toEqual(inProcess);
+});

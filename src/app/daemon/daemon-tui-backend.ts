@@ -90,7 +90,9 @@ async function openDaemonTuiSession(
 
   let connected = await connect();
   let host: RemoteDirectHost = connected.host;
-  const store = new DaemonTuiSettingsStore(host);
+  const store = new DaemonTuiSettingsStore(host, {
+    persists: request.selection.settings.persistsToFile?.() !== false,
+  });
   const skillsBySession = new Map<string, readonly TuiSkillEntry[]>();
   const modelContextWindows = new Map<string, number>();
 

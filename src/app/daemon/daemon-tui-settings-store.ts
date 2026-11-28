@@ -121,9 +121,16 @@ export class DaemonTuiSettingsStore {
   readonly #pendingOps = new Set<Promise<unknown>>();
   #writeQueue: Promise<unknown> = Promise.resolve();
   #closed = false;
+  readonly #persists: boolean;
 
-  constructor(host: RemoteDirectHost) {
+  /**
+   * `options.persists`: whether this TUI process's own settings owner saves changes. When it does not (an
+   * in-process TUI under a test runner never writes settings.json), the daemon is asked not to save either,
+   * so the daemon TUI keeps the in-process rule (D014).
+   */
+  constructor(host: RemoteDirectHost, options: { readonly persists?: boolean } = {}) {
     this.#host = host;
+    this.#persists = options.persists !== false;
     this.#global = this.#createScopeState(undefined);
   }
 
@@ -237,17 +244,18 @@ export class DaemonTuiSettingsStore {
   }): Promise<Record<string, unknown>> {
     const state = input.sessionId ? this.#sessions.get(input.sessionId) ?? this.#global : this.#global;
     const requestId = `tui_${randomUUID()}`;
+    const persist = input.persist && this.#persists;
     const attempt = async (expectedRevision: string): Promise<Record<string, unknown>> => {
       const res = await this.#host.updateScopedSettings({
         expectedRevision,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         view: 'tui',
-        persist: input.persist,
+        persist,
         requestId,
         changes: [...input.changes],
       });
       this.#applySnapshot(state, parseProjection(res));
-      if (input.persist && state !== this.#global) {
+      if (persist && state !== this.#global) {
         void this.refresh().catch(() => undefined);
       }
       return res;

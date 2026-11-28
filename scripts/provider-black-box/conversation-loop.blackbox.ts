@@ -84,12 +84,30 @@ it('edits and retracts pending steering while one turn crosses two manual approv
   // A queue edit carries no request id, so no accepted batch names it, and the composer is not free when the batch
   // lands: the TUI restores the draft it set aside for the edit once the session's answer arrives, replacing any text
   // typed before then. The TUI counts that instant with its acknowledged commands, so wait for the next count.
-  const submitEdit = async (text: string) => {
+  const submitEdit = async (text: string, typedAfterApplied?: string) => {
     await child.waitForAcked(sent);
     const before = child.readAppliedSeq();
     await writePtyTextAndSubmit(child, text);
     await child.waitForSeq(before + 1);
+    // The accepted batch is applied; the session's answer (which ends edit mode and restores the set-aside draft)
+    // may not be. Typing here, without waiting for it, must not lose the text.
+    // Take the revision before the key: the editor publishes it at once, so a baseline read after the key would
+    // already include it and the wait below could never see a newer revision.
+    const typedRevision = child.readComposerRevision();
+    if (typedAfterApplied) await child.write(typedAfterApplied);
     sent += 1;
+    await child.waitForAcked(sent);
+    // The text stays in the composer and leads the next message, so it is proven to survive without a key sent
+    // into the editor's remount that ends edit mode.
+    if (typedAfterApplied) await child.waitForComposerValue(typedAfterApplied, { afterRevision: typedRevision });
+  };
+  // Types `text` after text already in the composer and sends both as one message.
+  const submitAfterDraft = async (draft: string, text: string) => {
+    sent += 1;
+    const afterRevision = child.readComposerRevision();
+    await child.write(text);
+    await child.waitForComposerValue(draft + text, { afterRevision });
+    await child.write('\r');
     await child.waitForAcked(sent);
   };
   try {
@@ -108,8 +126,8 @@ it('edits and retracts pending steering while one turn crosses two manual approv
       await child.write('\u007f');
       await child.waitForComposerValue('ORIGINAL_STEER'.slice(0, remaining), { afterRevision: revision });
     }
-    await submitEdit('EDITED_STEER');
-    await submitSteer('RETRACTED_STEER');
+    await submitEdit('EDITED_STEER', 'Z');
+    await submitAfterDraft('Z', 'RETRACTED_STEER');
     const selectMarker = child.getOutput().length;
     await child.write('\u001b[A');
     await child.waitForState((s) => s.output.slice(selectMarker).includes('e edit'));

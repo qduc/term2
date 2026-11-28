@@ -384,3 +384,15 @@ Resolved, with the cause and the evidence. "Pass" counts are per run of the name
     It times out at `approval-mode.e2e.test.ts:429`, waiting for `${idlePath}.approval-review` (the review-settled
     signal published from `approval-host.tsx`). Same review path as the notifier race recorded above and owned by
     another agent (`step14f`); left untouched and not diagnosed further.
+- **"Deaf composer" after a queued-steer edit restores the draft: not a product bug (scenario baseline).** The
+  extended `conversation-loop` scenario types `Z` right after the edit's seq, then waited
+  `waitForComposerValue('Z')` with the default `afterRevision`, which is the revision read at call time. The editor
+  publishes `Z` the moment it is typed, so that baseline already included it, the wait needs `revision > baseline`,
+  and it timed out at 40 s while the screen showed `❯ Z`; "no `onChange` after the restore" was true because the only
+  `onChange` came before it. Waiting 1.5 s before typing never changed the baseline. With the baseline read before the
+  key, the scenario passes: seeds 201-206, 301-306 (200 ms), 401-404 (80 ms), no jitter and in-process, 18 of 18.
+  The restore leaves one owner: with no draft set aside (queue selection only opens on an empty composer) the typed
+  text stays in the editor, and keys typed right after the ack reach the remounted editor (`RETRACTED_STEER`).
+  Predating: the parent of `162e92f9f` (`310db9646`) fails the corrected scenario at 80 ms seed 201 because it
+  replaced the typed `Z` with the set-aside draft (composer shown empty); that is the loss `162e92f9f` fixes, not a
+  deaf editor. The scenario now types `Z` after the applied seq and a second message after the ack.

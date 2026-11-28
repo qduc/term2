@@ -196,7 +196,7 @@ export interface MenuSettingsService {
   getSource(key: string): SettingCompletionItem['source'];
   getStartupOverride(key: string): 'env' | 'cli' | undefined;
   isRuntimeModifiable(key: string): boolean;
-  onChange(listener: () => void): () => void;
+  onChange(listener: (key?: string) => void): () => void;
 }
 
 /** Legacy `ConversationListEntry` (src/session/conversation/conversation-persistence.ts). */

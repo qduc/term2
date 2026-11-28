@@ -358,7 +358,7 @@ export function createDirectTuiMenus(options: MenuOptions): TuiMenus {
           },
           getStartupOverride: (key) => settings.getStartupOverride?.(key),
           isRuntimeModifiable: (key) => settings.isRuntimeModifiable?.(key) ?? RUNTIME_MODIFIABLE_SETTINGS.has(key),
-          onChange: (listener) => settings.onChange?.(() => listener()) ?? (() => undefined),
+          onChange: (listener) => settings.onChange?.((key) => listener(key)) ?? (() => undefined),
         };
         services.set(sessionId, service);
         return service;

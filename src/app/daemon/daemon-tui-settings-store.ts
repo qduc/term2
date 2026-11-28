@@ -297,13 +297,22 @@ export class DaemonTuiSettingsStore {
 
   #applySnapshot(state: ScopeState, next: { revision: string; settings: DaemonTuiProjection }): void {
     if (!next.settings || typeof next.settings !== 'object') return;
+    const previous = state.projection.entries;
     state.revision = next.revision;
     state.projection = next.settings;
-    for (const listener of [...state.listeners]) {
-      try {
-        listener();
-      } catch {
-        // Keep listener notifications isolated.
+    // Name each key that changed, as an in-process settings service does. A keyless notification means "anything
+    // may have changed": the model picker answers it by clearing its provider catalogs, so announcing every echo of
+    // the client's own write (a favorite toggled) reloaded the list under the cursor and reset the selection.
+    const keys = Object.keys({ ...previous, ...next.settings.entries }).filter(
+      (key) => JSON.stringify(previous[key]?.value) !== JSON.stringify(next.settings.entries[key]?.value),
+    );
+    for (const key of keys) {
+      for (const listener of [...state.listeners]) {
+        try {
+          listener(key);
+        } catch {
+          // Keep listener notifications isolated.
+        }
       }
     }
   }

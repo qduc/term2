@@ -17,7 +17,13 @@ import { probeSocketConnectable, resolveDaemonPaths, verifySocketOwnership } fro
 const AUTO_START_DEADLINE_MS = 10_000;
 /** How long an auto-started daemon stays up with no client, session, turn or background task. */
 const AUTO_START_IDLE_EXIT_MS = 600_000;
-const BACKOFF_SCHEDULE_MS = [25, 50, 100, 200] as const;
+/**
+ * Pause between connect attempts while a spawned daemon starts. A cold start takes 0.5-0.7 s, and a
+ * failed connect to a missing socket is one cheap syscall, so a fixed short poll finds the socket
+ * within ~20 ms of the bind. The earlier 25/50/100/200 ms backoff reached 575 ms and then 775 ms, so a
+ * daemon that bound at 590 ms was found at 775 ms: ~100 ms lost per cold start on average, per launch.
+ */
+const AUTO_START_POLL_MS = 20;
 
 /**
  * The environment an auto-started daemon gets from the client that starts it (D014).
@@ -317,12 +323,9 @@ async function dialWithAutoStart(
   };
   const candidate = spawnDetachedDaemon(socketPath, spawnOptions);
 
-  let attempt = 0;
   let respawned = false;
   while (Date.now() < deadline) {
-    const waitMs = BACKOFF_SCHEDULE_MS[Math.min(attempt, BACKOFF_SCHEDULE_MS.length - 1)]!;
-    await sleep(waitMs);
-    attempt += 1;
+    await sleep(AUTO_START_POLL_MS);
     try {
       verifySocketOwnership(socketPath);
       return await connectRawSocket(socketPath);

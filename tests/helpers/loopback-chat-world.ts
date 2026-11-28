@@ -86,12 +86,21 @@ export function removeWorld(world: World | undefined): void {
   if (pids.length > 0) {
     const sleeper = new Int32Array(new SharedArrayBuffer(4));
     const deadline = Date.now() + 2_000;
+    // An exited daemon whose parent is gone is a zombie until PID 1 reaps it, and `kill(pid, 0)` still
+    // succeeds for it. Where init reaps slowly (a container's PID 1) the wait below ran to ~1.7 s for every
+    // world that auto-started a daemon, though the daemon had exited 15 ms after SIGTERM. A zombie is gone.
     const isAlive = (pid: number): boolean => {
       try {
         process.kill(pid, 0);
-        return true;
       } catch {
         return false;
+      }
+      try {
+        const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+        return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
+      } catch {
+        // No /proc here (or the process just went): it was alive a moment ago, so keep waiting.
+        return true;
       }
     };
     while (Date.now() < deadline && pids.some(isAlive)) {

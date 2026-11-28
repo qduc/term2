@@ -56,18 +56,38 @@ type Waiter = { readonly done: (outcome: Outcome | 'ended') => void };
 
 const turnSettledId = (turnId: string): string => `queue_settled:${turnId}`;
 
-/** The id an accepted event answers, with whether it is a rejection of that id. */
+/**
+ * The id an accepted event answers, with whether it is a rejection of that id. Events cross a wire
+ * (version skew, a faulty peer), so a shape that does not match yields no correlation instead of throwing.
+ */
 function correlations(event: WireEvent): { readonly id: string; readonly rejected?: string }[] {
+  try {
+    return correlate(event);
+  } catch {
+    return [];
+  }
+}
+
+const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+function correlate(event: WireEvent): { readonly id: string; readonly rejected?: string }[] {
+  if (event === null || typeof event !== 'object') return [];
   switch (event.type) {
     case 'queue_changed': {
-      const { change } = event.payload;
-      if (change.type === 'queue_settled') return [{ id: turnSettledId(change.turnId) }];
-      return change.type === 'queue_submitted' ? [{ id: change.record.clientRequestId }] : [];
+      const change = event.payload?.change;
+      if (change?.type === 'queue_settled') return isId(change.turnId) ? [{ id: turnSettledId(change.turnId) }] : [];
+      if (change?.type !== 'queue_submitted') return [];
+      return isId(change.record?.clientRequestId) ? [{ id: change.record.clientRequestId }] : [];
     }
-    case 'command_started':
-      return [{ id: event.payload.receipt.request.commandId }];
+    case 'command_started': {
+      const id = event.payload?.receipt?.request?.commandId;
+      return isId(id) ? [{ id }] : [];
+    }
     case 'command_finished': {
-      const { request, outcome } = event.payload.receipt;
+      const receipt = event.payload?.receipt;
+      const request = receipt?.request;
+      const outcome = receipt?.outcome;
+      if (!isId(request?.commandId) || !outcome) return [];
       if (outcome.kind === 'rejected')
         return [{ id: request.commandId, rejected: `rejected (${outcome.code}): ${outcome.message}` }];
       if (outcome.kind === 'interrupted')
@@ -95,7 +115,6 @@ export class SessionAcks {
   #wire: WireSnapshot | null = null;
   #seq = 0;
   #ended: AckError | null = null;
-  #acked = 0;
   readonly #outcomes = new Map<string, Outcome>();
   readonly #byId = new Map<string, Set<Waiter>>();
   readonly #bySeq = new Set<Waiter & { readonly check: () => void }>();
@@ -109,11 +128,6 @@ export class SessionAcks {
   /** Highest accepted seq applied to this connection's state. */
   get appliedSeq(): number {
     return this.#seq;
-  }
-
-  /** How many accepted batches have answered a request id so far; a counter an observer can wait to advance. */
-  get ackedCount(): number {
-    return this.#acked;
   }
 
   /** The idle-and-queue-settled flag at `appliedSeq`; false while the state is unknown (a replay before its sync). */
@@ -141,7 +155,6 @@ export class SessionAcks {
     if (batch.kind === 'accepted' && batch.seq !== null) {
       for (const event of batch.events)
         for (const hit of correlations(event)) {
-          this.#acked++;
           this.#settle(
             hit.id,
             hit.rejected === undefined
@@ -235,7 +248,6 @@ export class SessionAcks {
         () => finish(Promise.reject(new AckError('timeout', `Timed out after ${timeoutMs}ms waiting for ${what}.`))),
         timeoutMs,
       );
-      timer.unref?.();
       const finish = (result: T | Promise<T>) => {
         clearTimeout(timer);
         unregister();

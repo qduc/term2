@@ -490,6 +490,19 @@ it.skipIf(process.platform !== 'linux')(
       .find((name) => name.endsWith('.jsonl'))!
       .replace('.jsonl', '');
     fs.rmSync(idlePath, { force: true });
+    if (process.env.TERM2_DAEMON_MODE === '1' && process.env.TERM2_IN_PROCESS !== '1') {
+      // Over the daemon the turn outlives its killed client and keeps running (worth-revisiting item 12, D013):
+      // only an idle session closes when its last client leaves. Interrupt it from a second client, leave, and
+      // the next resume reads the interrupted turn from disk as in-process does.
+      session = startCli(['--resume', id]);
+      await session.waitForOutput('PARTIAL-ANSWER', 60_000);
+      session.write('\x03');
+      await session.waitForOutput('Stopped', 30_000);
+      await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
+      await send('/quit');
+      await session.waitForExit(30_000);
+      fs.rmSync(idlePath, { force: true });
+    }
     session = startCli(['--resume', id]);
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     await session.waitForOutput('Previous turn was interrupted — send a message to continue.', 30_000);

@@ -201,7 +201,7 @@ Step 14f flip work. Each has a built-CLI case in
   headless and TUI cases matched in-process except `off` with
   `--auto-approve`, where the daemon stays stricter (already so on `main`).
 
-## D013 — A log writer never writes over bytes it did not write; an unchanged explicit profile is no configure (2026-11-28)
+## D013 — A log writer never writes over bytes it did not write; an unchanged explicit profile is no configure; idle daemon sessions close (item 12) (2026-11-28)
 
 Two bugs on `main` found while chasing daemon-only suite failures. Each has a
 built-CLI case that fails with its fix taken out of `dist/src/app/cli.bundle.cjs`.
@@ -272,3 +272,36 @@ built-CLI case that fails with its fix taken out of `dist/src/app/cli.bundle.cjs
     and its prompt is read once per process, so that case cannot arise yet.
   - The launch gate is unchanged: the approval-mode comparison and the
     rebuild-on-posture-change still run.
+- **Item 12 (owner's decision): an idle daemon session closes when its last client leaves.**
+  The daemon's host gets `closeUnattached` (`DirectHostDeps`, set in `daemon.ts`;
+  in-process and `term2 serve` leave it unset, so nothing changes there). A live
+  session closes once nothing uses it: no connection (live or replay), no
+  `connect` or `sendCommand` in flight, no running turn, open interaction or
+  active background task. The check runs on the next turn of the event loop after
+  a connection closes, a connect or command finishes, or the session's projection
+  changes (a turn, approval or task settling), and starts the close without
+  yielding once it decides. The next resume reopens the session from disk, as
+  in-process does.
+  - Kept open: while a launch reservation waits for its attach (item 18:
+    `awaitedByAnother(id, undefined)` vetoes the close), and while ACP holds the
+    session. A reservation that ends (attached, replaced or its connection gone)
+    asks the host to check again (`DaemonLaunchPolicies` takes an
+    `onReservationEnded` hook; `launch-gate.ts` is unchanged).
+  - Interleavings: an attach while the close is in flight waits for it and opens
+    from disk (`attachment()` awaits the close, also when the close failed); an
+    attach that started first counts as in use and wins; a turn ending as the last
+    client leaves closes the session at its settle; a reconnect in the same
+    instant is counted before the deferred check runs; a launch's own connection
+    closing after `reserve` leaves the session to the reservation.
+  - Not covered: an ACP hold that ends after its connection closed does not ask
+    for a new check, so that session stays live until something else touches it;
+    a control socket or web client between connections reopens the session on its
+    next command, from disk.
+  - The reopen-on-unwritable path above stays as a cheap safety net (two stats
+    per attach when an idle session is still live); with item 12 it mostly runs
+    for sessions some client attaches to again before they close.
+  - Tests changed for the new lifetime: `daemon-unix-conformance` (the `run`
+    helper reads a launch's settings while attached), `daemon-tui.e2e` (a session
+    the TUI leaves, or a killed TUI's idle session, closes), `cancel-resume.e2e`
+    (over the daemon the killed TUI's turn keeps running: a second client
+    interrupts it before the resume that shows the hint).

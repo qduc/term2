@@ -49,6 +49,8 @@ export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly autoDrainBackgroundNotifications?: boolean;
   /** Optional lifecycle observer feeding a host-owned SessionIndex without reading logs. */
   readonly onSessionLifecycle?: import('../host/in-process-direct-types.js').DirectHostDeps['onSessionLifecycle'];
+  /** Close idle sessions no client uses (`DirectHostDeps.closeUnattached`); the daemon's choice. */
+  readonly closeUnattached?: import('../host/in-process-direct-types.js').DirectHostDeps['closeUnattached'];
 };
 
 /** Read from the session's own log and runtime, for clients that report it. */
@@ -209,6 +211,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     ...(options.resolveDefaultModel ? { resolveDefaultModel: options.resolveDefaultModel } : {}),
     ...(options.autoDrainBackgroundNotifications ? { autoDrainBackgroundNotifications: true } : {}),
     ...(options.onSessionLifecycle ? { onSessionLifecycle: options.onSessionLifecycle } : {}),
+    ...(options.closeUnattached ? { closeUnattached: options.closeUnattached } : {}),
     authorize: (principal, access) => authority.authorize(principal, access),
     resolveWorkspace: (principal, grant) => authority.resolveGrant(principal, grant),
     capabilities: (session) => applicationCapabilities(store, runtimes, options.conversationsDir, session),

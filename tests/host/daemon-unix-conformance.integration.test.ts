@@ -1320,12 +1320,21 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
       socketPath,
       launch,
       attach,
-      /** One client run: launch, attach, then detach as the client exits. The session stays live and idle. */
-      async run(client: TestUnixRpcClient, sessionId: string | null, posture: Record<string, unknown>) {
+      /**
+       * One client run: launch, attach, then detach as the client exits. The idle session then closes, as nothing
+       * uses it (worth-revisiting item 12); `whileAttached` observes it before the detach.
+       */
+      async run(
+        client: TestUnixRpcClient,
+        sessionId: string | null,
+        posture: Record<string, unknown>,
+        whileAttached?: (sessionId: string) => Promise<void>,
+      ) {
         const launched = await launch(client, sessionId, posture);
         expect(launched.ok).toBe(true);
         const id = sessionIdOf(launched);
         const streamId = await attach(client, id);
+        await whileAttached?.(id);
         expect(await client.request('session.detach', { streamId })).toMatchObject({ ok: true });
         return id;
       },
@@ -1616,8 +1625,9 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     const headless = await openV11Client(socketPath, 'headless');
 
     // `--approval-mode always`, then a resume without it: the resume runs with the saved mode, and asks.
-    const always = await run(tui, null, { ...interactive, approvalMode: 'always' });
-    expect(await liveSetting(tui, always, 'shell.autoApproveMode')).toBe('always');
+    const always = await run(tui, null, { ...interactive, approvalMode: 'always' }, async (id) => {
+      expect(await liveSetting(tui, id, 'shell.autoApproveMode')).toBe('always');
+    });
     expect(await launch(tui, always, interactive)).toMatchObject({ ok: true });
     expect(await liveSetting(tui, always, 'shell.autoApproveMode')).toBe('off');
     const alwaysStream = await attach(tui, always);
@@ -1633,8 +1643,9 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     // A launch that turned the sandbox off, then a resume without that flag: the saved setting (on) again.
     const sandboxed = await startTouchDaemon(true);
     const tui2 = await openV11Client(sandboxed.socketPath, 'tui');
-    const off = await sandboxed.run(tui2, null, { ...interactive, sandboxEnabled: false });
-    expect(await sandboxed.liveSetting(tui2, off, 'sandbox.enabled')).toBe(false);
+    const off = await sandboxed.run(tui2, null, { ...interactive, sandboxEnabled: false }, async (id) => {
+      expect(await sandboxed.liveSetting(tui2, id, 'sandbox.enabled')).toBe(false);
+    });
     expect(await sandboxed.launch(tui2, off, interactive)).toMatchObject({ ok: true });
     expect(await sandboxed.liveSetting(tui2, off, 'sandbox.enabled')).toBe(true);
   });

@@ -527,11 +527,13 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
 
       // 6. Explicit session.close from a peer client is terminal: TUI reports the closed error and does NOT re-open it.
-      const statusBeforeClose = await inspector.host.status();
+      // The session the TUI left on /resume closes once idle with no client (worth-revisiting item 12), so after
+      // this close none stays live.
       await inspector.host.closeSession!(LOCAL_PRINCIPAL, seededSessionId);
       await tui.waitForOutput('Session closed.', 30_000);
-      const statusAfterClose = await inspector.host.status();
-      expect(statusAfterClose.activeSessionCount).toBe(statusBeforeClose.activeSessionCount - 1);
+      await expect
+        .poll(async () => (await inspector.host.status()).activeSessionCount, { timeout: 15_000, interval: 100 })
+        .toBe(0);
 
       // Exit cleanly with double Ctrl+C across separate PTY reads (composer is disabled on a terminal session error).
       let exited: { exitCode: number } | null = null;
@@ -729,7 +731,8 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
         .toBe(true);
       await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
 
-      // A killed TUI (EOF, no handoff) releases the socket; its sessions stay open in the daemon.
+      // A killed TUI (EOF, no handoff) releases the socket. Its idle session, now without a client, closes in the
+      // daemon (worth-revisiting item 12); the daemon itself keeps running.
       const beforeKill = await daemonStatus();
       expect(beforeKill.activeSessionCount).toBeGreaterThanOrEqual(1);
       tui.dispose();
@@ -737,7 +740,9 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       expect(await listControl(fixture.env, fixture.workspace)).toEqual([]);
       const afterKill = await daemonStatus();
       expect(afterKill.daemonId).toBe(daemon.daemonId);
-      expect(afterKill.activeSessionCount).toBe(beforeKill.activeSessionCount);
+      await expect
+        .poll(async () => (await daemonStatus()).activeSessionCount, { timeout: 15_000, interval: 100 })
+        .toBe(0);
 
       // The released name binds again from a new TUI.
       fs.rmSync(fixture.idlePath, { force: true });

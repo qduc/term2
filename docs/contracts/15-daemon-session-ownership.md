@@ -28,10 +28,19 @@ values when it is built. Concurrent attachment to a different dormant session
 keeps that session’s own posture. In particular, it cannot inherit a headless
 launch’s unattended approval policy.
 
+## When a session closes
+
+A daemon session closes once nothing uses it: its last client has left and it
+has no running turn, pending interaction or active background work, no launch
+still waiting to attach it, and no ACP holder (`closeUnattached` in
+[in-process-direct.ts](../../src/host/in-process-direct.ts), set in
+[daemon.ts](../../src/app/daemon/daemon.ts); D013, worth-revisiting item 12).
+The next resume reopens it from disk, as in-process does.
+
 ## A live session whose log changed on disk
 
-A daemon session stays live after its client leaves, and a later attach
-re-attaches to it without reading its file. If another program changed the
+A session some client attaches to again before it closes re-attaches without
+reading its file. If another program changed the
 file meanwhile, or its writer has already refused or failed an append, the
 store's `unwritable(id)` says so, and `attachment()` in
 [in-process-direct.ts](../../src/host/in-process-direct.ts) closes the session

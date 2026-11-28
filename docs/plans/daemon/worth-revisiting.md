@@ -51,12 +51,16 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       Fixing it needs a Client API change, for example `clientMode: 'acp_v1'` or a
       `shellEscapeApproval` launch flag.
 
-12. **Session lifetime after the last client leaves** *(D011)*:
+12. **Session lifetime after the last client leaves** *(D011; decided and done in D013)*:
     - Daemon sessions outlive their client: an ACP session's running turn keeps
       running and a pending permission waits for the next client, where in-process
       exit interrupts them. A TUI session stays live after the TUI exits, so ACP
       cannot resume it until it is closed. Decide whether idle sessions should
       close when their last client detaches.
+    - **Closed.** The owner decided: an idle session closes when its last client
+      detaches, and the next resume reopens it from disk; a running turn, pending
+      approval or background work keeps it open until that settles with no client
+      attached. See D013 for the rule and what still keeps a session live.
 
 13. **Session titles from the daemon index** *(D011)*:
     - Daemon clients see the session index's title (first line, up to 120

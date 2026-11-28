@@ -46,6 +46,8 @@ export interface DirectHost {
    * between them. Resolves whether it closed.
    */
   closeSessionIfUnused?(principal: Principal, sessionId: string, unused: () => boolean): Promise<boolean>;
+  /** Closes `sessionId` soon if `closeUnattached` is set and nothing uses it (see `DirectHostDeps.closeUnattached`). */
+  closeIfUnattached?(sessionId: string): void;
   /** How many connections (live and replay subscribers) are open on a session now. */
   connectionCount?(sessionId: string): number;
   /**
@@ -98,4 +100,10 @@ export type DirectHostDeps = {
   readonly autoDrainBackgroundNotifications?: boolean;
   /** Optional lifecycle observer feeding a host-owned SessionIndex without reading logs. */
   readonly onSessionLifecycle?: (event: DirectHostLifecycleEvent) => void;
+  /**
+   * Close a live session once nothing uses it (no connection, no connect or command in flight, no running turn,
+   * open interaction or active background task), unless this returns false for it. Unset: sessions stay live
+   * until closed explicitly. The daemon sets it (worth-revisiting item 12).
+   */
+  readonly closeUnattached?: (sessionId: string) => boolean;
 };

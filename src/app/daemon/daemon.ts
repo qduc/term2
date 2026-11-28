@@ -157,7 +157,10 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       localWorkspaceIdForRoot,
     });
     serveLeases = activeServeLeases;
-    const launches = new DaemonLaunchPolicies((sessionId) => daemonAcp?.holds(sessionId) === true);
+    const launches = new DaemonLaunchPolicies(
+      (sessionId) => daemonAcp?.holds(sessionId) === true,
+      (sessionId) => app?.host.closeIfUnattached?.(sessionId),
+    );
     const policyForSession = (sessionId: string) => launches.policyFor(sessionId);
     const launchMode = (sessionId: string, policy?: SessionApprovalPolicy) => launches.modeOf(sessionId, policy);
     // ACP sessions keep in-process ACP's posture and per-session MCP (src/app/acp/daemon-acp.ts).
@@ -222,6 +225,10 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         lifecycleObserver.current?.(event);
       },
       authority: activeServeLeases.createUnifiedAuthority(),
+      // Worth-revisiting item 12 (D013): an idle session no client uses closes, so the next resume reads its log
+      // from disk as in-process does. Not while a launch is still to attach it (item 18) or ACP holds it.
+      closeUnattached: (sessionId) =>
+        !launches.awaitedByAnother(sessionId, undefined) && daemonAcp?.holds(sessionId) !== true,
     });
 
     const localOwnerApp = app;

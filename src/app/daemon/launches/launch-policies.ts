@@ -43,7 +43,11 @@ export class DaemonLaunchPolicies {
   readonly #reservations = new Map<string, Map<string, DaemonLaunchValues>>();
 
   /** `isHeldByAcp`: a session a live ACP client holds reopens only with the ACP surface, whoever reopens it. */
-  constructor(private readonly isHeldByAcp: (sessionId: string) => boolean) {}
+  constructor(
+    private readonly isHeldByAcp: (sessionId: string) => boolean,
+    /** A reservation ended (attached, replaced or disconnected): an unused session may close now (item 12). */
+    private readonly onReservationEnded: (sessionId: string) => void = () => undefined,
+  ) {}
 
   /**
    * Runs `start`, the create or open that starts one launch's session, with that launch's values.
@@ -121,6 +125,7 @@ export class DaemonLaunchPolicies {
       connection.onDisconnect(() => {
         if (this.#reservations.get(connection.connectionId) === created) {
           this.#reservations.delete(connection.connectionId);
+          for (const sessionId of created.keys()) this.onReservationEnded(sessionId);
         }
       });
     }
@@ -134,7 +139,10 @@ export class DaemonLaunchPolicies {
   /** Drops `values` once its connection has attached, unless a newer launch replaced it. */
   release(connectionId: string | undefined, sessionId: string, values: DaemonLaunchValues): void {
     const held = connectionId === undefined ? undefined : this.#reservations.get(connectionId);
-    if (held?.get(sessionId) === values) held.delete(sessionId);
+    if (held?.get(sessionId) === values) {
+      held.delete(sessionId);
+      this.onReservationEnded(sessionId);
+    }
   }
 
   /** Whether a connection other than `connectionId` launched `sessionId` and has not attached it yet. */

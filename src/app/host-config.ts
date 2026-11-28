@@ -44,7 +44,7 @@ export function createDirectProductPorts(
     settingsDir?: string;
     env?: NonNullable<Parameters<typeof createSettingsService>[0]>['env'];
     loggingServiceOptions?: NonNullable<Parameters<typeof createSettingsService>[0]>['loggingServiceOptions'];
-    /** False for the daemon: loading settings never writes settings.json (`SettingsService`, D013). */
+    /** False for the daemon: loading settings never writes settings.json (`SettingsService`, D014). */
     startupWrites?: boolean;
   } = {},
 ): {

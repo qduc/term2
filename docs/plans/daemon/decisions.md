@@ -202,7 +202,7 @@ Step 14f flip work. Each has a built-CLI case in
   `--auto-approve`, where the daemon stays stricter (already so on `main`).
 
 
-## D013 — Daemon launches run with the client's posture, environment and settings file (2026-11-28)
+## D014 — Daemon launches run with the client's posture, environment and settings file (2026-11-28)
 
 Three daemon-only gaps that blocked the Step 14f flip, plus one auto-start defect.
 Each has a built-CLI case in `tests/host/daemon-local-launch.integration.test.ts`
@@ -221,7 +221,7 @@ that fails on `716f6ec23` over the daemon and passes in-process.
     TUI's: it cannot loosen a session another client holds, a refused launch rolls
     its settings back, and the posture in force is `enforcedSettings`.
   - **Not fixed:** `TERM2_SUPERVISED=1` budget caps are daemon-wide, set by
-    whichever client started the daemon (worth-revisiting item 21). A per-launch
+    whichever client started the daemon (worth-revisiting item 23). A per-launch
     field needs a Client API change.
 - **Settings file.** The daemon's `SettingsService` rewrote `settings.json` at
   startup (missing defaults, migrations) because `createDirectProductPorts`

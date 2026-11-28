@@ -150,7 +150,7 @@ it.each([
   },
 );
 
-// D013: a headless run sends the posture its own command line and environment set, as the TUI does, so a
+// D014: a headless run sends the posture its own command line and environment set, as the TUI does, so a
 // daemon run matches an in-process one. Each row runs the same shell call; whether it ran must not depend
 // on the host. The call writes outside the workspace, which the sandbox does not allow; the last row shows the
 // same call does run when the posture allows it.

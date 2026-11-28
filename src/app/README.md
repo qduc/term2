@@ -533,7 +533,7 @@ the launch choices their own command line and launch environment made
 `--auto-approve` raising a saved `off` to `auto` is a `persist: false` set, so
 it reads as `cli`. An in-process host reads the same values from its own
 settings; a daemon client that left them out would run with the daemon's saved
-values instead (D013).
+values instead (D014).
 
 `src/app/daemon/launches/launch-gate.ts` makes a daemon launch behave like that:
 
@@ -600,7 +600,7 @@ and `TERM2_SHOW_REVIEW` are never forwarded: each client sends what they set wit
 its launch, and in the daemon's environment they would become every later
 client's default. A new `process.env` read in code that runs in the daemon needs
 an entry there. The daemon keeps the environment it started with; a later client's
-different values never reach it (D013, worth-revisiting item 9).
+different values never reach it (D014, worth-revisiting item 9).
 
 The client respawns a daemon candidate once, and only after the first one has
 exited without the socket appearing (a draining daemon still held the lock, or

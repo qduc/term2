@@ -18,7 +18,7 @@ const AUTO_START_DEADLINE_MS = 10_000;
 const BACKOFF_SCHEDULE_MS = [25, 50, 100, 200] as const;
 
 /**
- * The environment an auto-started daemon gets from the client that starts it (D013).
+ * The environment an auto-started daemon gets from the client that starts it (D014).
  *
  * The rule: forward what term2's own host-side code reads (settings env overrides, provider endpoints and
  * credential homes, logging switches, paths, the Node runtime and network setup), by exact name or by one

@@ -1,5 +1,5 @@
 /**
- * The launch choices a local daemon client sends with `session.launch` (D013): what its own command line
+ * The launch choices a local daemon client sends with `session.launch` (D014): what its own command line
  * or launch environment set. An in-process host reads these from the settings its process loaded
  * (CLI > environment > settings.json). The daemon's settings come from the daemon's own start, so a value
  * a client does not send is the daemon's saved one, and a client that dropped its `--approval-mode` or

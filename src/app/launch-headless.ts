@@ -53,7 +53,7 @@ async function runHeadlessOverDaemon(
       approvalPolicy: { mode: 'headless', autoApprove },
       clientMode: 'headless',
       // This run's --model/--effort and its posture (--approval-mode, --show-review, --auto-approve's
-      // raise of `off`, SANDBOX_ENABLED): an in-process run reads them from its own settings (D013).
+      // raise of `off`, SANDBOX_ENABLED): an in-process run reads them from its own settings (D014).
       ...launchOverrides(settings, request.resumeConfiguration),
       ...(request.profileExplicit
         ? { profileId: String(settings.get('app.activeProfileId')), profileExplicit: true }

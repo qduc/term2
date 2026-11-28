@@ -126,7 +126,7 @@ export class DaemonTuiSettingsStore {
   /**
    * `options.persists`: whether this TUI process's own settings owner saves changes. When it does not (an
    * in-process TUI under a test runner never writes settings.json), the daemon is asked not to save either,
-   * so the daemon TUI keeps the in-process rule (D013).
+   * so the daemon TUI keeps the in-process rule (D014).
    */
   constructor(host: RemoteDirectHost, options: { readonly persists?: boolean } = {}) {
     this.#host = host;

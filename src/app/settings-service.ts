@@ -152,7 +152,7 @@ export class SettingsService {
     settingsDir?: string;
     disableLogging?: boolean;
     disableFilePersistence?: boolean;
-    /** False: loading never creates, migrates, fills in or quarantines the file; changes still save (D013). */
+    /** False: loading never creates, migrates, fills in or quarantines the file; changes still save (D014). */
     startupWrites?: boolean;
     cli?: Partial<SettingsData>;
     env?: Partial<SettingsData>;

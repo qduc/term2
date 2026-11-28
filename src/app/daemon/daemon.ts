@@ -128,7 +128,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       env: buildEnvOverrides(),
       loggingServiceOptions: { sessionContextService: sessionContext },
       // Starting the daemon is no one's settings change: like an in-process headless run, it leaves
-      // settings.json alone until a client saves on purpose (D013).
+      // settings.json alone until a client saves on purpose (D014).
       startupWrites: false,
     });
     const settings = product.service;

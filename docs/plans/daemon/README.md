@@ -15,7 +15,7 @@ Status: in progress. Started 2026-11-27.
   - [Decision log](decisions.md)
   - [Progress ledger](progress.md)
   - [Worth revisiting (owner review list)](worth-revisiting.md)
-- **Next concrete actions:** Address the daemon-only suite failures and verify the existing suites with clients attached through the daemon, including one smoke run per surface, before Step 14f changes the default. The [retrospective](../../lessons/2026-11-28-daemon-step14e-orchestration.md) records why the first flip attempt was parked. The launch-value race (item 17 in [worth revisiting](worth-revisiting.md)) was fixed in `d60623817`. Headless posture, the daemon's environment and its settings-file writes now match in-process (D013, item 20).
+- **Next concrete actions:** Address the daemon-only suite failures and verify the existing suites with clients attached through the daemon, including one smoke run per surface, before Step 14f changes the default. The [retrospective](../../lessons/2026-11-28-daemon-step14e-orchestration.md) records why the first flip attempt was parked. The launch-value race (item 17 in [worth revisiting](worth-revisiting.md)) was fixed in `d60623817`. Headless posture, the daemon's environment and its settings-file writes now match in-process (D014, item 20).
 
 
 ## Goal

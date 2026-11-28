@@ -140,7 +140,7 @@ the three daemon and Client API integration suites.
   bundle backups in a per-agent folder and confirm restores with `cmp`.
 
 
-### Step 14f prerequisite: launch parity (D013)
+### Step 14f prerequisite: launch parity (D014)
 
 - Branch `claude/daemon-launch-parity` (base `716f6ec23`): headless posture,
   daemon environment, settings file, and the duplicate cold-start spawn.

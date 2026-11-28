@@ -446,7 +446,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       expect(JSON.stringify(rawSettings)).not.toContain('secret-daemon-key');
 
       // This case asserts what reaches settings.json. A TUI under a test runner saves nothing, in-process or
-      // over the daemon (D013), so this TUI runs as production; the daemon it reaches is already running.
+      // over the daemon (D014), so this TUI runs as production; the daemon it reaches is already running.
       const tui = spawnTerminal(process.execPath, [builtCli], {
         cwd: fixture.workspace,
         env: { ...fixture.env, NODE_ENV: 'production' },
@@ -580,7 +580,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       });
 
       // The headless run leaves its session live in the daemon, with its auto-approve policy. An explicit `off`
-      // keeps `--auto-approve` from raising the saved mode to `auto` (D013), so with no reviewer the headless
+      // keeps `--auto-approve` from raising the saved mode to `auto` (D014), so with no reviewer the headless
       // policy refuses on its own, as in-process.
       await execFileAsync(
         process.execPath,

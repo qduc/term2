@@ -445,8 +445,8 @@ that fails on `716f6ec23` over the daemon and passes in-process.
 
 - **Context:** after Step 14e every local surface could run over the daemon, opt-in
   through `TERM2_DAEMON_MODE=1`. The parity gaps the opt-in suites had not reached were
-  fixed on their own branches first (D012 launch fixes, D013 launch parity, D014 log
-  guard and session lifetime, D015 small fixes, D016 typed command outcomes); this entry
+  fixed on their own branches first (D012 launch fixes, D013 log
+  guard and session lifetime, D014 launch parity, D015 small fixes, D016 typed command outcomes); this entry
   is the switch itself.
 - **Choice: the default and the escape hatch.** `daemonModeEnabled()`
   (`src/app/daemon/host-mode/daemon-mode.ts`) is true unless `--in-process`,
@@ -484,14 +484,14 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   duration (a poll in `daemon.ts`, unref'd, reset by any non-idle observation). Then it
   shuts down gracefully through `performShutdown`, which also removes `daemon.json`, the
   socket and the socket-path pointer. A client dialling during that shutdown takes the
-  existing draining recovery. It depends on item 12 (D014): idle sessions close when the
+  existing draining recovery. It depends on item 12 (D013): idle sessions close when the
   last client leaves, so `activeSessionCount` reaches 0. The next cold start also picks
   up a fresh environment, which bounds items 9 and 26. Covered by
   `tests/cli/host-mode.integration.test.ts` with a one-second window. Worth-revisiting
   item 28 records what to revisit.
 - **Not ported from the parked flip branch:** whole-environment forwarding to the daemon
   (D013 forwards what term2 reads, by name, and never the posture variables) and the
-  close-on-exit machinery (D014's `closeUnattached` replaces it).
+  close-on-exit machinery (D013's `closeUnattached` replaces it).
 - **CI:** the behavioural lanes run daemon mode, the default. The escape hatch is covered
   by the automatic fallbacks (SSH, hooks and ACP v1 cases keep running in-process), by
   tests that construct in-process applications directly, and by

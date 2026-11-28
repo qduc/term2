@@ -4,7 +4,7 @@ Status: in progress. Started 2026-11-27.
 
 ## Resume here
 
-- **Current phase:** Step 14e Part 1 (serve and web UI) merged in `93be5b603`. Part 2 (control socket, Discord, and ACP; D011) merged in `422b48691`. Daemon mode is still opt-in via `TERM2_DAEMON_MODE=1`.
+- **Current phase:** Step 14e Part 1 (serve and web UI) merged in `93be5b603`. Part 2 (control socket, Discord, and ACP; D011) merged in `422b48691`. Step 14f (D017) makes daemon mode the default on `claude/daemon-step14f`, with `--in-process` / `TERM2_IN_PROCESS=1` as the escape hatch.
 - **State files:**
   - [Threat model, acceptance criteria & Step 6 comparison rubric](criteria-and-threat-model.md)
   - [Step 7 ownership comparison (Branch A vs Branch B)](step7-ownership-comparison.md)
@@ -15,7 +15,7 @@ Status: in progress. Started 2026-11-27.
   - [Decision log](decisions.md)
   - [Progress ledger](progress.md)
   - [Worth revisiting (owner review list)](worth-revisiting.md)
-- **Next concrete actions:** Address the daemon-only suite failures and verify the existing suites with clients attached through the daemon, including one smoke run per surface, before Step 14f changes the default. The [retrospective](../../lessons/2026-11-28-daemon-step14e-orchestration.md) records why the first flip attempt was parked. The launch-value race (item 17 in [worth revisiting](worth-revisiting.md)) was fixed in `d60623817`. Headless posture, the daemon's environment and its settings-file writes now match in-process (D014, item 20).
+- **Next concrete actions:** Review and land the Step 14f branch (D013-D017 stack). Bring the e2e and provider black-box lanes under the 120 s budget in daemon mode with two shards (separate performance work; lane timings are in the progress ledger). Then the per-surface smoke runs and an independent verifier, since the default flips every local surface. The [retrospective](../../lessons/2026-11-28-daemon-step14e-orchestration.md) records why the first flip attempt was parked.
 
 
 ## Goal

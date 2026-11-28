@@ -11,6 +11,9 @@
 //   6. Fixed sleeps: integration, e2e and provider black-box tests wait for conditions; a sleep needs a
 //      `// sleep-ok: <observed>; <why long enough>` comment or a per-file ceiling in rule-baseline.json
 //      (shapes detected are listed in scripts/gates/fixed-sleeps.mjs).
+//   6b. Inferred absence: a test does not wait for some screen text and then assert an absence from one read of the
+//      screen (scripts/gates/inferred-absence.mjs); `// absence-ok: <signal>; <why>` or a per-file ceiling in
+//      rule-baseline.json inferredAbsence.
 //   7-10. The settled web-transcript architecture (scripts/gates/architecture-rules.mjs): the fold imports nothing
 //      outside itself; only the session store (and present.ts, for types) imports the browser's fold bundle; the
 //      browser's old reducers stay deleted; the fold's interface report is current (this one builds a TypeScript
@@ -24,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { exceptionKeys, failureMap, reportAndExit } from './gates/rules.mjs';
 import { findFixedSleeps, slowTierFiles } from './gates/fixed-sleeps.mjs';
+import { findInferredAbsence, inferredAbsenceFiles } from './gates/inferred-absence.mjs';
 import { checkArchitecture } from './gates/architecture-rules.mjs';
 import { checkWebShell } from './gates/web-shell-rules.mjs';
 
@@ -275,6 +279,39 @@ for (const [file, ceiling] of sleepCeilings) {
     );
 }
 
+// 6b. Inferred absence: one screen read asserting absence right after a wait for something else. Per-file ceiling.
+const absence = add('inferred-absence');
+const absenceCeilings = new Map();
+for (const entry of baseline.inferredAbsence ?? []) {
+  const [file] = exceptionKeys([entry], 'file', absence);
+  if (file === undefined) continue;
+  if (!Number.isInteger(entry.count) || entry.count < 1)
+    absence(`rule-baseline.json inferredAbsence ${file} needs a positive integer "count"`);
+  else absenceCeilings.set(file, entry.count);
+}
+const absenceFiles = inferredAbsenceFiles(repo);
+const absenceScan = findInferredAbsence(repo, absenceFiles);
+for (const { file, line } of absenceScan.badComments)
+  absence(`${file}:${line}: absence-ok needs both parts: \`// absence-ok: <signal>; <why that is enough>\``);
+const absenceByFile = Map.groupBy(absenceScan.sites, (site) => site.file);
+for (const [file, sites] of absenceByFile) {
+  const ceiling = absenceCeilings.get(file) ?? 0;
+  if (sites.length > ceiling)
+    for (const { line, wait } of sites)
+      absence(
+        `${file}:${line}: absence asserted from one screen read after ${
+          wait === 'composer-empty' ? "a composer-'' wait" : 'a screen wait'
+        }; ${sites.length} in this file, ${ceiling} recorded`,
+      );
+}
+for (const [file, ceiling] of absenceCeilings) {
+  const now = absenceByFile.get(file)?.length ?? 0;
+  if (!absenceFiles.includes(file))
+    absence(`rule-baseline.json inferredAbsence names ${file}, not a scanned test; remove it`);
+  else if (now < ceiling)
+    absence(`rule-baseline.json inferredAbsence ${file}: ${now} hits now, ${ceiling} recorded; lower the count`);
+}
+
 // 7-10. The settled web-transcript architecture (scripts/gates/architecture-rules.mjs).
 checkArchitecture(repo, (rule) => add(rule));
 
@@ -285,5 +322,6 @@ reportAndExit(
   failures,
   `rule check passed (${found.size} recorded unused exports, ${wireAllowed.size} recorded wire-event exceptions, ` +
     `${duplicateAllowed.size} recorded duplicate basenames, ${sleepScan.justified} sleep-ok sleeps, ` +
-    `${sleepScan.unjustified.length} recorded fixed sleeps in ${sleepCeilings.size} files)`,
+    `${sleepScan.unjustified.length} recorded fixed sleeps in ${sleepCeilings.size} files, ` +
+    `${absenceScan.sites.length} recorded inferred-absence reads in ${absenceCeilings.size} files)`,
 );

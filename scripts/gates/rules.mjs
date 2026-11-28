@@ -246,6 +246,34 @@ export const RULES = {
       note: 'the count is a per-file ceiling that only goes down; prefer a sleep-ok comment',
     },
   },
+  'inferred-absence': {
+    title: 'Tests do not infer an absence from one read after a wait for something else',
+    why:
+      'A test that waits for some screen text and then reads the screen once to assert that something is absent ' +
+      'passes only while the absent thing has not painted yet. The wait proves the waited-for text arrived, not ' +
+      'that the absent thing had its chance; over the daemon paint order changes and the test flakes. Waiting for ' +
+      "the composer to read '' as proof that a submission was accepted is the same inference: the composer " +
+      'clearing is a side effect of acceptance. Flagged: a negative screen assertion (`.not.toContain` / ' +
+      '`.not.toMatch` on getVisibleOutput()/getOutput(), or on a variable assigned from one) within a few ' +
+      "statements after waitForOutput/waitForVisibleOutput or waitFor(Harness)ComposerValue(..., ''), with no " +
+      'other wait in between.',
+    fix:
+      'Wait on the event itself before asserting absence: an ack, a seq or a settled signal ' +
+      '(waitForHarnessSettled / waitForHarnessSeq, idle generation, `.approval`/`.confirmation` readiness), or ' +
+      'poll the screen until it is stable. If the absent thing is a previous state that must have been replaced, ' +
+      'wait for that replacement. If no signal exists and absence is the point, a bounded observation window with ' +
+      'a justified sleep (see fixed-sleeps) is acceptable. A deliberate single read stays with a comment directly ' +
+      'above the assertion: `// absence-ok: <the signal that proves the absent thing could already have painted>; ' +
+      '<why that is enough>` (both parts required).',
+    avoid:
+      'Do not add a second positive wait on text that paints at the same moment, do not insert a short sleep ' +
+      'just to move the assertion later, and do not write an absence-ok reason that only says the test passes.',
+    exceptions: {
+      file: 'scripts/rule-baseline.json',
+      entry: 'inferredAbsence: { "file": "<test file>", "count": N, "reason": "..." }',
+      note: 'the count is a per-file ceiling that only goes down; prefer an absence-ok comment',
+    },
+  },
   'web-shell-effects': {
     title: 'Shell components do not write state from an effect',
     why:
@@ -422,6 +450,8 @@ export function readDeviations(read) {
     add('duplicate-basenames', 'scripts/rule-baseline.json', entry, 'file', 'duplicateBasenames');
   for (const entry of rules?.fixedSleeps ?? [])
     add('fixed-sleeps', 'scripts/rule-baseline.json', entry, 'file', 'fixedSleeps', { count: entry?.count });
+  for (const entry of rules?.inferredAbsence ?? [])
+    add('inferred-absence', 'scripts/rule-baseline.json', entry, 'file', 'inferredAbsence', { count: entry?.count });
   for (const entry of rules?.webShellEffects ?? [])
     add('web-shell-effects', 'scripts/rule-baseline.json', entry, 'file', 'webShellEffects', { count: entry?.count });
   for (const entry of rules?.webShellRequests ?? [])

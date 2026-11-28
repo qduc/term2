@@ -15,8 +15,8 @@ export type FrameJitter = {
   flush(): void;
 };
 
-export const JITTER_MS_ENV = 'TERM2_TEST_DAEMON_JITTER_MS';
-export const JITTER_SEED_ENV = 'TERM2_TEST_DAEMON_JITTER_SEED';
+const JITTER_MS_ENV = 'TERM2_TEST_DAEMON_JITTER_MS';
+const JITTER_SEED_ENV = 'TERM2_TEST_DAEMON_JITTER_SEED';
 
 /** Hard ceiling so a typo cannot stall a lane for minutes. */
 const MAX_JITTER_MS = 5_000;

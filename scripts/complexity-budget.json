@@ -49,6 +49,10 @@
     }
   },
   "fileCeilings": {
+    "src/host/daemon/daemon-unix.ts": {
+      "lines": 518,
+      "reason": "One Unix server: accept, handshake, framing, backpressure and RPC dispatch per connection. Step 14f added 19 lines of the test-only jitter hook (unix-jitter.ts holds the mode itself): it has to sit on the one frame-write path, beside the backpressure check, and on the close and error-end paths, so delayed frames keep per-connection FIFO order and are flushed before the socket ends. Removable if connection handshake/limits move out as their own module."
+    },
     "src/clients/headless/direct.ts": {
       "lines": 516,
       "reason": "One headless run is one event loop whose terminal branches share its closure state (targetTurnId, background phase, presentation); the queue-settle wait itself already lives in queue-settle.ts, and what remains here is the call sites that hold the run's exit until that wait. Removable if the background-drain phase moves out as its own module."

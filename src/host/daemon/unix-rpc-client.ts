@@ -13,6 +13,9 @@ import {
 } from '../../protocol/client-api/client-api-schema.js';
 import { ClientApiRpcError } from './daemon-errors.js';
 import { attachIncrementalLineReader, UNIX_MAX_OUTBOUND_FRAME_BYTES } from './unix-framing.js';
+import { createFrameJitter, type FrameJitter } from './unix-jitter.js';
+
+let nextClientJitterKey = 1_000_000;
 
 const DEFAULT_RPC_TIMEOUT_MS = 30_000;
 
@@ -46,6 +49,8 @@ export class UnixRpcClient {
   readonly #connectionEventListeners = new Set<(frame: UnixEventFrame) => void>();
   readonly #closeListeners = new Set<(error?: Error) => void>();
   readonly #stopReader: () => void;
+  /** Test-only outbound delay (`unix-jitter.ts`); null in production. */
+  readonly #jitter: FrameJitter | null = createFrameJitter(++nextClientJitterKey);
 
   constructor(private readonly socket: net.Socket) {
     this.#stopReader = attachIncrementalLineReader(socket, {
@@ -165,7 +170,13 @@ export class UnixRpcClient {
         onStreamId,
       });
       const payload = `${JSON.stringify({ kind: 'request', id, method, ...(params ? { params } : {}) })}\n`;
-      this.socket.write(payload, 'utf8');
+      if (this.#jitter) {
+        this.#jitter.enqueue(() => {
+          if (!this.socket.destroyed) this.socket.write(payload, 'utf8');
+        });
+      } else {
+        this.socket.write(payload, 'utf8');
+      }
     });
   }
 
@@ -244,6 +255,9 @@ export class UnixRpcClient {
     }
     this.#closeListeners.clear();
     this.#connectionEventListeners.clear();
-    if (!this.socket.destroyed) this.socket.destroy();
+    if (!this.socket.destroyed) {
+      this.#jitter?.flush();
+      this.socket.destroy();
+    }
   }
 }

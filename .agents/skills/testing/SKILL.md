@@ -142,7 +142,11 @@ strictly increasing `seq`, so wait on the event itself: the accepted batch that 
 (`awaitAccepted`, `awaitSeq`, `awaitSettled` on `connection.acks`; `waitForHarnessSeq`, `waitForHarnessSettled`
 and the black-box child's `waitForAcked` / `waitForSeq` / `waitForSettled`, all from the idle file). Every wait has
 a deadline. A seq baseline read just before your write can be satisfied by an older fact still arriving; wait on the
-ack count or pass `atLeastSeq` from a previous ack.
+ack count or pass `atLeastSeq` from a previous ack. The mirror trap: a wait on a published counter (composer
+revision, idle generation) compares with strict `>`, so read its baseline right before the action it must follow,
+never after it (`Z` typed, then a baseline that already holds `Z`: the wait never ends) and never long before it
+(a startup generation that the refusal and turn-start gaps already passed: the wait returns while the turn still
+runs). Both produced a false "deaf composer" in Step 14f.
 
 | Stand-in signal | Why it lies | Wait on instead |
 | --- | --- | --- |

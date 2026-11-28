@@ -147,7 +147,7 @@ ack count or pass `atLeastSeq` from a previous ack.
 | Stand-in signal | Why it lies | Wait on instead |
 | --- | --- | --- |
 | Input box cleared | Enter clears it before the session admits the message; a rejected steer restores it | `waitForAcked(n)` (own submit's accepted batch) or `waitForSeq` |
-| Queued-message edit's `queue_edited` seq applied | The accepted batch lands before the TUI leaves edit mode, and leaving restores the draft set aside, replacing text typed in between | `waitForAcked(n)`: the TUI counts the edit as acknowledged when it restores the draft |
+| Queued-message edit's `queue_edited` seq applied | The accepted batch lands before the TUI leaves edit mode; leaving restores the draft set aside and merges text typed in between into it | `waitForAcked(n)`: the TUI counts the edit as acknowledged when it restores the draft (typing earlier is safe, but a key sent into the restore's remount can be dropped) |
 | Fixture server saw the turn's request | A server-side effect; the TUI may not have applied the send's ack, and a command typed before that stays in the composer (`/goal` is an RPC with no ack of its own) | `waitForAcked(n)` for the message that started the turn |
 | Error text on screen | Matches an earlier or optimistic message | the rejection or `command_finished` outcome of that command (`awaitAccepted` rejects) |
 | Process exit | The client can exit before the last durable fact exists (`queue_settled`) | `awaitSettled({ turnId })` before exit |

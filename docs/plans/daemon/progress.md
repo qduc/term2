@@ -339,8 +339,19 @@ Resolved, with the cause and the evidence. "Pass" counts are per run of the name
   between. The scenario waited for the batch's seq, typed `RETRACTED_STEER`, and the restore wiped it (composer revision
   23 held the text for under one 20 ms poll, revision 24 was `""`). The TUI now counts a finished edit with its
   acknowledged commands (`noteQueueEditApplied`, `src/clients/tui/commands.ts`), and `submitEdit` waits for that count
-  after the seq. The restore itself is unchanged: a user typing inside that window still loses the text; the guard is
-  for the harness, and a product fix (keep newly typed text) is open. Seeds 200-204 at 80 ms: 5 of 5.
+  after the seq. That guard only made the harness wait; the product still lost text typed inside the window.
+  **Product fix:** `submitQueueEdit` now reads the composer when the answer arrives (after the microtask in which Enter's
+  clear lands) and `cancelQueueEdit(typed)` merges anything typed since Enter into the restored draft at the draft's
+  cursor, as if the draft had come back the instant the edit applied. Chosen over restoring on the batch (the batch
+  carries no request id, and a `too_late` answer must keep the edit's own text, so the answer is the only
+  authoritative end of the edit) and over a keystroke hold (it would delay typing for a round trip, and a held key is
+  a second owner of the composer). The merge keeps the composer the single owner of the text; in-process the composer
+  is empty at that point, so the path is unchanged. Not covered: an image pasted inside the window is still replaced by
+  the draft's images. An extended scenario typed `Z` right after the edit's seq, without waiting for the ack: on the pre-fix build
+  it failed at 80 ms (seeds 201, 202; seed 200 passed) because the restore wiped `Z`; with the fix `Z` is in the composer
+  once the ack lands. **Open:** in that extended run (seeds 201, 202), keys typed after the restore never reached the
+  editor (no `onChange`), cause not found, so the extension is not committed; whether a key typed inside the window
+  leaves the composer deaf is not yet known to pre-date this change.
 - **`cancel-resume` "cancel editing drops queued steers": resolved (test).** `send()` waited for an empty composer,
   which Enter produces before admission. It now waits for the Nth acknowledged command (`readHarnessAcked`), also for
   the Alt+Enter follow-up (which replaces the 500 ms sleep). Seeds 300-304 at 80 ms: 5 of 5 (with `slash-commands`,

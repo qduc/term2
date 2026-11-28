@@ -362,3 +362,22 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       lease stays up because the serve client is attached. Revisit with real usage: a
       setting instead of a constant, and whether a live background-notice drain or an
       open web session should count as use.
+
+29. **A menu command's composer text outlives the command when the user types ahead over the daemon** *(Step 14f; `unattended-tui` "/auto-approve" refusal)*:
+    - Cause: Enter on the `/auto-approve <mode>` value menu issues an `apply-settings` intent and the frame stays
+      open until the command returns. In-process that is within the same turn of the event loop; over the daemon it
+      spans two RPCs (`flushSettings`, `saveApprovalPreference`), and the footer already shows the new mode from
+      the optimistic projection. Text typed in that window edits the frame's draft, the frame no longer parses, and
+      `MenuController.dispatch` drops the intent result (`sourceFrame.id !== result.sourceFrameId`), so nothing
+      clears the composer: the next submit is `/auto-approve unattendedCheck the runtime`. The test waits for the
+      footer's `Unattended`, which is not the end of the command over the daemon. With a 5 s pause instead of
+      typing the case passes.
+    - Not fixed here: the options are holding keystrokes while an intent is pending (a controller change) or
+      clearing the composer before the intent runs. A real user needs to type within tens of milliseconds to hit it.
+30. **`conversation-loop` steering across two approvals is timing sensitive over the daemon** *(Step 14f)*:
+    - Fails in 4 of 5 runs of `conversation-loop` + `provider-cli` at 3 workers over the daemon; passes alone, at
+      one worker, and 8 of 8 in-process. At failure the released follow-up is returned to the composer ("The turn
+      stopped; your message is back in the input.") instead of becoming the fifth request, i.e. the steer reached
+      the daemon after the parent turn finished. Not diagnosed further: the likely cause is the test's composer
+      acknowledgement (`waitForComposerValue('', { afterRevision })`) being satisfied by the previous submission's
+      late clear, so the fixture completes the parent turn before the steer is admitted.

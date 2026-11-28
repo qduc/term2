@@ -192,3 +192,23 @@ Codex configuration at 160 columns"), `slash-commands` (`/model` picker) and `un
 `tool-output` passed on rerun (load). The other lane failures (`approval-mode` root unsandboxed review,
 `cancel-resume`, `restart-native`, and two provider cases in `conversation-loop` and `provider-cli`) were not
 rerun.
+
+Root causes of the daemon-only failures (default vs `TERM2_IN_PROCESS=1`, same isolation):
+
+- `resume-picker` (both cases): the daemon's session index learned dormant sessions at startup and from
+  lifecycle events only, so a project `session.list` (the resume picker) showed the model of the last event the
+  daemon saw, not the log's current configuration. A cwd-scoped `session.list` now refreshes the dormant records
+  first (`src/host/daemon/session-index.ts`). Both cases pass.
+- `slash-commands` `/model` picker: two causes. The daemon's projection-backed settings store announced every
+  snapshot to its listeners without a key, and the menu settings wrapper dropped the key it was given; the model
+  picker answers a keyless change by clearing its provider catalogs, so every favorite or nickname write (which
+  the daemon echoes back) reloaded the list and reset the selection to the current model. Both now carry the
+  changed key (`daemon-tui-settings-store.ts`, `launch-tui-menus.ts`). The test passes.
+- `cancel-resume` "continuation hint after resuming an interrupted turn": the test took its daemon branch only
+  under `TERM2_DAEMON_MODE === '1'`; the flip made daemon mode the default, so it ran the in-process sequence
+  against a daemon that keeps a killed client's turn running (D013). The condition is now "not in-process". No
+  product change.
+- `approval-mode`, `restart-native` and the `provider-cli` headless resume pass in both modes at `bb88054b3`
+  (the earlier failures were fixed by D014/D015 or were load).
+- `unattended-tui` `/auto-approve` refusal: not fixed, deferred (worth-revisiting item 29).
+- `conversation-loop` steering across two approvals: not fixed, deferred (item 30).

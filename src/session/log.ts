@@ -365,7 +365,13 @@ function createConversationLog(
 }
 
 /** A parse of one physical log with the file's identity at read time (stat taken before reading). */
-export type StampedLogRead = ParsedLog & { readonly size: number; readonly mtimeMs: number };
+export type StampedLogRead = ParsedLog & {
+  readonly size: number;
+  readonly mtimeMs: number;
+  /** The file's identity, size and mtime from the stat taken BEFORE the bytes were read, so a change that lands
+   * during or after the read never matches it. A stamp taken afterwards would pin stale parsed content. */
+  readonly stamp: string;
+};
 
 export type LogContinuationOptions = {
   /** An earlier read of this same file. Used instead of parsing again only while size and mtime still match. */
@@ -425,7 +431,7 @@ export function readFactLinesStamped(path: string, options: LogContinuationOptio
   const stat = statSync(path);
   const data = readFileSync(path);
   const parsed = parseLog(data, path, continuationSeq(options.afterSeq), options.prefix);
-  return { ...parsed, size: data.length, mtimeMs: stat.mtimeMs };
+  return { ...parsed, size: data.length, mtimeMs: stat.mtimeMs, stamp: `${stat.ino}:${stat.size}:${stat.mtimeMs}` };
 }
 
 /**

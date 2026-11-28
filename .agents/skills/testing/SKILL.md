@@ -134,6 +134,25 @@ requires the same transcript.
 - Failure screenshots go to `TERM2_WEB_FLOW_OUTPUT` (a new temp directory when unset), never into the
   repository. Locally, Chromium comes from `pnpm exec playwright install chromium`.
 
+## Wait on acks and seq, not side effects
+
+A side effect is not proof of an event. Over the daemon the client and the session are separate processes, so the
+screen, the input box and process exit drift from the events they stood for. The log is single-writer with a
+strictly increasing `seq`, so wait on the event itself: the accepted batch that carries your request id, or a seq
+(`awaitAccepted`, `awaitSeq`, `awaitSettled` on `connection.acks`; `waitForHarnessSeq`, `waitForHarnessSettled`
+and the black-box child's `waitForAcked` / `waitForSeq` / `waitForSettled`, all from the idle file). Every wait has
+a deadline. A seq baseline read just before your write can be satisfied by an older fact still arriving; wait on the
+ack count or pass `atLeastSeq` from a previous ack.
+
+| Stand-in signal | Why it lies | Wait on instead |
+| --- | --- | --- |
+| Input box cleared | Enter clears it before the session admits the message; a rejected steer restores it | `waitForAcked(n)` (own submit's accepted batch) or `waitForSeq` |
+| Error text on screen | Matches an earlier or optimistic message | the rejection or `command_finished` outcome of that command (`awaitAccepted` rejects) |
+| Process exit | The client can exit before the last durable fact exists (`queue_settled`) | `awaitSettled({ turnId })` before exit |
+| `running` status | A turn can start and end inside one batched burst and never render | `awaitSettled({ atLeastSeq })` / `waitForHarnessSettled` |
+| Idle file generation | An edge, satisfied by an older one (`after: 1`) | `waitForHarnessSettled` after it |
+| Optimistic footer | Shows the new mode before the daemon applied it | the command's ack (native commands in the TUI end their hold on it) |
+
 ## Keeping the slow tiers fast
 
 Every integration, e2e and provider test pays its cost on every CI run, and these

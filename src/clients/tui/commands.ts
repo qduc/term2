@@ -10,6 +10,27 @@ import type {
   WireSubmission,
 } from '../../protocol/wire.js';
 
+/**
+ * How long the TUI holds its input for the accepted batch of a command the session already answered. The
+ * batch follows the answer on the same ordered stream, so this only runs out if the stream is broken; the
+ * answer stands either way, so a deadline here ends the hold, never the command.
+ */
+const ACK_HOLD_MS = 5_000;
+
+let ackedCommands = 0;
+/** How many of this client's own commands (submits, native commands) have had their accepted batch applied. */
+export const ackedCommandCount = (): number => ackedCommands;
+
+/** Read-your-writes: resolves once the accepted batch carrying `id` is applied to the connection's state. */
+async function acknowledged(connection: TuiConnection, id: string): Promise<void> {
+  try {
+    await connection.acks?.awaitAccepted(id, { timeoutMs: ACK_HOLD_MS });
+    ackedCommands++;
+  } catch {
+    // Timed out, rejected (the result already said so) or disconnected (the reconnect path reports it).
+  }
+}
+
 export class WireCommandFailure extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
@@ -47,6 +68,9 @@ export async function submitText(
       throw new WireCommandFailure('steer_target_stopped', 'The turn stopped; your message is back in the input.');
     throw new Error(admission.reason);
   }
+  // Admission is the session's answer; the queued row exists once the batch carrying this request is applied.
+  // A duplicate's batch predates this call and may predate the connection, so it has nothing to wait for.
+  if (result.admission.kind !== 'duplicate') await acknowledged(connection, requestId);
 }
 
 /**
@@ -180,7 +204,10 @@ export async function sendNativeCommand(
   command: NativeCommand,
 ): Promise<NativeReceiptResult> {
   try {
-    return nativeResult(command.commandId, await connection.send(command));
+    const result = await connection.send(command);
+    // A replayed receipt's batch predates this call; a fresh one is applied before the caller reads state.
+    if (result.ok && !('replayed' in result && result.replayed)) await acknowledged(connection, command.commandId);
+    return nativeResult(command.commandId, result);
   } catch (error) {
     return {
       kind: 'uncertain',

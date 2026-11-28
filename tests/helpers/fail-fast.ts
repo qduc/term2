@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import {
   readHarnessComposerState,
+  readHarnessApplied,
   readHarnessIdleGeneration,
+  readHarnessSeq,
   type HarnessComposerState,
 } from '../../src/shared/lib/harness-input-idle.js';
 
@@ -297,6 +299,50 @@ export async function waitForHarnessIdleGeneration(
       `Timed out waiting for harness idle generation > ${after} at ${path} after ${
         resolved.timeoutMs
       }ms; got ${readHarnessIdleGeneration(path)}.`,
+  );
+}
+
+/** `waitForHarnessSeq` with the same fail-fast evidence as {@link waitForHarnessIdleGeneration}. */
+export async function waitForHarnessSeq(
+  path: string,
+  n: number,
+  options: { timeoutMs?: number; failOn?: FailOn | readonly FailOn[] } = {},
+): Promise<number> {
+  const resolved = waitOptions(options, 15_000);
+  return pollHarness(
+    path,
+    `harness applied seq >= ${n} at ${path}`,
+    () => {
+      const seq = readHarnessSeq(path);
+      return seq >= n ? seq : null;
+    },
+    resolved,
+    () =>
+      `Timed out waiting for harness seq >= ${n} at ${path} after ${resolved.timeoutMs}ms; got ${readHarnessSeq(
+        path,
+      )}.`,
+  );
+}
+
+/** `waitForHarnessSettled` with the same fail-fast evidence as {@link waitForHarnessIdleGeneration}. */
+export async function waitForHarnessSettled(
+  path: string,
+  options: { atLeastSeq?: number; timeoutMs?: number; failOn?: FailOn | readonly FailOn[] } = {},
+): Promise<number> {
+  const floor = options.atLeastSeq ?? 0;
+  const resolved = waitOptions(options, 15_000);
+  return pollHarness(
+    path,
+    `harness settled at seq >= ${floor} at ${path}`,
+    () => {
+      const applied = readHarnessApplied(path);
+      return applied?.settled && applied.seq >= floor ? applied.seq : null;
+    },
+    resolved,
+    () =>
+      `Timed out waiting for harness settled at seq >= ${floor} at ${path} after ${
+        resolved.timeoutMs
+      }ms; got ${JSON.stringify(readHarnessApplied(path))}.`,
   );
 }
 

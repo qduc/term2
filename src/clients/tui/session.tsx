@@ -260,7 +260,7 @@ export function TuiSession({
   const harnessActive = composerActive && !menuStack.owns && !busy;
   // Not under an Esc-closed menu's placeholder: the input that takes the next keys mounts a render later.
   const harnessMounted = (menuStack.open || !rewindHidden) && !menuStack.closedEmpty;
-  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, client.turnsSettled);
+  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, client);
   const submit = async (
     input: string,
     submittedImages: ImageRef[] = images,

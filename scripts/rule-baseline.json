@@ -224,10 +224,6 @@
       "reason": "Internal shared helper function \"readHarnessComposerState\" in shared/lib/harness-input-idle.ts used within its file; export keyword retained pending Phase 3 module cleanup."
     },
     {
-      "export": "shared/lib/harness-input-idle.ts readHarnessIdleGeneration",
-      "reason": "Internal shared helper function \"readHarnessIdleGeneration\" in shared/lib/harness-input-idle.ts used within its file; export keyword retained pending Phase 3 module cleanup."
-    },
-    {
       "export": "shared/lib/harness-input-idle.ts resetHarnessInputIdleForTests",
       "reason": "Pre-existing unused export \"resetHarnessInputIdleForTests\" in shared/lib/harness-input-idle.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
     },
@@ -282,6 +278,18 @@
     {
       "export": "config/profiles/registry.ts builtinProfiles",
       "reason": "Issue #212 removes the consumer picker, the last app caller of this registry enumeration. Keep the profile backend public surface for compatibility and diagnostic consumers; remove this exception when an actual runtime caller uses the export or backend API removal is authorized."
+    },
+    {
+      "export": "shared/lib/harness-input-idle.ts readHarnessApplied",
+      "reason": "Consumed outside src/ only: the idle-file readers for the test helpers (tests/helpers/fail-fast.ts) and the provider black-box harness (scripts/provider-black-box/provider-test-harness.ts), like the neighbouring readHarnessIdleGeneration. The rule scans src/."
+    },
+    {
+      "export": "shared/lib/harness-input-idle.ts readHarnessSeq",
+      "reason": "Consumed outside src/ only: the idle-file readers for the test helpers (tests/helpers/fail-fast.ts) and the provider black-box harness (scripts/provider-black-box/provider-test-harness.ts), like the neighbouring readHarnessIdleGeneration. The rule scans src/."
+    },
+    {
+      "export": "shared/lib/harness-input-idle.ts readHarnessAcked",
+      "reason": "Consumed outside src/ only: the idle-file readers for the test helpers (tests/helpers/fail-fast.ts) and the provider black-box harness (scripts/provider-black-box/provider-test-harness.ts), like the neighbouring readHarnessIdleGeneration. The rule scans src/."
     }
   ],
   "jobNameExceptions": [

@@ -21,8 +21,11 @@ import { stripVTControlCharacters } from 'node:util';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import {
   HARNESS_IDLE_ENV,
+  readHarnessAcked,
+  readHarnessApplied,
   readHarnessComposerState,
   readHarnessIdleGeneration,
+  readHarnessSeq,
 } from '../../src/shared/lib/harness-input-idle.js';
 
 const openWorkspaceRoots = new Set<string>();
@@ -196,6 +199,16 @@ export interface PtyChildDriver {
   ): Promise<ChildSnapshot>;
   /** Latest composer-idle generation, or 0 before the child has accepted input. */
   readIdleGeneration(): number;
+  /** Last accepted seq the TUI applied, from the idle file; 0 before it publishes one. */
+  readAppliedSeq(): number;
+  /** How many of its own commands the TUI has applied the accepted batch of (submits, native commands). */
+  readAckedCount(): number;
+  /** Resolves once the TUI has seen `n` of its own commands acknowledged: the exact "the session took it" signal. */
+  waitForAcked(n: number, options?: { timeoutMs?: number }): Promise<void>;
+  /** Resolves with the applied seq once it is at least `n`. */
+  waitForSeq(n: number, options?: { timeoutMs?: number }): Promise<number>;
+  /** Resolves once the TUI is idle with its queue settled at a seq >= `atLeastSeq`; pass the seq of the write waited for. */
+  waitForSettled(options?: { atLeastSeq?: number; timeoutMs?: number }): Promise<number>;
   /** Latest committed composer revision, or 0 before one has been published. */
   readComposerRevision(): number;
   /** Wait for a new committed idle generation; not a model-completion signal. */
@@ -831,6 +844,42 @@ function createPtyChild(options: {
       const idlePath = options.env[HARNESS_IDLE_ENV];
       if (!idlePath) return 0;
       return readHarnessIdleGeneration(idlePath);
+    },
+    readAppliedSeq: () => (options.env[HARNESS_IDLE_ENV] ? readHarnessSeq(options.env[HARNESS_IDLE_ENV]!) : 0),
+    readAckedCount: () => (options.env[HARNESS_IDLE_ENV] ? readHarnessAcked(options.env[HARNESS_IDLE_ENV]!) : 0),
+    waitForAcked: async (n, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) => {
+      const path = options.env[HARNESS_IDLE_ENV];
+      if (!path) throw new Error(`${HARNESS_IDLE_ENV} is required to wait for an ack.`);
+      try {
+        await waitForState(() => readHarnessAcked(path) >= n, timeoutMs);
+      } catch (error) {
+        throw new Error(`Harness acked count stayed at ${readHarnessAcked(path)}; waited for >= ${n}.`, {
+          cause: error,
+        });
+      }
+    },
+    waitForSeq: async (n, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) => {
+      const path = options.env[HARNESS_IDLE_ENV];
+      if (!path) throw new Error(`${HARNESS_IDLE_ENV} is required to wait for a seq.`);
+      let seq = 0;
+      try {
+        await waitForState(() => (seq = readHarnessSeq(path)) >= n, timeoutMs);
+      } catch (error) {
+        throw new Error(`Harness applied seq stayed at ${readHarnessSeq(path)}; waited for >= ${n}.`, { cause: error });
+      }
+      return seq;
+    },
+    waitForSettled: async ({ atLeastSeq = 0, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) => {
+      const path = options.env[HARNESS_IDLE_ENV];
+      if (!path) throw new Error(`${HARNESS_IDLE_ENV} is required to wait for settled.`);
+      let seq = 0;
+      await waitForState(() => {
+        const applied = readHarnessApplied(path);
+        if (!applied?.settled || applied.seq < atLeastSeq) return false;
+        seq = applied.seq;
+        return true;
+      }, timeoutMs);
+      return seq;
     },
     readComposerRevision: () => {
       if (!idlePath) return 0;

@@ -4,6 +4,7 @@ import type { Principal, WorkspaceGrant } from './index.js';
 import type { WireCommand, WireCommandResult, WireEvent, WireSnapshot } from '../protocol/wire.js';
 import type { DirectCommandCapabilities } from '../protocol/capabilities.js';
 import type { WireEventBatch } from './in-process-direct-queue.js';
+import type { SessionAcks } from './session-acks.js';
 
 export type { Principal, WorkspaceGrant } from './index.js';
 export interface DirectConnection {
@@ -17,6 +18,11 @@ export interface DirectConnection {
   readonly batches?: () => AsyncIterable<WireEventBatch>;
   /** The current snapshot and the last publication it contains, read together. Omitted where `batches` is. */
   readonly cut?: () => { readonly snapshot: WireSnapshot; readonly ordinal: number };
+  /**
+   * Accepted/settled primitives over this connection's applied state (`awaitAccepted`, `awaitSeq`,
+   * `awaitSettled`; D018). Present on every host connection; optional for test doubles.
+   */
+  readonly acks?: SessionAcks;
   /** Optional remote-host close reason so clients distinguish terminal close/revocation from retryable drops. */
   readonly closeReason?: () => 'closed' | 'daemon_shutdown' | 'workspace_revoked' | 'transport_lost' | null;
   send(command: WireCommand): Promise<WireCommandResult>;

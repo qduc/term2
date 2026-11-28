@@ -445,7 +445,7 @@ async function runTui(
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
 export async function launchTui(request: InteractiveRequest, terminal: TerminalProbe): Promise<number> {
   const pending: Restart = {};
-  const useDaemon = await daemonAllowedFor(request, terminal.programStatus);
+  const useDaemon = await daemonAllowedFor(request, terminal.programStatus, (line) => stderr.write(`${line}\n`));
   let exitCode: number;
   try {
     if (useDaemon) {

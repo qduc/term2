@@ -388,7 +388,7 @@ async function replaceIdleDaemonOfOtherVersion(
   }
   onNotice?.(
     `the running term2 daemon is version ${daemonVersion} and this term2 is ${clientVersion}; ` +
-      'it is busy, so it keeps serving until you run term2 daemon stop',
+      'it is in use (an active turn or another attached client), so it keeps serving until you run term2 daemon stop',
   );
   return connected;
 }

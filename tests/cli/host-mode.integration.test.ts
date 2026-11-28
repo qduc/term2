@@ -206,6 +206,9 @@ it(
     const env = { ...w.env, TERM2_IN_PROCESS: '0' };
     const failed = await runCli({ ...w, env }, integrationCliPath(), ['--profile', 'bare', 'Say something']);
     expect(failed.status, failed.stderr).toBe(0);
+    expect(failed.stderr).toContain(
+      'term2: running in-process: could not check for hooks (Hook path is not a directory',
+    );
     expect(fs.readdirSync(path.join(w.root, 'runtime'))).toEqual([]);
 
     fs.rmSync(path.join(w.home, '.term2', 'hooks'));

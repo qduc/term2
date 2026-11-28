@@ -123,7 +123,11 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
       background: false,
       programStatus: true,
     }).then((result) => result.programStatus);
-    if (await daemonAllowedFor(request, programStatus)) {
+    if (
+      await daemonAllowedFor(request, programStatus, (line) => {
+        if (!request.quiet) io.stderr.write(`${line}\n`);
+      })
+    ) {
       try {
         return await runHeadlessOverDaemon(request, stop, (v) => {
           active = v;

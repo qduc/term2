@@ -43,7 +43,7 @@ async function programStatusNeedsInProcess(programStatus: Promise<boolean>): Pro
 
 /**
  * True to use the daemon: daemon mode is on and the launch is not over SSH (the daemon has no SSH
- * execution target). False after logging why it stays in-process otherwise (no daemon socket is
+ * execution target). False after logging (and reporting through `report`) why it stays in-process otherwise (no daemon socket is
  * possible, hooks are configured, or the terminal takes program status).
  */
 export async function daemonAllowedFor(
@@ -53,6 +53,8 @@ export async function daemonAllowedFor(
     readonly selection: { readonly settings: ISettingsService; readonly logger: Pick<LoggingService, 'info'> };
   },
   programStatus: Promise<boolean>,
+  /** Tells the user why this run is in-process, as `term2 serve` and `term2 acp` do on stderr. */
+  report?: (line: string) => void,
 ): Promise<boolean> {
   if (!daemonModeEnabled() || launch.ssh) return false;
   const { conversationsDir, selection } = launch;
@@ -60,6 +62,9 @@ export async function daemonAllowedFor(
     daemonUnavailableReason({ conversationsDir }) ??
     (await hooksNeedInProcess(selection.settings, fs.realpathSync(process.cwd()))) ??
     (await programStatusNeedsInProcess(programStatus));
-  if (reason !== null) selection.logger.info(`Running in-process: ${reason}`);
+  if (reason !== null) {
+    selection.logger.info(`Running in-process: ${reason}`);
+    report?.(`term2: running in-process: ${reason}`);
+  }
   return reason === null;
 }

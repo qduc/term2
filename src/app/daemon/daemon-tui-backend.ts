@@ -87,8 +87,11 @@ async function openDaemonTuiSession(
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',
       env: process.env,
-      // The TUI takes the screen next, so this goes to the log rather than stderr.
-      onNotice: (message) => request.selection.logger.warn(message),
+      // Before the TUI mounts, like the in-process MCP notices: stderr stays in the scrollback.
+      onNotice: (message) => {
+        request.selection.logger.warn(message);
+        process.stderr.write(`term2: ${message}\n`);
+      },
     });
 
   let connected = await connect().catch((error: unknown) => {

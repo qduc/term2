@@ -2251,9 +2251,15 @@ export class CodexResponsesModel extends OpenAIResponsesModel {
   override buildResponsesCreateRequest(request: StreamedModelTurnRequest, stream: boolean): any {
     const built = super.buildResponsesCreateRequest(request, stream);
 
+    // Codex ChatGPT HTTP POST /responses requires store: false (omitting it
+    // returns 400 {"detail":"Store must be set to false"}). WebSocket frames
+    // do not send `store`.
     const result = {
       ...built,
-      requestData: normalizeCodexRequestData(built.requestData, request, this.modelId),
+      requestData: {
+        ...normalizeCodexRequestData(built.requestData, request, this.modelId),
+        store: false,
+      },
     };
     captureProviderRequest(this.requestCapture, {
       provider: 'codex',

@@ -374,6 +374,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     const launchGate = createDaemonLaunchGate({ app: localOwnerApp, launches, saved: product.service });
     const baseV11Port = createDaemonV11Port({
       app: localOwnerApp,
+      conversationsDir: paths.conversationsDir,
       sessionIndex,
       mutations,
       configuration,

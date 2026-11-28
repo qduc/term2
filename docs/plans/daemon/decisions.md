@@ -462,8 +462,8 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   TUI `/restart` keeps it. `TERM2_DAEMON_MODE=1` restates the default and also sends ACP
   v1 clients to the daemon; it cannot override a fallback the daemon has no way to serve.
   A daemon that cannot be reached fails with the reason and the `--in-process` hint.
-- **Choice: automatic in-process fallbacks**, each with a stated reason (logged by the
-  TUI and headless, printed by `term2 serve` and `term2 acp`):
+- **Choice: automatic in-process fallbacks**, each with a stated reason (printed on stderr by
+  headless, the TUI before it takes the screen, `term2 serve` and `term2 acp`, and also logged):
 
   | Launch fact | Why it stays in-process | Where recorded |
   | --- | --- | --- |
@@ -481,9 +481,15 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   busy one keeps serving and the client says so. Before, an upgrade kept running the old
   daemon's code. This needs `socket.resume()` in `sendSingleRpc`, because the handshake
   leaves the socket paused.
-- **Choice: unreadable logs keep their reason.** The daemon reports a corrupt or
-  unsupported-version log as `not_found`; the headless client reads the log itself
-  (`logReadFailure`, read only) so the message names the file and reason as in-process.
+- **Choice: unreadable logs keep their reason, for every client.** A listing skips a corrupt or
+  unsupported-version log, so a lookup by id used to answer `not_found`. The daemon now checks the
+  file read-only (`unreadableLog`, `logReadFailure`) when a requested id is not listed and answers
+  `invalid_request` whose message is the reader's (`<file>:<line>: <reason>`), with
+  `details: { sessionId, unreadableLog: { path, reason } }` (informative note in
+  `spec/client-api.md` section 4.1; no new code). `session.launch` (TUI, headless, ACP launch),
+  the ACP daemon client's session lookup and `app.sessionRoot` (web resume) all use it. The
+  headless client no longer reads the log itself. The version notice for a daemon that stays in
+  use now says "in use" (an active turn or another attached client), not "busy".
 - **Choice: an auto-started daemon exits after ten idle minutes** (owner decision).
   `spawnDetachedDaemon` passes `--idle-exit-ms 600000`; `term2 daemon` started by hand
   has no idle exit unless given the flag. Idle means `daemon.status` shows zero attached

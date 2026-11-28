@@ -40,6 +40,7 @@ import {
   type AcpRequest,
 } from './acp-common.js';
 import { resolveAcpMcpServers } from './acp-sessions.js';
+import { unreadableLog } from '../../session/log.js';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -95,7 +96,7 @@ async function sessionSettings(host: RemoteDirectHost, sessionId: string): Promi
   return settings?.entries ?? {};
 }
 
-function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags) {
+function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags, conversationsDir: string) {
   const roots = new Map<string, string>();
   const installed = new Set<string>();
   const operations = new Set<Promise<unknown>>();
@@ -114,6 +115,8 @@ function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags) {
       if (session) return session.workspace.root;
       cursor = page.cursor;
     } while (cursor !== undefined);
+    const unreadable = unreadableLog(conversationsDir, sessionId);
+    if (unreadable) throw new DirectProtocolError('storage_failure', unreadable.reason);
     throw new DirectProtocolError('not_found', 'Unknown direct session.');
   };
   const launch = async (params: SessionLaunchParams): Promise<string> => {
@@ -247,7 +250,7 @@ export async function launchAcpOverDaemon(
   process.once('SIGTERM', onSignal);
   let exitCode = 1;
   let protocolVersion: 1 | 2 = 2;
-  const client = acpDaemonClient(host, flags);
+  const client = acpDaemonClient(host, flags, conversationsDir);
   try {
     const logger = {
       error: (message: string, fields: Readonly<Record<string, unknown>>) => selection.logger.error(message, fields),

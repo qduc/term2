@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { spawnTerminal } from '../helpers/terminal-e2e.js';
 import { copyBuiltCli } from '../helpers/copy-built-cli.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import {
@@ -148,5 +149,47 @@ it(
           : [];
       });
     expect(leftovers(w.root)).toEqual([]);
+  },
+);
+
+it(
+  'resuming a session whose log has a corrupt line names the file and reason in headless and in the TUI, not "not found"',
+  { timeout: 120_000 },
+  async () => {
+    const w = await prepare();
+    const seeded = await runCli(w, integrationCliPath(), ['--profile', 'bare', 'Say something']);
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const [logName] = fs.readdirSync(w.conversations).filter((name) => name.endsWith('.jsonl'));
+    expect(logName).toBeDefined();
+    const logFile = path.join(w.conversations, logName!);
+    const id = logName!.replace(/\.jsonl$/, '');
+    const lines = fs.readFileSync(logFile, 'utf8').split('\n');
+    lines.splice(1, 0, '{bad');
+    fs.writeFileSync(logFile, lines.join('\n'));
+    const corrupted = fs.readFileSync(logFile, 'utf8');
+    const reason = `${logFile}:2: invalid JSON`;
+
+    const headless = await runCli(w, integrationCliPath(), ['--profile', 'bare', '--resume', id, 'Again']);
+    expect(headless.status, headless.stderr).toBe(1);
+    expect(headless.stderr).toContain(reason);
+    expect(headless.stderr).not.toContain('not found');
+
+    const tui = spawnTerminal(process.execPath, [integrationCliPath(), '--resume', id], {
+      cwd: w.workspace,
+      env: w.env,
+      cols: 200,
+      rows: 30,
+    });
+    try {
+      const exit = await tui.waitForExit(60_000);
+      expect(exit.exitCode).not.toBe(0);
+      const shown = tui.getOutput().replace(/\r?\n\s*/g, '');
+      expect(shown).toContain(reason);
+      expect(shown).not.toContain('not found');
+    } finally {
+      tui.dispose();
+    }
+    expect(fs.readFileSync(logFile, 'utf8'), 'resume rewrote the log').toBe(corrupted);
+    expect(provider!.requests()).toHaveLength(1);
   },
 );

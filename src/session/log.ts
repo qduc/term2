@@ -32,6 +32,7 @@
 
 import {
   closeSync,
+  existsSync,
   fstatSync,
   fsyncSync,
   ftruncateSync,
@@ -41,7 +42,7 @@ import {
   statSync,
   writeSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { LogPayloads } from './log-payloads.js';
 import { isKnownDirectFactType, validateFact } from './log-facts.js';
@@ -460,11 +461,32 @@ export function readFacts(path: string, options: LogContinuationOptions = {}): r
 }
 
 /** Why the log at `path` cannot be read (an unknown version, a corrupt line), or null when it reads. */
-export function logReadFailure(path: string): Error | null {
+function logReadFailure(path: string): Error | null {
   try {
     readFactLines(path);
     return null;
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
   }
+}
+
+type UnreadableLog = { readonly path: string; readonly reason: string };
+
+/**
+ * Why a conversation that a store listing does not show cannot be opened: its log exists but does
+ * not read (an unsupported version, a corrupt line). A listing skips such logs, so a lookup by id
+ * that only consults the listing would say "not found" where an in-process open names the file and
+ * the reason. Read-only; null when no log by that id exists or it reads.
+ */
+export function unreadableLog(conversationsDir: string, sessionId: string): UnreadableLog | null {
+  const bare = sessionId.replace(/^conv_/, '');
+  for (const name of new Set([sessionId, bare, `conv_${bare}`])) {
+    // The id becomes a file name here: refuse anything that is not a plain name.
+    if (name === '' || name !== basename(name)) continue;
+    const file = join(conversationsDir, `${name}.jsonl`);
+    if (!existsSync(file)) continue;
+    const failure = logReadFailure(file);
+    if (failure) return { path: file, reason: failure.message };
+  }
+  return null;
 }

@@ -35,6 +35,7 @@ import type { DirectApprovalMode, DirectConfigurationIntent } from './config-set
 import { createDirectInputPreview } from './input-preview.js';
 import { createDirectMcpRefresh } from './application-mcp.js';
 import type { DirectMcp } from './mcp.js';
+import { unreadableLog } from '../session/log.js';
 
 export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly conversationsDir: string;
@@ -242,7 +243,12 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     async sessionRoot(principal, sessionId) {
       const { sessions } = await host.listSessions(principal);
       const session = sessions.find((candidate) => candidate.id === sessionId);
-      if (!session) throw new DirectProtocolError('not_found', 'Unknown direct session.');
+      if (!session) {
+        // An unlisted log may exist but not read; name the file and reason, as an in-process open does.
+        const unreadable = unreadableLog(options.conversationsDir, sessionId);
+        if (unreadable) throw new DirectProtocolError('storage_failure', unreadable.reason);
+        throw new DirectProtocolError('not_found', 'Unknown direct session.');
+      }
       return session.workspace.root;
     },
     async forkSession(sourceId) {

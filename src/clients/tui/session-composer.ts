@@ -10,6 +10,7 @@ import {
   cancelForegroundWithSteers,
   sendNativeCommand,
   previewConfirmation,
+  noteQueueEditApplied,
   queueAction,
   receiptNotice,
   submitText,
@@ -288,6 +289,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
         changed ? parts : undefined,
       );
       if (await wasEditInvalidatedAfter(epoch, editing.id)) return null;
+      noteQueueEditApplied();
       cancelQueueEdit();
       return null; // legacy saves a queued edit without a line
     } catch (error) {

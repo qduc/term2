@@ -81,14 +81,16 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     await child.waitForAcked(sent);
   };
   const submitSteer = submitMessage;
-  // A queue edit carries no request id, so its ack is the next accepted fact. The acked count and the seq come from
-  // the same published write, so once every message is acked the seq includes them and the turn is parked on the
-  // fixture: the edit's `queue_edited` is the only fact that can advance it.
+  // A queue edit carries no request id, so no accepted batch names it, and the composer is not free when the batch
+  // lands: the TUI restores the draft it set aside for the edit once the session's answer arrives, replacing any text
+  // typed before then. The TUI counts that instant with its acknowledged commands, so wait for the next count.
   const submitEdit = async (text: string) => {
     await child.waitForAcked(sent);
     const before = child.readAppliedSeq();
     await writePtyTextAndSubmit(child, text);
     await child.waitForSeq(before + 1);
+    sent += 1;
+    await child.waitForAcked(sent);
   };
   try {
     await child.waitForIdleInput();

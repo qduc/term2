@@ -20,6 +20,14 @@ const ACK_HOLD_MS = 5_000;
 let ackedCommands = 0;
 /** How many of this client's own commands (submits, native commands) have had their accepted batch applied. */
 export const ackedCommandCount = (): number => ackedCommands;
+/**
+ * A queued-message edit was answered and the composer left edit mode. An edit carries no request id, so no accepted
+ * batch names it, and the draft it restores replaces whatever was typed since Enter: counting it lets a harness
+ * wait for that instant, the first at which typing is safe.
+ */
+export const noteQueueEditApplied = (): void => {
+  ackedCommands++;
+};
 
 /** Read-your-writes: resolves once the accepted batch carrying `id` is applied to the connection's state. */
 async function acknowledged(connection: TuiConnection, id: string): Promise<void> {

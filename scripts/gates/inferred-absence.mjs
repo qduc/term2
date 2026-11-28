@@ -11,8 +11,8 @@
 //                   waitForHarnessComposerValue with '' as the expected value
 //   screen read     a call to getVisibleOutput() or getOutput() (also under `.slice(...)`), or an identifier
 //                   assigned from one earlier in the same block
-//   settle          any other call named wait*/settle*/sleep/delay/poll, `expect.poll`, `vi.waitFor`, or a
-//                   waitForHarnessSettled/waitForHarnessSeq style helper between the wait and the assertion
+//   settle          waitForHarnessSettled / waitForHarnessSeq / waitForSettled / waitForSeq / waitForAcked, or a call
+//                   named settle*/sleep/delay/poll*, `expect.poll` or `vi.waitFor`, between the wait and the assertion
 // Not flagged: a positive assertion after a wait, an absence assertion that is not preceded by a screen wait
 // within the window, and a wait that is followed by another wait before the assertion.
 //
@@ -25,7 +25,10 @@ import ts from 'typescript';
 export const WINDOW = 4;
 const SCREEN_WAIT = /^waitFor(New)?(Visible)?Output(After)?$/;
 const COMPOSER_WAIT = /^waitFor(Harness)?ComposerValue$/;
-const SETTLE = /^(wait\w*|settle\w*|sleep|delay|poll\w*)$/;
+// Only calls that really settle: the harness settle/seq/ack helpers and named sleeps, settles and polls. A bare
+// `wait*` prefix is not enough: waitForHarnessIdleGeneration or a process wait says nothing about the screen.
+const SETTLE =
+  /^(waitForHarnessSettled|waitForHarnessSeq|waitForSettled|waitForSeq|waitForAcked|settle\w*|sleep|delay|poll\w*)$/;
 
 export function inferredAbsenceFiles(repo) {
   const out = [];

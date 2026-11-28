@@ -697,6 +697,8 @@ async function runCommand(
   }
 
   if (exerciseMenu === 'skin-cards') {
+    // The frame can still be in flight after idle (as above): wait for the composer row before reading.
+    await session.waitForOutput('│ ❯');
     const visible = session.getVisibleOutput();
     expect(visible).toContain('╭');
     expect(visible).toContain('│ ❯');

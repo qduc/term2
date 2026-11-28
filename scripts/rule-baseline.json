@@ -974,6 +974,11 @@
       "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 309 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
     },
     {
+      "file": "scripts/restart.e2e.test.ts",
+      "count": 1,
+      "reason": "Recorded by Verifier V4 (F7) when the settle regex was tightened to the real settle/ack helpers; a bare wait* call no longer counts as a settle. Not audited site by site, at lines 341. Fix: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
+    },
+    {
       "file": "tests/cli/approval-mode.e2e.test.ts",
       "count": 5,
       "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 433, 935, 954, 967, 1073 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
@@ -990,8 +995,8 @@
     },
     {
       "file": "tests/cli/cli.e2e.test.ts",
-      "count": 1,
-      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 188 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
+      "count": 2,
+      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 188 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count. Verifier V4 (F7): tightening the settle regex to the real settle/ack helpers surfaced more sites (now 2 in this file, new hits at lines 188, 231); recorded, not audited. Same follow-up applies."
     },
     {
       "file": "tests/cli/coalesced-enter.e2e.test.ts",
@@ -1000,13 +1005,13 @@
     },
     {
       "file": "tests/cli/codex-quota.e2e.test.ts",
-      "count": 1,
-      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 139 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
+      "count": 3,
+      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 139 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count. Verifier V4 (F7): tightening the settle regex to the real settle/ack helpers surfaced more sites (now 3 in this file, new hits at lines 135, 139, 178); recorded, not audited. Same follow-up applies."
     },
     {
       "file": "tests/cli/compact-receipts.e2e.test.ts",
-      "count": 1,
-      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 118 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
+      "count": 3,
+      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 118 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count. Verifier V4 (F7): tightening the settle regex to the real settle/ack helpers surfaced more sites (now 3 in this file, new hits at lines 118, 138, 156); recorded, not audited. Same follow-up applies."
     },
     {
       "file": "tests/cli/daemon-tui.e2e.test.ts",
@@ -1050,8 +1055,8 @@
     },
     {
       "file": "tests/cli/tool-output.e2e.test.ts",
-      "count": 3,
-      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 221, 305, 406 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
+      "count": 4,
+      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 221, 305, 406 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count. Verifier V4 (F7): tightening the settle regex to the real settle/ack helpers surfaced more sites (now 4 in this file, new hits at lines 223, 307, 408, 481); recorded, not audited. Same follow-up applies."
     },
     {
       "file": "tests/cli/unattended-tui.e2e.test.ts",

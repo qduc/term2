@@ -1,6 +1,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import type { WireSnapshot } from '../../protocol/wire.js';
 
 let lastIdle: boolean | null = null;
 let generation = 0;
@@ -55,10 +56,24 @@ export function publishHarnessApprovalReady(callId: string): void {
   writeAtomically(`${path}.approval`, `${JSON.stringify({ revision: approvalRevision, callId })}\n`);
 }
 
-/** Opt-in signal after an automatic approval review has settled. */
-export function publishHarnessApprovalReviewSettled(requestId: string): void {
-  const path = process.env['TERM2_HARNESS_IDLE_PATH'];
-  if (path) writeAtomically(`${path}.approval-review`, `${JSON.stringify({ requestId })}\n`);
+/**
+ * Opt-in signal after an automatic approval review has settled. The returned observer takes every
+ * state the client folds (not what React renders: a daemon can deliver a review's start and the open it
+ * ends with in one burst, so the reviewing prompt is never drawn) and publishes once for each request
+ * that was under review in one state and is not in a later one.
+ */
+function createReviewSettledObserver(): (reviewing: readonly { readonly requestId: string }[] | undefined) => void {
+  const underReview = new Set<string>();
+  return (reviewing) => {
+    const now = new Set((reviewing ?? []).map((item) => item.requestId));
+    for (const requestId of underReview)
+      if (!now.has(requestId)) {
+        underReview.delete(requestId);
+        const path = process.env['TERM2_HARNESS_IDLE_PATH'];
+        if (path) writeAtomically(`${path}.approval-review`, `${JSON.stringify({ requestId })}\n`);
+      }
+    for (const requestId of now) underReview.add(requestId);
+  };
 }
 
 /**
@@ -85,4 +100,16 @@ function writeAtomically(path: string, payload: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, payload);
   renameSync(tmp, path);
+}
+
+/** `onSnapshot` extended to publish the review-settled signal from every folded state. */
+export function useReviewSettledSignal(onSnapshot?: (state: WireSnapshot) => void): (state: WireSnapshot) => void {
+  const observe = useMemo(() => createReviewSettledObserver(), []);
+  return useCallback(
+    (state: WireSnapshot) => {
+      observe(state.reviewingApprovals);
+      onSnapshot?.(state);
+    },
+    [observe, onSnapshot],
+  );
 }

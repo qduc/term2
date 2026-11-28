@@ -21,7 +21,7 @@ import { useSessionComposer } from './session-composer.js';
 import { useTerminalSize } from './terminal.js';
 import { useCommandTranscriptViewport } from './command-transcript.js';
 import { TranscriptFrame } from './viewport.js';
-import { useHarnessInput } from './harness-input.js';
+import { useHarnessInput, useReviewSettledSignal } from './harness-input.js';
 import { replaceSession } from './replace-session.js';
 import { runBridgeCommand } from './bridge-command.js';
 import { useSendConfirmation } from './send-confirmation.js';
@@ -78,7 +78,7 @@ export function TuiSession({
 }): React.ReactElement {
   const goalClosed = useRef<(event: WireEvent) => void>(() => undefined);
   const live = (event: WireEvent) => (goalClosed.current(event), onLiveEvent?.(event));
-  const client = useClient(connection, retained, onSnapshot, live, integration);
+  const client = useClient(connection, retained, useReviewSettledSignal(onSnapshot), live, integration);
   const { state, error: connError, historyRevision } = client;
   const preferences = integration.preferences?.(connection.sessionId) ?? terminalPreferenceDefaults();
   const { columns, rows } = useTerminalSize();

@@ -255,11 +255,11 @@ function DirectTuiSession({
       integration={integration}
       onLiveEvent={(event) => {
         if (event.sessionId !== connection.sessionId) return;
-        approvalNotices.onLiveEvent(event);
         if (event.type === 'turn_ended' && event.payload.outcome === 'completed') notifier.turnComplete();
       }}
       onSnapshot={(snapshot) => {
         latest.current = snapshot;
+        approvalNotices.onState(snapshot);
       }}
       onExit={() => onExit(latest.current)}
     />

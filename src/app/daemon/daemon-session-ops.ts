@@ -123,7 +123,7 @@ export async function applyDaemonSetGoal(
   }
 }
 
-export function prepareDaemonSkillText(
+function prepareDaemonSkillText(
   app: DirectApplication,
   workspaceRoot: string,
   skillName: string,

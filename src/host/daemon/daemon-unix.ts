@@ -151,6 +151,8 @@ export class DaemonUnixServer {
   async close(): Promise<void> {
     for (const client of [...this.#clients]) {
       this.#cleanupClient(client);
+      // A graceful close delivers frames already written (e.g. the `daemon.shutdown` response).
+      client.jitter?.flush();
       client.socket.destroy();
     }
     if (!this.#listening) return;

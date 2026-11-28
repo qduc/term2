@@ -32,6 +32,9 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+const live = new Set<FrameJitter>();
+let exitHookInstalled = false;
+
 export function createFrameJitter(
   /** Distinguishes connections and sides so each gets its own reproducible stream. */
   streamKey: number,
@@ -60,7 +63,7 @@ export function createFrameJitter(
     }
   };
 
-  return {
+  const jitter: FrameJitter = {
     enqueue(send) {
       // FIFO: a frame is never due before the one ahead of it, so the single head-timer pump keeps order.
       const dueAt = Math.max(lastDueAt, Date.now() + Math.floor(random() * (maxMs + 1)));
@@ -77,4 +80,14 @@ export function createFrameJitter(
       while (queue.length > 0) queue.shift()!.send();
     },
   };
+  live.add(jitter);
+  if (!exitHookInstalled) {
+    exitHookInstalled = true;
+    // Frames the app already wrote reach the peer even if the process exits right after (a daemon replying
+    // to `daemon.shutdown` and then exiting); held-back frames must behave the same.
+    process.once('exit', () => {
+      for (const j of live) j.flush();
+    });
+  }
+  return jitter;
 }

@@ -108,7 +108,7 @@ export function toClientApiError(error: unknown): ClientApiError {
 export function mapCommandFailure(result: Extract<WireCommandResult, { readonly ok: false }>): ClientApiRpcError {
   // `command_rejected` / `command_interrupted` are typed outcomes with a receipt, not transport failures. The
   // frozen `session.command` shape (D010) has no field for them, so the code and receipt ride in `details`
-  // (`commandFailure`) and the remote host rebuilds the original failure result from it (D013).
+  // (`commandFailure`) and the remote host rebuilds the original failure result from it (D016).
   if (result.code === 'command_rejected' || result.code === 'command_interrupted') {
     return new ClientApiRpcError(mapProtocolCode(result.code), result.message, {
       details: { commandFailure: result as unknown as Record<string, unknown> },

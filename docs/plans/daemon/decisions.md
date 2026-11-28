@@ -201,9 +201,9 @@ Step 14f flip work. Each has a built-CLI case in
   headless and TUI cases matched in-process except `off` with
   `--auto-approve`, where the daemon stays stricter (already so on `main`).
 
-## D013 — Typed command outcomes ride in the error `details` (2026-11-28)
+## D016 — Typed command outcomes ride in the error `details` (2026-11-28)
 
-(Written on `claude/daemon-tui-projection`; other branches may also take D013 or D014, so renumber on merge.)
+(Written on `claude/daemon-tui-projection`; other branches may also take D016 or D014, so renumber on merge.)
 
 - **Context:** `session.command` (frozen in D010) returns `{ result }` only for a
   successful command. A failed `WireCommandResult` was thrown as an RPC error, so

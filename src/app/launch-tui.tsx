@@ -375,6 +375,7 @@ async function runTui(
   });
   const backend = createInProcessTuiBackend({ app, persistentSettings: settings, logger: selection.logger, mcp });
   let unmount: (() => void) | null = null;
+  let finalCode: number | undefined;
   let exitCode = 0;
   // Raw Ctrl+C is owned by Tui; outside signals unwind through the same cleanup.
   const onSignal = (signal: NodeJS.Signals): void => {
@@ -397,7 +398,7 @@ async function runTui(
     if (sessionId !== undefined) stdout.write(`Resumed conversation: ${displaySessionId(initial.sessionId)}\n`);
     if (request.goal) await app.setGoal(initial.sessionId, request.goal, 'launcher');
 
-    return await renderMountedTui({
+    return (finalCode = await renderMountedTui({
       backend,
       root,
       remote: target.restart,
@@ -415,11 +416,11 @@ async function runTui(
       setUnmount: (fn) => {
         unmount = fn;
       },
-    });
+    }));
   } finally {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
-    const releaseSigint = holdSigintDuringTeardown();
+    const releaseSigint = holdSigintDuringTeardown(() => finalCode);
     try {
       await bridge.close();
     } finally {
@@ -436,7 +437,8 @@ async function runTui(
 export async function launchTui(request: InteractiveRequest, terminal: TerminalProbe): Promise<number> {
   const pending: Restart = {};
   const useDaemon = await daemonAllowedFor(request, terminal.programStatus, (line) => stderr.write(`${line}\n`));
-  let exitCode: number;
+  let exitCode = 0;
+  let exitCodeSet = false;
   try {
     if (useDaemon) {
       exitCode = await runDaemonTuiSession(request, (mounted) =>
@@ -463,9 +465,10 @@ export async function launchTui(request: InteractiveRequest, terminal: TerminalP
           });
         }
         exitCode = await runTui(request, target, pending, terminal, mcp);
+        exitCodeSet = true;
       } finally {
         // runTui's own teardown ended above; the MCP and target close are part of the same exit.
-        const releaseSigint = holdSigintDuringTeardown();
+        const releaseSigint = holdSigintDuringTeardown(() => (exitCodeSet ? exitCode : undefined));
         try {
           await mcp?.close();
         } finally {

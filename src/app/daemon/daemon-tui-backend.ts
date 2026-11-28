@@ -377,6 +377,7 @@ export async function runDaemonTuiSession(
   const root = fs.realpathSync(process.cwd());
   const reconnected: { bridge?: DaemonControlBridge } = {};
   let unmount: (() => void) | null = null;
+  let finalCode: number | undefined;
   let exitCode = 0;
   const onSignal = (signal: NodeJS.Signals): void => {
     exitCode = signal === 'SIGINT' ? 130 : 143;
@@ -400,7 +401,7 @@ export async function runDaemonTuiSession(
       request.resumeId === undefined &&
       request.selection.settings.getSource?.('agent.modelSelection') === 'default' &&
       backend.persistentSettings.getSource?.('agent.modelSelection') === 'default';
-    return await mount({
+    return (finalCode = await mount({
       backend,
       root: launched.workspace.root,
       initial,
@@ -410,11 +411,11 @@ export async function runDaemonTuiSession(
       setUnmount: (fn) => {
         unmount = fn;
       },
-    });
+    }));
   } finally {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
-    const releaseSigint = holdSigintDuringTeardown();
+    const releaseSigint = holdSigintDuringTeardown(() => finalCode);
     try {
       await bridge.close();
     } finally {

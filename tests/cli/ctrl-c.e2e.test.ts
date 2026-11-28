@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnTerminal, testCliPath, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
-import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration } from '../../src/shared/lib/harness-input-idle.js';
+import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration } from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 // Built direct CLI. An idle composer matches the old CLI: the first Ctrl+C asks,

@@ -9,7 +9,7 @@ import {
   HARNESS_IDLE_ENV,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 /**
@@ -143,9 +143,11 @@ async function compactWithFailingSummary(summaryBehaviours: SummaryBehaviour[], 
   const beforeCompact = session.getVisibleOutput().length;
   await send('/compact');
   const settled = /Context compaction failed:|Context compacted locally/;
-  await expect
-    .poll(() => settled.test(session!.getVisibleOutput().slice(beforeCompact)), { timeout: 60_000 })
-    .toBe(true);
+  await session.waitFor(
+    () => settled.test(session!.getVisibleOutput().slice(beforeCompact)),
+    `compaction to settle (${settled})`,
+    60_000,
+  );
   await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
   const output = session.getVisibleOutput().slice(beforeCompact);
   const file = fs.readdirSync(conversations).find((name) => name.endsWith('.jsonl'))!;

@@ -9,7 +9,7 @@ import {
   HARNESS_IDLE_ENV,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 
 const cli = testCliPath(fileURLToPath(new URL('../../dist/src/app/cli.js', import.meta.url)));
 
@@ -65,7 +65,7 @@ for (const [cols, rows] of [
         const fresh = terminal.getVisibleOutput().slice(menuOffset);
         return fresh.lastIndexOf('╰') > fresh.lastIndexOf('╭');
       };
-      await expect.poll(finishedBox, { timeout: 30_000 }).toBe(true);
+      await terminal.waitFor(finishedBox, 'the finished command menu box', 30_000);
       const menu = terminal.getVisibleOutput().slice(menuOffset);
       expect(menu).toContain('╭');
       expect(menu).toContain('Commands');
@@ -98,7 +98,8 @@ for (const [cols, rows] of [
       terminal.write('retry');
       await waitForHarnessComposerValue(idle, '/retry', { timeoutMs: 60_000 });
       const retryMenu = () => terminal.getVisibleOutput().slice(retryOffset);
-      await expect.poll(retryMenu, { timeout: 30_000 }).toMatch(/Command: \/retry[\s\S]*❯ \/retry +Resend[\s\S]*╰/);
+      const retryEntry = /Command: \/retry[\s\S]*❯ \/retry +Resend[\s\S]*╰/;
+      await terminal.waitFor(() => retryEntry.test(retryMenu()), `the /retry menu entry (${retryEntry})`, 30_000);
       expect(retryMenu()).not.toMatch(/\/retry-(?:tool|turn)/);
       terminal.write('\x1b');
       await waitForHarnessComposerValue(idle, '', { timeoutMs: 60_000 });
@@ -156,7 +157,11 @@ for (const [cols, rows] of [
           terminal.write(command);
           await waitForHarnessComposerValue(idle, command, { timeoutMs: 60_000 });
           terminal.write('\r');
-          await expect.poll(() => terminal.getVisibleOutput().slice(offset), { timeout: 30_000 }).toContain(notice);
+          await terminal.waitFor(
+            () => terminal.getVisibleOutput().slice(offset).includes(notice),
+            `the ${command} notice: ${notice}`,
+            30_000,
+          );
         }
       }
     } finally {

@@ -167,6 +167,49 @@ CPU. The attribution and measurements are in
   sleep costs its full length on every run. Where the product publishes a
   harness signal under `TERM2_HARNESS_IDLE_PATH` (idle generation, `.composer`
   revision, `.approval` readiness), prefer it to matching screen text.
+- **Make a failing wait fail fast, not short.** A generous timeout is free only
+  while the test passes; under `TERM2_DAEMON_MODE=1` on `716f6ec`, 43 failing e2e
+  cases spent 1,422 s of the lane's 1,917 s waiting out 30–60 s timeouts for
+  output that could no longer come. The shared waits (`tests/helpers/fail-fast.ts`)
+  keep their timeouts and reject at once, with what matched and the output tail,
+  when the child that would produce the output exited, rendered a default fatal
+  marker (`DEFAULT_FATAL_MARKERS`: an uncertain command receipt; Codex "Not logged
+  in" for a child whose `CODEX_HOME` holds the login the test wrote), or rendered a
+  caller's `failOn` text. In a new or changed test:
+  - import `waitForHarnessIdleGeneration`/`waitForHarnessComposerValue` from
+    `tests/helpers/harness-waits.ts`, not from `src/shared/lib/harness-input-idle.ts`;
+    they then fail fast for the child whose `TERM2_HARNESS_IDLE_PATH` they read;
+  - poll session output with `session.waitFor(predicate, description, …)`
+    (provider harness: `waitForState`), not `expect.poll`, which sees no evidence;
+  - give `waitForOutput`/`waitForVisibleOutput` a `failOn` when the step has a
+    known outcome that excludes the awaited one: a forbidden replacement
+    (`'Resumed conversation:'` in `restart.e2e`), a fixture that never fails
+    (`'Connection error.'` in `tool-retry-fixture.ts`), or the same result line
+    with another value (`otherResult('Set model to ', 'mock-beta (mockprov)')`).
+    `failOn` scans only output that arrived after the wait began.
+  A default marker must be text no passing run contains: add one only from real
+  failing output, and show the in-process e2e, integration and provider pass/fail
+  sets unchanged with it. `TERM2_FAIL_FAST=0` turns the marker and `failOn` checks
+  off for a run; `TERM2_FAIL_FAST_LOG=<file>` records each fail-fast stop as JSON.
+  There is no generic "the turn ended without the needle" signal: idle and output
+  quiescence also precede legitimate late output (quota fetches, background
+  notices), so absence alone never fails a wait early. Nor is "the composer
+  already holds the typed text after another draft": a candidate check for that
+  stopped `approval-mode.e2e` › "Ctrl+U deletes only the current line" on
+  `abcXYZ`, because the Ctrl+U sent before the wait was still in flight. Keys a
+  test wrote before a wait can still change the state it reads.
+- **Reap what a test started, scoped by its isolated directories.** An
+  auto-started daemon (`TERM2_DAEMON_MODE=1`) is detached from the CLI's process
+  group and never exits; with the repository as cwd (the provider harness) the old
+  cwd-only sweep never saw it, and 83 of them reached 13 GB in one run.
+  `killLeakedWorkspaceProcesses()` (every tier's `workspace-process-sweep.ts`
+  `afterEach`) kills processes carrying the worker's `TERM2_TEST_OWNER` marker whose
+  cwd is a deleted temp directory, or daemons whose open `daemon.lock.sqlite` is a
+  deleted temp file; the provider lease also kills processes with its `HOME` before
+  removing its root. Reap only on proof of removal: a first version that treated a
+  missing HOME as removed killed 17 live children of `describe.concurrent` siblings
+  in `acp/v1.integration` (their HOME is never created). Never reap by process name:
+  other runs share the machine.
 - **Don't add a "settle" sleep after a wait that succeeded,** unless you can
   name what changes after the wait passes. If the next key could reach a
   component before it listens (Ink subscribes `useInput` in a passive effect,

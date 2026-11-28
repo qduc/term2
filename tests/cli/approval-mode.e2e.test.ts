@@ -10,6 +10,7 @@ import {
   testCliPath,
   spawnTerminal,
   createTestChildEnv,
+  otherResult,
   type TerminalSession,
 } from '../helpers/terminal-e2e.js';
 import {
@@ -17,7 +18,7 @@ import {
   readHarnessComposerState,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 // Runs the built terminal UI (`pnpm build` output, as CI does before test:e2e) in a real pty against
@@ -777,7 +778,10 @@ async function runCommand(
   }
   if (twoModels) {
     await submit('/model mockprov/mock-beta');
-    await session.waitForOutput('Set model to mock-beta (mockprov)', 30_000);
+    await session.waitForOutput('Set model to mock-beta (mockprov)', {
+      timeoutMs: 30_000,
+      failOn: otherResult('Set model to ', 'mock-beta (mockprov)'),
+    });
     const before = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     await submit('another question');
     await session.waitForOutput('done', 30_000);

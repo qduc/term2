@@ -17,8 +17,14 @@ import {
   readHarnessIdleGeneration,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
-import { createTestChildEnv, spawnTerminal, testCliPath, type TerminalSession } from '../helpers/terminal-e2e.js';
+} from '../helpers/harness-waits.js';
+import {
+  createTestChildEnv,
+  otherResult,
+  spawnTerminal,
+  testCliPath,
+  type TerminalSession,
+} from '../helpers/terminal-e2e.js';
 
 const execFileAsync = promisify(execFile);
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -485,7 +491,10 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
 
       // 2. /model switches live session AND persists new default to daemon settings.json.
       await submitLine(tui, fixture.idlePath, '/model mock-beta --provider=mockprov');
-      await tui.waitForOutput('Set model to mock-beta (mockprov)', 30_000);
+      await tui.waitForOutput('Set model to mock-beta (mockprov)', {
+        timeoutMs: 30_000,
+        failOn: otherResult('Set model to ', 'mock-beta (mockprov)'),
+      });
       await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
       await expect
         .poll(

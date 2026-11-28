@@ -6,12 +6,18 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
+import {
+  testCliPath,
+  spawnTerminal,
+  createTestChildEnv,
+  otherResult,
+  type TerminalSession,
+} from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 // Runs the built terminal UI (`pnpm build` output, as CI does before test:e2e) in a real pty against
@@ -222,7 +228,10 @@ it.each([160])(
     session = start();
     const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     await send('/model mockprov/mock-beta');
-    await session.waitForOutput('Set model to mock-beta (mockprov)', 30_000);
+    await session.waitForOutput('Set model to mock-beta (mockprov)', {
+      timeoutMs: 30_000,
+      failOn: otherResult('Set model to ', 'mock-beta (mockprov)'),
+    });
     await send('previous unique prompt');
     await session.waitForOutput('PREVIOUS-ANSWER', 30_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
@@ -320,7 +329,10 @@ it.each([160])(
     session = start();
     const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     await send('/model mockprov/mock-beta');
-    await session.waitForOutput('Set model to mock-beta (mockprov)', 30_000);
+    await session.waitForOutput('Set model to mock-beta (mockprov)', {
+      timeoutMs: 30_000,
+      failOn: otherResult('Set model to ', 'mock-beta (mockprov)'),
+    });
     await send('previous unique prompt');
     await session.waitForOutput('PREVIOUS-ANSWER', 30_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
@@ -372,7 +384,10 @@ it.each([160])(
     expect(requestBodies.at(-1)).toMatchObject({ model: 'mock-beta', reasoning_effort: 'low' });
     expect(requestBodies.at(-1)).not.toHaveProperty('temperature');
     await send('/model mockprov/mock-alpha');
-    await session.waitForOutput('Set model to mock-alpha (mockprov)', 30_000);
+    await session.waitForOutput('Set model to mock-alpha (mockprov)', {
+      timeoutMs: 30_000,
+      failOn: otherResult('Set model to ', 'mock-alpha (mockprov)'),
+    });
     const priorRequests = requestBodies.length;
     await send('after model change');
     await expect.poll(() => requestBodies.length, { timeout: 30_000, interval: 25 }).toBeGreaterThan(priorRequests);
@@ -432,7 +447,10 @@ it.each([160])('a failed resume leaves the composer usable at %i columns', { tim
   session = start();
   const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   await send('/model mockprov/mock-beta');
-  await session.waitForOutput('Set model to mock-beta (mockprov)', 30_000);
+  await session.waitForOutput('Set model to mock-beta (mockprov)', {
+    timeoutMs: 30_000,
+    failOn: otherResult('Set model to ', 'mock-beta (mockprov)'),
+  });
   await send('previous unique prompt');
   await session.waitForOutput('PREVIOUS-ANSWER', 30_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });

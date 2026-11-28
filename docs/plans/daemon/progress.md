@@ -405,3 +405,30 @@ Resolved, with the cause and the evidence. "Pass" counts are per run of the name
   generation read when the provider holds the request. It shares the cause class, not the code, with the
   `conversation-loop` item above: a baseline taken after the event it must precede. Not reproducible on an idle host
   before the fix; after: 6 of 6 at 80 ms, no jitter twice, in-process once.
+
+### Verifier V4 (daemon-default branch, remaining findings)
+
+- **F3 (user trap): `holdSigintDuringTeardown` could ignore Ctrl+C for the whole teardown.** With the daemon stopped
+  (SIGSTOP) `bridge.close()` waits out the 30 s RPC timeout; in-process `mcp.close()`/`target.close()` have no cap.
+  The hold now swallows the first extra SIGINT (the cooked-mode race it exists for) and any later one exits at once
+  with the run's code (the mounted run's result, else 130). No teardown cap was added: a cap needs a bound chosen from
+  evidence of normal close times, and force-exit on repeat already gives the person the way out. Evidence: PTY run of
+  the built CLI over a daemon, prompt answered, daemon SIGSTOP, Ctrl+C x2, a third 600 ms later, a fourth 100 ms
+  after: exit code 0, process gone at the fourth key (the third is the swallowed race). `daemon-tui.e2e` (Ctrl+C every
+  80 ms through teardown) still exits 0, with no jitter and with 80 ms seeds 5 and 10.
+- **F2: `SessionAcks.observe` threw on a malformed event.** `correlations()` ran outside the fold's try, so a
+  `payload: {}` or null event rejected `DirectEventQueue.push` and failed the connection. `correlations` now validates
+  shape and returns no hit on anything unexpected; a bad event is skipped, delivery is unaffected. Evidence: a
+  temporary script against `dist` (deleted) ran `observe` over `queue_changed {}`, `command_started {}`,
+  `command_finished {}` and `[null]` without throwing and with `appliedSeq` still advancing.
+- **F4:** removed `timer.unref()` in `#wait` (an unref'd deadline let a process with no other handle exit silently
+  with code 13 instead of rejecting) and the unread `ackedCount`.
+- **F5:** `answeredHere` is capped at 256 (an answer whose request never opens, e.g. closed by the review, no longer
+  leaks; the cost of eviction is one suppressed notice). The review-settled `underReview` set moved to module scope so
+  a remount mid-review keeps it.
+- **F6:** `approval-mode.e2e` skin-cards waits for the composer row before reading the screen. It was not an
+  inferred-absence site, so no count changed.
+- **F7:** the inferred-absence settle regex accepts only `waitForHarnessSettled`, `waitForHarnessSeq`,
+  `waitForSettled`, `waitForSeq`, `waitForAcked` and named settle/sleep/delay/poll calls. Tightening surfaced 13 new
+  hits in 5 files (restart, cli, codex-quota, compact-receipts, tool-output); recorded in
+  `scripts/rule-baseline.json`, not audited site by site.

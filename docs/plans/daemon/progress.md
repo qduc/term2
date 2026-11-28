@@ -283,3 +283,43 @@ Step 14f, short-directory run (after `41a87ce5b` made the black-box worlds reall
   choice open; the product's keep-the-partial design stands): the check now waits for the settled screen and requires
   the last drawn `PARTIAL` to be followed by `Stopped` and then the error, so a partial never reads as a finished
   answer. Daemon 5/5 runs alongside the resilience file, in-process 1/1.
+
+### Step 14f: ordering audit (jitter)
+
+Branch `claude/daemon-latency-injection` (from `claude/daemon-step14f` 083cfa3c5). New test-only mode
+`TERM2_TEST_DAEMON_JITTER_MS=<max>` (+ optional `TERM2_TEST_DAEMON_JITTER_SEED`) delays every Unix-transport frame
+0..max ms in both directions, FIFO per connection (`src/host/daemon/unix-jitter.ts`; documented in
+`.agents/skills/testing/SKILL.md` and `transport-unix.md` §4.4). Active only under `NODE_ENV=test` or
+`TERM2_TEST_MODE=true`. The e2e child-env allowlist (`tests/helpers/terminal-e2e.ts` `CHILD_ENV_KEYS`) had to learn the
+two keys: without it the daemon never saw them and the first "jitter" run was a no-op.
+
+Runs: built CLI, daemon mode, `run-ci-lane.mjs`, 3 workers, one lane at a time, seed 1, ONE run per
+(lane, jitter) cell. Raw logs were in a scratch dir and are not committed.
+
+| Run | e2e 1/2 | e2e 2/2 | provider-black-box |
+| --- | --- | --- | --- |
+| baseline (no jitter) | 138 pass, 1 skip | 115 pass | 453 pass, 5 skip |
+| 30 ms (after flush fix) | 138 pass, 1 skip | 115 pass | 452 pass, 1 fail |
+| 80 ms | 136 pass, 2 fail | 113 pass, 2 fail | 451 pass, 2 fail |
+
+Injection artifacts found and fixed while building the mode (not product findings): held frames were dropped when the
+daemon `close()` destroyed a socket or the process exited, so `daemon stop` failed with "Daemon closed socket during
+daemon.shutdown" (daemon-tui.e2e) and one headless provider run saw "Daemon Unix socket closed"
+(provider-ordinary-safety, 30 ms, seen once before the fix, not after). A real socket delivers bytes already written;
+the mode now flushes held frames on close and on process exit.
+
+Classification evidence is from reading the failing assertion plus the failure output; none of these was reduced to a
+minimal repro and none was re-run to confirm determinism (45-minute box). "Unconfirmed" means exactly that.
+
+| File | Case | Jitter | Symptom | Class | Suspected cause |
+| --- | --- | --- | --- | --- | --- |
+| `src/app/launch-tui.tsx` (hit by `tests/cli/approval-mode.e2e.test.ts:461`) | "handles root unsandboxed review (mode='auto' sandbox=true risk='low' denial=true)" | 80 | `notifier.approvalNeeded` logged although a person denied during the review | (a) product, confirmed by reading | `onLiveEvent` assumes `interaction_opened` and `interaction_resolved` arrive "in the same delivery burst" and debounces with `setTimeout(0)`; over the socket they can land in different deliveries, so the notice fires for a request already closed. The fix is to key on state (is the request still open when a person is actually needed), not on arrival coincidence. |
+| `scripts/provider-black-box/conversation-loop.blackbox.ts` | "edits and retracts pending steering while one turn crosses two manual approvals..." | 30 and 80 | `waitForComposerValue` times out after 40 s at revision 22, value `""`; screen shows `EDITED_STEER` already queued | (b) test, likely | Waits on the composer-file revision/value as proof of an edit or dequeue round trip. The file proves the local composer changed, not that the daemon applied the steer edit. Only reproducible failure across both jitter levels, so the best next target. Needs a repro to confirm which `waitForComposerValue` call is stuck. |
+| `tests/cli/cancel-resume.e2e.test.ts` | "cancel editing drops queued steers and keeps follow-ups paused" | 80 | `❯ UNIQUE-SECOND-STEER` never selected: Up pressed before the second steer was listed | (b) test, confirmed by the sibling fix | `waitForHarnessComposerValue(idlePath, '')` after `send('UNIQUE-SECOND-STEER')`. The composer clears on Enter before the daemon admits the steer (the same trap `conversation-loop.blackbox.ts` `submitSteer` documents and fixes by waiting for the queued-steer panel). Wait for the panel entry instead. |
+| `scripts/provider-black-box/goal-changed.blackbox.ts` | "does not credit a goal check to a replacement goal" | 80 | `waitForState` times out at 40 s; `/goal set Replacement goal ...` still sitting in the composer, turn "Waiting for model" | (b) test, unconfirmed | `child.waitForState(() => requests.length === 1)` (fixture server saw a request) stands in for "the TUI has this turn live", then the slash command is submitted mid-turn. Server-side request count is a side effect, not proof the client received `session.live`/turn state. |
+| `tests/cli/slash-commands.e2e.test.ts` | "/model picker filters, toggles favorites, selects a model and clears the composer" | 80 | after Ctrl+F the expected unstarred `❯ mock-alpha — aka "luna"` never appears; row shows the star | (b) test or (a) product, unconfirmed | The favorite toggle goes through a settings round trip. Either `step()` keys on screen text while an earlier toggle's `settings.changed` is still in flight, or the picker toggles from stale favorites. Needs a repro and a look at where the picker reads favorites. |
+| `tests/cli/daemon-tui.e2e.test.ts:630` | "supports /settings persistence, /model persistence, /mcp status, /resume switching..." | 80 | TUI exits 254 instead of 0 after the repeated Ctrl+C loop | (b) test, unconfirmed | The loop writes Ctrl+C every 80 ms until exit, so how many land, and whether the `session.closed` frame precedes the exit, varies with delivery timing. Exit code 254 is not yet traced to its source. |
+
+No case was classified (c): no failure showed a deadline expiring on a path that was progressing. The 40 s waits in the
+(b) cases expired on state that never arrives, not on slow arrival. Not seen at 30 ms in e2e at all, so the 30 ms
+runs surfaced only `conversation-loop`.

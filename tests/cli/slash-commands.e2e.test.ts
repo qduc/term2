@@ -9,13 +9,14 @@ import {
   testCliPath,
   spawnTerminal,
   createTestChildEnv,
+  otherResult,
   type TerminalSession,
 } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -303,7 +304,13 @@ async function runCommand(
   }
 
   await submit(command);
-  await session.waitForOutput(expected, 30_000);
+  // A /model confirmation naming another model is this command's result: stop waiting at once.
+  await session.waitForOutput(expected, {
+    timeoutMs: 30_000,
+    ...(expected.startsWith('Set model to ')
+      ? { failOn: otherResult('Set model to ', expected.slice('Set model to '.length)) }
+      : {}),
+  });
   for (const forbidden of forbiddenOutput) expect(session.getVisibleOutput()).not.toContain(forbidden);
   if (expectedDraft !== undefined) await waitForHarnessComposerValue(idlePath, expectedDraft, { timeoutMs: 60_000 });
 

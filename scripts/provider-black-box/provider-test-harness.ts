@@ -1,4 +1,15 @@
 import { PYTHON_DA1_RESPONDER, testCliPath } from '../../tests/helpers/terminal-e2e.js';
+import {
+  failFastError,
+  failFastEvidence,
+  registerFailFastSource,
+  waitForHarnessComposerValue,
+  waitForHarnessIdleGeneration,
+  waitOptions,
+  type FailFastOptions,
+  type FailFastSource,
+} from '../../tests/helpers/fail-fast.js';
+import { killProcessesWithHome } from '../../tests/helpers/kill-workspace-processes.js';
 import { appendFileSync, createWriteStream, existsSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,8 +23,6 @@ import {
   HARNESS_IDLE_ENV,
   readHarnessComposerState,
   readHarnessIdleGeneration,
-  waitForHarnessComposerValue,
-  waitForHarnessIdleGeneration,
 } from '../../src/shared/lib/harness-input-idle.js';
 
 const openWorkspaceRoots = new Set<string>();
@@ -178,9 +187,13 @@ export interface PtyChildDriver {
   getOutput(): string;
   getVisibleOutput(): string;
   write(data: string, timeoutMs?: number): Promise<void>;
-  waitForOutput(needle: string, timeoutMs?: number): Promise<void>;
-  waitForVisibleOutput(needle: string, timeoutMs?: number): Promise<void>;
-  waitForState(predicate: (snapshot: ChildSnapshot) => boolean, timeoutMs?: number): Promise<ChildSnapshot>;
+  /** Waits reject early on exit, a default fatal marker or a `failOn` text (tests/helpers/fail-fast.ts). */
+  waitForOutput(needle: string, options?: number | FailFastOptions): Promise<void>;
+  waitForVisibleOutput(needle: string, options?: number | FailFastOptions): Promise<void>;
+  waitForState(
+    predicate: (snapshot: ChildSnapshot) => boolean,
+    options?: number | FailFastOptions,
+  ): Promise<ChildSnapshot>;
   /** Latest composer-idle generation, or 0 before the child has accepted input. */
   readIdleGeneration(): number;
   /** Latest committed composer revision, or 0 before one has been published. */
@@ -357,6 +370,10 @@ export async function createIsolatedWorkspaceLease(
               failures.push(error);
             }
           }
+          // A daemon a child auto-started (TERM2_DAEMON_MODE=1) is detached from the child's process
+          // group and runs with the repository as cwd, so neither the child cleanup above nor the
+          // cwd-based workspace sweep reaches it. Every process left with this lease's HOME is one.
+          killProcessesWithHome(root!);
           try {
             await removeIsolatedWorkspaceRoot(root!, options.removeRoot);
             openWorkspaceRoots.delete(root!);
@@ -588,6 +605,16 @@ function createPtyChild(options: {
     resolveExit = undefined;
   });
 
+  const failFastSource: FailFastSource = {
+    label: `PTY child ${options.args.map((part) => part.split('/').pop()).join(' ')}`,
+    idlePath,
+    codexHome: options.env.CODEX_HOME,
+    visibleOutput: currentVisibleOutput,
+    exit: () => exitState,
+  };
+  // Stays registered after exit, so a path-based harness wait sees it; the sweep forgets it.
+  registerFailFastSource(failFastSource);
+
   const snapshot = (): ChildSnapshot => ({
     output,
     visibleOutput: currentVisibleOutput(),
@@ -596,9 +623,12 @@ function createPtyChild(options: {
 
   const waitForState = (
     predicate: (value: ChildSnapshot) => boolean,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-  ): Promise<ChildSnapshot> =>
-    new Promise<ChildSnapshot>((resolve, reject) => {
+    waitFor?: number | FailFastOptions,
+  ): Promise<ChildSnapshot> => {
+    const { timeoutMs, failOn, failOnSince } = waitOptions(waitFor, DEFAULT_TIMEOUT_MS);
+    const since = failOnSince ?? currentVisibleOutput().length;
+    const startedAt = Date.now();
+    return new Promise<ChildSnapshot>((resolve, reject) => {
       let settled = false;
       let timer: NodeJS.Timeout | undefined;
       let poll: NodeJS.Timeout | undefined;
@@ -653,7 +683,13 @@ function createPtyChild(options: {
           finish({ error: spawnError });
           return;
         }
-        if (current.exit) failForExit(current);
+        if (current.exit) {
+          failForExit(current);
+          return;
+        }
+        const evidence = failFastEvidence(failFastSource, { since, failOn });
+        if (evidence)
+          finish({ error: failFastError('the requested PTY child state', evidence, failFastSource, startedAt) });
       };
       const onStateChange = (): void => evaluate();
 
@@ -672,6 +708,7 @@ function createPtyChild(options: {
       // call cannot be missed. PTY events still wake output waits immediately.
       evaluate();
     });
+  };
 
   const waitForExit = async (timeoutMs = DEFAULT_TIMEOUT_MS): Promise<ChildExit> => {
     if (exitState) return exitState;
@@ -776,10 +813,10 @@ function createPtyChild(options: {
     getOutput: () => output,
     getVisibleOutput: currentVisibleOutput,
     write,
-    waitForOutput: (needle, timeoutMs) =>
-      waitForState((value) => value.visibleOutput.includes(needle), timeoutMs).then(() => undefined),
-    waitForVisibleOutput: (needle, timeoutMs) =>
-      waitForState((value) => value.visibleOutput.includes(needle), timeoutMs).then(() => undefined),
+    waitForOutput: (needle, waitFor) =>
+      waitForState((value) => value.visibleOutput.includes(needle), waitFor).then(() => undefined),
+    waitForVisibleOutput: (needle, waitFor) =>
+      waitForState((value) => value.visibleOutput.includes(needle), waitFor).then(() => undefined),
     waitForState,
     readIdleGeneration: () => {
       const idlePath = options.env[HARNESS_IDLE_ENV];
@@ -800,30 +837,19 @@ function createPtyChild(options: {
       // recorded flake class in docs/plans/approvals-and-sandbox/guard-ledger.md, and --bail=1
       // bounds a genuine hang to one scenario.
       const effectiveTimeoutMs = timeoutMs ?? DEFAULT_TIMEOUT_MS;
-      const idleWait = waitForHarnessIdleGeneration(idlePath, { after, timeoutMs: effectiveTimeoutMs }).then(
-        (generation) => ({ kind: 'idle' as const, generation }),
-      );
-      // Race the child's exit against the idle channel so a dead child
-      // diagnoses itself instead of burning the full ceiling. waitForExit's
-      // timeout rejection is expected here; the idle lib's own timeout error
-      // remains authoritative for the genuinely-still-running case.
-      const exitWait = waitForExit(effectiveTimeoutMs).then(
-        (exit) => ({ kind: 'exited' as const, exit }),
-        () => ({ kind: 'running' as const }),
-      );
-      const outcome = await Promise.race([idleWait, exitWait]);
-      if (outcome.kind === 'idle') return outcome.generation;
-      if (outcome.kind === 'exited') {
-        const tail = tailOfVisibleOutput(currentVisibleOutput());
+      // The fail-fast wait stops as soon as the child exits or renders a fatal marker (see
+      // tests/helpers/fail-fast.ts); a dead child keeps its own diagnosis here.
+      try {
+        return await waitForHarnessIdleGeneration(idlePath, { after, timeoutMs: effectiveTimeoutMs });
+      } catch (error) {
+        if (!exitState) throw error;
         throw new Error(
-          `PTY child exited before publishing composer idle (code=${outcome.exit.exitCode}, signal=${outcome.exit.signal}).\nchild visible output (tail):\n${tail}`,
+          `PTY child exited before publishing composer idle (code=${exitState.exitCode}, signal=${
+            exitState.signal
+          }).\nchild visible output (tail):\n${tailOfVisibleOutput(currentVisibleOutput())}`,
+          { cause: error },
         );
       }
-      throw new Error(
-        `Timed out waiting for harness idle generation > ${after} at ${idlePath} after ${effectiveTimeoutMs}ms; got ${readHarnessIdleGeneration(
-          idlePath,
-        )}.`,
-      );
     },
     readConfirmationRevision: () => (idlePath ? readHarnessConfirmationReady(idlePath)?.revision ?? 0 : 0),
     waitForConfirmationReady: async ({ after, timeoutMs }) => {

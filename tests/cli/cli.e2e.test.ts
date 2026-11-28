@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { testCliPath, spawnTerminal, type TerminalSession } from '../helpers/terminal-e2e.js';
-import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration } from '../../src/shared/lib/harness-input-idle.js';
+import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration } from '../helpers/harness-waits.js';
 
 // The built entry is plain JavaScript: launch it with node alone. Loading it through
 // `--import tsx` transformed the 17 MB bundle on every start (about 3.5 s each).

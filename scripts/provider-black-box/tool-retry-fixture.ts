@@ -219,14 +219,17 @@ export async function captureApprovalPrompts(options: {
     await child.waitForIdleInput();
     await writePtyTextAndSubmit(child, options.prompt ?? 'Run the scripted calls.');
     for (const needle of options.awaitText) {
-      await child.waitForVisibleOutput(needle, 30000).catch((error: unknown) => {
-        throw new Error(
-          `No prompt showing ${JSON.stringify(needle)}; screen:\n${child.readVisibleOutput().slice(-3000)}`,
-          {
-            cause: error,
-          },
-        );
-      });
+      // The loopback fixture always answers: a connection error ended the turn, so no prompt is coming.
+      await child
+        .waitForVisibleOutput(needle, { timeoutMs: 30000, failOn: 'Connection error.' })
+        .catch((error: unknown) => {
+          throw new Error(
+            `No prompt showing ${JSON.stringify(needle)}; screen:\n${child.readVisibleOutput().slice(-3000)}`,
+            {
+              cause: error,
+            },
+          );
+        });
       screens.push(child.readVisibleOutput());
       // Approve (the files are disposable) so the model's next scripted call is issued.
       await child.write('y');

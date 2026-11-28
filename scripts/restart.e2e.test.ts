@@ -336,7 +336,10 @@ it.each(['runner', 'missing-entry', 'cleanup', 'lock', 'writer-close', 'native-e
         expect(child.getVisibleOutput()).not.toContain('Resumed conversation:');
         expect((await readdir(workspace.paths.conversationsDir)).some((file) => file.endsWith('.jsonl'))).toBe(true);
       } else {
-        await child.waitForVisibleOutput('Restart cleanup failed; no replacement attempted:');
+        // A resumed replacement is the outcome this case forbids: stop waiting as soon as it shows.
+        await child.waitForVisibleOutput('Restart cleanup failed; no replacement attempted:', {
+          failOn: 'Resumed conversation:',
+        });
         await child.waitForExit();
         expect(await readFile(join(workspace.root, 'node-exit-code'), 'utf8')).toBe('1');
         const logs = (await readdir(workspace.paths.conversationsDir)).filter((file) => file.endsWith('.jsonl'));

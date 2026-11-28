@@ -10,7 +10,7 @@ import {
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
   readHarnessComposerState,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 // Runs the built terminal UI (`pnpm build` output, as CI does before test:e2e) in a real pty against

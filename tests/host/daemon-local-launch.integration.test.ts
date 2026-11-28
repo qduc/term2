@@ -10,7 +10,7 @@ import {
   readHarnessApprovalReady,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import { spawnTerminal, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {

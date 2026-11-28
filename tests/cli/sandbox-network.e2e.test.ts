@@ -12,7 +12,7 @@ import {
   HARNESS_IDLE_ENV,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 import { createTestChildEnv, spawnTerminal, testCliPath } from '../helpers/terminal-e2e.js';
 
 // Opt-in: runs only with RUN_SHELL_SANDBOX_INTEGRATION=1, because it needs the real sandbox: bwrap and socat

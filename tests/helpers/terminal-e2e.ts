@@ -2,6 +2,18 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import path from 'node:path';
+import {
+  failFastError,
+  failFastEvidence,
+  registerFailFastSource,
+  tailOf,
+  waitOptions,
+  type FailFastOptions,
+  type FailFastSource,
+} from './fail-fast.js';
+
+export type { FailFastOptions, FailOn } from './fail-fast.js';
+export { otherResult } from './fail-fast.js';
 
 /** Resolve an explicitly selected CLI before fixtures change cwd or filter env. */
 export function testCliPath(fallback: string): string {
@@ -25,7 +37,14 @@ export type TerminalSession = {
   getOutput: () => string;
   getVisibleOutput: () => string;
   write: (data: string) => void;
-  waitForOutput: (needle: string, timeoutMs?: number) => Promise<void>;
+  /**
+   * Wait until the visible output contains `needle`. Rejects early when the CLI exits, renders a
+   * default fatal marker, or renders a `failOn` text after the wait began (see `fail-fast.ts`).
+   */
+  waitForOutput: (needle: string, options?: number | FailFastOptions) => Promise<void>;
+  /** Wait until `predicate()` holds, with the same fail-fast evidence as `waitForOutput`. */
+  waitFor: (predicate: () => boolean, description: string, options?: number | FailFastOptions) => Promise<void>;
+  hasExited: () => boolean;
   waitForExit: (timeoutMs?: number) => Promise<TerminalExit>;
   kill: (signal?: number | NodeJS.Signals) => void;
   dispose: () => void;
@@ -63,14 +82,6 @@ export function createTestChildEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-
-// Timeout errors are the only window into a headless CI terminal; include the
-// last chunk of what the child actually rendered so a blind wait failure can
-// be diagnosed from the log alone.
-function tailOf(text: string, max = 800): string {
-  const stripped = stripVTControlCharacters(text).trimEnd();
-  return stripped.length > max ? `…${stripped.slice(-max)}` : stripped;
-}
 
 /**
  * Python for a PTY bridge: answer Primary Device Attributes like a real terminal.
@@ -176,49 +187,47 @@ export function spawnTerminal(command: string, args: string[], options: SpawnTer
     exitReject = null;
   });
 
-  const waitForOutput = async (needle: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> => {
-    if (getVisibleOutput().includes(needle)) {
-      return;
-    }
-
+  // Timeout and fail-fast errors are the only window into a headless CI terminal; both include
+  // the tail of what the child actually rendered so a failure can be diagnosed from the log alone.
+  const waitFor = async (
+    predicate: () => boolean,
+    description: string,
+    options?: number | FailFastOptions,
+  ): Promise<void> => {
+    if (predicate()) return;
+    const { timeoutMs, failOn, failOnSince } = waitOptions(options, DEFAULT_TIMEOUT_MS);
+    const since = failOnSince ?? getVisibleOutput().length;
+    const startedAt = Date.now();
     await new Promise<void>((resolve, reject) => {
-      const startedAt = Date.now();
       const timer = setInterval(() => {
-        if (getVisibleOutput().includes(needle)) {
+        if (predicate()) {
           clearInterval(timer);
           resolve();
           return;
         }
-
-        if (exitState) {
+        const evidence = failFastEvidence(failFastSource, { since, failOn });
+        if (evidence) {
           clearInterval(timer);
-          reject(
-            new Error(
-              `Terminal exited before output appeared: ${needle}\n` +
-                `exit code=${exitState.exitCode} signal=${exitState.signal ?? 'none'}\n` +
-                `visible output (tail):\n${tailOf(getVisibleOutput())}`,
-            ),
-          );
+          // Output that arrived with the exit is read before 'close', so one last check suffices.
+          if (predicate()) resolve();
+          else reject(failFastError(description, evidence, failFastSource, startedAt));
           return;
         }
-
         if (Date.now() - startedAt > timeoutMs) {
           clearInterval(timer);
           reject(
             new Error(
-              `Timed out waiting for terminal output: ${needle}\n` +
+              `Timed out waiting for ${description} after ${timeoutMs}ms\n` +
                 `visible output (tail):\n${tailOf(getVisibleOutput())}`,
             ),
           );
         }
       }, 25);
-
-      void exitPromise.then(() => {
-        clearInterval(timer);
-        reject(new Error(`Terminal exited before output appeared: ${needle}`));
-      });
     });
   };
+
+  const waitForOutput = (needle: string, options?: number | FailFastOptions): Promise<void> =>
+    waitFor(() => getVisibleOutput().includes(needle), `terminal output: ${needle}`, options);
 
   const waitForExit = async (timeoutMs = DEFAULT_TIMEOUT_MS): Promise<TerminalExit> => {
     if (exitState) {
@@ -249,6 +258,17 @@ export function spawnTerminal(command: string, args: string[], options: SpawnTer
     return visible;
   };
 
+  const failFastSource: FailFastSource = {
+    label: `terminal ${[command, ...args].map((part) => path.basename(part)).join(' ')}`,
+    idlePath: options.env?.TERM2_HARNESS_IDLE_PATH,
+    codexHome: options.env?.CODEX_HOME,
+    visibleOutput: getVisibleOutput,
+    exit: () => exitState,
+  };
+  // Stays registered after exit (the exit is the evidence a path-based harness wait needs);
+  // the workspace sweep's afterEach forgets every source.
+  registerFailFastSource(failFastSource);
+
   return {
     bridgePid: terminal.pid!,
     getOutput: () => output,
@@ -257,6 +277,8 @@ export function spawnTerminal(command: string, args: string[], options: SpawnTer
       terminal.stdin?.write(data);
     },
     waitForOutput,
+    waitFor,
+    hasExited: () => exitState !== null,
     waitForExit,
     kill: (signal: number | NodeJS.Signals = 'SIGTERM') => {
       terminal.kill(signal);

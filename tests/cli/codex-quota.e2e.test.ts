@@ -10,7 +10,7 @@ import {
   HARNESS_IDLE_ENV,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
-} from '../../src/shared/lib/harness-input-idle.js';
+} from '../helpers/harness-waits.js';
 
 const cli = testCliPath(fileURLToPath(new URL('../../dist/src/app/cli.js', import.meta.url)));
 // Seconds until the 'expiry' case's quota window resets; the footer drops it on a timer at that moment.
@@ -147,21 +147,20 @@ it.each(['expiry', 'five-hour-expiry', 'configuration', 'secondary', 'five-hour-
       const mark = terminal.getVisibleOutput().length;
       if (clearBy === 'expiry' || clearBy === 'five-hour-expiry') {
         // When only the five-hour window resets, the weekly window must survive that redraw.
-        await expect
-          .poll(
-            () => {
-              const updates = terminal.getVisibleOutput().slice(mark);
-              const at = updates.lastIndexOf('Codex/');
-              return (
-                at >= 0 &&
-                (clearBy === 'expiry'
-                  ? !updates.slice(at).includes('7D 37%') && updates.slice(at).includes('5H 12%')
-                  : updates.slice(at).includes('7D 37%') && !updates.slice(at).includes('5H 12%'))
-              );
-            },
-            { timeout: 30000, interval: 100 },
-          )
-          .toBe(true);
+        await terminal.waitFor(
+          () => {
+            const updates = terminal.getVisibleOutput().slice(mark);
+            const at = updates.lastIndexOf('Codex/');
+            return (
+              at >= 0 &&
+              (clearBy === 'expiry'
+                ? !updates.slice(at).includes('7D 37%') && updates.slice(at).includes('5H 12%')
+                : updates.slice(at).includes('7D 37%') && !updates.slice(at).includes('5H 12%'))
+            );
+          },
+          `the Codex status line to clear by ${clearBy}`,
+          30000,
+        );
       } else if (clearBy === 'configuration') {
         await terminal.waitForOutput('REPLY-2', 30000);
         await waitForHarnessIdleGeneration(idle, { after: generation, timeoutMs: 60000 });

@@ -497,6 +497,10 @@ function createWorkspaceEnvironment(
   delete env.XDG_RUNTIME_DIR;
   delete env.TERM2_DAEMON_DIR;
   delete env.TERM2_DAEMON_SOCKET;
+  // The default socket sits under XDG_STATE_HOME/term2/stores/<hash>/run, which a descriptive temp
+  // prefix pushes past the 108-byte Unix socket limit; the CLI then runs in-process instead and the
+  // scenario never exercises the daemon. A short directory at the root keeps every world on the daemon.
+  env.TERM2_DAEMON_DIR = join(root, 'd');
   for (const [key, value] of Object.entries(overrides ?? {})) {
     if (value === undefined) delete env[key];
     else env[key] = value;

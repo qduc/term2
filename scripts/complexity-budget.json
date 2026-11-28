@@ -49,10 +49,6 @@
     }
   },
   "fileCeilings": {
-    "src/app/daemon/daemon.ts": {
-      "lines": 529,
-      "reason": "The daemon's composition root: it wires the host, launch policies, leases and shutdown in one place, and Step 14f's D013-D017 each added a few lines of wiring (idle-session close, launch posture, settings persistence, idle exit). The one separable job, the idle-exit poll, already lives in lifecycle/idle-exit.ts. Revisit when the launch and lease wiring is next split out of this function."
-    },
     "src/clients/tui/presentation/components/message/CommandMessage.tsx": {
       "lines": 1021,
       "reason": "Verbatim copy of legacy source/components/message/CommandMessage.tsx: tool rows match legacy by construction; splitting it would reintroduce a rewrite to prove. Four lines are the port exception that reads a live render's measured elapsed time (live-tool-age.ts). Three more are the accepted difference that keeps a finished row's status while a decision is open (#136 item 8)."

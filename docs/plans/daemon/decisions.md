@@ -390,3 +390,34 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   another daemon holds (respawn once), candidate failed to spawn (`error` event:
   counted as exited, and no longer an unhandled error), candidate exits after the
   client connected (listener inert, child stays unref'd).
+
+## D015 — Small daemon-mode fixes found by the daemon-only e2e failures (2026-11-28)
+
+- **Launch model at creation.** A launch's `-m` model (a `new` selection's
+  `params.model`) is now carried in the launch values (`DaemonLaunchValues.model`);
+  the daemon's default-model resolver returns it for the session being created
+  (`DaemonLaunchPolicies.launchModel()`), so `session_started.fact.model` records
+  the launch model, not the saved default. The configure that follows is unchanged.
+  The creation model also goes through `authorizeModel` (launch against the saved default), as the
+  follow-up configure used to. That lock is scoped to serve-lease request contexts, so a local launch is
+  not subject to it either way; the call keeps the creation path from becoming a way around it.
+- **Socket location follows the lock holder.** The daemon holding a state
+  directory's lock writes its socket path to `<stateDir>/daemon.socket-path`
+  (0600, atomic rename, removed on shutdown if it still names its socket).
+  `resolveDaemonPaths` uses it when no explicit socket (`socketPath`,
+  `TERM2_DAEMON_SOCKET`) or runtime directory (`TERM2_DAEMON_DIR`) is given, so
+  a client with a different or no `XDG_RUNTIME_DIR` dials the daemon that owns
+  the lock instead of auto-starting one that finds the lock busy.
+  - **Trust:** the pointer is read only from a real, owner-only state directory
+    and a regular 0600 file owned by this user. It is used only when the
+    target's parent is already a real, user-owned 0700 directory and the target
+    passes `verifySocketOwnership`; otherwise it is ignored and the client falls
+    back to the runtime-directory path. So a pointer never causes a directory to
+    be created or chmodded (a daemon started on a pointer-named path would
+    otherwise chmod it), and a stale or hostile pointer cannot fail a client.
+    Explicit `socketPath`, `TERM2_DAEMON_SOCKET` and `TERM2_DAEMON_DIR` skip the
+    pointer and keep their hard failures. Whoever can write the pointer can
+    already write the lock.
+- **Headless MCP notice.** A headless run over the daemon reads the MCP config
+  itself, read only (`announceHeadlessMcpNotices`), and prints the `MCP:` notices
+  the daemon's loader sends to its log; `--quiet` suppresses them as in-process.

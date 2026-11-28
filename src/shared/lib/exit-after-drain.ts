@@ -46,3 +46,20 @@ export async function exitAfterDrain(code: number): Promise<never> {
   process.off('SIGTERM', onSignal);
   process.exit(code);
 }
+
+/**
+ * Swallow SIGINT until the returned function runs.
+ *
+ * An interactive run that has decided to exit (a double Ctrl+C) still tears down over the daemon, and
+ * its terminal is back in cooked mode by then, so a further Ctrl+C becomes a real SIGINT. With the
+ * run-level handler already removed, the default action killed the process by signal and replaced the
+ * exit code the run had settled on (254 under a slow daemon link). The result is already decided;
+ * teardown is bounded, so a late interrupt is dropped rather than turned into a failure.
+ */
+export function holdSigintDuringTeardown(): () => void {
+  const ignore = (): void => undefined;
+  process.on('SIGINT', ignore);
+  return () => {
+    process.off('SIGINT', ignore);
+  };
+}

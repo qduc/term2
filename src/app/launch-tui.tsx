@@ -2,6 +2,7 @@ import { executeShellCommand } from '../tools/shell/execute-shell.js';
 import { formatShellExecutionOutput } from '../shared/utils/shell/shell-output.js';
 /** The interactive terminal client on the direct host. The app owns the connection and replaces it across sessions. */
 import fs from 'node:fs';
+import { holdSigintDuringTeardown } from '../shared/lib/exit-after-drain.js';
 import { stderr, stdin, stdout } from 'node:process';
 import React, { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Box, render } from 'ink';
@@ -418,10 +419,15 @@ async function runTui(
   } finally {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
+    const releaseSigint = holdSigintDuringTeardown();
     try {
       await bridge.close();
     } finally {
-      await backend.close();
+      try {
+        await backend.close();
+      } finally {
+        releaseSigint();
+      }
     }
   }
 }
@@ -458,10 +464,16 @@ export async function launchTui(request: InteractiveRequest, terminal: TerminalP
         }
         exitCode = await runTui(request, target, pending, terminal, mcp);
       } finally {
+        // runTui's own teardown ended above; the MCP and target close are part of the same exit.
+        const releaseSigint = holdSigintDuringTeardown();
         try {
           await mcp?.close();
         } finally {
-          await target.close();
+          try {
+            await target.close();
+          } finally {
+            releaseSigint();
+          }
         }
       }
     }

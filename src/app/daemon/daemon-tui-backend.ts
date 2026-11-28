@@ -5,6 +5,7 @@
  * `DaemonTuiSettingsStore`, and supports bounded reconnect on dropped connections / `resync_required`.
  */
 import fs from 'node:fs';
+import { holdSigintDuringTeardown } from '../../shared/lib/exit-after-drain.js';
 import { stderr, stdout } from 'node:process';
 import type { MenuModelInfo, MenuPathEntry } from '../../clients/tui/integration.js';
 import type { DirectConnection, DirectReplayConnection } from '../../host/in-process-direct-types.js';
@@ -413,10 +414,15 @@ export async function runDaemonTuiSession(
   } finally {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
+    const releaseSigint = holdSigintDuringTeardown();
     try {
       await bridge.close();
     } finally {
-      await backend.close();
+      try {
+        await backend.close();
+      } finally {
+        releaseSigint();
+      }
     }
   }
 }

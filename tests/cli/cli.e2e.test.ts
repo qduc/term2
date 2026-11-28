@@ -182,8 +182,10 @@ it.sequential.each([
     // --lite is an alias of Bare, so both start the same Profile; the identity
     // is checked in the session header below.
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: STARTUP_TIMEOUT_MS });
+    // The idle file is written when the composer mounts, before Ink flushes that frame to the PTY, so the
+    // screen can still be empty here (seen over the daemon under load): wait for the header to be drawn.
+    await expect.poll(() => session!.getVisibleOutput(), { timeout: 10_000, interval: 50 }).toContain('mock-alpha');
     expect(session.getVisibleOutput()).not.toMatch(/Profile:|\bBARE\b|\bBare\b/);
-    expect(session.getVisibleOutput()).toContain('mock-alpha');
     // The idle screen is laid out as the skin lays it out: the facts only this skin has (see LAYOUTS).
     await expect
       .poll(() => layoutOf(session!.getVisibleOutput()), { timeout: 10_000, interval: 50 })

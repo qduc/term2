@@ -119,6 +119,8 @@ function createDaemonModelCatalog(backend: TuiBackend, sessionId: string): MenuM
       const cached = cache.get(provider);
       if (cached && !refresh) return { kind: 'cached', models: cached };
       const group = await backend.modelCatalog(sessionId, provider, { ...(refresh ? { refresh: true } : {}) });
+      // A failed provider catalog must reach the picker as a failure ("Some providers failed: …"), not an empty list.
+      if (group.error) throw new Error(group.error);
       const models = [...group.models];
       cache.set(provider, models);
       return { kind: 'loaded', models };
@@ -216,7 +218,10 @@ function modelSettings(live: ISettingsService, sessionId: string, options: MenuO
     onChange: live.onChange ? (listener) => live.onChange!(listener) : undefined,
     providerIds: () =>
       isDaemon && backend.providerIds ? backend.providerIds(sessionId).map((p) => p.id) : getProviderIds(),
-    orderedProviderIds: (ids) => orderedProviderIds(live, ids),
+    // Daemon mode: credentials live on the daemon host, so `live` (this process's projection-backed settings)
+    // cannot resolve an inline `apiKey` or env key; use the daemon's own status like `availableProviderIds` does.
+    orderedProviderIds: (ids) =>
+      isDaemon ? ids.filter((id) => hasCreds(id) && !isDisabled(id)) : orderedProviderIds(live, ids),
     providers: () => (isDaemon && backend.providerIds ? backend.providerIds(sessionId) : getAllProviders()),
     providerLabel: (id) => (isDaemon ? backend.providerLabel?.(id) : undefined) ?? getProvider(id)?.label,
     availableProviderIds: (ids) =>

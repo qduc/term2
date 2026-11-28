@@ -427,3 +427,25 @@ that fails on `716f6ec23` over the daemon and passes in-process.
 - **Headless MCP notice.** A headless run over the daemon reads the MCP config
   itself, read only (`announceHeadlessMcpNotices`), and prints the `MCP:` notices
   the daemon's loader sends to its log; `--quiet` suppresses them as in-process.
+
+## D016 — Typed command outcomes ride in the error `details` (2026-11-28)
+
+(Written on `claude/daemon-tui-projection`; other branches may also take D013 or D014, so renumber on merge.)
+
+- **Context:** `session.command` (frozen in D010) returns `{ result }` only for a
+  successful command. A failed `WireCommandResult` was thrown as an RPC error, so
+  `command_rejected` and `command_interrupted`, which carry a durable receipt, reached the
+  TUI as `unavailable`. `nativeResult` then showed "Command … uncertain: unavailable …
+  Outcome may be unknown" instead of "Nothing to compact", "No tool call to retry" or
+  "Context compaction failed".
+- **Choice:** No wire shape changes. For those two codes only, the error keeps its
+  mapped code and message and adds `details.commandFailure`, the original failure
+  result (code, message, `commandId`, receipt). `createRemoteDirectHost` returns it as
+  the command's result when it finds a failure of one of those two codes there; every other
+  failure maps as before.
+- **Why:** `details` is already optional on every error in v1.1, so a v1.0 or v1.1 client
+  that ignores it behaves as before. Changing `session.command` to return failures in `result`
+  would have reopened the frozen contract.
+
+- **Evidence note (from the independent review):** E1 (catalog errors surfaced) and E2 (the provider filter reads the daemon's own status) are a coupled pair. Reverting E1 alone regresses `/model <provider>/<model>`, and the e2e fixture passes on `716f6ec23` without either, so the pair has no base-red e2e evidence; each has red proofs only against the branch.
+- **Wire note:** `details.commandFailure` rides inside the existing `ClientApiError.details` record (`looseObject`), so a client that ignores `details` sees the same `code` and `message` as before; `session.create`'s configure failure carries it to its creator the same way.

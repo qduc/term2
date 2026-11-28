@@ -406,6 +406,7 @@ export class DaemonRpc {
       }
     }
     if (!res.ok) throw mapCommandFailure(res);
+    if (commandType === 'configure') await this.deps.mutations.runSettings(() => this.#publishCurrentSettings());
     return { result: res };
   }
 

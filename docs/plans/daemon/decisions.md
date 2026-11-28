@@ -253,11 +253,16 @@ that fails on `716f6ec23` over the daemon and passes in-process.
     every provider variable forwarded, three Grok client-version cases in the
     provider suite still sent `1.0.92`, a version none of the fixture's sources
     holds (the daemon's fetch went around the fixture's refusing proxy, so most
-    likely online), until it was. The posture variables
-    `SHELL_AUTO_APPROVE_MODE`, `SANDBOX_ENABLED` and `TERM2_SHOW_REVIEW` are no
-    longer forwarded (`TERM2_SHOW_REVIEW` was, through `TERM2_*`): clients send
-    them per launch, and in the daemon's environment they became every later
-    client's default. Terminal identity (`TMUX`, `TERM_PROGRAM`, `SSH_*`) and
+    likely online), until it was. `TERM2_SHOW_REVIEW` is
+    no longer forwarded: it was, through the `TERM2_*` prefix, and in the daemon's
+    environment it became every later client's default; a client sends it per launch.
+    `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` were not forwarded on `main`
+    either (they matched no list and no prefix rule); they are now named in
+    `DAEMON_LAUNCH_ONLY_ENV_KEYS` so a future prefix rule cannot start forwarding them.
+    A daemon started directly (`term2 daemon`) with `SANDBOX_ENABLED` or
+    `SHELL_AUTO_APPROVE_MODE` in its own environment still uses them as its defaults
+    for clients that send none: unchanged from `main`, and a deliberate act of
+    whoever starts the daemon. Terminal identity (`TMUX`, `TERM_PROGRAM`, `SSH_*`) and
     `SSH_AUTH_SOCK` (item 6) stay out. Whole-environment forwarding (the parked
     flip branch) was not chosen: the daemon outlives the client and serves others.
   - Unsandboxed shell commands in a daemon session see only this environment, not

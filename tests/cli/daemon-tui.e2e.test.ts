@@ -405,6 +405,60 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
   );
 
   it(
+    'saves nothing from a daemon TUI under a test runner, as in-process',
+    async () => {
+      const provider = await startProvider([]);
+      cleanups.push(() => provider.close());
+
+      const fixture = createFixture(provider.baseUrl, 'term2-daemon-tui-nopersist-e2e');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+      const daemonEnv = createTestChildEnv(fixture.env);
+      cleanups.push(async () => {
+        await execFileAsync(
+          process.execPath,
+          [builtCli, 'daemon', 'stop', '--socket', fixture.socketPath, '--state-dir', fixture.stateDir],
+          { cwd: fixture.daemonCwd, env: daemonEnv, timeout: 10_000 },
+        ).catch(() => undefined);
+      });
+      const settingsFile = path.join(fixture.settingsDir, 'settings.json');
+      const before = fs.readFileSync(settingsFile, 'utf8');
+
+      // fixture.env is NODE_ENV=test: the TUI's own settings service does not persist, so it asks the daemon not to.
+      const tui = spawnTerminal(process.execPath, [builtCli], {
+        cwd: fixture.workspace,
+        env: fixture.env,
+        cols: 100,
+        rows: 30,
+      });
+      cleanups.push(() => tui.dispose());
+      await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
+      await tui.waitForOutput('mock-alpha', 30_000);
+
+      await submitLine(tui, fixture.idlePath, '/settings ui.displayMode standard');
+      // The settings command finished (the composer cleared; Esc out if its menu stayed open) ...
+      await expect
+        .poll(
+          () => {
+            const composerFile = `${fixture.idlePath}.composer`;
+            if (!fs.existsSync(composerFile)) return '';
+            const state = JSON.parse(fs.readFileSync(composerFile, 'utf8')) as { value: string };
+            if (state.value !== '') tui.write('\x1b');
+            return state.value;
+          },
+          { timeout: 15_000, interval: 100 },
+        )
+        .toBe('');
+      // ... and the file stays byte-for-byte as written, now and after the TUI has quit.
+      expect(fs.readFileSync(settingsFile, 'utf8')).toBe(before);
+
+      await submitLine(tui, fixture.idlePath, '/quit');
+      expect((await tui.waitForExit(20_000)).exitCode).toBe(0);
+      expect(fs.readFileSync(settingsFile, 'utf8')).toBe(before);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'supports /settings persistence, /model persistence, /mcp status, /resume switching, and redacted provider projections over daemon',
     async () => {
       const provider = await startProvider(['seed-session-reply', 'second-session-reply']);

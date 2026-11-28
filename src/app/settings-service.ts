@@ -576,14 +576,14 @@ export class SettingsService {
     return value;
   }
 
-  /**
-   * Get the source of a setting
-   */
   /** False when no change is saved: persistence disabled, or by default under a test runner. */
   persistsToFile(): boolean {
     return !this.disableFilePersistence;
   }
 
+  /**
+   * Get the source of a setting
+   */
   getSource(key: string): SettingSource {
     return this.sources.get(key) || 'default';
   }

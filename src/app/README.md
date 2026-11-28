@@ -595,10 +595,12 @@ such as `CODEX_HOME`, `CODEX_BASE_URL`, `GROK_BASE_URL`, `OPENROUTER_BASE_URL`;
 logging switches; paths; `NODE_COMPILE_CACHE`; TLS and proxy settings, with
 `NODE_USE_ENV_PROXY`) or matched
 by a prefix rule (`TERM2_*`, `*_API_KEY`, `OPENAI_*`, `ANTHROPIC_*`, `GOOGLE_*`,
-`GEMINI_*`). The posture variables `SHELL_AUTO_APPROVE_MODE`, `SANDBOX_ENABLED`
-and `TERM2_SHOW_REVIEW` are never forwarded: each client sends what they set with
-its launch, and in the daemon's environment they would become every later
-client's default. A new `process.env` read in code that runs in the daemon needs
+`GEMINI_*`). `TERM2_SHOW_REVIEW` is not forwarded (it was, through `TERM2_*`): the client sends
+it per launch, and in the daemon's environment it would become every later client's
+default. `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` were never forwarded (no list
+or prefix rule matched them) and stay out. A daemon started directly with them in its
+own environment uses them as its defaults for clients that send none; that is
+unchanged and a deliberate act of whoever starts it. A new `process.env` read in code that runs in the daemon needs
 an entry there. The daemon keeps the environment it started with; a later client's
 different values never reach it (D013, worth-revisiting item 9).
 

@@ -641,3 +641,9 @@ startup save used to drop an OpenRouter endpoint read from the file. Deliberate
 changes from a client still save. A daemon TUI whose own settings service does
 not persist (`persistsToFile()`, false under a test runner, as for an in-process
 TUI) sends its settings writes with `persist: false`.
+
+Local `session.launch` and `models.list` call `SettingsService.reloadIfChangedOnDisk`.
+It compares file contents, since an in-place rewrite can keep the inode, length
+and modification timestamp. When a reload removes a custom provider it retires
+the catalog definition and invalidates that provider's model cache. This does
+not rebuild an already-open session's runtime or interrupt an active turn.

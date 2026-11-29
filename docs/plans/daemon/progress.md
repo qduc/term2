@@ -476,8 +476,6 @@ The timings in this section are from the earlier two-shard runs.
 ### Open follow-ups
 
 - The 61 baselined `inferred-absence` hits have not been audited site by site.
-- A provider deleted from `settings.json` stays registered until the daemon restarts.
-- The settings stamp misses a same-size edit within one mtime tick.
 - The tok/s timer recompute; a rare paused-admission flake in restart-native; images pasted during a queue
   edit.
 - Environment variables are frozen at daemon start (plan items 9 and 26).

@@ -302,6 +302,36 @@ export async function waitForHarnessIdleGeneration(
   );
 }
 
+/**
+ * Type one line into the TUI, submit it, and return once its effects are over: the TUI counted it as handled,
+ * which it does only when the composer owns input again and the session is quiet (no turn, no queued work, no
+ * undelivered background notice). Returns the idle generation published with it. Not for a line whose effects
+ * wait on the person (an approval prompt, a menu it opens) or that replaces the process (`/restart`).
+ */
+export async function sendLine(
+  session: { write(data: string): unknown },
+  path: string,
+  text: string,
+  options: { timeoutMs?: number; failOn?: FailOn | readonly FailOn[] } = {},
+): Promise<number> {
+  const resolved = waitOptions(options, 30_000);
+  const handled = readHarnessApplied(path)?.handled ?? 0;
+  const revision = readHarnessComposerState(path)?.revision ?? 0;
+  await session.write(text);
+  await waitForHarnessComposerValue(path, text, { ...options, afterRevision: revision });
+  await session.write('\r');
+  return pollHarness(
+    path,
+    `harness handled > ${handled} at ${path}`,
+    () => ((readHarnessApplied(path)?.handled ?? 0) > handled ? readHarnessIdleGeneration(path) : null),
+    resolved,
+    () =>
+      `Timed out waiting for the TUI to finish ${JSON.stringify(text)} (handled > ${handled}) at ${path} after ${
+        resolved.timeoutMs
+      }ms; got ${JSON.stringify(readHarnessApplied(path))}.`,
+  );
+}
+
 /** `waitForHarnessSeq` with the same fail-fast evidence as {@link waitForHarnessIdleGeneration}. */
 export async function waitForHarnessSeq(
   path: string,

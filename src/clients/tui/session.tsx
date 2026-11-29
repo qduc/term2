@@ -21,7 +21,7 @@ import { useSessionComposer } from './session-composer.js';
 import { useTerminalSize } from './terminal.js';
 import { useCommandTranscriptViewport } from './command-transcript.js';
 import { TranscriptFrame } from './viewport.js';
-import { useHarnessInput, useReviewSettledSignal } from './harness-input.js';
+import { noteHarnessSubmissionFinished, useHarnessInput, useReviewSettledSignal } from './harness-input.js';
 import { replaceSession } from './replace-session.js';
 import { runBridgeCommand } from './bridge-command.js';
 import { useSendConfirmation } from './send-confirmation.js';
@@ -140,6 +140,7 @@ export function TuiSession({
   const { InputFrame, PromptMarker, LiveDivider } = useSkin();
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
+  const [harnessSubmissions, setHarnessSubmissions] = useState(0);
   const handoffPrompting = handoff?.state?.stage === 'confirm_model';
   const composerActive = !panelOpen && !confirmation.pending && !handoffPrompting && !connError && !interactionActive;
   const historyUp = () => {
@@ -260,8 +261,11 @@ export function TuiSession({
   const harnessActive = composerActive && !menuStack.owns && !busy;
   // Not under an Esc-closed menu's placeholder: the input that takes the next keys mounts a render later.
   const harnessMounted = (menuStack.open || !rewindHidden) && !menuStack.closedEmpty;
-  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, client);
-  const submit = async (
+  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, {
+    ...client,
+    submissions: harnessSubmissions,
+  });
+  const runSubmit = async (
     input: string,
     submittedImages: ImageRef[] = images,
     delivery: WireSubmission['delivery'] = state.activeTurnId ? 'steer' : 'auto',
@@ -410,6 +414,17 @@ export function TuiSession({
       if (!replaced) {
         pending.current = false;
         setBusy(false);
+      }
+    }
+  };
+  // Every way out of a submission (sent, run, refused, held, restored) is one finished input for the harness.
+  const submit = async (...args: Parameters<typeof runSubmit>): Promise<void> => {
+    try {
+      await runSubmit(...args);
+    } finally {
+      if (process.env['TERM2_HARNESS_IDLE_PATH']) {
+        noteHarnessSubmissionFinished();
+        setHarnessSubmissions((count) => count + 1);
       }
     }
   };

@@ -51,6 +51,23 @@ export function isWireSettled(wire: Pick<WireSnapshot, 'status' | 'activeTurnId'
   return wire.status === 'idle' && !wire.activeTurnId && wire.queueState === 'idle' && wire.queue.length === 0;
 }
 
+/**
+ * True when nothing will happen in this session without a person: no turn, no queue work in motion, and no
+ * undelivered background notice that the drain (host or client, same rule) will turn into a silent turn as soon
+ * as the queue is idle. A paused queue, or one waiting on an action, is quiet: it waits for the person.
+ */
+export function isWireQuiet(
+  wire: Pick<WireSnapshot, 'activeTurnId' | 'queue' | 'queueState' | 'notifications'>,
+): boolean {
+  if (wire.activeTurnId) return false;
+  if (wire.queueState === 'running' || wire.queueState === 'cancelling' || wire.queueState === 'completing')
+    return false;
+  if (wire.queueState !== 'idle') return true;
+  if (wire.queue.length) return false;
+  const delivered = new Set(wire.notifications?.deliveries.flatMap((item) => item.notificationIds));
+  return !wire.notifications?.notices.some((item) => !delivered.has(item.id));
+}
+
 type Outcome = { readonly ok: true; readonly seq: number } | { readonly ok: false; readonly error: AckError };
 type Waiter = { readonly done: (outcome: Outcome | 'ended') => void };
 

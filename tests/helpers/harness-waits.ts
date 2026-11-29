@@ -6,6 +6,7 @@
  */
 export * from '../../src/shared/lib/harness-input-idle.js';
 export {
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
   waitForHarnessSeq,

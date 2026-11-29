@@ -614,8 +614,8 @@ no launch before it (another viewer) sees the session as it is.
 
 An auto-started daemon (`connectOrStartDaemon` in
 `src/app/daemon/daemon-bootstrap.ts`) gets an allowlisted copy of the starting
-client's environment (`buildDaemonEnv`): what term2's own host-side code reads,
-named in `FORWARDED_DAEMON_ENV_KEYS` (provider endpoints and credential homes
+client's environment (`buildDaemonEnv` in `src/app/daemon/launches/launch-environment.ts`):
+what term2's own host-side code reads (provider endpoints and credential homes
 such as `CODEX_HOME`, `CODEX_BASE_URL`, `GROK_BASE_URL`, `OPENROUTER_BASE_URL`;
 logging switches; paths; `NODE_COMPILE_CACHE`; TLS and proxy settings, with
 `NODE_USE_ENV_PROXY`) or matched
@@ -626,8 +626,14 @@ default. `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` were never forwarded (n
 or prefix rule matched them) and stay out. A daemon started directly with them in its
 own environment uses them as its defaults for clients that send none; that is
 unchanged and a deliberate act of whoever starts it. A new `process.env` read in code that runs in the daemon needs
-an entry there. The daemon keeps the environment it started with; a later client's
-different values never reach it (D014, worth-revisiting item 9).
+an entry there. The daemon keeps the host environment it started with. Before
+launching, local CLI clients compare the daemon's settings location, provider
+credentials and endpoints, and proxy/TLS environment (including `NODE_OPTIONS`) with their own.
+Relative credential paths are resolved in each process's working directory. If those inputs
+differ, the launch stops without replacing the daemon or starting a turn. Use the
+matching shell, or stop the daemon and restart it from the intended shell.
+`TERM2_SUPERVISED=1` instead follows `session.launch`; it never becomes another
+client's default.
 
 The client respawns a daemon candidate once, and only after the first one has
 exited without the socket appearing (a draining daemon still held the lock, or

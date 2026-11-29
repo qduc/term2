@@ -219,6 +219,66 @@ const HOST_ENV = {
   inProcess: { TERM2_DAEMON_MODE: '0', TERM2_IN_PROCESS: '1' },
 } as const;
 
+it('refuses a conflicting daemon launch before a provider request and preserves the running daemon', async () => {
+  const w = await prepare();
+  const env = {
+    ...w.env,
+    ...HOST_ENV.daemon,
+    OPENAI_API_KEY: 'fixture-first-key',
+    CODEX_HOME: '.fixture-codex',
+    HTTPS_PROXY: 'http://127.0.0.1:9876',
+    NO_PROXY: '127.0.0.1',
+    NODE_OPTIONS: '',
+  };
+  const args = ['--profile', 'bare', 'Say something'];
+  const first = await cli(env, args);
+  expect(first.status, first.stderr).toBe(0);
+  expect(first.stdout).toContain('DONE');
+
+  const conflicting = [
+    { OPENAI_API_KEY: 'fixture-other-key' },
+    { CODEX_HOME: path.join(w.root, 'other-codex-home') },
+    { CODEX_BASE_URL: 'http://127.0.0.1:9876/other-codex-endpoint' },
+    { HTTPS_PROXY: 'http://127.0.0.1:9877' },
+    { NODE_OPTIONS: '--use-env-proxy' },
+    { TERM2_SETTINGS_DIR: path.join(w.root, 'other-settings') },
+  ];
+  const refused = await Promise.all([
+    ...conflicting.map((changes) => cli({ ...env, ...changes }, args)),
+    runCli({ ...w, env }, integrationCliPath(), args, { cwd: w.root }),
+  ]);
+  for (const result of refused) {
+    expect.soft(result.status, result.stderr).toBe(1);
+    expect.soft(result.stderr).toContain('different launch environment');
+    expect(result.stderr).not.toMatch(/fixture-(first|other)-key|987[67]|other-codex-endpoint|\.fixture-codex/);
+  }
+  expect.soft(provider!.requests()).toHaveLength(1);
+
+  const last = await cli(env, args);
+  expect(last.status, last.stderr).toBe(0);
+  expect(last.stdout).toContain('DONE');
+  expect(provider!.requests()).toHaveLength(2);
+}, 30_000);
+
+it.each([true, false])(
+  'applies supervised limits per launch (supervised client starts daemon: %s)',
+  async (first) => {
+    const w = await prepare({ agent: { maxOutputTokens: 32_000 } });
+    for (const [index, supervised] of [first, !first].entries()) {
+      const env = { ...w.env, ...HOST_ENV.daemon, TERM2_SUPERVISED: supervised ? '1' : '0' };
+      const result = await cli(env, ['--profile', 'bare', ...(index ? ['--resume', 'last'] : []), 'Say something']);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('DONE');
+    }
+    const limits = provider!.requests().map((request) => {
+      const { max_tokens, max_completion_tokens } = request as { max_tokens?: number; max_completion_tokens?: number };
+      return max_tokens ?? max_completion_tokens;
+    });
+    expect(limits).toEqual(first ? [8192, 32000] : [32000, 8192]);
+  },
+  30_000,
+);
+
 it('reloads an equally sized settings rewrite and retires a removed provider without restart', async () => {
   const w = await prepare();
   const env = { ...w.env, ...HOST_ENV.daemon };

@@ -70,6 +70,10 @@
             "minLength": 1,
             "pattern": "^[^\\x00-\\x1F\\x7F]+$"
           }
+        },
+        "launchEnvironmentProof": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{96}$"
         }
       },
       "required": ["protocolVersion", "minSupportedVersion", "clientKind", "clientVersion"],
@@ -106,6 +110,10 @@
         },
         "upgradeRecommended": {
           "type": "boolean"
+        },
+        "launchEnvironmentVerified": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": ["protocolVersion", "daemonId", "daemonVersion", "capabilities"],
@@ -1687,6 +1695,10 @@
             "publicHooks": {
               "type": "boolean",
               "const": true
+            },
+            "supervised": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": ["cwd", "selection"],
@@ -1840,6 +1852,10 @@
               "enum": ["interactive", "headless", "acp"]
             },
             "publicHooks": {
+              "type": "boolean",
+              "const": true
+            },
+            "supervised": {
               "type": "boolean",
               "const": true
             }
@@ -2013,6 +2029,10 @@
               "enum": ["interactive", "headless", "acp"]
             },
             "publicHooks": {
+              "type": "boolean",
+              "const": true
+            },
+            "supervised": {
               "type": "boolean",
               "const": true
             }

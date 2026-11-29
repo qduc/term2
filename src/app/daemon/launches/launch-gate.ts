@@ -65,6 +65,14 @@ function refusal(): ClientApiRpcError {
   );
 }
 
+function supervisionConflict(): ClientApiRpcError {
+  return new ClientApiRpcError(
+    'busy',
+    'This session is open with different supervised limits. Close it in the other client or wait until it is idle, then resume again.',
+    { retryable: true },
+  );
+}
+
 /** A configure the session cannot take now (a turn or background work running) is `busy`, not malformed. */
 function mapLaunchConfigError(error: unknown): never {
   if (error instanceof ClientApiRpcError) throw error;
@@ -136,7 +144,10 @@ export function createDaemonLaunchGate(deps: {
    */
   const compare = (sessionId: string, values: DaemonLaunchValues, beforeApply: boolean) => {
     const live = livePosture(sessionId);
-    if (!live) return { differs: false, wider: false, loosens: false };
+    const supervisionDiffers =
+      Boolean(app.enforcedSettings(sessionId)) &&
+      (launches.recordsOf(sessionId).flags?.supervised === true) !== (values.flags?.supervised === true);
+    if (!live) return { differs: supervisionDiffers, wider: false, loosens: false, supervisionDiffers };
     const requireSandbox = values.flags?.requireSandbox === true;
     const asked: Posture = {
       headless: values.policy?.mode === 'headless' || values.flags?.clientMode === 'headless',
@@ -158,7 +169,12 @@ export function createDaemonLaunchGate(deps: {
     };
     if (beforeApply && values.approvalMode !== undefined) asked.approvalMode = live.approvalMode;
     if (beforeApply && (requireSandbox || values.sandboxEnabled !== undefined)) asked.sandbox = live.sandbox;
-    return { differs: differs(live, asked), wider: wider(live, asked), loosens: wider(applied, live) };
+    return {
+      differs: supervisionDiffers || differs(live, asked),
+      wider: wider(live, asked),
+      loosens: wider(applied, live),
+      supervisionDiffers,
+    };
   };
 
   return {
@@ -175,17 +191,18 @@ export function createDaemonLaunchGate(deps: {
       const gated = values.flags?.clientMode !== 'acp';
       const own = connection?.connectionId;
       const unused = () => !launches.awaitedByAnother(sessionId, own);
-      if (gated && compare(sessionId, values, true).differs && unused()) {
+      const before = compare(sessionId, values, true);
+      if ((before.supervisionDiffers || (gated && before.differs)) && unused()) {
         await app.host.closeSessionIfUnused?.(principal, sessionId, unused);
       }
       const conn = await launches.withLaunch({ ...values, sessionId }, () => app.host.connect(principal, sessionId));
-      const after = gated ? compare(sessionId, values, true) : undefined;
+      const after = compare(sessionId, values, true);
       // Another client has it open (beyond this launch's own connection): its settings are not this launch's to loosen.
       const shared = () =>
         (app.host.connectionCount?.(sessionId) ?? 0) > 1 || launches.awaitedByAnother(sessionId, own);
-      if (after?.wider || (after?.loosens && shared())) {
+      if (after.supervisionDiffers || (gated && (after.wider || (after.loosens && shared())))) {
         conn.close();
-        throw after.wider ? refusal() : loosening();
+        throw after.supervisionDiffers ? supervisionConflict() : after.wider ? refusal() : loosening();
       }
       return conn;
     },
@@ -266,9 +283,10 @@ export function createDaemonLaunchGate(deps: {
         // reservation is done, so it no longer keeps other launches from reopening the session.
         launches.release(connectionId, sessionId, values);
       }
-      if (compare(sessionId, values, false).wider) {
+      const posture = compare(sessionId, values, false);
+      if (posture.wider || posture.supervisionDiffers) {
         conn.close();
-        throw refusal();
+        throw posture.supervisionDiffers ? supervisionConflict() : refusal();
       }
       return conn;
     },

@@ -71,6 +71,7 @@ Protocol versions MUST match `/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/` (`<major>.<m
   - `clientKind`: identifier matching `/^[a-z][a-z0-9_-]{0,31}$/` (well-known values: `"tui"`, `"web"`, `"headless"`, `"control"`, `"discord"`, `"acp"`, `"custom"`)
   - `clientVersion`: `ControlFreeString` (package/build version)
   - `capabilities`: optional array of capability token strings
+  - `launchEnvironmentProof`: optional product-specific Unix bootstrap field (32 hex nonce characters followed by 64 hex digest characters; see [Unix transport](transport-unix.md)). This is a pre-negotiation compatibility check, not an authenticated capability.
 - **`protocol.welcome` (`H -> C` result):**
   - `protocolVersion`: negotiated version string
   - `daemonId`: `OpaqueId` (opaque per-process boot identifier)
@@ -78,6 +79,7 @@ Protocol versions MUST match `/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/` (`<major>.<m
   - `pid`: optional `PositiveInt` (included for `owner` on local transports; omitted for `scoped` principals)
   - `capabilities`: array of negotiated capability strings
   - `upgradeRecommended`: optional boolean (advisory only; true when `clientVersion !== daemonVersion` within a compatible protocol version)
+  - `launchEnvironmentVerified`: optional literal `true`, only for a matching `launchEnvironmentProof` on Unix. A mismatch returns `forbidden` before version negotiation.
 - **Version mismatch error:** Returned as a standard `ClientApiError`:
   - `code: "protocol_incompatible"`
   - `details: { daemonProtocolVersion: string, daemonMinSupportedVersion: string, daemonVersion: string, activeTurnCount?: NonNegativeInt }` (`activeTurnCount` included for `owner` principals only).
@@ -110,7 +112,7 @@ Void mutations MUST return an empty result object `{}` on success (never a neste
 Normative `ClientApiErrorCode` values:
 - `protocol_incompatible`: Version negotiation failed.
 - `unauthorized`: Missing, expired, or invalid authentication.
-- `forbidden`: Caller lacks permission for an owner-only operation or a write operation on an already-visible resource.
+- `forbidden`: Caller lacks permission for an owner-only operation or a write operation on an already-visible resource, or the local launch environment proof did not match.
 - `not_found`: Resource does not exist OR is invisible to a `scoped` caller (non-owner requests for unauthorized or nonexistent session/workspace IDs MUST both return `not_found` to prevent existence oracles).
 - `invalid_request`: Schema validation failure, invalid cursor, conflicting parameters, or mismatched `requestId` payload reuse.
 - `stale_revision`: Optimistic concurrency check failed (`expectedRevision`, `expectedGeneration`, or `expectedTurnId` mismatch). `details` SHOULD carry the current revision/projection when safe.
@@ -123,6 +125,11 @@ Normative `ClientApiErrorCode` values:
 
 Informative (v1.1 Unix, D016): when a `session.command` (or `session.create`'s initial configure) ends `command_rejected` or `command_interrupted`, the error's `details.commandFailure` carries the host's original failure result and receipt, for the requesting connection only. It adds no code and changes no existing field; a client that ignores `details` sees the same `code` and `message` as before.
 Informative (v1.1 Unix, Step 14f): when `session.launch` asks to resume a session id whose log exists but cannot be read (an unsupported log version, a corrupt line), the Host answers `invalid_request`, not `not_found`. `message` is the reader's own text (`<file>:<line>: <reason>`) and `details` carries `{ sessionId, unreadableLog: { path, reason } }`. It adds no code; a client that ignores `details` still shows the reason in `message`.
+
+Term2 local clients may pass `supervised: true` with `session.launch` to apply the
+supervised input, output and compaction settings to that session, without changing
+the daemon's defaults. A resume that would change supervision on a session still
+in use may be refused with `busy` rather than adopting the other launch's limits.
 - `internal_error`: Unexpected host failure (MUST NOT leak raw secrets or stack traces to `scoped` principals).
 
 ### 4.2 Normative Authorization Matrix

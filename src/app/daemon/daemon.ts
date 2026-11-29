@@ -42,6 +42,7 @@ import { createDaemonV11Port } from './daemon-v11-ops.js';
 import { createLocalWorkspaceRoots, localWorkspaceIdForRoot } from './launches/local-workspace-roots.js';
 import { createDaemonLaunchGate } from './launches/launch-gate.js';
 import { DaemonLaunchPolicies } from './launches/launch-policies.js';
+import { captureLaunchEnvironmentCheck } from './launches/launch-environment.js';
 import { createDaemonAcp } from '../acp/daemon-acp.js';
 import { DaemonServeLeaseManager } from './leases/serve-lease.js';
 import { DaemonControlLeases } from './leases/control-lease.js';
@@ -130,7 +131,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     const sessionContext = new SessionContextService();
     const product = createDirectProductPorts({
       ...(settingsDir ? { settingsDir } : {}),
-      env: buildEnvOverrides(),
+      env: buildEnvOverrides(false),
       loggingServiceOptions: { sessionContextService: sessionContext },
       // Starting the daemon is no one's settings change: like an in-process headless run, it leaves
       // settings.json alone until a client saves on purpose (D014).
@@ -198,9 +199,12 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       },
       authorizeModel: (next, previous) => activeServeLeases.authorizeModel(next, previous),
       sessionPolicy: (sessionId, { binding }) => {
-        if (binding) return undefined;
+        if (binding) return { supervised: false };
         policyForSession(sessionId);
-        return isAcpSession(sessionId) ? acp().sessionPolicy : undefined;
+        return {
+          ...(isAcpSession(sessionId) ? acp().sessionPolicy : {}),
+          supervised: launches.modeOf(sessionId).flags?.supervised === true,
+        };
       },
       prepareSurface: async (sessionId, ctx) => {
         const serve = activeServeLeases.prepareServeSurface(ctx);
@@ -451,6 +455,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       pid: process.pid,
       capabilities: advertisedCapabilities,
       activeTurnCount: () => getCounts().activeTurnCount,
+      checkLaunchEnvironment: captureLaunchEnvironmentCheck(effectiveEnv),
     });
     await unixServer.listen(paths.socketPath);
     socketBound = true;

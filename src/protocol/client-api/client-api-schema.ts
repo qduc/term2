@@ -76,6 +76,10 @@ const ProtocolHelloParamsSchema = z.strictObject({
   clientKind: ClientKind,
   clientVersion: ControlFreeString,
   capabilities: z.array(ControlFreeString).optional(),
+  launchEnvironmentProof: z
+    .string()
+    .regex(/^[a-f0-9]{96}$/)
+    .optional(),
 });
 
 const ProtocolWelcomeResultSchema = z.looseObject({
@@ -85,6 +89,7 @@ const ProtocolWelcomeResultSchema = z.looseObject({
   pid: PositiveInt.optional(),
   capabilities: z.array(ControlFreeString),
   upgradeRecommended: z.boolean().optional(),
+  launchEnvironmentVerified: z.literal(true).optional(),
 });
 
 const DaemonStatusResultSchema = z.looseObject({

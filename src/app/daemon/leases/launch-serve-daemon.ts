@@ -83,6 +83,7 @@ export async function launchServeOverDaemon(args: ServeArgs): Promise<number> {
   try {
     connected = await connectOrStartDaemon({
       clientKind: 'serve',
+      checkLaunchEnvironment: true,
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',
       capabilities: [...CLIENT_API_CAPABILITIES],

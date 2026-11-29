@@ -78,6 +78,7 @@ const LaunchCommonFields = {
   persistSessionConfiguration: z.boolean().optional(),
   clientMode: z.enum(['interactive', 'headless', 'acp']).optional(),
   publicHooks: z.literal(true).optional(),
+  supervised: z.literal(true).optional(),
 } as const;
 
 /** Owner-only local session launch (`client-api.md` §5.3, v1.1). */

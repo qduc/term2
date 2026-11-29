@@ -21,7 +21,7 @@ export function ChatColumn() {
   const pageError = useShellState((s) => s.pageError);
   const status = useSessionView((v) => v.status);
   const viewError = useSessionView((v) => v.error);
-  const { scrollRef, lastScrollTopRef, readerScrollsRef, onScroll, scrollToLatest } = useTranscriptScroll();
+  const { scrollRef, lastScrollTopRef, readerScrollsRef, onScroll, noteUserScroll, scrollToLatest } = useTranscriptScroll();
 
   return (
     // Hidden, not unmounted, while settings is open so the chat keeps its draft and running stream.
@@ -51,6 +51,13 @@ export function ChatColumn() {
           <div
             ref={scrollRef}
             onScroll={onScroll}
+            onWheel={noteUserScroll}
+            onTouchMove={noteUserScroll}
+            onKeyDown={noteUserScroll}
+            onPointerDown={noteUserScroll}
+            onPointerMove={(event) => {
+              if (event.buttons) noteUserScroll();
+            }}
             className={`flex-1 overflow-y-auto px-4 pt-6 scrollbar-thin [scrollbar-gutter:stable] sm:px-6 ${
               sessionId || isDraft ? 'pb-60' : 'pb-12'
             }`}
@@ -66,6 +73,7 @@ export function ChatColumn() {
               <PendingInteraction />
               <DiagnosticsDetails />
               <RunningTasksIndicator />
+              <div data-transcript-spacer aria-hidden="true" />
             </div>
           </div>
           <TranscriptPin scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} readerScrollsRef={readerScrollsRef} />

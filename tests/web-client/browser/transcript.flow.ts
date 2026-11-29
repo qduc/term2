@@ -688,6 +688,49 @@ async function scrollToTop(page: import('@playwright/test').Page): Promise<void>
   await expect.poll(async () => (await scrollState(page)).top).toBe(0);
 }
 
+test('short exchanges reserve space and long replies follow until the reader scrolls away', async ({
+  page,
+  launch,
+}) => {
+  const app = await launch({
+    scripts: {
+      short: [{ text: 'A short reply.' }],
+      long: [{ text: SCROLL_ROOM, hold: 'long-scroll' }],
+    },
+  });
+  await openDraftChat(page, app);
+  await send(page, 'short');
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  const spacer = page.locator('[data-transcript-spacer]');
+  await expect.poll(async () => (await spacer.boundingBox())?.height ?? 0).toBeGreaterThan(20);
+  const firstOffset = await turns(page)
+    .first()
+    .evaluate((el) => {
+      const scroller = el.closest('.overflow-y-auto')!;
+      return el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    });
+  expect(firstOffset).toBeGreaterThanOrEqual(0);
+  expect(firstOffset).toBeLessThan(50);
+  await send(page, 'long');
+  await app.model.held('long-scroll');
+  await expect(turns(page).nth(1)).toContainText('Paragraph 30');
+  await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
+  const distanceFromBottom = () =>
+    turns(page)
+      .nth(1)
+      .evaluate((el) => {
+        const scroller = el.closest('.overflow-y-auto')!;
+        return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      });
+  await expect.poll(distanceFromBottom).toBeLessThan(80);
+  await scrollToTop(page);
+  app.model.release('long-scroll');
+  await expectNoRunningTurn(page);
+  expect((await scrollState(page)).top).toBe(0);
+  await page.getByRole('button', { name: 'Jump to latest' }).click();
+  await expect.poll(distanceFromBottom).toBeLessThan(80);
+});
+
 test('a reply brings a reader who just sent into view, and leaves a reader who scrolled up afterwards where they are', async ({
   page,
   launch,

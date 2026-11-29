@@ -293,8 +293,10 @@ async function waitForSocketExit(socketPath: string, timeoutMs = 3_000): Promise
   }
 }
 
+type DialedSocket = Pick<ConnectedDaemonSocket, 'socket' | 'socketPath'>;
+
 async function dialWithAutoStart(
-  socketPath: string,
+  resolveSocketPath: () => string,
   options: {
     readonly allowAutoStart: boolean;
     readonly deadlineMs: number;
@@ -303,10 +305,14 @@ async function dialWithAutoStart(
     readonly stateDir?: string;
     readonly env: NodeJS.ProcessEnv;
   },
-): Promise<net.Socket> {
-  verifySocketOwnership(socketPath);
+): Promise<DialedSocket> {
+  const connect = async (socketPath: string): Promise<DialedSocket> => {
+    verifySocketOwnership(socketPath);
+    return { socket: await connectRawSocket(socketPath), socketPath };
+  };
+  const socketPath = resolveSocketPath();
   try {
-    return await connectRawSocket(socketPath);
+    return await connect(socketPath);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (!options.allowAutoStart || (code !== 'ENOENT' && code !== 'ECONNREFUSED')) {
@@ -326,9 +332,10 @@ async function dialWithAutoStart(
   let respawned = false;
   while (Date.now() < deadline) {
     await sleep(AUTO_START_POLL_MS);
+    // The lock winner may have published a socket in another XDG runtime directory since we started.
+    const currentPath = resolveSocketPath();
     try {
-      verifySocketOwnership(socketPath);
-      return await connectRawSocket(socketPath);
+      return await connect(currentPath);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT' && code !== 'ECONNREFUSED') throw error;
@@ -344,9 +351,11 @@ async function dialWithAutoStart(
   throw new Error(`Timed out waiting ${options.deadlineMs}ms for term2 daemon socket at ${socketPath}`);
 }
 
-type HandshakeAttempt = () => Promise<
+type HandshakeAttempt = (
+  replacementSocketPath?: string,
+) => Promise<
   | { readonly ok: true; readonly connected: ConnectedDaemonSocket }
-  | { readonly ok: false; readonly error: ClientApiError }
+  | { readonly ok: false; readonly error: ClientApiError; readonly socketPath: string }
 >;
 
 /**
@@ -380,7 +389,7 @@ async function replaceIdleDaemonOfOtherVersion(
       if (shutdown.ok) {
         connected.socket.destroy();
         await waitForSocketExit(connected.socketPath, 3_000);
-        const next = await attemptHandshake();
+        const next = await attemptHandshake(connected.socketPath);
         if (next.ok) return next.connected;
         throw new Error(`Term2 daemon handshake failed (${next.error.code}): ${next.error.message}`);
       }
@@ -398,28 +407,29 @@ async function replaceIdleDaemonOfOtherVersion(
 
 export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Promise<ConnectedDaemonSocket> {
   const env = options.env ?? process.env;
-  const paths = resolveDaemonPaths({
+  const pathOptions = {
     ...(options.socketPath ? { socketPath: options.socketPath } : {}),
     ...(options.conversationsDir ? { conversationsDir: options.conversationsDir } : {}),
     ...(options.stateDir ? { stateDir: options.stateDir } : {}),
     env,
-  });
+  };
+  const { conversationsDir, stateDir } = resolveDaemonPaths(pathOptions);
+  const resolveSocketPath = () => resolveDaemonPaths(pathOptions).socketPath;
   const allowAutoStart = options.allowAutoStart !== false;
   const allowIdleUpgrade = options.allowIdleUpgrade !== false;
   const deadlineMs = options.deadlineMs ?? AUTO_START_DEADLINE_MS;
   const clientVersion = options.clientVersion ?? installationVersion;
   const capabilities = options.capabilities ?? [...CLIENT_API_CAPABILITIES];
 
-  const attemptHandshake = async (): Promise<
-    | { readonly ok: true; readonly connected: ConnectedDaemonSocket }
-    | { readonly ok: false; readonly error: ClientApiError }
-  > => {
-    const socket = await dialWithAutoStart(paths.socketPath, {
+  const attemptHandshake: HandshakeAttempt = async (replacementSocketPath) => {
+    // Deliberate replacement preserves the old endpoint even after shutdown removes its pointer.
+    const resolveEndpoint = replacementSocketPath ? () => replacementSocketPath : resolveSocketPath;
+    const { socket, socketPath } = await dialWithAutoStart(resolveEndpoint, {
       allowAutoStart,
       deadlineMs,
       cliEntrypoint: options.cliEntrypoint,
-      conversationsDir: paths.conversationsDir,
-      stateDir: paths.stateDir,
+      conversationsDir,
+      stateDir,
       env,
     });
     try {
@@ -432,10 +442,10 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
       });
       if (!response.ok) {
         socket.destroy();
-        return { ok: false, error: response.error };
+        return { ok: false, error: response.error, socketPath };
       }
       const welcome = CLIENT_API_SCHEMAS.protocolWelcomeResult.parse(response.result);
-      return { ok: true, connected: { socket, socketPath: paths.socketPath, welcome } };
+      return { ok: true, connected: { socket, socketPath, welcome } };
     } catch (error) {
       socket.destroy();
       throw error;
@@ -458,7 +468,8 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
   ) {
     // Transport spec §4.3: attempt one idle graceful shutdown recovery + respawn.
     try {
-      const recoverySocket = await connectRawSocket(paths.socketPath);
+      verifySocketOwnership(first.socketPath);
+      const recoverySocket = await connectRawSocket(first.socketPath);
       try {
         const shutdownRes = await sendSingleRpc(recoverySocket, 'upgrade-shutdown-1', 'daemon.shutdown', {
           mode: 'graceful',
@@ -466,8 +477,8 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
         });
         if (shutdownRes.ok) {
           recoverySocket.destroy();
-          await waitForSocketExit(paths.socketPath, 3_000);
-          const second = await attemptHandshake();
+          await waitForSocketExit(first.socketPath, 3_000);
+          const second = await attemptHandshake(first.socketPath);
           if (second.ok) return second.connected;
           throw new Error(`Term2 daemon protocol mismatch (${second.error.code}): ${second.error.message}`);
         }

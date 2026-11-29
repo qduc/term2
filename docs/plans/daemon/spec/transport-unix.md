@@ -118,6 +118,7 @@ When a local CLI launches in default daemon mode (without `--in-process` / `TERM
 2. On `ENOENT` or `ECONNREFUSED`:
    - Client spawns a detached `term2 daemon` process (`detached: true`, `stdio: 'ignore'`, forwarding isolation env vars such as `TERM2_CONVERSATIONS_DIR`, `TERM2_DAEMON_DIR`, `TERM2_DAEMON_SOCKET`, `TERM2_SETTINGS_DIR`).
    - Client retries `connect()` every `20ms` (a cold daemon binds after 0.5-0.7 s, and a backoff that grew to `200ms` found a socket bound at 590 ms only at 775 ms), bounded total deadline `10_000 ms`.
+   - With no explicit socket or runtime directory override, the client rechecks the state directory's socket pointer on retry. The singleton lock winner may have published a socket in another `XDG_RUNTIME_DIR` since the first dial. The same ownership checks apply to the discovered path.
    - If the socket remains absent (`ENOENT`/`ECONNREFUSED`) across retries (e.g., an old draining daemon just finished exiting while an earlier candidate backed off), Client MUST re-trigger one fresh daemon spawn before exhausting the deadline.
 3. Once connected, Client runs `protocol.hello`:
    - On `protocol.welcome`: proceed normally.

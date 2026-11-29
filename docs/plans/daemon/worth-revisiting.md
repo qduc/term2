@@ -330,9 +330,9 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       resolve different socket paths for the same state directory and each spawns a daemon.
       One wins the lock; the other finds it busy and exits, and its client waits on a socket
       that never appears until the 10 s deadline.
-    - The D015 pointer is written only after the winner binds, and a client never re-resolves
-      it while waiting, so it does not help the loser. Fix idea: re-read the pointer on each dial
-      retry in `dialWithAutoStart`.
+    - **Fixed:** the D015 pointer is written only after the winner binds, so the bootstrap now
+      rechecks it on each dial retry. Both clients reach the winner; explicit daemon socket and
+      runtime directory choices still bypass the pointer.
 
 26. **A later client's environment does not reach a running daemon** *(Step 14f, D017; extends item 9)*:
     - Accepted gap, now bounded by the idle exit (item 28): after the daemon has been idle

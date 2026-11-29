@@ -28,6 +28,19 @@ async function hold(page: Page, match: (url: URL, method: string) => boolean) {
 
 const approvalChip = (page: Page) => page.getByRole('button', { name: /^Approval mode:/ });
 
+test('the composer regains focus after the first message starts a chat', async ({ page, launch }) => {
+  const app = await launch({ scripts: { hello: [{ text: 'hello back' }] } });
+  await openDraftChat(page, app);
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('hello');
+  await composer.press('Enter');
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await expect(composer).toBeEnabled();
+  await expect(composer).toBeFocused();
+  await page.keyboard.type('next message');
+  await expect(composer).toHaveValue('next message');
+});
+
 test('an approval change that resolves after switching chats does not show on the chat switched to', async ({
   page,
   launch,

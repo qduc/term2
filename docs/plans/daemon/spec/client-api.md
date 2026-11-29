@@ -112,7 +112,7 @@ Void mutations MUST return an empty result object `{}` on success (never a neste
 Normative `ClientApiErrorCode` values:
 - `protocol_incompatible`: Version negotiation failed.
 - `unauthorized`: Missing, expired, or invalid authentication.
-- `forbidden`: Caller lacks permission for an owner-only operation or a write operation on an already-visible resource.
+- `forbidden`: Caller lacks permission for an owner-only operation or a write operation on an already-visible resource, or the local launch environment proof did not match.
 - `not_found`: Resource does not exist OR is invisible to a `scoped` caller (non-owner requests for unauthorized or nonexistent session/workspace IDs MUST both return `not_found` to prevent existence oracles).
 - `invalid_request`: Schema validation failure, invalid cursor, conflicting parameters, or mismatched `requestId` payload reuse.
 - `stale_revision`: Optimistic concurrency check failed (`expectedRevision`, `expectedGeneration`, or `expectedTurnId` mismatch). `details` SHOULD carry the current revision/projection when safe.

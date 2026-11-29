@@ -35,12 +35,25 @@ export function primeCliCompileCache(
   try {
     writeMockCliSettings(root);
     // Prime before workers compete for CPU or start short fixture deadlines.
-    // --help exits without a provider; any startup failure fails the suite.
-    execFileSync(process.execPath, [cliPath, '--help'], {
-      env: createTestChildEnv({ HOME: root, USERPROFILE: root, NODE_COMPILE_CACHE: cache }),
+    // --help only caches dispatch, leaving every daemon to compile its startup code again.
+    // A foreground daemon uses an isolated socket, never launches a session, and exits on idle.
+    const stateDir = join(root, 'daemon');
+    const socket = join(stateDir, 's');
+    const canBind =
+      process.platform !== 'win32' && Buffer.byteLength(socket) <= (process.platform === 'darwin' ? 103 : 107);
+    const args = canBind ? ['daemon', '--state-dir', stateDir, '--socket', socket, '--idle-exit-ms', '1'] : ['--help'];
+    execFileSync(process.execPath, [cliPath, ...args], {
+      env: createTestChildEnv({
+        HOME: root,
+        USERPROFILE: root,
+        TERM2_CONVERSATIONS_DIR: join(root, 'conversations'),
+        NODE_COMPILE_CACHE: cache,
+      }),
       cwd: root,
       stdio: 'pipe',
       timeout: 40_000,
+      // execFileSync waits for exit after a timeout. Don't let a hung graceful shutdown block setup.
+      killSignal: 'SIGKILL',
     });
   } catch (error) {
     rmSync(root, { recursive: true, force: true });

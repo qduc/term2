@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createIsolatedWorkspaceLease,
-  exitInteractive,
   writePtyTextAndSubmit,
   type IsolatedWorkspaceLease,
   type PtyChildDriver,
@@ -123,14 +122,16 @@ async function scenario(options: {
   const launch = async (extra: string[] = []) => {
     const options = { command: process.execPath, cwd: project, args: [...args, ...extra], cols: 120, rows: 40 };
     child = extra.length ? await lease.relaunch(options) : await lease.start(options);
-    return { child, idle: await child.waitForIdleInput() };
+    await child.waitForIdleInput();
+    return child;
   };
   let session = await launch();
   /** Type a prompt and wait for the reply whose token the fixture will print, then for the composer. */
   const say = async (prompt: string, reply: string) => {
-    await writePtyTextAndSubmit(session.child, prompt);
-    await session.child.waitForOutput(reply);
-    session.idle = await session.child.waitForIdleInput({ after: session.idle });
+    const idle = session.readIdleGeneration();
+    await writePtyTextAndSubmit(session, prompt);
+    await session.waitForOutput(reply);
+    await session.waitForIdleInput({ after: idle });
   };
   const logs = async (): Promise<{ name: string; id: string; facts: Fact[] }[]> =>
     Promise.all(
@@ -146,13 +147,14 @@ async function scenario(options: {
         })),
     );
   const resume = async (id: string) => {
-    await exitInteractive(session.child);
+    await writePtyTextAndSubmit(session, '/quit');
+    expect((await session.waitForExit()).exitCode).toBe(0);
     session = await launch(['--resume', id]);
   };
   /** Wait until the fixture has received `total` requests, so a missing request fails an assertion, not a wait. */
   const requestsReach = async (total: number) => {
     try {
-      await session.child.waitForState(() => seen.length >= total, 15_000);
+      await session.waitForState(() => seen.length >= total, 15_000);
     } catch (error) {
       throw new Error(
         `expected ${total} provider requests, saw ${seen.length} (${seen.map((r) => r.kind).join(', ')}): ${error}`,
@@ -166,7 +168,7 @@ async function scenario(options: {
     requestsReach,
     logs,
     resume,
-    child: () => session.child,
+    child: () => session,
   };
 }
 

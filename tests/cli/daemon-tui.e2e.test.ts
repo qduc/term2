@@ -790,19 +790,21 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
       const resumeCmd = `/resume ${displaySessionId(seeded!.id)}`;
       const resume = async (): Promise<void> => {
-        const mark = tui.getOutput().length;
+        const mark = tui.getVisibleOutput().length;
         tui.write(resumeCmd);
         await waitForHarnessComposerValue(fixture.idlePath, resumeCmd, { timeoutMs: 30_000 });
         await expect
-          .poll(() => tui.getOutput().slice(mark).includes('seed auto session'), { timeout: 30_000 })
-          .toBe(true);
+          .poll(() => tui.getVisibleOutput().slice(mark), { timeout: 30_000 })
+          .toContain('❯ seed auto session ·');
         tui.write('\r');
       };
 
       // While the other client holds it live, the session keeps the headless run's policy, which is wider than this
       // terminal asks for, and it cannot be reopened: the resume is refused instead of joining that policy (item 18).
+      const beforeRefusal = await waitForHarnessIdleGeneration(fixture.idlePath);
       await resume();
       await tui.waitForOutput('open elsewhere with a wider approval posture', 30_000);
+      await waitForHarnessIdleGeneration(fixture.idlePath, { after: beforeRefusal });
       expect(tui.getOutput()).not.toContain('seed-done');
       // The terminal's own fresh session and the held one.
       expect((await inspector.host.status()).activeSessionCount).toBe(2);

@@ -132,16 +132,14 @@ describe.each(['direct', 'worker'] as const)('SessionIndex Recovery Matrix (%s)'
       currentSessionId: 'session-restart-1',
     });
 
-    // 1. Initial process lifecycle
+    // Populate the index once. Browser queries each reconcile again, which doesn't
+    // add coverage here: compare the restarted queries to canonical below.
     const initialService = new SessionIndexService({ conversationsDir: dir, dbPath, backend });
-    const initialBrowser = new SessionBrowser(getContext, { backend: 'indexed', indexService: initialService });
-    const initialList = await initialBrowser.list({ limit: 10 });
-    const initialSearch = await initialBrowser.search({ query: 'quantum' });
-    const initialRead = await initialBrowser.read({ id: 'session-restart-1' });
-
-    // Close process / service
-    await initialBrowser.close();
-    await initialService.close();
+    try {
+      expect(await initialService.reconcile()).toEqual({ ok: true, replayedCount: 2, deletedCount: 0, stable: true });
+    } finally {
+      await initialService.close();
+    }
 
     // 2. Restarted process lifecycle against same SQLite file
     const restartedService = new SessionIndexService({ conversationsDir: dir, dbPath, backend });
@@ -157,17 +155,14 @@ describe.each(['direct', 'worker'] as const)('SessionIndex Recovery Matrix (%s)'
       const restartedList = await restartedBrowser.list({ limit: 10 });
       const canonicalList = canonicalBrowser.list({ limit: 10 });
       expect(restartedList).toEqual(canonicalList);
-      expect(restartedList).toEqual(initialList);
 
       const restartedSearch = await restartedBrowser.search({ query: 'quantum' });
       const canonicalSearch = canonicalBrowser.search({ query: 'quantum' });
       expect(restartedSearch).toEqual(canonicalSearch);
-      expect(restartedSearch).toEqual(initialSearch);
 
       const restartedRead = await restartedBrowser.read({ id: 'session-restart-1' });
       const canonicalRead = canonicalBrowser.read({ id: 'session-restart-1' });
       expect(restartedRead).toEqual(canonicalRead);
-      expect(restartedRead).toEqual(initialRead);
     } finally {
       await canonicalBrowser.close();
       await restartedBrowser.close();

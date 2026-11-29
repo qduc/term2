@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
-import { createDirectRollingLog, readDirectLogLineage, readDirectLogLineages } from '../src/session/rolling-log.js';
+import { createDirectRollingLog, readDirectLogLineage } from '../src/session/rolling-log.js';
 import { createDirectSessionStore, type DirectLocalStore } from '../src/session/store.js';
 import { listNativeConversations, resolveNativeResume } from '../src/app/cli-conversations.js';
 import { parseCommandLine } from '../src/app/cli-args.js';
@@ -90,11 +90,6 @@ function options(resumeId: string | null = null) {
 }
 async function healthySurvives(): Promise<void> {
   const before = bytes();
-  expect(
-    readDirectLogLineages(directory)
-      .map((lineage) => lineage.logicalSessionId)
-      .sort(),
-  ).toEqual([healthy, rotated].sort());
   expect((await store.list()).sessions.map((session) => session.id).sort()).toEqual([healthy, rotated].sort());
   const listing = (await listNativeConversations(directory, options())).map((row) => row.id);
   expect(listing).toContain(displaySessionId(healthy));
@@ -270,7 +265,6 @@ it.each(['foreign entry', 'symlink', 'nonregular log'])('retains global namespac
   if (kind === 'foreign entry') writeFileSync(path.join(directory, 'foreign.txt'), 'foreign');
   else if (kind === 'symlink') symlinkSync(logPath(healthy), logPath(newId()));
   else mkdirSync(logPath(newId()));
-  expect(() => readDirectLogLineages(directory)).toThrow(/foreign entry|not a regular file/);
   expect(() => readDirectLogLineage(directory, healthy)).toThrow(/foreign entry|not a regular file/);
   await expect(store.list()).rejects.toThrow(/foreign entry|not a regular file/);
   await expect(store.open(healthy)).rejects.toThrow(/foreign entry|not a regular file/);

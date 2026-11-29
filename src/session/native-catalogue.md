@@ -70,3 +70,13 @@ and ctime). Only changed/new/deleted physical owners invalidate logical lineages
 Changed rotation headers identify their logical root; strict lineage replay handles
 replacement, rotation and missing required segments. A missing cache permits an
 initial full rebuild. Warm listing reads no log bodies.
+
+## Daemon and direct-store listings
+
+`DirectSessionStore.list()` and `listWorkspace()` use a separate compact projection, kept in the
+disposable sibling `<conversations-directory>.list-v1.json`. It stores list fields, not replay state.
+The store checks native headers and the stat fingerprint of every physical segment before reusing a row,
+and resolves current workspace authority on every list. Changed lineages are strictly replayed without
+holding multiple transcripts in memory per worker. A missing cache requires one full rebuild; large
+rebuilds use up to four workers. Concurrent catalogue writers may replace each other's cached rows;
+the next list replays any missing or stale rows. Opening a session still validates the log itself.

@@ -270,11 +270,13 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
     (seeding ??= Promise.resolve()
       .then(async () => {
         if (disposed) return;
+        const before = seeded ? undefined : new Map(records);
         const page = await deps.listStored();
         if (disposed) return;
         for (const summary of page.sessions) {
-          // Before the first seed, any existing record came from activity in this daemon.
-          if (!seeded && records.has(summary.id)) continue;
+          // Keep activity observed during the first scan, but refresh dormant rows
+          // already known before it: another process may have edited their logs.
+          if (before && before.get(summary.id) !== records.get(summary.id)) continue;
           upsertFromStoredSummary(summary, false);
         }
         seeded = true;

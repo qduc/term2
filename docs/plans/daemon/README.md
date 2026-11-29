@@ -1,10 +1,10 @@
 # Singleton daemon: one host, every UI a client
 
-Status: in progress. Started 2026-11-27.
+Status: done. Started 2026-11-27; Step 14f merged in `3097545a0` (qduc/term2#489) on 2026-11-29.
 
 ## Resume here
 
-- **Current phase:** Step 14e Part 1 (serve and web UI) merged in `93be5b603`. Part 2 (control socket, Discord, and ACP; D011) merged in `422b48691`. Step 14f (D017) makes daemon mode the default on `claude/daemon-step14f`, with `--in-process` / `TERM2_IN_PROCESS=1` as the escape hatch.
+- **Current phase:** Complete. Daemon mode is the default on `main` since `3097545a0` (Step 14f, D017); `--in-process` / `TERM2_IN_PROCESS=1` is the escape hatch.
 - **State files:**
   - [Threat model, acceptance criteria & Step 6 comparison rubric](criteria-and-threat-model.md)
   - [Step 7 ownership comparison (Branch A vs Branch B)](step7-ownership-comparison.md)
@@ -15,7 +15,7 @@ Status: in progress. Started 2026-11-27.
   - [Decision log](decisions.md)
   - [Progress ledger](progress.md)
   - [Worth revisiting (owner review list)](worth-revisiting.md)
-- **Next concrete actions:** Review and land the Step 14f branch (D013-D017 stack). Bring the e2e and provider black-box lanes under the 120 s budget in daemon mode with two shards (separate performance work; lane timings are in the progress ledger). Then the per-surface smoke runs and an independent verifier, since the default flips every local surface. The [retrospective](../../lessons/2026-11-28-daemon-step14e-orchestration.md) records why the first flip attempt was parked.
+- **Next concrete actions:** None in this plan. Open follow-ups are listed at the end of the [progress ledger](progress.md#after-the-flip).
 
 
 ## Goal

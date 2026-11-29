@@ -22,7 +22,7 @@ import { listDirectResumeSessions } from '../session/resume-list.js';
 import { nativeIndexer } from './native-catalogue.js';
 import type { ModelRef } from '../model/index.js';
 import type { Workspace } from '../tools/index.js';
-import { startDirectHooks, type DirectHookOptions } from './application-hooks.js';
+import { startDirectHooks, type DirectHookOptions, type DirectHookRuntime } from './application-hooks.js';
 import {
   createDirectRuntimes,
   type DirectRuntimeOptions,
@@ -44,6 +44,8 @@ export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly authority: DirectAuthority | DirectAuthorityFactory;
   /** Public hooks configuration. Pass `null` when this launcher does not wire hooks. */
   readonly hooks: DirectHookOptions | null;
+  /** Passive host observer, for hosts that deliver events without running callbacks. */
+  readonly forwardedHooks?: DirectHookRuntime;
   /** Live default for new sessions; serve reads global settings, other modes the launch selection. */
   readonly resolveDefaultModel?: () => ModelRef | Promise<ModelRef>;
   /** Automatically drain idle background notices on the host (term2 serve, the daemon); a function decides per session when it attaches. */
@@ -148,7 +150,7 @@ export type DirectApplication = {
 
 export async function createDirectApplication(options: DirectApplicationOptions): Promise<DirectApplication> {
   const { selection, sessionBinding } = options;
-  const hooks = options.hooks ? await startDirectHooks(options.hooks, selection) : null;
+  const hooks = options.hooks ? await startDirectHooks(options.hooks, selection) : options.forwardedHooks ?? null;
   const runtimes = createDirectRuntimes(
     {
       ...options,

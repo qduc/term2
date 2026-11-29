@@ -30,6 +30,7 @@ export type SpawnTerminalOptions = {
   env?: NodeJS.ProcessEnv;
   cols?: number;
   rows?: number;
+  programStatus?: boolean;
 };
 
 export type TerminalSession = {
@@ -122,7 +123,10 @@ import sys
 import termios
 ${PYTHON_DA1_RESPONDER}
 rows, cols = int(sys.argv[1]), int(sys.argv[2])
-argv = sys.argv[3:]
+program_status = sys.argv[3] == 'true'
+argv = sys.argv[4:]
+status_query = b'\\x1b]7501;?\\x1b\\\\'
+status_carry = b''
 pid, master = pty.fork()
 if pid == 0:
     os.execvp(argv[0], argv)
@@ -139,6 +143,11 @@ while True:
         if not chunk:
             break
         os.write(sys.stdout.fileno(), chunk)
+        if program_status:
+            status_scan = status_carry + chunk
+            if status_query in status_scan:
+                os.write(master, status_query)
+            status_carry = status_scan[-(len(status_query) - 1):]
         answer_da1(master, chunk)
     if stdin_open and sys.stdin.fileno() in readable:
         chunk = os.read(sys.stdin.fileno(), 4096)
@@ -153,7 +162,16 @@ sys.exit(os.waitstatus_to_exitcode(status))
 export function spawnTerminal(command: string, args: string[], options: SpawnTerminalOptions = {}): TerminalSession {
   const terminal = spawn(
     'python3',
-    ['-u', '-c', PYTHON_PTY_BRIDGE, String(options.rows ?? 24), String(options.cols ?? 80), command, ...args],
+    [
+      '-u',
+      '-c',
+      PYTHON_PTY_BRIDGE,
+      String(options.rows ?? 24),
+      String(options.cols ?? 80),
+      String(options.programStatus ?? false),
+      command,
+      ...args,
+    ],
     {
       cwd: options.cwd ?? process.cwd(),
       env: createTestChildEnv(options.env),

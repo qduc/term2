@@ -89,6 +89,10 @@ export type DaemonV11Deps = {
   readonly resolveWorkspaceRoot: (workspaceId: string) => string;
   /** Opens each launch's session with its values, and holds it to the posture it asked for. */
   readonly launchGate: DaemonLaunchGate;
+  readonly publicHooks: Pick<
+    ReturnType<typeof import('./public-hooks/daemon-public-hooks.js').createDaemonPublicHooks>,
+    'claim'
+  >;
   /** Refuses a launch whose client mode the live session's surface does not match. */
   readonly admitLaunch?: (sessionId: string, params: SessionLaunchParams) => void | Promise<void>;
   readonly sessionItemOrFallback: (principal: Principal, sessionId: string) => Promise<ClientApiSessionListItem>;
@@ -210,8 +214,11 @@ async function launchDaemonSession(
     const profileMetadata = details.profileId ? getProfileMetadata(details.profileId) : undefined;
     const session = await deps.sessionItemOrFallback(principal, sessionId);
     deps.launchGate.reserve(connection, sessionId, values);
+    const publicHooksAttached =
+      params.publicHooks === true && connection !== undefined && deps.publicHooks.claim(sessionId, connection);
     return {
       session,
+      ...(params.publicHooks ? { publicHooksAttached } : {}),
       workspace: { workspaceId, root, target: 'local' as const },
       ...(profileMetadata ? { profileMetadata: { ...profileMetadata } } : {}),
       ...(forkedFrom ? { forkedFrom } : {}),

@@ -77,6 +77,7 @@ const LaunchCommonFields = {
   goal: LaunchGoalSchema.optional(),
   persistSessionConfiguration: z.boolean().optional(),
   clientMode: z.enum(['interactive', 'headless', 'acp']).optional(),
+  publicHooks: z.literal(true).optional(),
 } as const;
 
 /** Owner-only local session launch (`client-api.md` §5.3, v1.1). */
@@ -96,6 +97,7 @@ const SessionLaunchResultSchema = z.looseObject({
   }),
   profileMetadata: z.record(z.string(), z.unknown()).optional(),
   forkedFrom: ControlFreeString.optional(),
+  publicHooksAttached: z.boolean().optional(),
 });
 
 /** `session.list` v1.1: optional owner-local `cwd` (mutually exclusive with `workspaceId`). */

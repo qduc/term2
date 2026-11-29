@@ -233,6 +233,94 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
   });
 
   it(
+    'runs public hooks and reports OSC status from daemon sessions without polluting headless JSON',
+    async () => {
+      const provider = await startProvider(['interactive-status-reply', 'headless-status-reply'], 1);
+      cleanups.push(() => provider.close());
+      const fixture = createFixture(provider.baseUrl, 'term2-daemon-program-status');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+      const hooksDir = path.join(fixture.env.HOME!, '.term2', 'hooks');
+      const hookLog = path.join(fixture.root, 'hooks.ndjson');
+      fs.mkdirSync(hooksDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(hooksDir, 'observe.mjs'),
+        `
+        import { appendFileSync } from 'node:fs';
+        export default ({ on }) => {
+          for (const type of ['session.start', 'turn.start', 'turn.end', 'session.end']) {
+            on(type, ({ sessionId }) => appendFileSync(${JSON.stringify(hookLog)},
+              JSON.stringify({ type, sessionId, pid: process.pid }) + '\\n'));
+          }
+        };
+      `,
+      );
+      cleanups.push(async () => {
+        await execFileAsync(
+          process.execPath,
+          [builtCli, 'daemon', 'stop', '--socket', fixture.socketPath, '--state-dir', fixture.stateDir],
+          { cwd: fixture.daemonCwd, env: createTestChildEnv(fixture.env), timeout: 10_000 },
+        ).catch(() => undefined);
+      });
+      const options = { cwd: fixture.workspace, env: fixture.env, programStatus: true };
+      const tui = spawnTerminal(process.execPath, [builtCli], options);
+      cleanups.push(() => tui.dispose());
+      const reported = (state: string) => `\x1b]7501;state=${state}:app=term2\x1b\\`;
+      await tui.waitFor(() => tui.getOutput().includes(reported('idle')), 'idle OSC status');
+      await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 30_000 });
+      await submitLine(tui, fixture.idlePath, 'interactive status');
+      await tui.waitFor(() => tui.getOutput().includes(reported('working')), 'working OSC status');
+      provider.release();
+      await tui.waitForOutput('interactive-status-reply', 30_000);
+      await submitLine(tui, fixture.idlePath, '/quit');
+      expect((await tui.waitForExit(20_000)).exitCode).toBe(0);
+      expect(tui.getOutput()).toContain('\x1b]7501;state=clear\x1b\\');
+      // absence-ok: waitForExit and the final OSC clear; the startup fallback notice would already be in the capture.
+      expect(tui.getOutput()).not.toContain('running in-process');
+
+      const jsonOutput = path.join(fixture.root, 'headless.ndjson');
+      const headless = spawnTerminal(
+        'sh',
+        [
+          '-c',
+          'output=$1; shift; exec "$@" > "$output"',
+          'sh',
+          jsonOutput,
+          process.execPath,
+          builtCli,
+          '--provider',
+          'mockprov',
+          '--model',
+          'mock-alpha',
+          'headless status',
+          '--json',
+        ],
+        options,
+      );
+      cleanups.push(() => headless.dispose());
+      expect((await headless.waitForExit(30_000)).exitCode).toBe(0);
+      expect(headless.getOutput()).toContain(reported('working'));
+      expect(headless.getOutput()).toContain(reported('done'));
+      const json = fs.readFileSync(jsonOutput, 'utf8');
+      expect(json).toContain('headless-status-reply');
+      expect(json).not.toContain('\x1b');
+      for (const line of json.trim().split('\n')) expect(() => JSON.parse(line)).not.toThrow();
+      const hooks = fs
+        .readFileSync(hookLog, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      const lifecycle = ['session.start', 'turn.start', 'turn.end', 'session.end'];
+      expect(hooks.map((event) => event.type)).toEqual([...lifecycle, ...lifecycle]);
+      for (const run of [hooks.slice(0, 4), hooks.slice(4)]) {
+        expect(new Set(run.map((event) => event.sessionId)).size).toBe(1);
+        expect(new Set(run.map((event) => event.pid)).size).toBe(1);
+      }
+      expect(hooks[0].pid).not.toBe(hooks[4].pid);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'runs TUI over an isolated daemon with second client sync, workspace-scoped skills, launch overrides, client-only /restart, and reconnect after daemon restart',
     async () => {
       const provider = await startProvider(['reply-one', 'reply-skill', 'reply-after-restart']);

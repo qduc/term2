@@ -23,7 +23,9 @@ import { createDaemonControlBridge, type DaemonControlBridge } from './leases/co
 import type { UnixRpcClient } from '../../host/daemon/unix-rpc-client.js';
 import type { TuiBackend, TuiSkillEntry } from '../lib/tui-backend.js';
 import { connectRemoteDirectHost } from './connect-daemon-host.js';
+import { openClientPublicHooks } from './public-hooks/client-public-hooks.js';
 import { IN_PROCESS_HINT } from './host-mode/daemon-mode.js';
+import { requireDaemonHookSupport } from './host-mode/in-process-fallbacks.js';
 import { createDaemonProviderMenu } from './daemon-tui-providers.js';
 import { DaemonTuiSettingsStore } from './daemon-tui-settings-store.js';
 import {
@@ -101,6 +103,22 @@ async function openDaemonTuiSession(
     );
   });
   let host: RemoteDirectHost = connected.host;
+  await requireDaemonHookSupport(connected.welcome.capabilities, root, request.selection).catch(async (error) => {
+    await host.dispose();
+    throw error;
+  });
+  const hooks = await openClientPublicHooks(root, 'interactive', request.selection).catch(async (error) => {
+    await host.dispose();
+    throw error;
+  });
+  const launch = async (params: Parameters<RemoteDirectHost['launchSession']>[0]) => {
+    const supportsHooks = hooks.enabled && connected.welcome.capabilities.includes('public_hooks');
+    if (supportsHooks) hooks.listen(host.rpc);
+    const result = await host.launchSession({ ...params, ...(supportsHooks ? { publicHooks: true } : {}) });
+    hooks.start(result);
+    return result;
+  };
+  const hookAwareHost = () => ({ launchSession: launch, connect: host.connect.bind(host) });
   const store = new DaemonTuiSettingsStore(host, {
     persists: request.selection.settings.persistsToFile?.() !== false,
   });
@@ -125,7 +143,7 @@ async function openDaemonTuiSession(
 
   try {
     await store.hydrateGlobal();
-    const launched = await host.launchSession(buildLaunchParams(request, root));
+    const launched = await launch(buildLaunchParams(request, root));
     const initial = await host.connect(LOCAL_PRINCIPAL, launched.session.id);
 
     const prepareSession = async (sessionId: string): Promise<void> => {
@@ -144,7 +162,7 @@ async function openDaemonTuiSession(
       const last = store.liveSettings(sessionId);
       // First attempt fast re-attach on the existing Unix connection if it is still open.
       if (!host.rpc.closed) {
-        const again = await reattachDaemonTuiSession(host, root, sessionId, last, retained.seq);
+        const again = await reattachDaemonTuiSession(hookAwareHost(), root, sessionId, last, retained.seq);
         if (again) {
           if (again.snapshot !== null) await prepareSession(sessionId);
           return again;
@@ -160,9 +178,9 @@ async function openDaemonTuiSession(
           connected = nextConnected;
           host = nextConnected.host;
           store.replaceHost(host);
-          void previousHost.dispose().catch(() => undefined);
+          await previousHost.dispose().catch(() => undefined);
           await store.hydrateGlobal();
-          const attached = await reattachDaemonTuiSession(host, root, sessionId, last, null);
+          const attached = await reattachDaemonTuiSession(hookAwareHost(), root, sessionId, last, null);
           if (!attached) throw new Error('Could not reattach to the Term2 daemon session.');
           await prepareSession(sessionId);
           // A control socket leased on the old connection was released with it.
@@ -186,7 +204,7 @@ async function openDaemonTuiSession(
       serverResolvesSkills: true,
       liveSettings: (sessionId) => store.liveSettings(sessionId),
       async resumeSession(sessionId) {
-        await host.launchSession(resumeLaunchParams(request, root, sessionId));
+        await launch(resumeLaunchParams(request, root, sessionId));
       },
       sessionDetails: (sessionId) => {
         const meta = store.sessionMeta(sessionId);
@@ -350,6 +368,7 @@ async function openDaemonTuiSession(
       async close() {
         await store.close();
         await host.dispose();
+        await hooks.close();
       },
     };
 
@@ -358,6 +377,7 @@ async function openDaemonTuiSession(
   } catch (error) {
     await store.close().catch(() => undefined);
     await host.dispose().catch(() => undefined);
+    await hooks.close('fatal_error').catch(() => undefined);
     throw error;
   }
 }
@@ -387,6 +407,10 @@ export async function runDaemonTuiSession(
   process.once('SIGTERM', onSignal);
   const { backend, initial, launched, rpc } = await openDaemonTuiSession(request, root, async (sessionId) => {
     await reconnected.bridge?.reattach(sessionId);
+  }).catch((error: unknown) => {
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+    throw error;
   });
   const bridge = createDaemonControlBridge(rpc);
   reconnected.bridge = bridge;

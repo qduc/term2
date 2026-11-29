@@ -1683,6 +1683,10 @@
             "clientMode": {
               "type": "string",
               "enum": ["interactive", "headless", "acp"]
+            },
+            "publicHooks": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": ["cwd", "selection"],
@@ -1834,6 +1838,10 @@
             "clientMode": {
               "type": "string",
               "enum": ["interactive", "headless", "acp"]
+            },
+            "publicHooks": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": ["workspaceId", "selection"],
@@ -2003,6 +2011,10 @@
             "clientMode": {
               "type": "string",
               "enum": ["interactive", "headless", "acp"]
+            },
+            "publicHooks": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": ["ssh", "selection"],
@@ -2129,6 +2141,9 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\x00-\\x1F\\x7F]+$"
+        },
+        "publicHooksAttached": {
+          "type": "boolean"
         }
       },
       "required": ["session", "workspace"],

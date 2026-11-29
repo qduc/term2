@@ -33,6 +33,7 @@ import { GlobalMutationCoordinator } from '../../host/daemon/global-mutations.js
 import { ClientApiRpcError, DaemonRpc } from '../../host/daemon/daemon-rpc.js';
 import { DaemonUnixServer } from '../../host/daemon/daemon-unix.js';
 import { createDirectApplication } from '../application.js';
+import { createDaemonPublicHooks } from './public-hooks/daemon-public-hooks.js';
 import { LOCAL_PRINCIPAL, localGrant, requireLocalCaller } from '../application-workspaces.js';
 import { createDirectProductPorts, DirectGlobalConfiguration } from '../host-config.js';
 import { SessionContextService } from '../../model/traffic-context.js';
@@ -186,7 +187,9 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     });
     const activeDaemonMcp = daemonMcp;
 
+    const publicHooks = createDaemonPublicHooks();
     app = await createDirectApplication({
+      forwardedHooks: publicHooks.runtime,
       conversationsDir: paths.conversationsDir,
       selection,
       resolveDefaultModel: async () => {
@@ -381,6 +384,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       recordLocalWorkspace,
       resolveWorkspaceRoot,
       launchGate,
+      publicHooks,
       admitLaunch: (sessionId, params) => activeDaemonAcp.admitLaunch(sessionId, params),
     });
     const v11Port = {

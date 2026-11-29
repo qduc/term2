@@ -38,10 +38,8 @@ export type DirectHookRuntime = {
   close(): Promise<void>;
 };
 
-export async function startDirectHooks(
-  { root, mode, programStatus }: DirectHookOptions,
-  { settings, logger }: ProfileSelection,
-): Promise<DirectHookRuntime> {
+/** Starts the local project/user callback runner without owning a session lifecycle. */
+export async function startLocalHookRunner(root: string, { settings, logger }: ProfileSelection) {
   const { cwd, hookService } = createRootHookRuntime({
     executionContext: { getCwd: () => root, isRemote: () => false },
     userEnabled: settings.getDynamic('hooks.user.enabled') !== false,
@@ -57,6 +55,23 @@ export async function startDirectHooks(
     },
   });
   await hookService.initialize();
+  return { cwd, hookService };
+}
+
+export function hookPayloadOptions(settings: ProfileSelection['settings']) {
+  return {
+    includeUserText: settings.getDynamic('hooks.includeUserText') === true,
+    includeToolArguments: settings.getDynamic('hooks.includeToolArguments') === true,
+    includeToolResults: settings.getDynamic('hooks.includeToolResults') === true,
+  };
+}
+
+export async function startDirectHooks(
+  { root, mode, programStatus }: DirectHookOptions,
+  selection: ProfileSelection,
+): Promise<DirectHookRuntime> {
+  const { logger } = selection;
+  const { cwd, hookService } = await startLocalHookRunner(root, selection);
   // Synchronous, so the final report reaches the terminal before the process exits.
   const status = programStatus
     ? createProgramStatusReporter(programStatus, (data) => void writeSync(process.stdout.fd, data), 'term2')
@@ -82,9 +97,7 @@ export async function startDirectHooks(
         cwd,
         mode,
         model: context.model,
-        includeUserText: sessionSettings.getDynamic('hooks.includeUserText') === true,
-        includeToolArguments: sessionSettings.getDynamic('hooks.includeToolArguments') === true,
-        includeToolResults: sessionSettings.getDynamic('hooks.includeToolResults') === true,
+        ...hookPayloadOptions(sessionSettings),
         diagnostic: (message: string, error: unknown) => logger.warn(message, { error: String(error) }),
       };
       if (!rootObserver) {

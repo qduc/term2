@@ -37,7 +37,8 @@ import type { DirectMcp } from './mcp.js';
 import { displaySessionId } from '../protocol/session-id.js';
 import { createInProcessTuiBackend, type TuiBackend } from './lib/tui-backend.js';
 import { runDaemonTuiSession } from './daemon/daemon-tui-backend.js';
-import { daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
+import { DaemonHooksUnavailable, daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
+import { createTerminalProgramStatus } from '../clients/terminal-program-status.js';
 
 type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;
 type TerminalProbe = { readonly background: TerminalBackground; readonly programStatus: TerminalProgramStatus };
@@ -52,6 +53,7 @@ function DirectTui({
   bridge,
   restart,
   onExit,
+  onStatusSnapshot,
   logger,
 }: {
   readonly backend: TuiBackend;
@@ -62,6 +64,7 @@ function DirectTui({
   readonly bridge: DirectControlBridge;
   readonly restart: (plan: DirectRestartPlan) => void;
   readonly onExit: (snapshot: WireSnapshot) => void;
+  readonly onStatusSnapshot?: (snapshot: WireSnapshot) => void;
   readonly logger: LoggingService;
 }): React.ReactElement {
   const [connection, setConnection] = useState<ActiveConnection>(initial);
@@ -88,6 +91,7 @@ function DirectTui({
         bridge={bridge}
         restart={restart}
         onExit={onExit}
+        onStatusSnapshot={onStatusSnapshot}
         logger={logger}
       />
     </TuiServicesProvider>
@@ -122,6 +126,7 @@ function DirectTuiSession({
   bridge,
   restart,
   onExit,
+  onStatusSnapshot,
   logger,
 }: {
   readonly backend: TuiBackend;
@@ -136,6 +141,7 @@ function DirectTuiSession({
   readonly bridge: DirectControlBridge;
   readonly restart: (plan: DirectRestartPlan) => void;
   readonly onExit: (snapshot: WireSnapshot) => void;
+  readonly onStatusSnapshot?: (snapshot: WireSnapshot) => void;
   readonly logger: LoggingService;
 }): React.ReactElement {
   const [headerHeight, setHeaderHeight] = useState(4);
@@ -259,6 +265,7 @@ function DirectTuiSession({
       }}
       onSnapshot={(snapshot) => {
         latest.current = snapshot;
+        onStatusSnapshot?.(snapshot);
         approvalNotices.onState(snapshot);
       }}
       onExit={() => onExit(latest.current)}
@@ -277,6 +284,7 @@ async function renderMountedTui(options: {
   readonly bridge: DirectControlBridge;
   readonly restartState: Restart;
   readonly background: TerminalBackground;
+  readonly onStatusSnapshot?: (snapshot: WireSnapshot) => void;
   readonly logger: LoggingService;
   readonly controlSocket?: InteractiveRequest['controlSocket'];
   readonly getExitCode: () => number;
@@ -304,6 +312,7 @@ async function renderMountedTui(options: {
             remote={remote}
             initial={initial}
             unconfiguredSessionId={unconfiguredSessionId}
+            onStatusSnapshot={options.onStatusSnapshot}
             logger={logger}
             bridge={bridge}
             restart={(plan) => {
@@ -436,22 +445,40 @@ async function runTui(
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
 export async function launchTui(request: InteractiveRequest, terminal: TerminalProbe): Promise<number> {
   const pending: Restart = {};
-  const useDaemon = await daemonAllowedFor(request, terminal.programStatus, (line) => stderr.write(`${line}\n`));
+  let useDaemon = daemonAllowedFor(request, (line) => stderr.write(`${line}\n`));
   let exitCode = 0;
   let exitCodeSet = false;
   try {
     if (useDaemon) {
-      exitCode = await runDaemonTuiSession(request, (mounted) =>
-        renderMountedTui({
-          ...mounted,
-          remote: undefined,
-          restartState: pending,
-          background: terminal.background,
-          logger: request.selection.logger,
-          controlSocket: request.controlSocket,
-        }),
-      );
-    } else {
+      const status = createTerminalProgramStatus(terminal.programStatus, stdout.fd);
+      let observed = false;
+      try {
+        exitCode = await runDaemonTuiSession(request, (mounted) =>
+          renderMountedTui({
+            ...mounted,
+            remote: undefined,
+            restartState: pending,
+            background: terminal.background,
+            onStatusSnapshot(snapshot) {
+              observed = true;
+              status.observe(snapshot);
+            },
+            logger: request.selection.logger,
+            controlSocket: request.controlSocket,
+          }),
+        );
+      } catch (error) {
+        if (!(error instanceof DaemonHooksUnavailable)) throw error;
+        stderr.write(`term2: running in-process: ${error.message}\n`);
+        useDaemon = false;
+      } finally {
+        if (observed) {
+          status.clear();
+          await status.settled();
+        }
+      }
+    }
+    if (!useDaemon) {
       const target = await openDirectSessionTarget(request.ssh, request.lite, new AbortController().signal);
       let mcp: DirectMcp | undefined;
       try {

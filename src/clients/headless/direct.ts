@@ -398,6 +398,7 @@ export async function runDirectHeadless(
       }
       const event = next.value;
       if (event.sessionId !== sessionId) continue;
+      options.onEvent?.(event);
       presentation.observe(event, targetTurnId);
 
       if (event.type === 'goal') {

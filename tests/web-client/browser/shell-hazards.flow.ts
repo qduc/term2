@@ -344,6 +344,9 @@ test('the running tasks panel opens and closes only when the user says so, acros
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   const pill = page.getByRole('button', { name: /1 running/ });
   await expect(pill).toBeVisible();
+  await expect(
+    page.getByRole('log', { name: 'Conversation' }).getByRole('button', { name: /1 running/ }),
+  ).toBeVisible();
   // A task starting does not open the panel (#396).
   await expect(closePanel).toHaveCount(0);
   await pill.click();
@@ -353,6 +356,10 @@ test('the running tasks panel opens and closes only when the user says so, acros
   await expect(page.getByText('Nothing is running.')).toBeVisible();
   await expect(closePanel).toBeVisible();
   await closePanel.click();
+  await expect(closePanel).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open right sidebar' }).click();
+  await expect(closePanel).toBeVisible();
+  await page.getByRole('button', { name: 'Close right sidebar' }).click();
   await expect(closePanel).toHaveCount(0);
 });
 

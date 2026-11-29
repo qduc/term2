@@ -3,7 +3,6 @@
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
 import { ChatHeader } from '../../ChatHeader';
-import { useRunningTaskCounts } from './RunningTasksContext';
 import { useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 
 export function ChatHeaderRegion() {
@@ -17,7 +16,6 @@ export function ChatHeaderRegion() {
   const selectedWorkspaceId = useChatFacts((f) => f.selectedWorkspaceId);
   const selectedWorkspaceInfo = useChatFacts((f) => f.selectedWorkspaceInfo, shallowEqual);
   const tasksPanelVisible = useChatFacts((f) => f.tasksPanelVisible);
-  const runningTasks = useRunningTaskCounts();
 
   return (
     <ChatHeader
@@ -39,17 +37,9 @@ export function ChatHeaderRegion() {
       // Before the page measures the screen the sidebar shows on desktop only, so its button does too.
       alwaysShowLeftSidebarButton={sidebarOpen === false}
       leftSidebarToggleLabel="Open chat history"
-      showRightSidebarButton={false}
-      runningTasks={
-        sessionId
-          ? {
-              count: runningTasks.runningCount,
-              needsYou: runningTasks.needsYouCount,
-              open: tasksPanelVisible,
-              onClick: () => dispatch({ type: 'TASKS_PANEL_TOGGLED' }),
-            }
-          : undefined
-      }
+      showRightSidebarButton={Boolean(sessionId)}
+      rightSidebarOpen={tasksPanelVisible}
+      onToggleRightSidebar={() => dispatch({ type: 'TASKS_PANEL_TOGGLED' })}
     />
   );
 }

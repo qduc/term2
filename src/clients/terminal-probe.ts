@@ -26,6 +26,8 @@ export interface ProbeTerminalOptions {
   /** Ask whether the terminal speaks OSC 7501 program status. */
   programStatus: boolean;
   timeoutMs?: number;
+  /** The interactive input boundary retains non-reply bytes through the handoff to Ink. */
+  captureInput?: (chunk: Buffer | string) => void;
 }
 
 export interface TerminalProbeResult {
@@ -36,15 +38,14 @@ export interface TerminalProbeResult {
 }
 
 /**
- * Asks the terminal the requested questions in one round trip, without ever
- * hanging or leaking bytes.
+ * Asks the terminal the requested questions within a bounded detection window.
  *
- * The queries are followed by a Device Attributes query. Terminals answer
- * requests in order and every terminal answers DA1, so receiving the DA1 reply
+ * The queries are followed by a Device Attributes query. Terminals normally answer
+ * requests in order, so receiving the DA1 reply
  * means every other reply has already arrived. A terminal that ignores a query
  * therefore costs one round trip rather than the full timeout, and its DA1
- * reply is consumed here instead of landing in the prompt later. The timeout
- * is only the backstop for a terminal that is silent or a link that drops it.
+ * reply can be consumed here. The interactive input boundary also filters replies
+ * that arrive too late for detection.
  *
  * Must run before anything else (such as the Ink app) reads stdin: the replies
  * arrive as input. Resolves "unknown" answers whenever unsure, never throws.
@@ -86,6 +87,7 @@ export function probeTerminal(options: ProbeTerminalOptions): Promise<TerminalPr
     };
 
     const onData = (chunk: Buffer | string) => {
+      options.captureInput?.(chunk);
       buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
       if (options.background) {
         const rgb = parseOsc11Response(buffer);

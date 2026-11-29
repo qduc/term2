@@ -29,7 +29,7 @@ import { createApprovalNotices } from '../clients/tui/presentation/hooks/approva
 import { createDirectTuiMenus } from './launch-tui-menus.js';
 import { performRestart, type DirectRestartPlan } from './launch-tui-restart.js';
 import type { DirectLaunchRequest } from './launch-types.js';
-import type { TerminalBackground, TerminalProgramStatus } from './launch-tui-terminal.js';
+import type { InteractiveTerminal } from './launch-tui-terminal.js';
 import type { ILoggingService, ISettingsService } from '../shared/service-interfaces.js';
 import { INTERACTIVE_TERMINAL_REQUIRED } from './launch.js';
 import { openDirectApplicationMcp } from './application-mcp.js';
@@ -41,7 +41,6 @@ import { DaemonHooksUnavailable, daemonAllowedFor } from './daemon/host-mode/in-
 import { createTerminalProgramStatus } from '../clients/terminal-program-status.js';
 
 type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;
-type TerminalProbe = { readonly background: TerminalBackground; readonly programStatus: TerminalProgramStatus };
 type ActiveConnection = DirectConnection | DirectReplayConnection;
 
 function DirectTui({
@@ -283,20 +282,20 @@ async function renderMountedTui(options: {
   readonly unconfiguredSessionId?: string;
   readonly bridge: DirectControlBridge;
   readonly restartState: Restart;
-  readonly background: TerminalBackground;
+  readonly terminal: InteractiveTerminal;
   readonly onStatusSnapshot?: (snapshot: WireSnapshot) => void;
   readonly logger: LoggingService;
   readonly controlSocket?: InteractiveRequest['controlSocket'];
   readonly getExitCode: () => number;
   readonly setUnmount: (fn: (() => void) | null) => void;
 }): Promise<number> {
-  const { backend, root, remote, initial, unconfiguredSessionId, bridge, restartState, background } = options;
+  const { backend, root, remote, initial, unconfiguredSessionId, bridge, restartState, terminal } = options;
   const { logger, controlSocket } = options;
   if (!(stdin.isTTY && stdout.isTTY)) {
     stderr.write(`${INTERACTIVE_TERMINAL_REQUIRED}\n`);
     return 1;
   }
-  const detectedBackground = await background;
+  const detectedBackground = await terminal.background;
   if (options.getExitCode() !== 0) return options.getExitCode();
   if (controlSocket) stderr.write(`${await bridge.attachAtStartup(initial.sessionId, controlSocket)}\n`);
   if (options.getExitCode() !== 0) return options.getExitCode();
@@ -329,7 +328,7 @@ async function renderMountedTui(options: {
         </SettingsSkinProvider>
       </SettingsThemeProvider>
     ) as ReactNode,
-    getInkRenderOptions(),
+    { ...getInkRenderOptions(), stdin: terminal.input.attach() },
   );
   options.setUnmount(() => instance.unmount());
   await instance.waitUntilExit();
@@ -357,7 +356,7 @@ async function runTui(
   request: InteractiveRequest,
   target: DirectSessionTarget,
   pending: Restart,
-  { background, programStatus }: TerminalProbe,
+  terminal: InteractiveTerminal,
   mcp?: DirectMcp,
 ): Promise<number> {
   const { conversationsDir, selection, resumeId, fork, profileExplicit, controlSocket } = request;
@@ -380,7 +379,7 @@ async function runTui(
     authorizeModel: () => undefined,
     authority: target.authority,
     ...(target.binding ? { sessionBinding: target.binding } : {}),
-    hooks: { root: fs.realpathSync(process.cwd()), mode: 'interactive', programStatus },
+    hooks: { root: fs.realpathSync(process.cwd()), mode: 'interactive', programStatus: terminal.programStatus },
   });
   const backend = createInProcessTuiBackend({ app, persistentSettings: settings, logger: selection.logger, mcp });
   let unmount: (() => void) | null = null;
@@ -418,7 +417,7 @@ async function runTui(
           : undefined,
       bridge,
       restartState: pending,
-      background,
+      terminal,
       logger: selection.logger,
       controlSocket,
       getExitCode: () => exitCode,
@@ -443,7 +442,7 @@ async function runTui(
 }
 
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
-export async function launchTui(request: InteractiveRequest, terminal: TerminalProbe): Promise<number> {
+export async function launchTui(request: InteractiveRequest, terminal: InteractiveTerminal): Promise<number> {
   const pending: Restart = {};
   let useDaemon = daemonAllowedFor(request, (line) => stderr.write(`${line}\n`));
   let exitCode = 0;
@@ -458,7 +457,7 @@ export async function launchTui(request: InteractiveRequest, terminal: TerminalP
             ...mounted,
             remote: undefined,
             restartState: pending,
-            background: terminal.background,
+            terminal,
             onStatusSnapshot(snapshot) {
               observed = true;
               status.observe(snapshot);

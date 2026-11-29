@@ -233,6 +233,30 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
   });
 
   it(
+    'keeps delayed terminal probe replies out of the composer',
+    async () => {
+      const fixture = createFixture('http://127.0.0.1:1/v1', 'term2-late-terminal-reply');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+      const tui = spawnTerminal(process.execPath, [builtCli], {
+        cwd: fixture.workspace,
+        env: { ...fixture.env, TERM2_DAEMON_MODE: '0' },
+        answerDeviceAttributes: false,
+      });
+      cleanups.push(() => tui.dispose());
+      await tui.waitFor(() => tui.getOutput().includes('\x1b[c'), 'DA1 query');
+      // No DA1 response until the composer is live: startup must not depend on it.
+      await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 10_000 });
+      tui.write('\x1b[?62;22cbefore');
+      await waitForHarnessComposerValue(fixture.idlePath, 'before', { timeoutMs: 2_000 });
+      tui.write('\x1b[?62;');
+      await new Promise((resolve) => setTimeout(resolve, 80)); // Beyond Ink's incomplete escape flush.
+      tui.write('22cafter');
+      await waitForHarnessComposerValue(fixture.idlePath, 'beforeafter', { timeoutMs: 2_000 });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'runs public hooks and reports OSC status from daemon sessions without polluting headless JSON',
     async () => {
       const provider = await startProvider(['interactive-status-reply', 'headless-status-reply'], 1);

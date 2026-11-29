@@ -115,6 +115,12 @@ Herdr registration without treating a new native leaf as a new process.
 
 ## Interactive startup admission
 
+The TUI hands Ink a filtered view of stdin (`createProbeInput`), rather than
+assuming terminal probe replies arrive during the detection window. Device
+Attributes and other solicited replies can arrive in multiple reads after the
+composer is live; the filter removes them before Ink's escape-sequence parser
+can turn their fragments into text. Bracketed paste bypasses reply filtering.
+
 For a fresh CLI launch with `--goal`, an otherwise admitted interactive start
 must persist its native `session_started` and launcher `goal_changed` facts before
 refusing a missing terminal. `cli.ts` retains its earlier argument, resume and

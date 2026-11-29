@@ -31,6 +31,7 @@ export type SpawnTerminalOptions = {
   cols?: number;
   rows?: number;
   programStatus?: boolean;
+  answerDeviceAttributes?: boolean;
 };
 
 export type TerminalSession = {
@@ -124,7 +125,8 @@ import termios
 ${PYTHON_DA1_RESPONDER}
 rows, cols = int(sys.argv[1]), int(sys.argv[2])
 program_status = sys.argv[3] == 'true'
-argv = sys.argv[4:]
+answer_device_attributes = sys.argv[4] == 'true'
+argv = sys.argv[5:]
 status_query = b'\\x1b]7501;?\\x1b\\\\'
 status_carry = b''
 pid, master = pty.fork()
@@ -148,7 +150,8 @@ while True:
             if status_query in status_scan:
                 os.write(master, status_query)
             status_carry = status_scan[-(len(status_query) - 1):]
-        answer_da1(master, chunk)
+        if answer_device_attributes:
+            answer_da1(master, chunk)
     if stdin_open and sys.stdin.fileno() in readable:
         chunk = os.read(sys.stdin.fileno(), 4096)
         if chunk:
@@ -169,6 +172,7 @@ export function spawnTerminal(command: string, args: string[], options: SpawnTer
       String(options.rows ?? 24),
       String(options.cols ?? 80),
       String(options.programStatus ?? false),
+      String(options.answerDeviceAttributes ?? true),
       command,
       ...args,
     ],

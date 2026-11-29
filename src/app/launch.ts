@@ -20,7 +20,11 @@ export async function launchDirect(request: DirectLaunchRequest): Promise<number
       // Before the TUI's modules load: its terminal probe then overlaps their initialization.
       const terminal = await (await import('./launch-tui-terminal.js')).prepareInteractiveTerminal(request);
       if (!terminal) return 1;
-      return (await import('./launch-tui.js')).launchTui(request, terminal);
+      try {
+        return await (await import('./launch-tui.js')).launchTui(request, terminal);
+      } finally {
+        terminal.input.close();
+      }
     }
     case 'acp':
       return (await import('./acp/launch-acp.js')).launchAcp(request);

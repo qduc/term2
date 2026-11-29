@@ -476,7 +476,6 @@ The timings in this section are from the earlier two-shard runs.
 ### Open follow-ups
 
 - The 61 baselined `inferred-absence` hits have not been audited site by site.
-- A DA1 terminal reply can leak into the composer under load.
 - The tok/s timer recompute; a rare paused-admission flake in restart-native; images pasted during a queue
   edit.
 - Environment variables are frozen at daemon start (plan items 9 and 26).

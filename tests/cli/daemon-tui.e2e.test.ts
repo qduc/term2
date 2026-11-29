@@ -249,7 +249,9 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       tui.write('\x1b[?62;22cbefore');
       await waitForHarnessComposerValue(fixture.idlePath, 'before', { timeoutMs: 2_000 });
       tui.write('\x1b[?62;');
-      await new Promise((resolve) => setTimeout(resolve, 80)); // Beyond Ink's incomplete escape flush.
+      // sleep-ok: split the reply across Ink's incomplete escape flush; 80 ms crosses its 20 ms timer.
+      // Waiting for a render here would wait for the bug: a correct client never exposes the first fragment.
+      await new Promise((resolve) => setTimeout(resolve, 80));
       tui.write('22cafter');
       await waitForHarnessComposerValue(fixture.idlePath, 'beforeafter', { timeoutMs: 2_000 });
     },

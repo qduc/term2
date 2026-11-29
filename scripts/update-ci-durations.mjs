@@ -10,9 +10,11 @@
 //   node scripts/update-ci-durations.mjs integration=/tmp/integration.json e2e=/tmp/e2e.json provider=/tmp/provider.json
 //
 // A tier not named keeps its entries; named tiers are replaced, so files that no longer exist drop
-// out. Shard counts match .github/workflows/ci.yml. Weights are file wall time. A local report is
-// not a fair proxy once a lane is near the budget: sandboxed shell cases cost more on CI than on
-// an idle machine (a local map pushed integration to 134 s / 105 s). Refresh from CI logs instead.
+// out. Shard counts match .github/workflows/ci.yml. Weights are file wall time; only relative
+// weights matter, and they must be CI's, not a local machine's. A local report is not a fair proxy
+// once a lane is near the budget: sandboxed shell cases cost more on CI than on an idle machine (a
+// local map pushed integration to 134 s / 105 s, where the previous map had given 99 s and 114 s;
+// docs/plans/daemon/progress.md, "After the flip"). Refresh from CI logs instead.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { assignShards, observedSeconds } from './ci-duration-plan.mjs';
 

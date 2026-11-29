@@ -24,7 +24,7 @@ Tracks every step of [the singleton daemon plan](README.md), its status, key art
 | 14d | TUI zoom-in + TUI client over daemon | Done | `TuiBackend`, `daemon-tui-backend.ts`, `DaemonTuiSettingsStore`, `daemon-tui-providers.ts`, `daemon-tui.e2e.test.ts` (independent verifier: `accept`) | `54fb732` |
 | 14e (Part 1) | `term2 serve` & web UI over daemon (`daemon.serve.start`/`stop`, `local_leases`) | Done | `DaemonServeLeaseManager`, `launchServeOverDaemon`, unified D007 store/`SessionIndex`/`GlobalMutationCoordinator`, `daemon-serve-lease.integration.test.ts`, 35/35 Playwright browser flows under `TERM2_DAEMON_MODE=1` (independent verifier: `accept` on `9b3772a`) | `93be5b603` |
 | 14e (Part 2) | Control socket, Discord, and ACP over daemon (`session.control.*`, `session.acp.set_mcp`) | Done | `control-lease.ts`, `control-bridge.ts`, `daemon-acp.ts`, `launch-acp-daemon.ts`, `DaemonLaunchPolicies`; daemon TUI e2e control case, `tests/clients/acp/daemon.integration.test.ts` (D011; independent verifiers: `accept`) | `422b48691` |
-| 14f | Default flip to daemon mode + in-process escape hatch + full verification | In progress | Branch `claude/daemon-step14f` (D017) on top of D013-D016. Targeted suites pass in default mode; e2e lanes still fail files and run over the 120 s budget (see "Step 14f" below). The [first flip attempt](../../lessons/2026-11-28-daemon-step14e-orchestration.md) found daemon-only suite failures. | — |
+| 14f | Default flip to daemon mode + in-process escape hatch + full verification | Done | Merged in `3097545a0` (qduc/term2#489; D017 on top of D013-D016) with every CI lane under the 120 s budget at the unchanged shard counts. The [first flip attempt](../../lessons/2026-11-28-daemon-step14e-orchestration.md) found daemon-only suite failures. | `3097545a0` |
 
 ### Step 14d workspace and discovery
 
@@ -439,3 +439,46 @@ Resolved, with the cause and the evidence. "Pass" counts are per run of the name
   `waitForSettled`, `waitForSeq`, `waitForAcked` and named settle/sleep/delay/poll calls. Tightening surfaced 13 new
   hits in 5 files (restart, cli, codex-quota, compact-receipts, tool-output); recorded in
   `scripts/rule-baseline.json`, not audited site by site.
+
+## After the flip
+
+### CI time in daemon mode (2026-11-29)
+
+The flip added a daemon cold start to every test world that launches the CLI: the provider black-box tier
+started 277 daemons (182 s of daemon CPU); unsharded it ran 139 s in daemon mode against 117 s with
+`TERM2_IN_PROCESS=1` (local, 4 cores). A warm daemon is not the cost: a headless run against a running daemon
+took about 280 ms, against 382 ms in-process. The lanes got back under the 120 s budget, without changing the
+budget or the shard count, from:
+
+- **Less work before the daemon listens** (`0a681eea1`). The daemon no longer evaluates the ACP SDK's zod
+  schemas until an ACP session needs them, nor probes the sandbox for the settings notice until a settings
+  read. Locally it listens at 230 ms instead of 318 ms and answers hello at 233 ms instead of 361 ms.
+- **A shared compile cache for web flows** (`0a681eea1`). Each flow's per-world HOME, TMPDIR and cache dir
+  gave every gateway and daemon an empty V8 cache; the Playwright global setup now primes one, as the Vitest
+  lanes already did. CPU over 20 flows at 3 workers: daemons 18.8 → 15.6 s, gateways 12.7 → 8.7 s.
+
+What did not help, so it is not repeated: a duration map rebuilt from local runs (qduc/term2#490's first push
+put integration shard 1 at 134 s and e2e shard 1 at 125 s on CI, where the old map had given 99/114 and 106/108:
+CI runs the sandboxed shell cases and its per-file costs differ, so rebuild the map only from CI timings), a
+separate code-cache file for the daemon (the first process alive
+for 2 s writes the shared `settled` tier; giving the daemon its own measured no CPU change over 20 web flows),
+and reordering Vitest files (the shard swings of 20-45 s between runs followed the runner, not the order;
+provider shards run on the `ubuntu-latest` pool, whose speed varied most).
+
+The margin is thin: the same code ran integration shard 2 at 114 s on the merge run and bench anywhere from 77 to
+119 s, as runner speed varies. The remaining lever: spawn the daemon before the client evaluates its
+bundle (about 300 ms of a cold start overlaps). It needs the client's "will this command use the daemon"
+decision before argument parsing, so it is security-relevant and needs an independent verifier.
+
+CI later moved to three shards per tier (integration, e2e, provider-black-box) in qduc/term2#494.
+The timings in this section are from the earlier two-shard runs.
+
+### Open follow-ups
+
+- The 61 baselined `inferred-absence` hits have not been audited site by site.
+- A DA1 terminal reply can leak into the composer under load.
+- A provider deleted from `settings.json` stays registered until the daemon restarts.
+- The settings stamp misses a same-size edit within one mtime tick.
+- The tok/s timer recompute; a rare paused-admission flake in restart-native; images pasted during a queue
+  edit.
+- Environment variables are frozen at daemon start (plan items 9 and 26).

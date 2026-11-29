@@ -510,8 +510,10 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   tests that construct in-process applications directly, and by
   `tests/cli/host-mode.integration.test.ts`. A second full run per lane with
   `TERM2_IN_PROCESS=1` would double every lane past the budget. The owner's decision stays:
-  two shards and the 120 s budget (`scripts/ci-budget.json`); lane timing in daemon mode is
+  the 120 s budget (`scripts/ci-budget.json`); lane timing in daemon mode is
   recorded in the progress ledger, and bringing it under budget is separate work.
+  That decision chose two shards; the shard count later became three per tier
+  (integration, e2e, provider-black-box) in qduc/term2#494.
 - **Why:** the plan's step 0 makes "works like now" the flip criterion. Where the daemon
   cannot yet behave like today, the launch stays in-process automatically rather than
   changing behaviour silently.

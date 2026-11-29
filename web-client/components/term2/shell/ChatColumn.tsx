@@ -3,6 +3,7 @@
 import { Term2StatusBanner } from '../Term2StatusBanner';
 import { ChatDock } from './ChatDock';
 import { ChatHeaderRegion } from './ChatHeaderRegion';
+import { RunningTasksIndicator } from './RunningTasksIndicator';
 import { EmptyChatCard, GoalBanner, ModelBlockedCard, SessionNotices } from './ChatNotices';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { DiagnosticsDetails, LiveStatusLine, PendingInteraction } from './TranscriptTail';
@@ -64,6 +65,7 @@ export function ChatColumn() {
               <LiveStatusLine />
               <PendingInteraction />
               <DiagnosticsDetails />
+              <RunningTasksIndicator />
             </div>
           </div>
           <TranscriptPin scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} readerScrollsRef={readerScrollsRef} />

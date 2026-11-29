@@ -17,8 +17,6 @@ import { useTheme } from '../contexts/ThemeContext';
 
 interface ChatHeaderProps {
   isStreaming: boolean;
-  /** "N running" pill for tasks in progress; opens the running tasks panel. Hidden when count is 0. */
-  runningTasks?: { count: number; needsYou: number; open: boolean; onClick: () => void };
   onNewChat?: () => void;
   /** Label for the new-chat button. */
   newChatLabel?: string;
@@ -37,6 +35,7 @@ interface ChatHeaderProps {
   alwaysShowLeftSidebarButton?: boolean;
   leftSidebarToggleLabel?: string;
   showRightSidebarButton?: boolean;
+  rightSidebarOpen?: boolean;
   title?: string;
   subtitle?: string;
   subtitleTooltip?: string;
@@ -56,6 +55,7 @@ export function ChatHeader({
   alwaysShowLeftSidebarButton = false,
   leftSidebarToggleLabel = 'Toggle conversation history',
   showRightSidebarButton = false,
+  rightSidebarOpen = false,
   onNewChat,
   newChatLabel = 'New chat',
   title = 'Term2 agent',
@@ -65,7 +65,6 @@ export function ChatHeader({
   exitLabel = 'Chat',
   showSettingsButton = true,
   showThemeToggle = true,
-  runningTasks,
 }: ChatHeaderProps) {
   const { theme, setTheme, resolvedTheme } = useTheme();
 
@@ -126,34 +125,6 @@ export function ChatHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {/* Stays while the panel is open, so the control that opened it is there to close it. */}
-        {runningTasks && (runningTasks.count > 0 || runningTasks.open) && (
-          <button
-            type="button"
-            onClick={runningTasks.onClick}
-            aria-pressed={runningTasks.open}
-            title={runningTasks.open ? 'Hide running tasks' : 'Show running tasks'}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
-              runningTasks.needsYou > 0
-                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
-                : 'border-black/[0.08] text-zinc-700 hover:bg-black/[0.04] dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/[0.06]'
-            }`}
-          >
-            {runningTasks.count > 0 && (
-              <span
-                aria-hidden
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  runningTasks.needsYou > 0 ? 'bg-amber-500' : 'bg-teal-500'
-                }`}
-              />
-            )}
-            {runningTasks.needsYou > 0
-              ? `${runningTasks.needsYou} needs you`
-              : runningTasks.count > 0
-                ? `${runningTasks.count} running`
-                : 'Nothing running'}
-          </button>
-        )}
         {onNewChat && (
           <button
             onClick={onNewChat}
@@ -204,9 +175,10 @@ export function ChatHeader({
         {showRightSidebarButton && onToggleRightSidebar && (
           <button
             onClick={onToggleRightSidebar}
-            className={`md:hidden ${iconButton}`}
-            title="Toggle system prompts"
-            aria-label="Toggle system prompts"
+            className={iconButton}
+            title={rightSidebarOpen ? 'Close right sidebar' : 'Open right sidebar'}
+            aria-label={rightSidebarOpen ? 'Close right sidebar' : 'Open right sidebar'}
+            aria-expanded={rightSidebarOpen}
             type="button"
           >
             <PanelRight className="h-[18px] w-[18px]" strokeWidth={1.75} />

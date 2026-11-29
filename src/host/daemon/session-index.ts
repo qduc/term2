@@ -300,9 +300,10 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
 
   let seeded = false;
   let seeding: Promise<void> | undefined;
-  const seed = () =>
+  const scanStored = () =>
     (seeding ??= Promise.resolve()
       .then(async () => {
+        if (disposed) return;
         const page = await deps.listStored();
         if (disposed) return;
         for (const summary of page.sessions) {
@@ -316,11 +317,16 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
         seeding = undefined;
       }));
   const ensureSeeded = async () => {
-    if (!seeded) await seed();
+    if (!seeded) await scanStored();
   };
 
   return {
-    seed,
+    async seed() {
+      // Explicit callers may have just published a fork or handoff. A scan
+      // already in progress might have enumerated the store before that write.
+      await seeding?.catch(() => undefined);
+      await scanStored();
+    },
     ensureSeeded,
 
     async refresh(sessionId) {
@@ -435,7 +441,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
       // A project listing (the resume picker) reads the dormant sessions' logs afresh, as an in-process listing
       // does: a log edited, restored or written by another process since the last event would otherwise show
       // the model and title of the last event this daemon saw. The catalogue only reads what changed.
-      if (options?.workspaceRoot && seeded) await seed().catch(() => undefined);
+      if (options?.workspaceRoot && seeded) await scanStored().catch(() => undefined);
       else await ensureSeeded();
       const all = await collectVisible(principal, options?.workspaceId, options?.workspaceRoot);
       const remaining = after

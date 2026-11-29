@@ -391,7 +391,9 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       ...baseV11Port,
       ...activeDaemonAcp.guardV11(baseV11Port),
       async serveStart(...args: Parameters<typeof activeServeLeases.startLease>) {
+        requireLocalCaller(args[0]);
         await sessionIndex.ensureSeeded();
+        if (shutdownPromise) throw new ClientApiRpcError('closed', 'Daemon is shutting down.', { retryable: true });
         return activeServeLeases.startLease(...args);
       },
       serveStop: activeServeLeases.stopLease.bind(activeServeLeases),

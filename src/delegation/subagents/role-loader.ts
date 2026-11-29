@@ -7,6 +7,7 @@ import { isGpt5OrGpt6Model } from '../../model/tool-selection-policy.js';
 import { getEnvInfo, getAgentsInstructions } from '../../session/prompts/environment.js';
 import type { ExecutionContext } from '../../tools/execution-context.js';
 import { getShellSandboxAddendum } from '../../session/prompts/shell-sandbox.js';
+import { subagentFollowThroughGuidanceFor } from '../../session/prompts/model-follow-through.js';
 import { getSearchViaShellAddendum } from '../../session/prompts/search-via-shell.js';
 import type { SkillsService } from '../../tools/skills/skills-service.js';
 import { MemoryCapabilityBuilder } from '../../tools/memory/memory-capabilities.js';
@@ -399,6 +400,7 @@ export function buildInstructions(
 
   return [
     modelPrompt,
+    subagentFollowThroughGuidanceFor(definition.model),
     shared.skillConflicts,
     shared.worktreeHygiene,
     shared.roleFile ?? definition.instructions,

@@ -14,8 +14,7 @@
  */
 import { mayCloseUnattached } from './launches/close-unattached.js';
 import { startIdleExit } from './lifecycle/idle-exit.js';
-import { createHash, randomUUID } from 'node:crypto';
-import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { installationVersion } from '../../model/providers/fetch/logging-middleware.js';
@@ -26,7 +25,6 @@ import {
   type SessionApprovalPolicy,
 } from '../../protocol/client-api/client-api-schema.js';
 import { CLIENT_API_VERSION } from '../../protocol/client-api/version-negotiation.js';
-import { DirectProtocolError } from '../../protocol/errors.js';
 import type { DirectHostLifecycleEvent } from '../../host/in-process-direct-types.js';
 import { createSessionIndex } from '../../host/daemon/session-index.js';
 import { GlobalMutationCoordinator } from '../../host/daemon/global-mutations.js';
@@ -41,6 +39,7 @@ import { buildEnvOverrides } from '../../config/settings/settings-env.js';
 import { createDaemonMcp } from './daemon-mcp.js';
 import { applyDaemonSetGoal, createDaemonWorkspaceDiscovery, readDaemonSessionQuota } from './daemon-session-ops.js';
 import { createDaemonV11Port } from './daemon-v11-ops.js';
+import { createLocalWorkspaceRoots, localWorkspaceIdForRoot } from './launches/local-workspace-roots.js';
 import { createDaemonLaunchGate } from './launches/launch-gate.js';
 import { DaemonLaunchPolicies } from './launches/launch-policies.js';
 import { createDaemonAcp } from '../acp/daemon-acp.js';
@@ -86,10 +85,6 @@ export type Term2DaemonHandle =
       readonly shutdown: (params?: Partial<DaemonShutdownParams>) => Promise<void>;
       readonly closed: Promise<void>;
     };
-
-function localWorkspaceIdForRoot(root: string): string {
-  return `local_${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
-}
 
 export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): Promise<Term2DaemonHandle> {
   const paths = resolveDaemonPaths({
@@ -254,8 +249,6 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     });
 
     const localOwnerApp = app;
-    const knownWorkspaceRoots = new Map<string, string>();
-    const recordLocalWorkspace = (root: string) => knownWorkspaceRoots.set(localWorkspaceIdForRoot(root), root);
     const sessionIndex = createSessionIndex({
       async listStored() {
         const page = await localOwnerApp.listStoredSessions();
@@ -270,16 +263,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       resolveBinding: (sessionId) => activeServeLeases.resolveBinding(sessionId),
       resolveVisibility: (principal, record) => activeServeLeases.resolveVisibility(principal, record),
     });
-    const resolveWorkspaceRoot = async (workspaceId: string): Promise<string> => {
-      if (!knownWorkspaceRoots.has(workspaceId)) await sessionIndex.ensureSeeded();
-      const root = knownWorkspaceRoots.get(workspaceId);
-      try {
-        if (root && fs.realpathSync(root) === root && fs.statSync(root).isDirectory()) return root;
-      } catch {
-        // A stored workspace can disappear before admission.
-      }
-      throw new DirectProtocolError('not_found', 'Unknown local workspace.');
-    };
+    const { recordLocalWorkspace, resolveWorkspaceRoot } = createLocalWorkspaceRoots(sessionIndex.ensureSeeded);
     activeServeLeases.bindRuntime(localOwnerApp, sessionIndex);
     lifecycleObserver.current = (event) => sessionIndex.observeLifecycle(event);
     const activeDaemonAcp = (daemonAcp = createDaemonAcp({

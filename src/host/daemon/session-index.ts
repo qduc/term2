@@ -13,7 +13,7 @@ import type {
 } from '../../protocol/client-api/client-api-schema.js';
 import type { DirectHostLifecycleEvent, Principal } from '../in-process-direct-types.js';
 import { deriveSnapshotSummary } from '../server-projection.js';
-import { ServerHttpError } from '../server-errors.js';
+import { decodeListCursor, encodeListCursor } from './session-list-cursor.js';
 
 export type SessionIndexRecord = {
   readonly id: string;
@@ -99,15 +99,6 @@ type Subscriber = {
   readonly listener: (event: SessionListStreamEvent) => void;
 };
 
-type ListCursor = {
-  readonly ownerUserId: string;
-  readonly updatedAt: string;
-  readonly id: string;
-  readonly scope?: string;
-};
-
-const OPAQUE_ID = /^[A-Za-z0-9_-]{1,256}$/u;
-
 function compareSessionListItems(a: ClientApiSessionListItem, b: ClientApiSessionListItem): number {
   if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -116,31 +107,6 @@ function compareSessionListItems(a: ClientApiSessionListItem, b: ClientApiSessio
 function normalizeDormantStatus(status: WireStatus | undefined): WireStatus {
   if (status === 'running' || status === 'awaiting_interaction') return 'interrupted';
   return status ?? 'idle';
-}
-
-function encodeListCursor(ownerUserId: string, item: ClientApiSessionListItem, scope?: string): string {
-  return Buffer.from(
-    JSON.stringify({ ownerUserId, updatedAt: item.updatedAt, id: item.id, ...(scope ? { scope } : {}) }),
-  ).toString('base64url');
-}
-
-function decodeListCursor(cursor: string, ownerUserId: string, expectedScope?: string): ListCursor {
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as ListCursor | null;
-    if (
-      !parsed ||
-      parsed.ownerUserId !== ownerUserId ||
-      typeof parsed.updatedAt !== 'string' ||
-      typeof parsed.id !== 'string' ||
-      !OPAQUE_ID.test(parsed.id) ||
-      (parsed.scope ?? undefined) !== (expectedScope ?? undefined)
-    ) {
-      throw new Error('invalid');
-    }
-    return parsed;
-  } catch {
-    throw new ServerHttpError(400, 'invalid_cursor', 'session cursor is invalid');
-  }
 }
 
 function isImmediateChange(prev: SessionIndexRecord | undefined, next: SessionIndexRecord): boolean {

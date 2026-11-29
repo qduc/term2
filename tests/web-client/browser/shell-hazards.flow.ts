@@ -353,6 +353,9 @@ test('the running tasks panel opens and closes only when the user says so, acros
   await expect(closePanel).toBeVisible();
   // The task finishing does not close it either: it says nothing is running (#394, #396).
   app.model.release('helper');
+  const completion = page.getByLabel('Background task completion');
+  await expect(completion).toContainText('Background task finished');
+  await expect(completion).toContainText('look around');
   await expect(page.getByText('Nothing is running.')).toBeVisible();
   await expect(closePanel).toBeVisible();
   await closePanel.click();
@@ -361,6 +364,9 @@ test('the running tasks panel opens and closes only when the user says so, acros
   await expect(closePanel).toBeVisible();
   await page.getByRole('button', { name: 'Close right sidebar' }).click();
   await expect(closePanel).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('Background task completion')).toHaveCount(1);
+  await expect(page.getByLabel('Background task completion')).toContainText('look around');
 });
 
 test('a chat switch closes the rewind dialog it was opened for', async ({ page, launch }) => {

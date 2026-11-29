@@ -93,6 +93,10 @@ who may use them and what they own.
 | `components/term2/Term2SessionConfig.tsx#Term2SessionConfig` | Receives optional session/config/settings plus `onDiscovered`, `onCreateNewSession`, and reauthentication state. Session-keyed UI owns the mounted original configure request/retry handle (model, reasoning effort, mode, and `approvalMode`). `onDiscovered` supplies current discovery only, not an original receipt. |
 | `lib/term2/types.ts#Term2SessionView` | Read model consumed by shell/evidence UI: root turns/status (including chronological `items` for interleaved reasoning, text, and tool executions), nullable interaction, accepted checkpoint, separate hydration and native public state, actual branch views, accepted evidence and connection-local live observations. It is not provider history, a billing accumulator or a new persisted session format. |
 
+The transcript renders recorded background completion notices before the turn that received them,
+or at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
+available, its result in expandable details; the notices survive reload independently of the task panel.
+
 Message submission is disabled until the selected session is connected, running or interrupted;
 a hydration or stream error must remain visible rather than being replaced by a
 late submission acknowledgement. Reload retries the session connection.

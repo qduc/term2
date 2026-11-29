@@ -1,12 +1,12 @@
 'use client';
 
 import { Check, CircleAlert, Copy, RotateCcw } from 'lucide-react';
-import { memo, useCallback, useState } from 'react';
+import { Fragment, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
-import type { Term2TurnView } from '../../../lib/term2/types';
+import type { Term2SessionFacts, Term2TurnView } from '../../../lib/term2/types';
 import { Term2RetryReply, Term2UserMessage } from '../Term2MessageActions';
 import { Term2TurnTimeline } from '../Term2TurnTimeline';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
@@ -15,6 +15,8 @@ import { currentTag } from '../../../lib/term2/shell-machine';
 /** The conversation's turns. Each turn re-renders only when it, or what it reads, changes. */
 export function TranscriptTurns() {
   const turns = useSessionView((v) => v.turns);
+  const notifications = useSessionView((v) => v.session?.notifications);
+  const tasks = useSessionView((v) => v.session?.tasks);
   const rolledOver = useSessionView((v) => v.session?.rolledOver === true);
   const [copiedTurn, setCopiedTurn] = useState<string | null>(null);
   const copyTurn = useCallback((turnId: string, text: string) => {
@@ -40,18 +42,54 @@ export function TranscriptTurns() {
         </div>
       )}
       {turns.map((turn, turnIndex) => (
-        <TranscriptTurn
-          key={turn.turnId}
-          turn={turn}
-          laterTurns={turns.length - 1 - turnIndex}
-          isLast={turnIndex === turns.length - 1}
-          copiedUser={copiedTurn === `${turn.turnId}:user`}
-          copiedReply={copiedTurn === turn.turnId}
-          copyTurn={copyTurn}
-        />
+        <Fragment key={turn.turnId}>
+          <CompletionNotices notifications={notifications} tasks={tasks} beforeTurn={turn.turnId} />
+          <TranscriptTurn
+            turn={turn}
+            laterTurns={turns.length - 1 - turnIndex}
+            isLast={turnIndex === turns.length - 1}
+            copiedUser={copiedTurn === `${turn.turnId}:user`}
+            copiedReply={copiedTurn === turn.turnId}
+            copyTurn={copyTurn}
+          />
+        </Fragment>
       ))}
+      <CompletionNotices notifications={notifications} tasks={tasks} visibleTurns={turns.map((turn) => turn.turnId)} />
     </>
   );
+}
+
+/** Durable completion notices belong before the turn that received them, or at the tail until that turn appears. */
+function CompletionNotices({
+  notifications,
+  tasks,
+  beforeTurn,
+  visibleTurns,
+}: {
+  notifications: Term2SessionFacts['notifications'] | undefined;
+  tasks: Term2SessionFacts['tasks'] | undefined;
+  beforeTurn?: string;
+  visibleTurns?: string[];
+}) {
+  const notices = (notifications?.notices ?? []).filter((notice) => {
+    if (notice.kind !== 'completion') return false;
+    const delivery = notifications?.deliveries.find((item) => item.notificationIds.includes(notice.id));
+    return beforeTurn ? delivery?.turnId === beforeTurn : !delivery || !visibleTurns?.includes(delivery.turnId);
+  });
+  return notices.map((notice) => {
+    const task = tasks?.find((item) => notice.taskIds.includes(item.id));
+    const outcome = task?.result?.kind;
+    const status = outcome === 'failed' ? 'failed' : outcome === 'cancelled' ? 'cancelled' : outcome === 'interrupted' ? 'interrupted' : outcome === 'completed' ? 'finished' : 'ended';
+    const label = task?.label ?? task?.name ?? notice.taskIds[0];
+    const output = task?.result?.output ?? task?.result?.error?.message ?? task?.result?.reason;
+    return (
+      <div key={notice.id} className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm" aria-label="Background task completion">
+        <p className="font-medium">Background {task?.kind === 'shell' ? 'shell' : 'task'} {status}</p>
+        {label && <p className="mt-1 break-words text-xs text-muted-foreground">{label}</p>}
+        {output && <details className="mt-2 text-xs"><summary className="cursor-pointer">Show result</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words">{output}</pre></details>}
+      </div>
+    );
+  });
 }
 
 const TranscriptTurn = memo(function TranscriptTurn({

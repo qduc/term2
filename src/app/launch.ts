@@ -20,6 +20,8 @@ export async function launchDirect(request: DirectLaunchRequest): Promise<number
       // Before the TUI's modules load: its terminal probe then overlaps their initialization.
       const terminal = await (await import('./launch-tui-terminal.js')).prepareInteractiveTerminal(request);
       if (!terminal) return 1;
+      // Before "Resumed conversation" is printed: after `/restart` a harness must not read the replaced image's idle state.
+      (await import('../clients/tui/harness-input.js')).resetHarnessInputFiles();
       try {
         return await (await import('./launch-tui.js')).launchTui(request, terminal);
       } finally {

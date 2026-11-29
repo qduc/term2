@@ -290,11 +290,17 @@ function requestBody(
     ? filterChainedModelInput({ input: request.input }).input
     : request.input;
   const projectedInput = toResponsesApiInput(modelInput, lane);
+  // Send system instructions as a leading developer message instead of top-level
+  // `instructions` so GPT-6.2+ models KV-cache the prompt across turns. Chained
+  // continuations (`previous_response_id`) inherit the prefix from the anchor.
+  const developerInstructionsPrefix =
+    !request.previousResponseId && typeof request.instructions === 'string' && request.instructions.length > 0
+      ? [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: request.instructions }] }]
+      : [];
   const body = {
     model,
-    input: projectedInput,
+    input: [...developerInstructionsPrefix, ...projectedInput],
     stream,
-    ...(request.instructions !== undefined ? { instructions: request.instructions } : {}),
     ...((request.tools ?? []).length ? { tools: (request.tools ?? []).map(toResponsesApiTool) } : {}),
     ...(request.toolChoice !== undefined
       ? { tool_choice: toResponsesToolChoice(request.toolChoice, request.tools ?? []) }

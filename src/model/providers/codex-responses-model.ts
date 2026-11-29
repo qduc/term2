@@ -143,10 +143,22 @@ export class CodexResponsesTransport {
     if (typeof this.client?.responses?.create !== 'function') {
       throw new Error('Codex Responses endpoint is unavailable on this client');
     }
+    const hasDeveloperInstructions = typeof request.instructions === 'string' && request.instructions.length > 0;
+    const compactInput = hasDeveloperInstructions
+      ? [
+          {
+            type: 'message',
+            role: 'developer',
+            content: [{ type: 'input_text', text: request.instructions }],
+          },
+          ...request.input,
+          { type: 'compaction_trigger' },
+        ]
+      : [...request.input, { type: 'compaction_trigger' }];
     const stream = await this.client.responses.create(
       {
         model: this.model,
-        input: [...request.input, { type: 'compaction_trigger' }],
+        input: compactInput,
         parallel_tool_calls: !isCodexResponsesLiteModel(this.model),
         stream: true,
         store: false,
@@ -156,7 +168,7 @@ export class CodexResponsesTransport {
         // ordinary turns already carry this via request normalization, but
         // the compaction call builds its own body and must set it itself.
         ...(isCodexResponsesLiteModel(this.model) ? { reasoning: { context: 'all_turns' } } : {}),
-        ...(request.instructions !== undefined ? { instructions: request.instructions } : {}),
+        ...(request.instructions !== undefined ? { instructions: '' } : {}),
       },
       request.signal ? { signal: request.signal } : undefined,
     );
@@ -821,6 +833,11 @@ function normalizeCodexRequestData(
     normalizedRequestData.prompt_cache_key = promptCacheKey;
   }
 
+  const developerInstructions =
+    typeof normalizedRequestData.instructions === 'string' && normalizedRequestData.instructions.length > 0
+      ? normalizedRequestData.instructions
+      : undefined;
+
   if (RESPONSES_LITE_MODELS.has(normalizedRequestData.model ?? model)) {
     const prefix: any[] = [
       {
@@ -829,15 +846,11 @@ function normalizeCodexRequestData(
         tools: normalizedRequestData.tools ?? [],
       },
     ];
-    if (
-      (options.includeDeveloperInstructionsOnChainedRequest || !hasPreviousResponseId) &&
-      typeof normalizedRequestData.instructions === 'string' &&
-      normalizedRequestData.instructions.length > 0
-    ) {
+    if ((options.includeDeveloperInstructionsOnChainedRequest || !hasPreviousResponseId) && developerInstructions) {
       prefix.push({
         type: 'message',
         role: 'developer',
-        content: [{ type: 'input_text', text: normalizedRequestData.instructions }],
+        content: [{ type: 'input_text', text: developerInstructions }],
       });
     }
     normalizedRequestData.input = [...prefix, ...(normalizedRequestData.input ?? [])];
@@ -852,6 +865,21 @@ function normalizeCodexRequestData(
       ...normalizedRequestData.client_metadata,
       'x-openai-internal-codex-responses-lite': 'true',
     };
+  } else if (developerInstructions) {
+    // Send system instructions as a leading developer message instead of top-level
+    // `instructions` so GPT-6.2+ models KV-cache the prompt across turns. The Codex
+    // backend still requires the `instructions` field to be present as a string.
+    if (!hasPreviousResponseId) {
+      normalizedRequestData.input = [
+        {
+          type: 'message',
+          role: 'developer',
+          content: [{ type: 'input_text', text: developerInstructions }],
+        },
+        ...(normalizedRequestData.input ?? []),
+      ];
+    }
+    normalizedRequestData.instructions = '';
   }
 
   return normalizedRequestData;

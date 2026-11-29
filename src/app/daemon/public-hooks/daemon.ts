@@ -1,8 +1,8 @@
 /** Live observational events for a single opted-in launch connection per session. */
-import type { DaemonRpcConnectionContext } from '../../host/daemon/daemon-rpc.js';
-import { createDirectHooks } from '../../session/hooks.js';
-import type { DirectHookRuntime } from '../application-hooks.js';
-import { hookPayloadOptions } from '../application-hooks.js';
+import type { DaemonRpcConnectionContext } from '../../../host/daemon/daemon-rpc.js';
+import { createDirectHooks } from '../../../session/hooks.js';
+import type { DirectHookRuntime } from '../../application-hooks.js';
+import { hookPayloadOptions } from '../../application-hooks.js';
 
 export const PUBLIC_HOOK_EVENT = 'session.publicHook';
 

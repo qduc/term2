@@ -23,7 +23,7 @@ import { createDaemonControlBridge, type DaemonControlBridge } from './leases/co
 import type { UnixRpcClient } from '../../host/daemon/unix-rpc-client.js';
 import type { TuiBackend, TuiSkillEntry } from '../lib/tui-backend.js';
 import { connectRemoteDirectHost } from './connect-daemon-host.js';
-import { openClientPublicHooks } from './client-public-hooks.js';
+import { openClientPublicHooks } from './public-hooks/client.js';
 import { IN_PROCESS_HINT } from './host-mode/daemon-mode.js';
 import { createDaemonProviderMenu } from './daemon-tui-providers.js';
 import { DaemonTuiSettingsStore } from './daemon-tui-settings-store.js';

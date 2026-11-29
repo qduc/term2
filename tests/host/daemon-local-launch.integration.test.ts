@@ -202,7 +202,7 @@ it('reloads an equally sized settings rewrite and retires a removed provider wit
 
   // Change the timestamp in this step so the registry regression is independent of the stamp bug.
   rewrite(initial, new Date(mtime.getTime() + 10_000));
-  await run();
+  // An already connected TUI can reopen its model picker without a new session launch.
   expect(await listTemporaryModels()).toEqual([]);
 }, 30_000);
 

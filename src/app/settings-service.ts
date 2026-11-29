@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LoggingService } from '../session/logging/logging-service.js';
 import { clearModelCache } from '../model/model-service.js';
-import { getProvider, upsertProvider } from '../model/providers/registry.js';
+import { getProvider, unregisterProvider, upsertProvider } from '../model/providers/registry.js';
 import { createOpenAICompatibleProviderDefinition } from '../model/providers/openai-compatible-lazy.js';
 import { resolveProviderId, resolveProviderName } from '../config/settings/custom-provider-normalization.js';
 import {
@@ -213,7 +214,7 @@ export class SettingsService {
     const settingsFilePath = path.join(this.settingsDir, 'settings.json');
     const configFileExisted = fs.existsSync(settingsFilePath);
     // Taken before the read: a write landing during it leaves a stamp that differs, so the next check reloads.
-    this.fileStamp = this.readFileStamp();
+    this.fileStamp = this.disableFilePersistence ? 'missing' : this.readFileStamp();
     const {
       validated,
       raw: rawFileConfig,
@@ -1000,8 +1001,10 @@ export class SettingsService {
 
   private readFileStamp(): string {
     try {
-      const stat = fs.statSync(path.join(this.settingsDir, 'settings.json'));
-      return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+      // An in-place edit can preserve inode, byte count and timestamp. Compare the settings bytes.
+      return createHash('sha256')
+        .update(fs.readFileSync(path.join(this.settingsDir, 'settings.json')))
+        .digest('hex');
     } catch {
       return 'missing';
     }
@@ -1046,6 +1049,7 @@ export class SettingsService {
     }
     let next = fresh.settings;
     for (const [key, value] of this.runtimeOverrides) next = this.applyRuntimeSetting(next, key, value);
+    this.retireRemovedRuntimeProviders(next);
     this.settings = next;
     this.sources = fresh.sources;
     for (const [key, source] of this.runtimeOverrideSources) this.sources.set(key, source);
@@ -1058,6 +1062,16 @@ export class SettingsService {
     }
     this.notifyChange();
     return true;
+  }
+
+  private retireRemovedRuntimeProviders(next: SettingsData): void {
+    // The fresh read upserts its definitions; it does not know which prior definitions to retire.
+    const retained = new Set((next.providers ?? []).map(resolveProviderId));
+    for (const provider of this.settings.providers ?? []) {
+      const id = resolveProviderId(provider);
+      if (id && !retained.has(id) && getProvider(id)?.isRuntimeDefined) unregisterProvider(id);
+    }
+    this.invalidateChangedProviderModelCaches(this.settings.providers, next.providers);
   }
 
   /**

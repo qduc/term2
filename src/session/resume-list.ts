@@ -3,7 +3,7 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import { withNativeCatalogue, type NativeIndexer } from './native-catalogue.js';
 import { directLogicalEnds, readDirectLogHeaderLine } from './rolling-log.js';
-import { readDirectResumeTitle } from './list-preview.js';
+import { readDirectResumeTitle } from './listing/index.js';
 import type { DirectLiveListing, DirectLocalStore } from './store.js';
 import type { ModelRef } from '../model/index.js';
 import type { Workspace } from '../tools/index.js';

@@ -1,5 +1,5 @@
 /** One logical Session, one writable physical head, and a verified accepted lineage. */
-import { closeSync, lstatSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { FactLine, SessionStartedFact } from './facts.js';
@@ -71,9 +71,7 @@ export function directLogPath(directory: string, id: string): string {
   return join(directory, `${id}.jsonl`);
 }
 
-type Header =
-  | { readonly type: 'session_started'; readonly id: string; readonly workspace: string }
-  | DirectSessionRotationFact;
+type Header = SessionStartedFact | DirectSessionRotationFact;
 // Validate the metadata consumed by catalogue/CLI callers before exposing a
 // lineage. Parsing is a check only: readFactLines retains the original fact.
 const startedHeaderSchema = z.object({
@@ -100,7 +98,7 @@ function reportUnreadable(path: string, error: unknown): void {
  * when that chunk has no newline, and stop at 1 MiB. No newline by then is the
  * torn-header case: skip the file instead of reading the rest of it. A first
  * line longer than 1 MiB is treated the same way. */
-const HEADER_CHUNK_BYTES = 64 * 1024;
+const HEADER_CHUNK_BYTES = 4 * 1024;
 const HEADER_CAP_BYTES = 1024 * 1024;
 
 /** Bytes before the first newline, or null when the file has none within the cap. */
@@ -160,8 +158,8 @@ export function discoverDirectLogs(directory: string): Discovery {
       let header: Header;
       if (fact?.type === 'session_rotated') header = parseDirectSessionRotation(fact);
       else if (fact?.type === 'session_started') {
-        const started = startedHeaderSchema.parse(fact);
-        header = { type: 'session_started', id: started.id, workspace: started.workspace };
+        startedHeaderSchema.parse(fact);
+        header = fact as SessionStartedFact;
       } else throw new Error('physical log must begin with session_started or session_rotated');
       if ((header.type === 'session_started' ? header.id : header.sessionId) !== physicalId)
         throw new Error('physical header does not match filename');
@@ -225,7 +223,7 @@ function lineageUnchanged(lineage: DirectLogLineage, stats: readonly string[], d
 
 /** Reuse one discovery snapshot for catalogue aliases, with full fact validation
  * at the actual predecessor seq boundary (never infer or rebase sequence). */
-function readLineage(directory: string, id: string, discovery: Discovery, cut?: number): DirectLogLineage {
+export function readLineage(directory: string, id: string, discovery: Discovery, cut?: number): DirectLogLineage {
   const { headers, children, errors } = discovery;
   const requireHeader = (physicalId: string): Header => {
     const error = errors.get(physicalId);
@@ -292,63 +290,6 @@ function readLineage(directory: string, id: string, discovery: Discovery, cut?: 
     entries: selected,
     segments: selectedSegments,
   };
-}
-
-/** Same directory after resolve, then realpath when both exist. */
-function sameWorkspacePath(left: string, right: string): boolean {
-  const resolvedLeft = resolve(left);
-  const resolvedRight = resolve(right);
-  if (resolvedLeft === resolvedRight) return true;
-  try {
-    return realpathSync(resolvedLeft) === realpathSync(resolvedRight);
-  } catch {
-    return false;
-  }
-}
-
-/** Walk headers only. A rotated file's workspace lives on its session_started root. */
-function startedWorkspace(discovery: Discovery, id: string): string | undefined {
-  const seen = new Set<string>();
-  let current = id;
-  while (!seen.has(current)) {
-    seen.add(current);
-    const header = discovery.headers.get(current);
-    if (!header) return undefined;
-    if (header.type === 'session_started') return header.workspace;
-    current = header.predecessor.sessionId;
-  }
-  return undefined;
-}
-
-/** Catalogue each accepted logical lineage once, reporting/skipping unreadable
- * lineages. Empty/torn headers remain unaccepted artifacts, not Sessions.
- * `workspace`, when set, skips other projects before their bodies are read.
- * Explicit opens still reject corrupt targets and required ancestors/successors. */
-export function readDirectLogLineages(
-  directory: string,
-  options: { readonly workspace?: string } = {},
-): readonly DirectLogLineage[] {
-  directory = resolve(directory);
-  const discovery = discoverDirectLogs(directory);
-  const seen = new Set<string>();
-  const result: DirectLogLineage[] = [];
-  for (const id of discovery.headers.keys()) {
-    if (seen.has(id)) continue;
-    if (options.workspace !== undefined) {
-      const workspace = startedWorkspace(discovery, id);
-      if (workspace !== undefined && !sameWorkspacePath(workspace, options.workspace)) continue;
-    }
-    try {
-      const lineage = readLineage(directory, id, discovery);
-      for (const segment of lineage.segments) seen.add(segment.sessionId);
-      result.push(lineage);
-    } catch (error) {
-      // Header errors were already reported by discovery, including bad ancestors.
-      if (![...discovery.errors.values()].includes(error as Error))
-        reportUnreadable(directLogPath(directory, id), error);
-    }
-  }
-  return result.sort((left, right) => left.logicalSessionId.localeCompare(right.logicalSessionId));
 }
 
 /** Own exactly one writable physical head. Rotation accepts/fsyncs the complete

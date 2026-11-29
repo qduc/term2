@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { readDirectSessionStart } from '../session/session-start.js';
-import { readDirectListDetails } from '../session/list-preview.js';
+import { readDirectListDetails } from '../session/listing/index.js';
 import { withNativeCatalogue, type NativeCatalogueEntry } from './native-catalogue.js';
 import { resolveDirectRemoteConnection } from './remote-config.js';
 import type { SessionOptions } from './cli-args.js';

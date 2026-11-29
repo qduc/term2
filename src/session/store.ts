@@ -15,14 +15,13 @@ import {
   type DirectRollingLog,
   directLogNames,
   readDirectLogLineage,
-  readDirectLogLineages,
   type DirectLogLineage,
 } from './rolling-log.js';
 import { replay } from './replay.js';
-import { initialDirectState, reduceDirectFact } from './state.js';
+import type { initialDirectState } from './state.js';
 import { acquireDirectWriterLock } from './writer-lock.js';
 import { latestDirectConfiguration, type DirectConfigurationState } from './configuration.js';
-import { canonicalTitleFromFacts, dormantSessionStatus, firstPromptFromFacts } from './list-preview.js';
+import { createStoreListCache } from './listing/index.js';
 
 export type DirectRuntimeContext = {
   readonly id: string;
@@ -125,6 +124,7 @@ const DIRECT_ID = /^conv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  */
 export function createDirectSessionStore(options: DirectSessionStoreOptions): DirectLocalStore {
   const directory = path.resolve(options.directory);
+  const listCatalogue = createStoreListCache(directory);
   const sessions = new Map<string, Promise<DirectLiveSession>>();
   const live = new Map<string, DirectLiveSession>();
   const writers = new Map<string, DirectRollingLog>();
@@ -275,11 +275,8 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
     const summaries: Summary[] = [];
     // No arbitrary page size/retention policy: return the complete remaining direct namespace.
     // A workspace scope is the resume picker: other projects stay unread.
-    for (const lineage of readDirectLogLineages(directory, workspaceRoot ? { workspace: workspaceRoot } : {})) {
-      const id = lineage.logicalSessionId;
+    for (const { id, metadata, summary } of await listCatalogue(workspaceRoot)) {
       if (cursor !== undefined && id <= cursor) continue;
-      const facts = lineage.entries.map((entry) => entry.fact);
-      const metadata = lineage.metadata;
       let workspace: Workspace;
       try {
         // A shared directory is a catalogue, not a grant. Foreign workspaces
@@ -288,24 +285,10 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
       } catch {
         continue;
       }
-      const folded = facts.reduce(
-        (state, fact) => reduceDirectFact(state, fact),
-        initialDirectState(id, workspace, metadata.model),
-      );
-      const title = firstPromptFromFacts(facts);
-      const fullTitle = canonicalTitleFromFacts(facts);
-      const firstEntry = lineage.entries[0];
-      const lastEntry = lineage.entries[lineage.entries.length - 1];
       summaries.push({
+        ...summary,
         id,
         workspace,
-        messageCount: folded.messages.length,
-        model: latestDirectConfiguration(facts)?.configuration.model ?? metadata.model,
-        ...(title ? { title } : {}),
-        ...(fullTitle ? { fullTitle } : {}),
-        ...(firstEntry ? { createdAt: firstEntry.at } : {}),
-        ...(lastEntry ? { updatedAt: lastEntry.at, latestSequence: lastEntry.seq } : { latestSequence: 0 }),
-        status: dormantSessionStatus(folded.status),
         ...(metadata.binding ? { binding: metadata.binding } : {}),
       });
     }

@@ -1,9 +1,9 @@
-/** Bounded reads for a resume row. Never loads a conversation body. */
+/** Lightweight title projection and bounded reads for resume rows. */
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { Fact } from './facts.js';
-import type { DirectSessionState } from './facade-types.js';
-import { directLogicalEnds } from './rolling-log.js';
+import type { Fact } from '../facts.js';
+import type { DirectSessionState } from '../facade-types.js';
+import { directLogicalEnds } from '../rolling-log.js';
 
 const TITLE_CAP_BYTES = 8 * 1024 * 1024;
 

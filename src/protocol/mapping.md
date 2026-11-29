@@ -623,7 +623,7 @@ rotation readers/writers supply predecessor envelopes via `LogContinuationOption
 `readDirectLogLineage` and `createDirectRollingLog` own this plumbing. An isolated
 successor file with references cannot be decoded without its predecessor.
 
-Discovery isolation: `readDirectLogLineages` reports unreadable native files with
+Discovery isolation: the store catalogue reports unreadable native files with
 physical paths and skips affected lineages; `readDirectLogLineage` still refuses
 an unreadable requested or required segment. Directory namespace violations stay
 global refusals. A readable predecessor link is retained even when its rotation

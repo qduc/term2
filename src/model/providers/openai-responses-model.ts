@@ -18,7 +18,7 @@ import { ResponsesWebSocketSessions } from './responses-websocket-sessions.js';
 import { WebSocketClosedEarlyError, readWebSocketCloseFrame } from './websocket-close-evidence.js';
 import { raceWebSocketAbort } from './websocket-abort-race.js';
 import { filterChainedModelInput } from '../../shared/lib/chained-input-filter.js';
-import { applyNativeConversationInput } from './luna-responses-lite-wire-protocol.js';
+import { applyNativeConversationInput, usesDeveloperInstructionsPrefix } from './luna-responses-lite-wire-protocol.js';
 
 /**
  * Build the Responses image_url/file_id reference for an application image
@@ -290,11 +290,19 @@ function requestBody(
     ? filterChainedModelInput({ input: request.input }).input
     : request.input;
   const projectedInput = toResponsesApiInput(modelInput, lane);
+  const useDeveloperInstructions = usesDeveloperInstructionsPrefix(model);
+  const developerInstructionsPrefix =
+    useDeveloperInstructions &&
+    !request.previousResponseId &&
+    typeof request.instructions === 'string' &&
+    request.instructions.length > 0
+      ? [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: request.instructions }] }]
+      : [];
   const body = {
     model,
-    input: projectedInput,
+    input: [...developerInstructionsPrefix, ...projectedInput],
     stream,
-    ...(request.instructions !== undefined ? { instructions: request.instructions } : {}),
+    ...(!useDeveloperInstructions && request.instructions !== undefined ? { instructions: request.instructions } : {}),
     ...((request.tools ?? []).length ? { tools: (request.tools ?? []).map(toResponsesApiTool) } : {}),
     ...(request.toolChoice !== undefined
       ? { tool_choice: toResponsesToolChoice(request.toolChoice, request.tools ?? []) }

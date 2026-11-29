@@ -1238,6 +1238,36 @@ describe('provider boundary contracts through the registry', () => {
     expect(events.at(-1)).toMatchObject({ type: 'completion' });
     expect(server.requests).toHaveLength(2);
   });
+
+  it('OpenAI Responses sends GPT-6.2 instructions as a leading developer message on turn 1 and omits it when chained', async () => {
+    const providerCase = { ...providerCases[0]!, model: 'gpt-6.2-sol' };
+    server = await startFakeProviderHttpServer({ scenario: 'success', protocol: providerCase.protocol });
+    const settings = createSettings(providerCase);
+    installOpenAiHttpRedirect(providerCase);
+    registerRuntimeProvider(providerCase, settings);
+
+    const provider = getProvider(providerCase.registryId)!;
+    const model = await provider.createStreamedModel!(providerCase.model, {
+      settingsService: settings,
+      loggingService: quietLogging,
+    });
+    const baseRequest = { ...requestFor(providerCase), instructions: 'Be concise and accurate.' };
+
+    await collect(model.stream(baseRequest));
+    await collect(model.stream({ ...baseRequest, previousResponseId: 'resp_prev_1' }));
+
+    expect(server.requests).toHaveLength(2);
+    const [firstBody, secondBody] = server.requests.map((entry) => entry.body as any);
+    expect(firstBody.instructions).toBeUndefined();
+    expect(firstBody.input[0]).toEqual({
+      type: 'message',
+      role: 'developer',
+      content: [{ type: 'input_text', text: baseRequest.instructions }],
+    });
+    expect(secondBody.instructions).toBeUndefined();
+    expect(secondBody.previous_response_id).toBe('resp_prev_1');
+    expect(secondBody.input.some((item: any) => item?.role === 'developer')).toBe(false);
+  });
 });
 
 /**

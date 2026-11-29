@@ -62,21 +62,22 @@ repository guards, the static Vitest guards, generated verification, and review 
 for golden/CI-budget changes. It does not wait for behavioral lanes. Every behavioral tier
 also runs, unless every changed file in a pull request is inert (the `changes` job in
 `.github/workflows/ci.yml` defines inert); then only the expensive test work skips.
-Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`)
-and shards its inventory across two parallel runners via `scripts/run-ci-lane.mjs <lane>
---shard=i/2`. Files are assigned by measured duration (longest-first greedy onto the lightest
-shard, from `scripts/ci-test-durations.json`; a file missing from the map weighs the tier's median),
-so adding a file moves only that file instead of reshuffling a round-robin, and every file runs in
-exactly one shard. The lane prints a warning, never a failure, when a file's duration drifts 3x
-(and 10 s) from the map. Refresh the map after adding or reshaping slow files: run each tier once
-with `node scripts/run-ci-lane.mjs <lane> --durations-out=<file>.json`, then
-`node scripts/update-ci-durations.mjs integration=<f> e2e=<f> provider=<f>` (the tier keys are
-`integration`, `e2e` and `provider`; relative weights matter). An idle local machine is not always a
-fair proxy: the provider tier's daemon-mode weights from a 4-core sandbox put CI at 124 s / 101 s
-(Step 14f). When a lane is near its budget, weigh files by CI's own numbers instead: the lane's
-verbose log prints each test's duration, and summing them per file across both shards' logs gave
-a plan that scored back to CI's observed split exactly. `bench` owns `bench/headless.mjs`, `bench/hops.mts`, and packed-tarball
-smoke; `e2e` shard 1 owns golden parity.
+Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
+`integration` and `e2e` shard that inventory across three runners
+(`scripts/run-ci-lane.mjs <lane> --shard=i/3`); `provider-black-box` stays at two (`--shard=i/2`).
+Two shards of integration and e2e were finishing at 100–118 s of code time, and runner noise
+pushed a lane over the 120 s budget in `scripts/ci-budget.json`. Files are assigned by measured
+duration (longest-first greedy onto the lightest shard, from `scripts/ci-test-durations.json`; a
+file missing from the map weighs the tier's median), so adding a file moves only that file instead
+of reshuffling a round-robin, and every file runs in exactly one shard. The lane prints a warning,
+never a failure, when a file's duration drifts 3x (and 10 s) from the map. Refresh the map after
+adding or reshaping slow files. The tier keys for `scripts/update-ci-durations.mjs` are
+`integration`, `e2e` and `provider`. An idle local machine is not a fair proxy: sandboxed shell
+cases cost more on CI, and a local map pushed integration to 134 s / 105 s. Weigh files by CI's
+own logs. The weight is the file's wall-clock span on its worker (Vitest JSON `endTime` −
+`startTime`): from the start of its first test to the end of its last. Summing every test's
+duration overstates a file whose cases run concurrently. `bench` owns `bench/headless.mjs`,
+`bench/hops.mts`, and packed-tarball smoke; `e2e` shard 1 owns golden parity.
 `bench/headless.mjs` runs its isolated rows through a core-sized pool (`HEADLESS_CONCURRENCY=1`
 for serial debugging); serially it added ~30 s to the integration lane's critical path.
 The setup action installs only `@qduc/term2` and its workspace dependencies unless a job passes
@@ -175,7 +176,7 @@ reproducible, delay every frame:
 
 ```
 NODE_ENV=test TERM2_TEST_DAEMON_JITTER_MS=30 TERM2_TEST_DAEMON_JITTER_SEED=1 \
-  node scripts/run-ci-lane.mjs e2e --shard=1/2
+  node scripts/run-ci-lane.mjs e2e --shard=1/3
 ```
 
 - `TERM2_TEST_DAEMON_JITTER_MS=<max>` adds a random 0..max ms delay to each frame the client writes and each

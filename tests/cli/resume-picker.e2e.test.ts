@@ -141,9 +141,8 @@ it.each([160, 60])(
     await send('previous unique prompt');
     await session.waitForOutput('PREVIOUS-ANSWER', 30_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-    session.write('\x03');
-    await session.waitForOutput('Press Ctrl+C again to exit', 30_000);
-    session.write('\x03');
+    // This journey needs a saved session, not the Ctrl+C interrupt/exit gesture.
+    await send('/quit');
     await session.waitForExit(30_000);
     fs.rmSync(idlePath, { force: true });
     session = start();
@@ -235,9 +234,7 @@ it.each([160])(
     await send('previous unique prompt');
     await session.waitForOutput('PREVIOUS-ANSWER', 30_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-    session.write('\x03');
-    await session.waitForOutput('Press Ctrl+C again to exit', 30_000);
-    session.write('\x03');
+    await send('/quit');
     await session.waitForExit(30_000);
     const logs = fs.readdirSync(path.join(root, 'conversations')).filter((file) => file.endsWith('.jsonl'));
     const file = path.join(root, 'conversations', logs[0]!);
@@ -336,9 +333,7 @@ it.each([160])(
     await send('previous unique prompt');
     await session.waitForOutput('PREVIOUS-ANSWER', 30_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-    session.write('\x03');
-    await session.waitForOutput('Press Ctrl+C again to exit', 30_000);
-    session.write('\x03');
+    await send('/quit');
     await session.waitForExit(30_000);
     const logs = fs.readdirSync(path.join(root, 'conversations')).filter((file) => file.endsWith('.jsonl'));
     const file = path.join(root, 'conversations', logs[0]!);
@@ -454,9 +449,7 @@ it.each([160])('a failed resume leaves the composer usable at %i columns', { tim
   await send('previous unique prompt');
   await session.waitForOutput('PREVIOUS-ANSWER', 30_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-  session.write('\x03');
-  await session.waitForOutput('Press Ctrl+C again to exit', 30_000);
-  session.write('\x03');
+  await send('/quit');
   await session.waitForExit(30_000);
   const logs = fs.readdirSync(path.join(root, 'conversations')).filter((file) => file.endsWith('.jsonl'));
   const file = path.join(root, 'conversations', logs[0]!);

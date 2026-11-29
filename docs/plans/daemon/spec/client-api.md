@@ -179,7 +179,7 @@ Every session summary returned by `session.list` or pushed on the session-list s
 
 ### 5.2 Lightweight Index & Crash-Recovery Normalization
 - The Host MUST maintain an in-memory session index seeded from store metadata on startup and updated incrementally on live transitions. Listing sessions or serving `session.list.subscribe` MUST NOT open/attach dormant sessions (no N+1 hydration).
-- On daemon startup (including recovery after `SIGKILL`/crash), the index seeder MUST normalize any persisted live-only status (`"running"`, `"awaiting_interaction"`) to `"interrupted"` and initialize `pendingInteractionCount = 0` and `activeBackgroundTaskCount = 0`.
+- The daemon can accept fresh sessions before loading stored history. When it first seeds the index (including after `SIGKILL`/crash), the seeder MUST normalize any persisted live-only status (`"running"`, `"awaiting_interaction"`) to `"interrupted"` and initialize `pendingInteractionCount = 0` and `activeBackgroundTaskCount = 0` before exposing stored entries.
 - When an uncleanly terminated session is later opened/attached, the Host MUST durably commit its terminal `"interrupted"` recovery facts BEFORE computing `session.snapshot` or serving `fromSeq` replay.
 
 ### 5.3 Operations and Stream Events

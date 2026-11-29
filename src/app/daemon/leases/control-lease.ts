@@ -73,7 +73,7 @@ function messageOf(error: unknown): string {
 export class DaemonControlLeases {
   #app: DirectApplication | undefined;
   #sessions: Pick<SessionIndex, 'get'> | undefined;
-  #resolveWorkspaceRoot: ((workspaceId: string) => string) | undefined;
+  #resolveWorkspaceRoot: ((workspaceId: string) => string | Promise<string>) | undefined;
   #isTerminalSession: (sessionId: string) => boolean = () => true;
   readonly #leases = new Map<string, ControlLease>();
   /** Names are reserved before the first await, so two binds cannot race for one name. */
@@ -90,7 +90,7 @@ export class DaemonControlLeases {
   attach(
     app: DirectApplication,
     sessions: Pick<SessionIndex, 'get'>,
-    resolveWorkspaceRoot: (workspaceId: string) => string,
+    resolveWorkspaceRoot: (workspaceId: string) => string | Promise<string>,
     isTerminalSession: (sessionId: string) => boolean,
   ): void {
     this.#app = app;
@@ -314,7 +314,7 @@ export class DaemonControlLeases {
     const session = await this.#sessions?.get(LOCAL_PRINCIPAL, sessionId);
     if (!session) throw new DirectProtocolError('not_found', 'Unknown local session.');
     try {
-      return this.#resolveWorkspaceRoot?.(session.workspaceId) ?? null;
+      return (await this.#resolveWorkspaceRoot?.(session.workspaceId)) ?? null;
     } catch {
       return null;
     }

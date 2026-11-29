@@ -49,10 +49,6 @@
     }
   },
   "fileCeilings": {
-    "src/app/daemon/daemon.ts": {
-      "lines": 501,
-      "reason": "The daemon's composition root wires the public-hook observer and RPC claim port to the same lifetime. The transport lives in public-hooks/; splitting one of the wiring calls out would obscure their shared ownership. Remove this ceiling when a larger startup responsibility moves out."
-    },
     "src/app/launch-tui.tsx": {
       "lines": 521,
       "reason": "The launcher owns terminal output and TUI cleanup across both daemon and direct mounts; the extra wiring observes mounted snapshots, clears OSC status on exit, and handles the old-daemon fallback before opening a direct target. Status mapping itself lives in terminal-program-status.ts. Remove this ceiling when the mounted UI code moves out of the launcher."

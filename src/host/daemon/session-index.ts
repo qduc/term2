@@ -13,7 +13,7 @@ import type {
 } from '../../protocol/client-api/client-api-schema.js';
 import type { DirectHostLifecycleEvent, Principal } from '../in-process-direct-types.js';
 import { deriveSnapshotSummary } from '../server-projection.js';
-import { ServerHttpError } from '../server-errors.js';
+import { decodeListCursor, encodeListCursor } from './session-list-cursor.js';
 
 export type SessionIndexRecord = {
   readonly id: string;
@@ -89,7 +89,7 @@ export interface SessionIndex {
     readonly activeTurnCount: number;
     readonly activeBackgroundTaskCount: number;
   };
-  dispose(): void;
+  dispose(): Promise<void>;
 }
 
 type Subscriber = {
@@ -99,15 +99,6 @@ type Subscriber = {
   readonly listener: (event: SessionListStreamEvent) => void;
 };
 
-type ListCursor = {
-  readonly ownerUserId: string;
-  readonly updatedAt: string;
-  readonly id: string;
-  readonly scope?: string;
-};
-
-const OPAQUE_ID = /^[A-Za-z0-9_-]{1,256}$/u;
-
 function compareSessionListItems(a: ClientApiSessionListItem, b: ClientApiSessionListItem): number {
   if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -116,31 +107,6 @@ function compareSessionListItems(a: ClientApiSessionListItem, b: ClientApiSessio
 function normalizeDormantStatus(status: WireStatus | undefined): WireStatus {
   if (status === 'running' || status === 'awaiting_interaction') return 'interrupted';
   return status ?? 'idle';
-}
-
-function encodeListCursor(ownerUserId: string, item: ClientApiSessionListItem, scope?: string): string {
-  return Buffer.from(
-    JSON.stringify({ ownerUserId, updatedAt: item.updatedAt, id: item.id, ...(scope ? { scope } : {}) }),
-  ).toString('base64url');
-}
-
-function decodeListCursor(cursor: string, ownerUserId: string, expectedScope?: string): ListCursor {
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as ListCursor | null;
-    if (
-      !parsed ||
-      parsed.ownerUserId !== ownerUserId ||
-      typeof parsed.updatedAt !== 'string' ||
-      typeof parsed.id !== 'string' ||
-      !OPAQUE_ID.test(parsed.id) ||
-      (parsed.scope ?? undefined) !== (expectedScope ?? undefined)
-    ) {
-      throw new Error('invalid');
-    }
-    return parsed;
-  } catch {
-    throw new ServerHttpError(400, 'invalid_cursor', 'session cursor is invalid');
-  }
 }
 
 function isImmediateChange(prev: SessionIndexRecord | undefined, next: SessionIndexRecord): boolean {
@@ -168,7 +134,7 @@ function sameRecord(a: SessionIndexRecord | undefined, b: SessionIndexRecord): b
   );
 }
 
-export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
+export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ensureSeeded(): Promise<void> } {
   const records = new Map<string, SessionIndexRecord>();
   const subscribers = new Set<Subscriber>();
   const coalesceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -298,11 +264,38 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
     return items;
   };
 
+  let seeded = false;
+  let seeding: Promise<void> | undefined;
+  const scanStored = () =>
+    (seeding ??= Promise.resolve()
+      .then(async () => {
+        if (disposed) return;
+        const before = seeded ? undefined : new Map(records);
+        const page = await deps.listStored();
+        if (disposed) return;
+        for (const summary of page.sessions) {
+          // Keep activity observed during the first scan, but refresh dormant rows
+          // already known before it: another process may have edited their logs.
+          if (before && before.get(summary.id) !== records.get(summary.id)) continue;
+          upsertFromStoredSummary(summary, false);
+        }
+        seeded = true;
+      })
+      .finally(() => {
+        seeding = undefined;
+      }));
+  const ensureSeeded = async () => {
+    if (!seeded) await scanStored();
+  };
+
   return {
     async seed() {
-      const page = await deps.listStored();
-      for (const summary of page.sessions) upsertFromStoredSummary(summary, false);
+      // Explicit callers may have just published a fork or handoff. A scan
+      // already in progress might have enumerated the store before that write.
+      await seeding?.catch(() => undefined);
+      await scanStored();
     },
+    ensureSeeded,
 
     async refresh(sessionId) {
       const page = await deps.listStored();
@@ -416,7 +409,8 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
       // A project listing (the resume picker) reads the dormant sessions' logs afresh, as an in-process listing
       // does: a log edited, restored or written by another process since the last event would otherwise show
       // the model and title of the last event this daemon saw. The catalogue only reads what changed.
-      if (options?.workspaceRoot) await this.seed().catch(() => undefined);
+      if (options?.workspaceRoot && seeded) await scanStored().catch(() => undefined);
+      else await ensureSeeded();
       const all = await collectVisible(principal, options?.workspaceId, options?.workspaceRoot);
       const remaining = after
         ? all.filter(
@@ -430,6 +424,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
     },
 
     async subscribe(principal, options, listener) {
+      await ensureSeeded();
       const limit = Math.max(1, Math.min(500, options.limit ?? 200));
       // Capture snapshot and register subscriber without dropping updates arriving during visibility resolution.
       const queued: SessionListStreamEvent[] = [];
@@ -465,6 +460,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
     },
 
     async get(principal, sessionId) {
+      if (!records.has(sessionId)) await ensureSeeded();
       const record = records.get(sessionId);
       if (!record) return null;
       const vis = await deps.resolveVisibility(principal, record);
@@ -485,11 +481,12 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
       return { activeSessionCount, activeTurnCount, activeBackgroundTaskCount };
     },
 
-    dispose() {
+    async dispose() {
       disposed = true;
       for (const timer of coalesceTimers.values()) clearTimeout(timer);
       coalesceTimers.clear();
       subscribers.clear();
+      await seeding?.catch(() => undefined);
     },
   };
 }

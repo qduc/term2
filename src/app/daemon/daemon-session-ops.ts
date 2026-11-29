@@ -165,7 +165,7 @@ export function createDaemonWorkspaceDiscovery(deps: {
   readonly app: DirectApplication;
   readonly sessionIndex: SessionIndex;
   readonly mcp: ReturnType<typeof createDaemonMcp>;
-  readonly resolveWorkspaceRoot: (workspaceId: string) => string;
+  readonly resolveWorkspaceRoot: (workspaceId: string) => Promise<string>;
 }): DaemonWorkspaceDiscovery {
   const { app, sessionIndex, mcp, resolveWorkspaceRoot } = deps;
   const discoveryRoot = async (principal: Principal, { workspaceId, sessionId }: WorkspaceScope): Promise<string> => {
@@ -194,7 +194,7 @@ export function createDaemonWorkspaceDiscovery(deps: {
     },
     async mcpLogin(principal, { serverId, workspaceId }) {
       requireLocalCaller(principal);
-      const root = workspaceId ? resolveWorkspaceRoot(workspaceId) : mcp.singleActiveRoot();
+      const root = workspaceId ? await resolveWorkspaceRoot(workspaceId) : mcp.singleActiveRoot();
       return await mcp.login(root, serverId);
     },
     async files(principal, scope) {

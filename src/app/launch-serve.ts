@@ -365,7 +365,7 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
     } finally {
       // Sessions end only after no client can reach them; the ledger goes last, once nothing verifies.
       try {
-        sessionIndexBundle.index.dispose();
+        await sessionIndexBundle.index.dispose();
         await transport.stop();
         await app.close();
       } finally {

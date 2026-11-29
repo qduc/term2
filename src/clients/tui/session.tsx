@@ -538,6 +538,7 @@ export function TuiSession({
           // Legacy hides the idle hints under a prompt label.
           draftEmpty={(menuStack.closedEmpty || editor.value === '') && !handoffFlow.promptLabel}
           escHint={escHintVisible}
+          readEarlierHint={viewport.canReadEarlier}
           columns={columns - 4}
           queueSelectable={queue.items.length > 0 && !editor.value && !editing}
           largeUncached={largeUncached}

@@ -195,7 +195,7 @@ it(
     );
     await session!.waitForOutput('STREAM-LINE-59', 30_000);
     expect(session!.getOutput().slice(before)).not.toContain('\x1b[3J');
-    await session!.waitForOutput('PgUp to read earlier output', 30_000);
+    await session!.waitForOutput('PgUp earlier', 30_000);
     const pasted = Array.from({ length: 9 }, (_, i) => `unsent draft line ${i}`).join('\n');
     session!.write(`\x1b[200~${pasted}\x1b[201~`);
     await waitForHarnessComposerValue(idlePath, pasted, { timeoutMs: 30_000 });

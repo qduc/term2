@@ -251,6 +251,7 @@ export function ComposerFooter({
   active,
   draftEmpty,
   escHint,
+  readEarlierHint = false,
   columns,
   queueSelectable,
   largeUncached,
@@ -262,6 +263,7 @@ export function ComposerFooter({
   readonly draftEmpty: boolean;
   /** Legacy InputBox: after one Escape the hint replaces the shortcuts until a second clears the draft. */
   readonly escHint: boolean;
+  readonly readEarlierHint?: boolean;
   readonly columns: number;
   readonly queueSelectable: boolean;
   readonly largeUncached?: LargeUncachedStatus;
@@ -287,6 +289,7 @@ export function ComposerFooter({
           activeTurn={Boolean(state.activeTurnId)}
           draftEmpty={draftEmpty}
           queued={queueSelectable}
+          readEarlier={readEarlierHint}
           Hints={Hints}
         />
       ) : null}
@@ -311,6 +314,7 @@ const TURN_IN_FLIGHT_HINTS: ReadonlyArray<MenuHint> = [
   ['Alt+⏎', 'queue', 'accentAlt'],
   ...MODEL_HINTS,
 ];
+const READ_EARLIER_HINT: MenuHint = ['PgUp', 'earlier'];
 
 /**
  * Composer shortcuts are shown only when the composer owns input: idle hints only for an empty draft, and the
@@ -320,16 +324,23 @@ function ComposerHints({
   activeTurn,
   draftEmpty,
   queued,
+  readEarlier,
   Hints,
 }: {
   readonly activeTurn: boolean;
   readonly draftEmpty: boolean;
   readonly queued: boolean;
+  readonly readEarlier?: boolean;
   readonly Hints: React.ComponentType<{ hints: ReadonlyArray<MenuHint> }>;
 }): React.ReactElement | null {
-  if (activeTurn)
-    return (
-      <Hints hints={queued && draftEmpty ? [['↑', 'select queued'], ...TURN_IN_FLIGHT_HINTS] : TURN_IN_FLIGHT_HINTS} />
-    );
-  return draftEmpty ? <Hints hints={IDLE_HINTS} /> : null;
+  if (activeTurn) {
+    const hints: MenuHint[] = [
+      ...(queued && draftEmpty ? ([['↑', 'select queued']] as MenuHint[]) : []),
+      ...TURN_IN_FLIGHT_HINTS,
+      ...(readEarlier ? [READ_EARLIER_HINT] : []),
+    ];
+    return <Hints hints={hints} />;
+  }
+  if (draftEmpty) return <Hints hints={readEarlier ? [...IDLE_HINTS, READ_EARLIER_HINT] : IDLE_HINTS} />;
+  return readEarlier ? <Hints hints={[READ_EARLIER_HINT]} /> : null;
 }

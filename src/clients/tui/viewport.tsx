@@ -264,10 +264,12 @@ export function useTranscriptViewport(
     return () => clearTimeout(pending);
   }, [tail, columns, theme, skin, showReasoning, committed, clock]);
 
+  const activeOutput = Boolean(state.activeTurnId) || inFlight;
   const clipped = lines.length > availableRows;
-  const showHint =
-    availableRows > 1 && (help ? helpLines.length > Math.min(helpRows, availableRows) : clipped || reader !== null);
-  const height = availableRows - Number(showHint);
+  const canReadEarlier = activeOutput && clipped && !help && reader === null && availableRows > 1;
+  const showPagingHint =
+    availableRows > 1 && (help ? helpLines.length > Math.min(helpRows, availableRows) : reader !== null);
+  const height = availableRows - Number(showPagingHint);
   const pageHeight = help ? Math.min(height, helpRows) : height;
   const source = help ? helpLines : reader?.lines ?? lines;
   const lastPage = Math.max(0, source.length - pageHeight);
@@ -285,7 +287,7 @@ export function useTranscriptViewport(
     const delta = key.pageUp || key.pageDown ? pageHeight : 1;
     if (help) {
       setHelpOffset((current) => Math.max(0, Math.min(lastPage, current + (up ? -delta : delta))));
-    } else if (up && (reader || clipped)) {
+    } else if (up && (reader || (activeOutput && clipped))) {
       // Keep the displayed rows even if new tokens arrive or the draft moves into Static.
       setReader((current) => ({
         lines: current?.lines ?? lines,
@@ -302,13 +304,11 @@ export function useTranscriptViewport(
 
   const text = source.slice(start, end).join('\n');
   const hasText = Boolean(text.trim());
-  const hint = !showHint
+  const hint = !showPagingHint
     ? null
     : help
     ? `Lines ${start + 1}–${end} of ${source.length} · PgUp/PgDn or Ctrl+↑/↓`
-    : reader
-    ? `Lines ${start + 1}–${end} of ${source.length} · PgUp/PgDn · Esc to live`
-    : 'PgUp to read earlier output';
+    : `Lines ${start + 1}–${end} of ${source.length} · PgUp/PgDn · Esc to live`;
   return {
     epoch,
     // The live text has been drawn for the current committed rows (false right after a remount, until its render).
@@ -316,6 +316,7 @@ export function useTranscriptViewport(
     staticTranscript,
     text: hasText ? text : null,
     hint,
+    canReadEarlier,
     maxHeight,
     controlsBoxProps: {
       // An idle prompt with only Static history has no preview to lay out.
@@ -357,9 +358,11 @@ export function TranscriptFrame({ viewport, children }: React.PropsWithChildren<
           <Box flexDirection="column" flexShrink={0}>
             {text ? <Text>{text}</Text> : null}
             {hint ? (
-              <Text color={theme.textSubtle} wrap="truncate-end">
-                {hint}
-              </Text>
+              <Box paddingLeft={2}>
+                <Text color={theme.textSubtle} wrap="truncate-end">
+                  {hint}
+                </Text>
+              </Box>
             ) : null}
           </Box>
         </Box>

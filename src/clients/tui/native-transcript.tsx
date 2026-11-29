@@ -91,9 +91,13 @@ export function useNativeTranscript(
         messages.delete(entry.id);
       } else {
         const tool = tools.get(entry.id);
-        // Legacy keeps a trailing run of consecutive tool calls live until a later message closes it, even
-        // after the turn ends (findOpenTrailingCommandRunStart), so Static never freezes a partial group.
-        const openRun = tool && state.timeline.slice(i + 1).every((later) => later.kind === 'tool');
+        // While a turn is active, keep a trailing run of consecutive tool calls live until a later
+        // message closes it so Static never freezes a partial group. Once the turn ends (normally or
+        // with an error) and no tool is still in flight, commit completed tool rows to scrollback.
+        const openRun =
+          Boolean(state.activeTurnId) &&
+          Boolean(tool) &&
+          state.timeline.slice(i + 1).every((later) => later.kind === 'tool');
         if (!tool || tool.status === 'pending' || tool.status === 'running' || tool.outcomeUnknown || openRun) {
           reachedEnd = false;
           break;
@@ -124,9 +128,10 @@ export function useNativeTranscript(
   const commit = useRef<{
     epoch: number;
     signature: string | null;
+    frame: unknown;
     seen: ReadonlySet<string> | null;
     candidates: ReadonlySet<string>;
-  }>({ epoch, signature: null, seen: null, candidates: new Set() });
+  }>({ epoch, signature: null, frame: undefined, seen: null, candidates: new Set() });
   useEffect(() => {
     if (!settled) return;
     const { next, reachedEnd, orphans } = settled;
@@ -138,7 +143,7 @@ export function useNativeTranscript(
       ...(state.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`),
       ...state.tools.map((tool) => tool.status),
     ].join('\u0000');
-    const rendered = remounted || signature !== memory.signature;
+    const rendered = remounted || signature !== memory.signature || drawn?.frame !== memory.frame;
     const deferred = new Set<string>(rendered ? [] : memory.candidates);
     // A remount starts legacy's list afresh: every row waits for its next render, whatever waited before.
     // Legacy's hasActiveMessages: anything still streaming or running below the settled rows.
@@ -154,6 +159,7 @@ export function useNativeTranscript(
     commit.current = {
       epoch,
       signature,
+      frame: drawn?.frame,
       seen: new Set(state.timeline?.map((entry) => `${entry.kind}:${entry.id}`) ?? []),
       candidates: deferred,
     };

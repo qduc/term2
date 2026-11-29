@@ -8,6 +8,20 @@ import { createTestChildEnv } from './terminal-e2e.js';
 
 /** V8 bytecode only: never reuse a process, module instance or application state. */
 export function prepareCliCompileCache(project: TestProject, cliPath: string): (() => void) | undefined {
+  const primed = primeCliCompileCache(cliPath);
+  if (!primed) return;
+  project.provide('testNodeCompileCache', primed.cache);
+  return primed.cleanup;
+}
+
+/**
+ * A primed compile cache directory every CLI child of a run can share (through `TERM2_TEST_NODE_COMPILE_CACHE`),
+ * or nothing where caching is off. Without one, each child compiles the whole bundle itself: per-test homes and
+ * TMPDIRs otherwise give every child its own empty cache.
+ */
+export function primeCliCompileCache(
+  cliPath: string,
+): { readonly cache: string; readonly cleanup: () => void } | undefined {
   // Node documents less precise V8 coverage for functions deserialized from a
   // compile cache. Keep instrumented runs and an explicit opt-out uncached.
   if (
@@ -28,10 +42,9 @@ export function prepareCliCompileCache(project: TestProject, cliPath: string): (
       stdio: 'pipe',
       timeout: 40_000,
     });
-    project.provide('testNodeCompileCache', cache);
   } catch (error) {
     rmSync(root, { recursive: true, force: true });
     throw error;
   }
-  return () => rmSync(root, { recursive: true, force: true });
+  return { cache, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }

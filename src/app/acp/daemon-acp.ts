@@ -16,7 +16,7 @@
  * lives, the session reopens only with the ACP surface, whoever reopens it.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import * as acp from '@agentclientprotocol/sdk';
+import type * as acp from '@agentclientprotocol/sdk';
 import { z } from 'zod';
 import type { DirectConnection, DirectHostLifecycleEvent, Principal } from '../../host/in-process-direct-types.js';
 import { ClientApiRpcError } from '../../host/daemon/daemon-errors.js';
@@ -32,7 +32,7 @@ import type { DirectApplication } from '../application.js';
 import { LOCAL_PRINCIPAL, requireLocalCaller } from '../application-workspaces.js';
 import type { DirectSessionPolicy } from '../application-runtime.js';
 import { ACP_SESSION_POLICY, authorizeAcpModel, type AcpRequest } from './acp-common.js';
-import { createAcpSessions } from './acp-sessions.js';
+import { createAcpSessions, loadedAcpSdk } from './acp-sessions.js';
 
 const meta = z.record(z.string(), z.unknown()).nullish();
 const pair = z.strictObject({ name: z.string(), value: z.string(), _meta: meta });
@@ -56,7 +56,8 @@ function parseServers(servers: readonly Record<string, unknown>[]): acp.McpServe
 
 /** ACP request errors become Client API errors; the ACP client maps them back. */
 function rpcError(error: unknown): unknown {
-  if (error instanceof ClientApiRpcError || !(error instanceof acp.RequestError)) return error;
+  const RequestError = loadedAcpSdk()?.RequestError;
+  if (error instanceof ClientApiRpcError || !RequestError || !(error instanceof RequestError)) return error;
   return new ClientApiRpcError(error.code === -32602 ? 'invalid_request' : 'unavailable', error.message);
 }
 

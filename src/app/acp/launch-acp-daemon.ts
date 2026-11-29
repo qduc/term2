@@ -152,7 +152,7 @@ function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags, conversat
         (async () => {
           const supplied = request.mcpServers ?? [];
           // The same validation as in-process ACP, before anything is created.
-          resolveAcpMcpServers({ ...request, mcpServers: supplied });
+          resolveAcpMcpServers({ ...request, mcpServers: supplied }, acp.RequestError);
           if (request.sessionId) await resume(request.sessionId, request.cwd);
           let connection = await connect();
           const { sessionId } = connection;

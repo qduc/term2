@@ -92,6 +92,19 @@ async function admitNext() {
   await new Promise((resolve) => setTimeout(resolve, 200));
   session!.write('\r');
   await session!.waitForOutput(`REPLY-${next}`, 30_000);
+  // The reply renders before the turn ends. A Ctrl+C sent while the footer still offers steering cancels the
+  // turn ("Cancellation no op.") instead of arming exit, so wait for the idle footer drawn after the reply.
+  await session!.waitFor(
+    () => {
+      const visible = session!.getVisibleOutput();
+      return (
+        visible.lastIndexOf('/ commands │ @ paths │ ! shell') >
+        Math.max(visible.lastIndexOf('⏎ steer │'), visible.lastIndexOf(`REPLY-${next}`))
+      );
+    },
+    'the idle composer after the reply',
+    30_000,
+  );
 }
 
 function expectBareModel(where: string) {

@@ -16,7 +16,7 @@ let acpSdk: typeof Acp | undefined;
  * The ACP SDK builds its zod schemas when it is evaluated, about 40 ms of a daemon's start before it listens.
  * The daemon reaches it only through ACP sessions, so it is loaded with the first one.
  */
-export async function loadAcpSdk(): Promise<typeof Acp> {
+async function loadAcpSdk(): Promise<typeof Acp> {
   return (acpSdk ??= await import('@agentclientprotocol/sdk'));
 }
 /** The SDK if an ACP session has loaded it; until then no ACP request error can exist. */

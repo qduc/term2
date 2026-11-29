@@ -38,6 +38,7 @@ export const Composer = memo(function Composer() {
   const [cursorPos, setCursorPos] = useState(0);
   const [popoverIndex, setPopoverIndex] = useState(0);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const restoreFocusRef = useRef(false);
   const savedDraftRef = useRef<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const skillPickedRef = useRef(false);
@@ -73,6 +74,15 @@ export const Composer = memo(function Composer() {
       shell.composer.current = null;
     };
   }, [shell, editComposer]);
+
+  // Disabling the textarea while the first chat connects makes the browser drop focus.
+  // Restore it only if the user has not moved focus elsewhere in the meantime.
+  useEffect(() => {
+    if (!composerDisabled && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      if (document.activeElement === document.body) composerRef.current?.focus();
+    }
+  }, [composerDisabled]);
 
   // Grow with the text, up to 240px. Only when the text changes, not on mount: an empty box keeps its CSS height.
   const sizedFor = useRef(input);
@@ -194,6 +204,12 @@ export const Composer = memo(function Composer() {
         rows={1}
         aria-label="Message"
         value={input}
+        onFocus={() => {
+          restoreFocusRef.current = true;
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.disabled) restoreFocusRef.current = false;
+        }}
         onPaste={handlePaste}
         onChange={(event) => {
           setInput(event.target.value);

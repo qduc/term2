@@ -220,7 +220,6 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
     previousResultsRef.current = { filteredModels, query, provider: parsedQuery.provider, modelTab };
     const sameView =
       previous.query === query && previous.provider === parsedQuery.provider && previous.modelTab === modelTab;
-    const previouslySelected = previous.filteredModels[selectedIndexRef.current];
 
     // Keep the selection and viewport together when results change.
     // Opening the picker still preselects the current model.
@@ -251,11 +250,18 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
       }
     }
 
-    if (sameView && previouslySelected) {
-      const index = filteredModels.findIndex(
-        (model) => model.provider === previouslySelected.provider && model.id === previouslySelected.id,
-      );
-      setSelectedIndex(index >= 0 ? index : Math.min(selectedIndexRef.current, filteredModels.length - 1));
+    if (sameView && previous.filteredModels.length > 0) {
+      // Resolve against the latest queued selection, not the value captured at render: a key pressed between this
+      // render and this effect (the picker was just reopened and its catalog reloads under the cursor) has already
+      // queued a move, and re-applying the stale index would silently undo it.
+      setSelectedIndex((current) => {
+        const previouslySelected = previous.filteredModels[current];
+        if (!previouslySelected) return 0;
+        const index = filteredModels.findIndex(
+          (model) => model.provider === previouslySelected.provider && model.id === previouslySelected.id,
+        );
+        return index >= 0 ? index : Math.min(current, filteredModels.length - 1);
+      });
       return;
     }
 

@@ -372,7 +372,7 @@ test('concise mode keeps the tool row and turn height stable across tool calls a
       [prompt]: [
         { reasoning: LONG_REASONING, call: { tool: 'read_file', args: { path: 'a.txt' } }, hold: 'think-1' },
         { reasoning: LONG_REASONING, call: { tool: 'read_file', args: { path: 'b.txt' } }, hold: 'think-2' },
-        { reasoning: LONG_REASONING, text: reply, hold: 'think-3' },
+        { reasoning: LONG_REASONING, text: reply, holdBefore: 'answer', hold: 'think-3' },
       ],
     },
   });
@@ -445,6 +445,12 @@ test('concise mode keeps the tool row and turn height stable across tool calls a
   expect(h2).toBeGreaterThanOrEqual(h1);
 
   app.model.release('think-2');
+  // Nothing of the answer is sent yet, so the second call's settled line stays on screen. Without this
+  // hold it could share one render with the answer's first chunk and never be drawn (seen under load).
+  await app.model.held('answer');
+  await expect(turn.getByRole('button', { name: 'Read 2 files' })).toBeVisible();
+  await expect(currentLine).toHaveText('Read b.txt');
+  app.model.release('answer');
   await app.model.held('think-3');
   await expect(turn.getByRole('button', { name: 'Read 2 files' })).toBeVisible();
   await expect(turn).toContainText(reply);

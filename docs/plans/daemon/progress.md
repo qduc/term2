@@ -370,6 +370,13 @@ Resolved, with the cause and the evidence. "Pass" counts are per run of the name
   unanswered local write now keep their local value (`ScopeState.inFlight`, released just before the answer is applied).
   Evidence: the same test against the pre-fix build (`dist.bak`) at 80 ms failed 3 of 3 (two at the reported
   `❯ mock-alpha — aka "luna"` step, one earlier at `❯   mock-beta`); the fixed build passed 5 of 5 on the same seeds.
+- **`slash-commands` "/model picker" at `❯   mock-beta` (CI, f3cf00577): resolved (product bug, not daemon-specific).**
+  `useModelSelection`'s results-change effect re-applied the selection index captured at render. Reopening `/model`
+  reloads the catalog, so the effect runs; a Down pressed between that render and the effect queued `+1`, and the
+  effect's stale index then undid it. The effect now resolves inside the state updater, against the latest queued
+  index. Evidence: under CPU load (busy loops plus 4-5 concurrent copies, jitter 30/90/150 ms) the CI failure
+  reproduced 4 of 150 before and 0 of 120 after. A separate startup leak of a DA1 reply (`[?62;22c`) into the
+  composer appeared under that load (7 of 120) and is not investigated.
 - Without jitter, daemon and `TERM2_IN_PROCESS=1`: the four scenarios passed once each in both modes.
 - **Baseline sweep (task 3), one run per file at 80 ms, seed 500/600:** 19 of the 21 files with `inferred-absence`
   baseline hits passed (the two provider files, and 15 of the 17 e2e files in one 3-worker run). Two failed.

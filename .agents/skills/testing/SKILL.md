@@ -124,7 +124,10 @@ requires the same transcript.
 - CI runs three workers (`playwright.config.ts`). The flows are wait-bound, so more workers cut wall time,
   but at four (2026-11-27, `fc45b4f`) the concise tool-row flow in `transcript.flow.ts` failed 1 in 68 runs:
   under load the settled "Read b.txt" label and the reply's first chunk landed in one render, so its
-  MutationObserver never saw the label. Re-measure that flow under load before raising the count.
+  MutationObserver never saw the label. It failed the same way at three workers on CI (Step 14f). The answer
+  step now waits on a `holdBefore` gate (`launch.ts`), so the label is drawn before any of the answer arrives;
+  16 of 16 passed at four workers with four busy loops. A flow that asserts an intermediate frame needs such a
+  gate: two chunks the double sends back to back may render together.
 - Build first, in this order: `pnpm build`, then `node scripts/build-web.mjs`. `pnpm build` replaces
   `dist/`, which removes `dist/web.js` and `dist/web-client`; the flows read the built page, so a web
   source change needs `build-web.mjs` again before it shows.

@@ -19,12 +19,20 @@ const STOP_TIMEOUT_MS = 10_000;
 /**
  * One model response: assistant text, one tool call, or an HTTP error from the provider. A step with
  * `hold` streams its first chunk (the text, or nothing for a call) and then waits until the flow calls
- * `release(hold)` before it finishes, so a flow can act while a turn is visibly running.
+ * `release(hold)` before it finishes, so a flow can act while a turn is visibly running. A text step with
+ * `holdBefore` sends nothing until the flow calls `release(holdBefore)`: the state the previous step left
+ * (a settled tool call) stays on screen instead of possibly sharing one render with this step's first chunk.
  */
 /** Token counts a step reports in its final chunk, as an OpenAI-compatible provider does. */
 export type StepUsage = { readonly input: number; readonly output: number };
 export type ModelStep =
-  | { readonly text: string; readonly reasoning?: string; readonly hold?: string; readonly usage?: StepUsage }
+  | {
+      readonly text: string;
+      readonly reasoning?: string;
+      readonly hold?: string;
+      readonly holdBefore?: string;
+      readonly usage?: StepUsage;
+    }
   | {
       readonly call: { readonly tool: string; readonly args: Record<string, unknown> };
       readonly reasoning?: string;
@@ -163,22 +171,29 @@ export async function startModelDouble(scripts: Record<string, readonly ModelSte
               choices: [{ delta: { role: 'assistant', reasoning_content: step.reasoning } }],
             })}\n\n`
           : '';
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (!step.hold) {
-        res.end(`${reasoningChunk}data: ${JSON.stringify({ id, choices: [{ delta }] })}\n\n${finish}`);
-        return;
-      }
-      // A held text step streams its reasoning + text now; a held call streams any reasoning now and sends
-      // its call only when released, so the turn is visibly thinking or waiting on the model.
-      const held = gate(step.hold);
-      if (reasoningChunk) res.write(reasoningChunk);
-      if (!('call' in step)) res.write(`data: ${JSON.stringify({ id, choices: [{ delta }] })}\n\n`);
-      else if (!reasoningChunk) res.flushHeaders();
-      held.reached();
-      void held.openP.then(() => {
-        if ('call' in step) res.write(`data: ${JSON.stringify({ id, choices: [{ delta }] })}\n\n`);
-        res.end(finish);
-      });
+      const send = (): void => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        if (!step.hold) {
+          res.end(`${reasoningChunk}data: ${JSON.stringify({ id, choices: [{ delta }] })}\n\n${finish}`);
+          return;
+        }
+        // A held text step streams its reasoning + text now; a held call streams any reasoning now and sends
+        // its call only when released, so the turn is visibly thinking or waiting on the model.
+        const held = gate(step.hold);
+        if (reasoningChunk) res.write(reasoningChunk);
+        if (!('call' in step)) res.write(`data: ${JSON.stringify({ id, choices: [{ delta }] })}\n\n`);
+        else if (!reasoningChunk) res.flushHeaders();
+        held.reached();
+        void held.openP.then(() => {
+          if ('call' in step) res.write(`data: ${JSON.stringify({ id, choices: [{ delta }] })}\n\n`);
+          res.end(finish);
+        });
+      };
+      if ('text' in step && step.holdBefore) {
+        const before = gate(step.holdBefore);
+        before.reached();
+        void before.openP.then(send);
+      } else send();
     });
   });
   await new Promise<void>((resolve, reject) => {

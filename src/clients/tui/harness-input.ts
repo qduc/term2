@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { WireSnapshot } from '../../protocol/wire.js';
@@ -103,6 +103,20 @@ export function publishHarnessConfirmationReady(kind: string): void {
   if (!path) return;
   confirmationRevision += 1;
   writeAtomically(`${path}.confirmation`, `${JSON.stringify({ revision: confirmationRevision, kind })}\n`);
+}
+
+/**
+ * Remove the previous process image's acknowledgement files before this one publishes anything. The counters
+ * above are module state, so `/restart` (exec in the same PID and PTY) starts them at zero, while the files still
+ * hold the old image's revisions until the new one first publishes. A harness reading in that window took a stale
+ * generation as its `after` token and then waited for a number the new image would not reach for several idles.
+ * Called once per process, before the first render.
+ */
+export function resetHarnessInputFiles(): void {
+  const path = process.env['TERM2_HARNESS_IDLE_PATH'];
+  if (!path) return;
+  for (const file of [path, `${path}.composer`, `${path}.approval`, `${path}.approval-review`, `${path}.confirmation`])
+    rmSync(file, { force: true });
 }
 
 function publishComposer(path: string, value: string): void {

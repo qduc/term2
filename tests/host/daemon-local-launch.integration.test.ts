@@ -12,6 +12,7 @@ import {
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
+import { connectOrStartDaemon } from '../../src/app/daemon/daemon-bootstrap.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import { spawnTerminal, type TerminalSession } from '../helpers/terminal-e2e.js';
@@ -108,6 +109,36 @@ it('joins the cold-start winner from another XDG runtime directory', { timeout: 
     const override = await cli(second, ['daemon', 'status', '--socket', path.join(other.root, 'absent.sock')]);
     expect(override.status).toBe(1);
     expect(override.stderr).toContain('no term2 daemon is running');
+  } finally {
+    removeWorld(other);
+  }
+});
+
+it('keeps the discovered endpoint when replacing an idle daemon on a custom socket', { timeout: 45_000 }, async () => {
+  const w = await prepare();
+  const other = createWorld('term2-upgrade');
+  const pinnedSocket = path.join(w.root, 'pinned', 'daemon.sock');
+  const first = { ...w.env, TERM2_DAEMON_MODE: '1', TERM2_IN_PROCESS: '0', TERM2_DAEMON_SOCKET: pinnedSocket };
+  const second = { ...w.env, XDG_RUNTIME_DIR: other.env.XDG_RUNTIME_DIR };
+
+  try {
+    const run = await cli(first, ['--profile', 'bare', 'Say something']);
+    expect(run.status, run.stderr).toBe(0);
+    const before = await cli(first, ['daemon', 'status']);
+    expect(before.status, before.stderr).toBe(0);
+
+    // Same wire version, different installed version. The implicit client discovers the pinned socket.
+    const replacement = await connectOrStartDaemon({
+      env: second,
+      cliEntrypoint: integrationCliPath(),
+      clientKind: 'daemon_cli',
+      clientVersion: '99.0.0',
+    });
+    replacement.socket.destroy();
+    expect(replacement.socketPath).toBe(pinnedSocket);
+    const after = await cli(first, ['daemon', 'status']);
+    expect(after.status, after.stderr).toBe(0);
+    expect(JSON.parse(after.stdout).pid).not.toBe(JSON.parse(before.stdout).pid);
   } finally {
     removeWorld(other);
   }

@@ -20,24 +20,30 @@ export async function openClientPublicHooks(root: string, mode: Term2SessionMode
   }
 
   return {
+    get enabled() {
+      return hookService.registry.size > 0;
+    },
     listen(rpc: UnixRpcClient) {
       stop?.();
       stop = rpc.onConnectionEvent((frame) => {
         if (frame.event !== PUBLIC_HOOK_EVENT) return;
         // This event is emitted only by the negotiated local daemon, never by an attached viewer.
         const event = frame.payload?.['event'] as Term2HookEvent | undefined;
-        if (event && event.sessionId === sessionId) enqueue(() => hookService.emit(event));
+        if (observer && event && event.sessionId === sessionId) enqueue(() => hookService.emit(event));
       });
     },
     start(result: SessionLaunchResult) {
-      if (!result.publicHooksAttached || !result.session.model || sessionId === result.session.id) return;
+      if (sessionId === result.session.id && observer) return;
       const previous = observer;
       sessionId = result.session.id;
-      const next = createDirectHooks({ sessionId, cwd, mode, model: result.session.model, lifecycle: hookService });
+      const next =
+        result.publicHooksAttached && result.session.model
+          ? createDirectHooks({ sessionId, cwd, mode, model: result.session.model, lifecycle: hookService })
+          : undefined;
       observer = next;
       enqueue(async () => {
         await previous?.end();
-        await next.start();
+        await next?.start();
       });
     },
     async close(reason?: 'normal' | 'fatal_error') {

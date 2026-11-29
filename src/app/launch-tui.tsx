@@ -37,7 +37,7 @@ import type { DirectMcp } from './mcp.js';
 import { displaySessionId } from '../protocol/session-id.js';
 import { createInProcessTuiBackend, type TuiBackend } from './lib/tui-backend.js';
 import { runDaemonTuiSession } from './daemon/daemon-tui-backend.js';
-import { daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
+import { DaemonHooksUnavailable, daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
 import { createTerminalProgramStatus } from '../clients/terminal-program-status.js';
 
 type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;
@@ -445,7 +445,7 @@ async function runTui(
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
 export async function launchTui(request: InteractiveRequest, terminal: TerminalProbe): Promise<number> {
   const pending: Restart = {};
-  const useDaemon = daemonAllowedFor(request, (line) => stderr.write(`${line}\n`));
+  let useDaemon = daemonAllowedFor(request, (line) => stderr.write(`${line}\n`));
   let exitCode = 0;
   let exitCodeSet = false;
   try {
@@ -467,13 +467,18 @@ export async function launchTui(request: InteractiveRequest, terminal: TerminalP
             controlSocket: request.controlSocket,
           }),
         );
+      } catch (error) {
+        if (!(error instanceof DaemonHooksUnavailable)) throw error;
+        stderr.write(`term2: running in-process: ${error.message}\n`);
+        useDaemon = false;
       } finally {
         if (observed) {
           status.clear();
           await status.settled();
         }
       }
-    } else {
+    }
+    if (!useDaemon) {
       const target = await openDirectSessionTarget(request.ssh, request.lite, new AbortController().signal);
       let mcp: DirectMcp | undefined;
       try {

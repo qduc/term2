@@ -16,7 +16,11 @@ import { openClientPublicHooks } from './daemon/public-hooks/client.js';
 import { launchOverrides } from './daemon/launches/launch-overrides.js';
 import { announceHeadlessMcpNotices } from './daemon/launches/headless-mcp-notice.js';
 import { IN_PROCESS_HINT } from './daemon/host-mode/daemon-mode.js';
-import { daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
+import {
+  DaemonHooksUnavailable,
+  daemonAllowedFor,
+  requireDaemonHookSupport,
+} from './daemon/host-mode/in-process-fallbacks.js';
 
 function mapHeadlessOutcome(outcome: string): DirectHeadlessResult {
   switch (outcome) {
@@ -56,6 +60,10 @@ async function runHeadlessOverDaemon(
     );
   });
   const root = fs.realpathSync(process.cwd());
+  await requireDaemonHookSupport(connected.welcome.capabilities, root, selection).catch(async (error) => {
+    await connected.host.dispose();
+    throw error;
+  });
   const hooks = await openClientPublicHooks(root, 'non-interactive', selection).catch(async (error) => {
     await connected.host.dispose();
     throw error;
@@ -63,7 +71,7 @@ async function runHeadlessOverDaemon(
   let hookEndReason: 'normal' | 'fatal_error' = 'fatal_error';
   try {
     const { settings } = selection;
-    const supportsHooks = connected.welcome.capabilities.includes('public_hooks');
+    const supportsHooks = hooks.enabled && connected.welcome.capabilities.includes('public_hooks');
     if (supportsHooks) hooks.listen(connected.host.rpc);
     const launched = await connected.host.launchSession({
       cwd: root,
@@ -116,7 +124,7 @@ async function runHeadlessOverDaemon(
         ...(resumeId === undefined ? {} : { expectedSessionId: launched.session.id }),
       });
       const result = mapHeadlessOutcome(outcome);
-      if (result.kind === 'completed') hookEndReason = 'normal';
+      if (result.kind !== 'failed') hookEndReason = 'normal';
       return result;
     } finally {
       connection.close();
@@ -154,6 +162,7 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
     ) {
       const status = createTerminalProgramStatus(programStatus, statusStream.fd);
       let result: DirectHeadlessResult = { kind: 'failed' };
+      let fallback = false;
       try {
         result = await runHeadlessOverDaemon(
           request,
@@ -165,12 +174,17 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
           status.observe,
         );
       } catch (error) {
-        io.stderr.write(`error ${error instanceof Error ? error.message : String(error)}\n`);
+        if (error instanceof DaemonHooksUnavailable) {
+          fallback = true;
+          if (!request.quiet) io.stderr.write(`term2: running in-process: ${error.message}\n`);
+        } else {
+          io.stderr.write(`error ${error instanceof Error ? error.message : String(error)}\n`);
+        }
       } finally {
-        status.report(result.kind === 'completed' ? 'done' : 'error');
+        if (!fallback) status.report(result.kind === 'failed' ? 'error' : 'done');
         await status.settled();
       }
-      return result;
+      if (!fallback) return result;
     }
     let application: DirectApplication | null = null;
     let target: DirectSessionTarget | null = null;

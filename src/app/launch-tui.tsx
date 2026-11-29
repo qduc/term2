@@ -19,6 +19,7 @@ import {
 import { useSetting } from '../clients/tui/presentation/hooks/use-setting.js';
 import type { LoggingService } from '../session/logging/logging-service.js';
 import { Tui, type TuiIntegration } from '../clients/tui/index.js';
+import { resetHarnessInputFiles } from '../clients/tui/harness-input.js';
 import type { DirectConnection, DirectReplayConnection } from '../host/in-process-direct-types.js';
 import { createDirectApplication } from './application.js';
 import { openDirectSessionTarget, type DirectSessionTarget } from './application-target.js';
@@ -443,6 +444,9 @@ async function runTui(
 
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
 export async function launchTui(request: InteractiveRequest, terminal: InteractiveTerminal): Promise<number> {
+  // Before "Resumed conversation" is printed: a harness that sees that line after `/restart` must not read the
+  // replaced image's idle generation.
+  resetHarnessInputFiles();
   const pending: Restart = {};
   let useDaemon = daemonAllowedFor(request, (line) => stderr.write(`${line}\n`));
   let exitCode = 0;

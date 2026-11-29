@@ -9,8 +9,10 @@ import { stripVTControlCharacters } from 'node:util';
 import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  readHarnessIdleGeneration,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
+  waitForHarnessSettled,
 } from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
@@ -143,6 +145,41 @@ function currentMenu(): string {
   return menu < 0 ? '' : frame.slice(menu);
 }
 
+/**
+ * Seq of the last logged fact once every background completion has been delivered and every turn has ended, else
+ * null. Each completion notice is delivered as its own silent model turn (or injected into a running one), after
+ * the task rows have already left the manager. Ctrl+C during such a turn cancels it instead of arming exit.
+ */
+function backgroundWorkQuietSeq(conversationsDir: string, completions: number): number | null {
+  const files = (fs.readdirSync(conversationsDir, { recursive: true }) as string[]).filter((file) =>
+    file.endsWith('.jsonl'),
+  );
+  if (files.length !== 1) return null;
+  const records = fs
+    .readFileSync(path.join(conversationsDir, files[0]!), 'utf8')
+    .split('\n')
+    .filter((line) => line.trim())
+    .map(
+      (line) =>
+        JSON.parse(line) as {
+          seq: number;
+          fact: { type: string; notice?: { id: string; kind: string }; notificationIds?: string[] };
+        },
+    );
+  const enqueued = records
+    .filter(({ fact }) => fact.type === 'background_notice_enqueued' && fact.notice?.kind === 'completion')
+    .map(({ fact }) => fact.notice!.id);
+  const delivered = new Set(
+    records
+      .filter(({ fact }) => fact.type === 'background_notices_delivered')
+      .flatMap(({ fact }) => fact.notificationIds ?? []),
+  );
+  const started = records.filter(({ fact }) => fact.type === 'turn_started').length;
+  const ended = records.filter(({ fact }) => fact.type === 'turn_ended').length;
+  if (enqueued.length < completions || !enqueued.every((id) => delivered.has(id)) || started !== ended) return null;
+  return records.at(-1)!.seq;
+}
+
 function expectTwoActiveRows(menu: string): void {
   const rows = menu.split(/\r?\n/).filter((line) => line.includes('[Shell'));
   expect(rows, menu).toHaveLength(2);
@@ -204,7 +241,7 @@ it(
     );
 
     session = spawnTerminal('node', [builtCli], { cwd: workspace, env, cols: COLS, rows: ROWS });
-    let idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
+    const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     const submit = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text);
@@ -215,7 +252,7 @@ it(
     await session.waitForOutput('Allow once', 60_000);
     session.write('\r');
     await session.waitForOutput('first shell started', 30_000);
-    idle = await waitForHarnessIdleGeneration(idlePath, { after: idle });
+    await waitForHarnessIdleGeneration(idlePath, { after: idle });
 
     const beforeSecondApproval = session.getVisibleOutput().length;
     await submit('start second foreground shell');
@@ -273,8 +310,18 @@ it(
     );
     expect(session.getVisibleOutput()).not.toContain('Task is no longer transferable');
 
+    let quietSeq: number | null = null;
+    await waitUntil(
+      () => (quietSeq = backgroundWorkQuietSeq(env.TERM2_CONVERSATIONS_DIR, 2)) !== null,
+      'both completion notices delivered and their turns ended',
+      30_000,
+    );
+    // The TUI has applied that state, so no completion turn is active when Ctrl+C arrives.
+    await waitForHarnessSettled(idlePath, { atLeastSeq: quietSeq!, timeoutMs: 30_000 });
+    // The open manager owns input, so the composer publishes no idle until Escape closes it.
+    const beforeClose = readHarnessIdleGeneration(idlePath);
     session.write('\x1b');
-    await waitForHarnessIdleGeneration(idlePath, { after: idle });
+    await waitForHarnessIdleGeneration(idlePath, { after: beforeClose });
     session.write('\x03');
     await session.waitForOutput('Press Ctrl+C again to exit', 30_000);
     session.write('\x03');

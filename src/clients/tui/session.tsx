@@ -376,7 +376,20 @@ export function TuiSession({
       } else {
         const parts = wireAttachments(submittedImages, otherParts, originalParts);
         if (await held(clean, parts, () => void submit(input, submittedImages, delivery, true))) return;
-        await submitText(connection, clean, parts, delivery, state.activeTurnId ?? undefined, submission.requestId);
+        await submitText(
+          connection,
+          clean,
+          parts,
+          delivery,
+          state.activeTurnId ?? undefined,
+          submission.requestId,
+        ).catch(async (error: unknown) => {
+          // The steered turn ended on its own before the steer arrived (it finished, or a background
+          // notice took over): send it as an ordinary message. After a cancel the steer still comes back.
+          const late = error instanceof WireCommandFailure && error.code === 'steer_target_stopped';
+          if (!late || steerRecovery.cancelledSince(submission.submissionEpoch)) throw error;
+          await submitText(connection, clean, parts, 'auto');
+        });
         clearSubmittedParts(submittedImages, otherParts);
       }
       // Legacy records only admitted chat turns (conversation-admission-workflow.ts): no commands or `!` shell.

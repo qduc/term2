@@ -389,8 +389,8 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       fix: 2 of 3 daemon runs at 3 workers alongside `provider-cli` failed, one of each mode.
     - Fix (`scripts/provider-black-box/conversation-loop.blackbox.ts`): a `submitSteer` helper waits for the
       queued-steer panel row (`│   <text>`, drawn from the daemon's state) after the submit, for every steer in
-      the scenario. The late-steer rejection is the designed outcome for a steer that reaches a stopped turn, so
-      it is not changed.
+      the scenario. The late-steer rejection was then the designed outcome for a steer that reaches a stopped turn;
+      since then the TUI resends it as a follow-up unless it cancelled (`src/clients/tui/INTEGRATION.md`).
 
 31. **Daemon replacement compares version strings only, and `TERM2_SETTINGS_DIR` is not part of the daemon identity** *(Step 14f verifier findings F5 and F6)*:
     - `replaceIdleDaemonOfOtherVersion` compares the client's and the daemon's version strings, so a

@@ -187,6 +187,8 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     }
     return true;
   };
+  /** True when the user cancelled (or is cancelling) a turn since the submission began. */
+  const cancelledSince = (epoch: number) => epoch !== cancellationEpoch.current || pendingCancel.current !== null;
   const lateSteerNotice = (epoch: number, fallback: string) =>
     epoch === cancellationEpoch.current ? fallback : 'Cancelled. Your queued message is back in the input.';
   const restoreLateSteer = async (submitted: string, parts: readonly WireContent[]): Promise<void> => {
@@ -344,6 +346,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
       wasEditInvalidatedAfter,
       restoreLateSteer,
       lateSteerNotice,
+      cancelledSince,
     },
     rewindDraft,
     onImagesChange,

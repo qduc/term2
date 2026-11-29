@@ -349,30 +349,43 @@ async function main() {
   fs.mkdirSync(goldensDir, { recursive: true });
 
   let failed = 0;
-  for (const scenario of scenarios) {
-    const observed = await runScenario(cli, scenario, [firstCli, resumedCli]);
-    const goldenPath = path.join(goldensDir, `${scenario.id}.json`);
-    if (mode === 'record') {
-      fs.writeFileSync(goldenPath, JSON.stringify(observed, null, 2) + '\n');
-      console.log(`recorded ${scenario.id}`);
-      continue;
-    }
-    if (!fs.existsSync(goldenPath)) {
-      failed += 1;
-      console.log(`FAIL ${scenario.id}: no golden; record it from the current architecture first`);
-      continue;
-    }
-    const diff = differences(JSON.parse(fs.readFileSync(goldenPath, 'utf8')), observed);
-    if (diff.length === 0) console.log(`ok   ${scenario.id}`);
-    else {
-      failed += 1;
-      console.log(`FAIL ${scenario.id}\n  ${diff.join('\n  ')}`);
+  // Each scenario has its own home, workspace and provider. Keep runs *within* a
+  // scenario serial for resume, but check independent scenarios on the same runner.
+  const width = mode === 'check' ? Math.min(3, os.availableParallelism()) : 1;
+  for (let i = 0; i < scenarios.length; i += width) {
+    const batch = scenarios.slice(i, i + width);
+    const results = await Promise.allSettled(
+      batch.map((scenario) => runScenario(cli, scenario, [firstCli, resumedCli])),
+    );
+    for (const [index, result] of results.entries()) {
+      const scenario = batch[index];
+      if (result.status === 'rejected') throw result.reason;
+      if (!reportScenario(mode, scenario, result.value)) failed += 1;
     }
   }
   if (mode === 'check') {
     console.log(`\n${scenarios.length - failed}/${scenarios.length} scenarios match their goldens`);
     process.exit(failed === 0 ? 0 : 1);
   }
+}
+
+function reportScenario(mode, scenario, observed) {
+  const goldenPath = path.join(goldensDir, `${scenario.id}.json`);
+  if (mode === 'record') {
+    fs.writeFileSync(goldenPath, JSON.stringify(observed, null, 2) + '\n');
+    console.log(`recorded ${scenario.id}`);
+    return true;
+  }
+  if (!fs.existsSync(goldenPath)) {
+    console.log(`FAIL ${scenario.id}: no golden; record it from the current architecture first`);
+    return false;
+  }
+  const diff = differences(JSON.parse(fs.readFileSync(goldenPath, 'utf8')), observed);
+  if (diff.length === 0) console.log(`ok   ${scenario.id}`);
+  else {
+    console.log(`FAIL ${scenario.id}\n  ${diff.join('\n  ')}`);
+  }
+  return diff.length === 0;
 }
 
 main().catch((error) => {

@@ -159,6 +159,9 @@ async function startTui(
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
       session!.write('\r');
+      // The approval picker shows “Unattended” before applying it. Wait for Enter
+      // to clear the composer before sending the next input, not for that label.
+      await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 10_000 });
     },
   };
 }

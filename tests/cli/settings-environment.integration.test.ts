@@ -25,7 +25,7 @@ import {
 // (tests/cli/api-key-environment.integration.test.ts).
 //
 // No command prints the effective settings outside the interactive UI, and the UI's settings menu hides several
-// of these keys, so each setting is observed through what it controls, in one headless run per case:
+// of these keys, so each setting is observed through what it controls in a headless run:
 //   OpenRouter base URL, referrer, title   which loopback server gets the model request, and the headers it carries
 //   log level, disable logging             whether the run writes a log file, and whether it holds debug entries
 //   log file operations                    whether create_file writes its "File operation started" debug entry
@@ -126,70 +126,24 @@ async function loggedRun(options: { settings: Record<string, unknown>; env: Reco
 // ---------------------------------------------------------------------------------------------------------------
 // The table: [value in settings.json, value of the variable, what the run shows]
 
-type Row = {
-  readonly key: string;
-  readonly variable: string;
+type SettingCase = readonly [settings: Value, env: Value, observed: unknown];
+type SettingCoverage = { readonly key: string; readonly variable: string };
+type Row = SettingCoverage & {
   readonly observe: (settings: Value, env: Value) => Promise<unknown>;
-  readonly cases: ReadonlyArray<readonly [settings: Value, env: Value, observed: unknown]>;
+  readonly cases: readonly SettingCase[];
 };
 
 const REFERRER_DEFAULT = 'https://github.com/qduc/term2';
 const REFERRER = ['https://settings.example/referrer', 'https://env.example/referrer'] as const;
 const TITLE = ['settings title', 'env title'] as const;
 
+const OPENROUTER_COVERAGE: readonly SettingCoverage[] = [
+  { key: 'agent.openrouter.baseUrl', variable: 'OPENROUTER_BASE_URL' },
+  { key: 'agent.openrouter.referrer', variable: 'OPENROUTER_REFERRER' },
+  { key: 'agent.openrouter.title', variable: 'OPENROUTER_TITLE' },
+];
+
 const ROWS: readonly Row[] = [
-  {
-    key: 'agent.openrouter.baseUrl',
-    variable: 'OPENROUTER_BASE_URL',
-    // The values name a server: `a` for settings.json, `b` for the variable.
-    observe: async (settings, env) =>
-      (
-        await openRouterRun((urls) => ({
-          settings: set('baseUrl', settings === undefined ? undefined : urls[settings as 'a' | 'b']),
-          env: set('OPENROUTER_BASE_URL', env === undefined ? undefined : urls[env as 'a' | 'b']),
-        }))
-      ).reached,
-    cases: [
-      ['a', undefined, 'a'],
-      [undefined, 'b', 'b'],
-      ['a', 'b', 'b'],
-    ],
-  },
-  {
-    key: 'agent.openrouter.referrer',
-    variable: 'OPENROUTER_REFERRER',
-    observe: async (settings, env) => {
-      const { request } = await openRouterRun((urls) => ({
-        settings: { baseUrl: urls.a, ...set('referrer', settings) },
-        env: set('OPENROUTER_REFERRER', env),
-      }));
-      return header(request, 'http-referer');
-    },
-    cases: [
-      [undefined, undefined, REFERRER_DEFAULT],
-      [REFERRER[0], undefined, REFERRER[0]],
-      [undefined, REFERRER[1], REFERRER[1]],
-      [REFERRER[0], REFERRER[1], REFERRER[1]],
-    ],
-  },
-  {
-    key: 'agent.openrouter.title',
-    variable: 'OPENROUTER_TITLE',
-    observe: async (settings, env) => {
-      const { request } = await openRouterRun((urls) => ({
-        settings: { baseUrl: urls.a, ...set('title', settings) },
-        env: set('OPENROUTER_TITLE', env),
-      }));
-      // Sent under two names; both carry the title.
-      return `${header(request, 'x-title')} / ${header(request, 'x-openrouter-title')}`;
-    },
-    cases: [
-      [undefined, undefined, 'term2 / term2'],
-      [TITLE[0], undefined, `${TITLE[0]} / ${TITLE[0]}`],
-      [undefined, TITLE[1], `${TITLE[1]} / ${TITLE[1]}`],
-      [TITLE[0], TITLE[1], `${TITLE[1]} / ${TITLE[1]}`],
-    ],
-  },
   {
     key: 'logging.logLevel',
     variable: 'LOG_LEVEL',
@@ -300,6 +254,33 @@ const NOT_OBSERVED: Readonly<Record<string, { variable: string; reason: string }
 const describeValue = (value: Value) => (value === undefined ? 'unset' : JSON.stringify(value));
 
 describe.concurrent('an environment variable overrides settings.json', () => {
+  // URL routing, referrer and title all appear on the same provider request. Observe them
+  // together in four isolated launches instead of starting a daemon for each assertion.
+  const openRouterCases = [
+    { name: 'default headers', saved: true, fromEnv: false, defaults: true },
+    { name: 'settings only', saved: true, fromEnv: false, defaults: false },
+    { name: 'environment only', saved: false, fromEnv: true, defaults: false },
+    { name: 'environment wins', saved: true, fromEnv: true, defaults: false },
+  ];
+  it.each(openRouterCases)('OpenRouter URL and headers: $name', { timeout: 30_000 }, async (row) => {
+    const { reached, request } = await openRouterRun((urls) => ({
+      settings: {
+        ...(row.saved ? { baseUrl: urls.a } : {}),
+        ...(row.saved && !row.defaults ? { referrer: REFERRER[0], title: TITLE[0] } : {}),
+      },
+      env: {
+        ...set('OPENROUTER_BASE_URL', row.fromEnv ? urls.b : undefined),
+        ...set('OPENROUTER_REFERRER', row.fromEnv ? REFERRER[1] : undefined),
+        ...set('OPENROUTER_TITLE', row.fromEnv ? TITLE[1] : undefined),
+      },
+    }));
+    expect(reached, 'OpenRouter endpoint').toBe(row.fromEnv ? 'b' : 'a');
+    expect(header(request, 'http-referer')).toBe(row.defaults ? REFERRER_DEFAULT : REFERRER[row.fromEnv ? 1 : 0]);
+    const title = row.defaults ? 'term2' : TITLE[row.fromEnv ? 1 : 0];
+    expect(header(request, 'x-title')).toBe(title);
+    expect(header(request, 'x-openrouter-title')).toBe(title);
+  });
+
   for (const row of ROWS) {
     for (const [settings, env, observed] of row.cases) {
       it(
@@ -314,7 +295,8 @@ describe.concurrent('an environment variable overrides settings.json', () => {
 });
 
 describe('every entry of SETTING_ENV_VARIABLES is covered', () => {
-  const inTable = ROWS.map((row) => row.key);
+  const coveredHere = [...OPENROUTER_COVERAGE, ...ROWS];
+  const inTable = coveredHere.map((row) => row.key);
   const elsewhere = Object.keys(ASSERTED_ELSEWHERE);
   const unobserved = Object.keys(NOT_OBSERVED);
 
@@ -337,7 +319,7 @@ describe('every entry of SETTING_ENV_VARIABLES is covered', () => {
   });
 
   it('names the variable the code maps each entry to', () => {
-    for (const row of ROWS) expect(SETTING_ENV_VARIABLES[row.key], row.key).toBe(row.variable);
+    for (const row of coveredHere) expect(SETTING_ENV_VARIABLES[row.key], row.key).toBe(row.variable);
     for (const [key, entry] of Object.entries({ ...ASSERTED_ELSEWHERE, ...NOT_OBSERVED })) {
       expect(SETTING_ENV_VARIABLES[key], key).toBe(entry.variable);
     }

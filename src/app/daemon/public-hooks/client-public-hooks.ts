@@ -4,7 +4,7 @@ import { createDirectHooks } from '../../../session/hooks.js';
 import type { Term2HookEvent, Term2SessionMode } from '../../../session/hooks/hook-contracts.js';
 import { startLocalHookRunner } from '../../application-hooks.js';
 import type { ProfileSelection } from '../../tool-contract.js';
-import { PUBLIC_HOOK_EVENT } from './daemon.js';
+import { PUBLIC_HOOK_EVENT } from './daemon-public-hooks.js';
 
 export async function openClientPublicHooks(root: string, mode: Term2SessionMode, selection: ProfileSelection) {
   const { cwd, hookService } = await startLocalHookRunner(root, selection);

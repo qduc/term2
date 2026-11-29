@@ -12,7 +12,7 @@ import type { DirectHeadlessHandle, DirectHeadlessRequest, DirectHeadlessResult 
 import { displaySessionId } from '../protocol/session-id.js';
 import { LOCAL_PRINCIPAL } from './application-workspaces.js';
 import { connectRemoteDirectHost } from './daemon/connect-daemon-host.js';
-import { openClientPublicHooks } from './daemon/public-hooks/client.js';
+import { openClientPublicHooks } from './daemon/public-hooks/client-public-hooks.js';
 import { launchOverrides } from './daemon/launches/launch-overrides.js';
 import { announceHeadlessMcpNotices } from './daemon/launches/headless-mcp-notice.js';
 import { IN_PROCESS_HINT } from './daemon/host-mode/daemon-mode.js';

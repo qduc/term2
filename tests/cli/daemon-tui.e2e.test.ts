@@ -274,6 +274,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await submitLine(tui, fixture.idlePath, '/quit');
       expect((await tui.waitForExit(20_000)).exitCode).toBe(0);
       expect(tui.getOutput()).toContain('\x1b]7501;state=clear\x1b\\');
+      // absence-ok: waitForExit and the final OSC clear; the startup fallback notice would already be in the capture.
       expect(tui.getOutput()).not.toContain('running in-process');
 
       const jsonOutput = path.join(fixture.root, 'headless.ndjson');

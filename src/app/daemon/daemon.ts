@@ -33,7 +33,7 @@ import { GlobalMutationCoordinator } from '../../host/daemon/global-mutations.js
 import { ClientApiRpcError, DaemonRpc } from '../../host/daemon/daemon-rpc.js';
 import { DaemonUnixServer } from '../../host/daemon/daemon-unix.js';
 import { createDirectApplication } from '../application.js';
-import { createDaemonPublicHooks } from './public-hooks/daemon.js';
+import { createDaemonPublicHooks } from './public-hooks/daemon-public-hooks.js';
 import { LOCAL_PRINCIPAL, localGrant, requireLocalCaller } from '../application-workspaces.js';
 import { createDirectProductPorts, DirectGlobalConfiguration } from '../host-config.js';
 import { SessionContextService } from '../../model/traffic-context.js';

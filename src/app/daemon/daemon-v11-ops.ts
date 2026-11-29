@@ -89,7 +89,10 @@ export type DaemonV11Deps = {
   readonly resolveWorkspaceRoot: (workspaceId: string) => string;
   /** Opens each launch's session with its values, and holds it to the posture it asked for. */
   readonly launchGate: DaemonLaunchGate;
-  readonly publicHooks: Pick<ReturnType<typeof import('./public-hooks/daemon.js').createDaemonPublicHooks>, 'claim'>;
+  readonly publicHooks: Pick<
+    ReturnType<typeof import('./public-hooks/daemon-public-hooks.js').createDaemonPublicHooks>,
+    'claim'
+  >;
   /** Refuses a launch whose client mode the live session's surface does not match. */
   readonly admitLaunch?: (sessionId: string, params: SessionLaunchParams) => void | Promise<void>;
   readonly sessionItemOrFallback: (principal: Principal, sessionId: string) => Promise<ClientApiSessionListItem>;

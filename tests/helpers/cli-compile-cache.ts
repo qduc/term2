@@ -52,6 +52,8 @@ export function primeCliCompileCache(
       cwd: root,
       stdio: 'pipe',
       timeout: 40_000,
+      // execFileSync waits for exit after a timeout. Don't let a hung graceful shutdown block setup.
+      killSignal: 'SIGKILL',
     });
   } catch (error) {
     rmSync(root, { recursive: true, force: true });

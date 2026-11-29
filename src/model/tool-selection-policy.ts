@@ -56,6 +56,12 @@ function matchesNativePatchPrefix(model: string, prefix: string): boolean {
   return normalizedModel.startsWith(normalizedPrefix);
 }
 
+/** GPT-6.2 or later, ignoring a route prefix such as `openai/` or `codex/`. */
+export function isGpt62OrLaterModel(model: string): boolean {
+  const id = model.trim().split('/').pop() ?? '';
+  return isGptVersionAtLeast(id, 'gpt-6.2');
+}
+
 /** Model families that use the modern patch-first tool surface. */
 export function isGpt5OrGpt6Model(model: string): boolean {
   const normalized = model.toLowerCase();

@@ -379,6 +379,7 @@ export const getAgentDefinition = (
   const webSearchEnabled = isWebSearchAvailable(settingsService);
   const promptSpec = buildPromptSpec({
     profile,
+    model: resolvedModel,
     sandboxEnabled,
     executionContext,
     runCodeEnabled: hasCapability('shell'),

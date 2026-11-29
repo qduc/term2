@@ -148,6 +148,7 @@ export default function register(term2) { for (const type of ['session.start', '
         'Changed compiled core B',
       );
       // `advisory` was removed from the approval matrix; the replacement also sets showReview.
+      const beforeApproval = child.readIdleGeneration();
       await writePtyTextAndSubmit(child, '/auto-approve off --show-review');
       await expect
         .poll(
@@ -156,6 +157,8 @@ export default function register(term2) { for (const type of ['session.start', '
           { timeout: READINESS_TIMEOUT_MS },
         )
         .toBe(true);
+      // The daemon can persist settings before the TUI finishes submitting the command.
+      await child.waitForIdleInput({ after: beforeApproval });
       // Sandbox execution (and its /sandbox command) is an accepted difference: legacy only.
       const savedSettings = JSON.parse(await readFile(join(workspace.paths.logDir, 'settings.json'), 'utf8'));
       expect(savedSettings.providers).toEqual(initialSettings.providers);
@@ -171,9 +174,10 @@ export default function register(term2) { for (const type of ['session.start', '
       await expect.poll(() => child.readComposerRevision(), { timeout: READINESS_TIMEOUT_MS }).toBe(1);
       expect(await identity()).toEqual(before);
       expect(await activeLeaf()).toBe(original);
+      const beforeHelp = child.readIdleGeneration();
       await writePtyTextAndSubmit(child, '/help');
       await child.waitForVisibleOutput('Changed compiled core B');
-      const turnIdle = child.readIdleGeneration();
+      const turnIdle = await child.waitForIdleInput({ after: beforeHelp });
       await writePtyTextAndSubmit(child, 'history-after-restart');
       await child.waitForState(() => requests.length === 2);
       expect(JSON.stringify(requests[1])).toContain('history-before-restart');

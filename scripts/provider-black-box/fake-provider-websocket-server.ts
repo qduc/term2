@@ -172,9 +172,8 @@ export async function startFakeProviderWebSocketServer(
         socket.close(1008, 'unexpected message');
         return;
       }
-      const normalizedExpected = normalizeLegacyRecordedInstructions(expected.data);
-      const expectedValue = canonicalizeFixtureValue(normalizedExpected, fixture.placeholders);
-      const actualValue = canonicalizeFixtureValue(adoptRedactions(normalizedExpected, actual), fixture.placeholders);
+      const expectedValue = canonicalizeFixtureValue(expected.data, fixture.placeholders);
+      const actualValue = canonicalizeFixtureValue(adoptRedactions(expected.data, actual), fixture.placeholders);
       if (JSON.stringify(expectedValue) !== JSON.stringify(actualValue)) {
         session.failures.push(
           `Websocket message ${cursor} differs\nexpected: ${JSON.stringify(expectedValue)}\nactual: ${JSON.stringify(
@@ -269,36 +268,6 @@ export function adoptRedactions(expected: unknown, actual: unknown): unknown {
       Object.entries(actual).map(([key, value]) => [key, adoptRedactions(expected[key], value)]),
     );
   return actual;
-}
-
-/**
- * Legacy Codex WebSocket recordings captured before system prompts moved from
- * top-level `instructions` to a leading `developer` message still carry the
- * prompt in `instructions`. Project them to the current wire shape so replay
- * still verifies the exact prompt text and placement without editing the
- * recorded fixture.
- */
-function normalizeLegacyRecordedInstructions(expected: unknown): unknown {
-  if (!isPlainObject(expected)) return expected;
-  if (expected.type !== 'response.create') return expected;
-  if (typeof expected.instructions !== 'string' || expected.instructions.length === 0) return expected;
-  const hasPreviousResponseId =
-    typeof expected.previous_response_id === 'string' && expected.previous_response_id.length > 0;
-  const input = Array.isArray(expected.input) ? expected.input : [];
-  return {
-    ...expected,
-    instructions: '',
-    input: hasPreviousResponseId
-      ? input
-      : [
-          {
-            type: 'message',
-            role: 'developer',
-            content: [{ type: 'input_text', text: expected.instructions }],
-          },
-          ...input,
-        ],
-  };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

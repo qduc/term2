@@ -50,6 +50,7 @@ import {
 } from './websocket-close-evidence.js';
 import { markContextCompactionFailure, responsesTextDelta } from './openai-responses-model.js';
 import { compactOutputToProviderHistory } from './codex-compact.js';
+import { usesDeveloperInstructionsPrefix } from './luna-responses-lite-wire-protocol.js';
 import { OPENAI_RESPONSES_OPAQUE_TAG } from './provider-opaque-compatibility.js';
 import { ResponsesWebSocketSessions } from './responses-websocket-sessions.js';
 import { raceWebSocketAbort } from './websocket-abort-race.js';
@@ -143,7 +144,9 @@ export class CodexResponsesTransport {
     if (typeof this.client?.responses?.create !== 'function') {
       throw new Error('Codex Responses endpoint is unavailable on this client');
     }
-    const hasDeveloperInstructions = typeof request.instructions === 'string' && request.instructions.length > 0;
+    const useDeveloperInstructions = usesDeveloperInstructionsPrefix(this.model);
+    const hasDeveloperInstructions =
+      useDeveloperInstructions && typeof request.instructions === 'string' && request.instructions.length > 0;
     const compactInput = hasDeveloperInstructions
       ? [
           {
@@ -168,7 +171,9 @@ export class CodexResponsesTransport {
         // ordinary turns already carry this via request normalization, but
         // the compaction call builds its own body and must set it itself.
         ...(isCodexResponsesLiteModel(this.model) ? { reasoning: { context: 'all_turns' } } : {}),
-        ...(request.instructions !== undefined ? { instructions: '' } : {}),
+        ...(request.instructions !== undefined
+          ? { instructions: useDeveloperInstructions ? '' : request.instructions }
+          : {}),
       },
       request.signal ? { signal: request.signal } : undefined,
     );
@@ -865,7 +870,7 @@ function normalizeCodexRequestData(
       ...normalizedRequestData.client_metadata,
       'x-openai-internal-codex-responses-lite': 'true',
     };
-  } else if (developerInstructions) {
+  } else if (developerInstructions && usesDeveloperInstructionsPrefix(normalizedRequestData.model ?? model)) {
     // Send system instructions as a leading developer message instead of top-level
     // `instructions` so GPT-6.2+ models KV-cache the prompt across turns. The Codex
     // backend still requires the `instructions` field to be present as a string.

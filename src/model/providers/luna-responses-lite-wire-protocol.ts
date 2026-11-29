@@ -138,6 +138,16 @@ export class LunaResponsesLiteWireProtocol implements ChainedWireProtocol {
 /** The only built-in OpenAI model that takes tools and instructions as conversation input. */
 export const NATIVE_CONVERSATION_INPUT_MODEL = 'gpt-6-luna';
 
+const DEVELOPER_INSTRUCTIONS_MODEL_PATTERN = /^(?:openai\/)?gpt-(?:6\.[2-9]\d*|[7-9]\d*(?:\.\d+)?)(?:$|-)/i;
+
+/**
+ * GPT-6.2+ models do not KV-cache system prompts sent in the Responses API
+ * top-level `instructions` field; send them as a leading `developer` message.
+ */
+export function usesDeveloperInstructionsPrefix(model: string | undefined): boolean {
+  return typeof model === 'string' && DEVELOPER_INSTRUCTIONS_MODEL_PATTERN.test(model.trim());
+}
+
 /**
  * Rewrite a classic Responses request body into native conversation input, in
  * place: tools and instructions become an initial developer prefix, and the

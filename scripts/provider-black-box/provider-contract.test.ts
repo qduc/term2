@@ -1239,8 +1239,8 @@ describe('provider boundary contracts through the registry', () => {
     expect(server.requests).toHaveLength(2);
   });
 
-  it('OpenAI Responses sends instructions as a leading developer message on turn 1 and omits it when chained', async () => {
-    const providerCase = providerCases[0]!;
+  it('OpenAI Responses sends GPT-6.2 instructions as a leading developer message on turn 1 and omits it when chained', async () => {
+    const providerCase = { ...providerCases[0]!, model: 'gpt-6.2-sol' };
     server = await startFakeProviderHttpServer({ scenario: 'success', protocol: providerCase.protocol });
     const settings = createSettings(providerCase);
     installOpenAiHttpRedirect(providerCase);

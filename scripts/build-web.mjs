@@ -14,7 +14,7 @@ execFileSync(process.execPath, [path.join(root, 'scripts/build-web-fold.mjs')], 
 
 // Build from source, never from a developer's dev server output. No local dotenv
 // files are staged, and public flags needed by the packaged app are fixed here.
-execFileSync(process.execPath, [path.join(source, 'node_modules/next/dist/bin/next'), 'build', '--webpack'], {
+execFileSync(process.execPath, [path.join(source, 'node_modules/next/dist/bin/next'), 'build', '--turbopack'], {
   cwd: source,
   stdio: 'inherit',
   env: {

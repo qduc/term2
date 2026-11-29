@@ -456,15 +456,17 @@ budget or the shard count, from:
 - **A shared compile cache for web flows** (`0a681eea1`). Each flow's per-world HOME, TMPDIR and cache dir
   gave every gateway and daemon an empty V8 cache; the Playwright global setup now primes one, as the Vitest
   lanes already did. CPU over 20 flows at 3 workers: daemons 18.8 → 15.6 s, gateways 12.7 → 8.7 s.
-- **A refreshed duration map** (`scripts/ci-test-durations.json`, after the merge). The old assignment was only
-  about 3% off under daemon-mode weights.
 
-What did not help, so it is not repeated: a separate code-cache file for the daemon (the first process alive
+What did not help, so it is not repeated: a duration map rebuilt from local runs (qduc/term2#490's first push
+put integration shard 1 at 134 s and e2e shard 1 at 125 s on CI, where the old map had given 99/114 and 106/108:
+CI runs the sandboxed shell cases and its per-file costs differ, so rebuild the map only from CI timings), a
+separate code-cache file for the daemon (the first process alive
 for 2 s writes the shared `settled` tier; giving the daemon its own measured no CPU change over 20 web flows),
 and reordering Vitest files (the shard swings of 20-45 s between runs followed the runner, not the order;
 provider shards run on the `ubuntu-latest` pool, whose speed varied most).
 
-The remaining lever, if a lane nears the budget again: spawn the daemon before the client evaluates its
+The margin is thin: the same code ran integration shard 2 at 114 s on the merge run and bench anywhere from 77 to
+119 s, as runner speed varies. The remaining lever: spawn the daemon before the client evaluates its
 bundle (about 300 ms of a cold start overlaps). It needs the client's "will this command use the daemon"
 decision before argument parsing, so it is security-relevant and needs an independent verifier.
 

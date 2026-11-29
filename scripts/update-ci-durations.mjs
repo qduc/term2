@@ -10,7 +10,9 @@
 //   node scripts/update-ci-durations.mjs integration=/tmp/integration.json e2e=/tmp/e2e.json provider=/tmp/provider.json
 //
 // A tier not named keeps its entries; named tiers are replaced, so files that no longer exist drop
-// out. Only relative weights matter, so a report from any machine will do; use an otherwise idle one.
+// out. Only relative weights matter, but they must be CI's: a map rebuilt from one local 4-core run
+// (no shell sandbox, run as root) put 134 s and 105 s on the two CI integration shards, where the
+// previous map had given 99 s and 114 s (docs/plans/daemon/progress.md, "After the flip").
 import { readFileSync, writeFileSync } from 'node:fs';
 import { assignShards, observedSeconds } from './ci-duration-plan.mjs';
 

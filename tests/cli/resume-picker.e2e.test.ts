@@ -224,7 +224,13 @@ it.each([160])(
       if (picked) await new Promise((resolve) => setTimeout(resolve, 500));
       session!.write('\r');
     };
-    session = start();
+    // Seed without a daemon so no live history cache can retain the pre-edit metadata.
+    session = spawnTerminal('node', [builtCli], {
+      cwd: workspace,
+      env: { ...env, TERM2_IN_PROCESS: '1' },
+      cols: columns,
+      rows: 40,
+    });
     const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     await send('/model mockprov/mock-beta');
     await session.waitForOutput('Set model to mock-beta (mockprov)', {
@@ -423,7 +429,14 @@ it.each([160])('a failed resume leaves the composer usable at %i columns', { tim
       sandbox: { enabled: false },
     }),
   );
-  const start = () => spawnTerminal('node', [builtCli], { cwd: workspace, env, cols: columns, rows: 40 });
+  const start = (seed = false) =>
+    spawnTerminal('node', [builtCli], {
+      cwd: workspace,
+      // Seed without a daemon so no live history cache can retain the pre-edit metadata.
+      env: seed ? { ...env, TERM2_IN_PROCESS: '1' } : env,
+      cols: columns,
+      rows: 40,
+    });
   const send = async (text: string) => {
     session!.write(text);
     await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
@@ -439,7 +452,7 @@ it.each([160])('a failed resume leaves the composer usable at %i columns', { tim
     if (picked) await new Promise((resolve) => setTimeout(resolve, 500));
     session!.write('\r');
   };
-  session = start();
+  session = start(true);
   const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   await send('/model mockprov/mock-beta');
   await session.waitForOutput('Set model to mock-beta (mockprov)', {

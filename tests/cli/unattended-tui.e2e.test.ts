@@ -115,7 +115,7 @@ async function startTui(
   baseUrl: string,
   mode: string,
   prepare?: (workspace: string) => void,
-): Promise<{ submit: (text: string) => Promise<void>; workspace: string }> {
+): Promise<{ submit: (text: string) => Promise<void>; workspace: string; idlePath: string }> {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-unattended-tui-')));
   const home = path.join(root, 'home');
   const workspace = path.join(root, 'workspace');
@@ -155,6 +155,7 @@ async function startTui(
   await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   return {
     workspace,
+    idlePath,
     submit: async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
@@ -179,9 +180,10 @@ it(
   { timeout: TIMEOUT_MS },
   async () => {
     const { baseUrl, seen } = await startProvider([shellCall('c1', 'node -e "1"'), { text: 'TUI_AFTER_REFUSAL' }]);
-    const { submit } = await startTui(baseUrl, 'off');
+    const { submit, idlePath } = await startTui(baseUrl, 'off');
+    const beforeModeChange = await waitForHarnessIdleGeneration(idlePath);
     await submit('/auto-approve unattended');
-    await session!.waitForOutput('Unattended', 30_000);
+    await waitForHarnessIdleGeneration(idlePath, { after: beforeModeChange });
     await submit('Check the runtime');
     await session!.waitForOutput('TUI_AFTER_REFUSAL', 60_000);
     const screen = session!.getVisibleOutput();

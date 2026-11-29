@@ -7,8 +7,8 @@ const PASTE_END = `${ESC}[201~`;
 const DA1 = /^\x1b\[\?[\d;]{0,64}c/;
 const DA1_PREFIX = /^\x1b\[\?[\d;]{0,64}$/;
 const STATUS = /^\x1b\]7501;\?(?:\x07|\x1b\\)/;
-const COLOR = /^\x1b\]11;rgba?:[\da-f]{1,4}(?:\/[\da-f]{1,4}){2,3}(?:\x07|\x1b\\)/i;
-const COLOR_PREFIX = /^\x1b\]11;rgba?:[\da-f]{0,4}(?:\/[\da-f]{0,4}){0,3}\x1b?$/i;
+const OSC11_REPLY = /^\x1b\]11;rgba?:[\da-f]{1,4}(?:\/[\da-f]{1,4}){2,3}(?:\x07|\x1b\\)/i;
+const OSC11_REPLY_PREFIX = /^\x1b\]11;rgba?:[\da-f]{0,4}(?:\/[\da-f]{0,4}){0,3}\x1b?$/i;
 
 /** Keep probe protocol bytes out of Ink's key parser, including replies after the detection deadline. */
 export function createProbeInput(stdin: NodeJS.ReadStream, background: boolean) {
@@ -51,7 +51,7 @@ export function createProbeInput(stdin: NodeJS.ReadStream, background: boolean) 
           data = data.slice(PASTE_START.length);
           continue;
         }
-        const reply = DA1.exec(data) ?? STATUS.exec(data) ?? (background ? COLOR.exec(data) : null);
+        const reply = DA1.exec(data) ?? STATUS.exec(data) ?? (background ? OSC11_REPLY.exec(data) : null);
         if (reply) {
           data = data.slice(reply[0].length);
           continue;
@@ -60,7 +60,7 @@ export function createProbeInput(stdin: NodeJS.ReadStream, background: boolean) 
           DA1_PREFIX.test(data) ||
           data === `${ESC}]7501;?` ||
           data === `${ESC}]7501;?${ESC}` ||
-          (background && COLOR_PREFIX.test(data))
+          (background && OSC11_REPLY_PREFIX.test(data))
         ) {
           pending = data;
           break;

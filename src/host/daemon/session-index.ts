@@ -413,6 +413,10 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
         ? `root:${options.workspaceRoot}`
         : undefined;
       const after = options?.cursor ? decodeListCursor(options.cursor, principal.userId, scope) : undefined;
+      // A project listing (the resume picker) reads the dormant sessions' logs afresh, as an in-process listing
+      // does: a log edited, restored or written by another process since the last event would otherwise show
+      // the model and title of the last event this daemon saw. The catalogue only reads what changed.
+      if (options?.workspaceRoot) await this.seed().catch(() => undefined);
       const all = await collectVisible(principal, options?.workspaceId, options?.workspaceRoot);
       const remaining = after
         ? all.filter(

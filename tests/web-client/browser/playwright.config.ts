@@ -14,6 +14,7 @@ process.env.TERM2_WEB_FLOW_OUTPUT ??= fs.mkdtempSync(path.join(os.tmpdir(), 'ter
 export default defineConfig({
   testDir: '.',
   testMatch: '*.flow.ts',
+  globalSetup: './global-setup.ts',
   outputDir: process.env.TERM2_WEB_FLOW_OUTPUT,
   // Each flow launches its own gateway, web server and model double, so flows can run side by side.
   fullyParallel: true,

@@ -1,6 +1,7 @@
 /** Per-connection delivery only. It never acknowledges execution or backpressures Session. */
 import type { DirectSessionUpdate } from '../session/facade-types.js';
 import type { WireEvent } from '../protocol/wire.js';
+import { SessionAcks } from './session-acks.js';
 
 /**
  * Everything one Session publication projected to, in order: one accepted fact (possibly no events at all, when
@@ -39,12 +40,15 @@ export class DirectEventQueue implements AsyncIterable<WireEvent> {
   #error: Error | null = null;
   #consumed = false;
   onClose: (() => void) | undefined;
+  /** What this connection has applied and which of its requests were accepted; fed by every pushed batch. */
+  readonly acks = new SessionAcks();
   constructor(readonly detach: () => void) {}
   get closed(): boolean {
     return this.#closed;
   }
   push(batch: WireEventBatch): void {
     if (this.#closed) return;
+    this.acks.observe(batch);
     const waiter = this.#waiting.shift();
     if (waiter) waiter.resolve({ done: false, value: batch });
     else this.#batches.push(batch);
@@ -66,6 +70,7 @@ export class DirectEventQueue implements AsyncIterable<WireEvent> {
     if (this.#closed) return;
     this.#closed = true;
     this.#error = error;
+    this.acks.end(error ?? undefined);
     this.detach();
     this.onClose?.();
     for (const waiter of this.#waiting.splice(0)) {

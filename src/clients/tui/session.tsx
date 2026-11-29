@@ -21,7 +21,7 @@ import { useSessionComposer } from './session-composer.js';
 import { useTerminalSize } from './terminal.js';
 import { useCommandTranscriptViewport } from './command-transcript.js';
 import { TranscriptFrame } from './viewport.js';
-import { useHarnessInput } from './harness-input.js';
+import { useHarnessInput, useReviewSettledSignal } from './harness-input.js';
 import { replaceSession } from './replace-session.js';
 import { runBridgeCommand } from './bridge-command.js';
 import { useSendConfirmation } from './send-confirmation.js';
@@ -78,7 +78,8 @@ export function TuiSession({
 }): React.ReactElement {
   const goalClosed = useRef<(event: WireEvent) => void>(() => undefined);
   const live = (event: WireEvent) => (goalClosed.current(event), onLiveEvent?.(event));
-  const { state, error: connError, historyRevision } = useClient(connection, retained, onSnapshot, live, integration);
+  const client = useClient(connection, retained, useReviewSettledSignal(onSnapshot), live, integration);
+  const { state, error: connError, historyRevision } = client;
   const preferences = integration.preferences?.(connection.sessionId) ?? terminalPreferenceDefaults();
   const { columns, rows } = useTerminalSize();
   const liveTps = useLiveStreamingSpeed(state);
@@ -259,7 +260,7 @@ export function TuiSession({
   const harnessActive = composerActive && !menuStack.owns && !busy;
   // Not under an Esc-closed menu's placeholder: the input that takes the next keys mounts a render later.
   const harnessMounted = (menuStack.open || !rewindHidden) && !menuStack.closedEmpty;
-  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted);
+  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, client);
   const submit = async (
     input: string,
     submittedImages: ImageRef[] = images,
@@ -301,6 +302,7 @@ export function TuiSession({
       confirmation.holdSend(hold, retry, footerState.lastUsage);
       return true;
     };
+    let replaced = false; // /clear attached its replacement: this component is about to unmount
     try {
       if (editing) {
         const notice = await submitQueueEdit(connection, clean, submittedImages, submission.submissionEpoch);
@@ -339,6 +341,7 @@ export function TuiSession({
           editor.accepted(input, true, []);
           return;
         }
+        replaced = true;
       } else if (/^\/handoff(?:\s|$)/.test(command)) {
         handoffFlow.start();
       } else if (/^\/providers(?:\s|$)/.test(command)) {
@@ -403,8 +406,11 @@ export function TuiSession({
       }
     } finally {
       steerRecovery.endSubmission(submission.requestId);
-      pending.current = false;
-      setBusy(false);
+      // After /clear the old component stays busy (not ready for keys) until the new session replaces it.
+      if (!replaced) {
+        pending.current = false;
+        setBusy(false);
+      }
     }
   };
   submitRef.current = (text) => void submit(text, [], undefined, false, true);

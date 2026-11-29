@@ -95,8 +95,10 @@ async function startProvider(replies: Reply[]): Promise<string> {
         res.end([...frames.map((frame) => `data: ${JSON.stringify(frame)}\n`), 'data: [DONE]', ''].join('\n'));
       if (reply.reasoning) {
         res.write(`data: ${JSON.stringify({ id, choices: [{ delta: { reasoning_content: reply.reasoning } }] })}\n\n`);
-        // A measured rate needs two deltas apart in time, not a long pause: about 13 estimated
-        // tokens over 250 ms is ~50 tok/s, far inside the status bar's 500 tok/s plausibility cap.
+        // A measured rate needs two deltas apart in time, not a long pause: the live rate is computed only when a
+        // delta renders, and is null unless 200 ms passed since the first one reached the client. Over the daemon the
+        // first frame can be delayed relative to the second (the gap shrinks by that delay), so the gap leaves room
+        // for it: about 13 estimated tokens over 600 ms is ~20 tok/s, far inside the 500 tok/s plausibility cap.
         setTimeout(() => {
           res.write(
             `data: ${JSON.stringify({
@@ -105,7 +107,7 @@ async function startProvider(replies: Reply[]): Promise<string> {
             })}\n\n`,
           );
           finishReasoning = finish;
-        }, 250);
+        }, 600);
       } else finish();
     });
   });

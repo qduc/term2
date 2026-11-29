@@ -61,6 +61,8 @@ export type DirectHeadlessResult = {
 };
 export type DirectHeadlessHandle = {
   readonly result: Promise<DirectHeadlessResult>;
+  /** The result once the run's durable terminal decided it, while the run still settles and closes; else undefined. */
+  decided(): DirectHeadlessResult | undefined;
   turnActive(): boolean;
   cancel(): void;
 };

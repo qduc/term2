@@ -319,7 +319,6 @@ built-CLI case that fails with its fix taken out of `dist/src/app/cli.bundle.cjs
     (over the daemon the killed TUI's turn keeps running: a second client
     interrupts it before the resume that shows the hint).
 
-
 ## D014 — Daemon launches run with the client's posture, environment and settings file (2026-11-28)
 
 Three daemon-only gaps that blocked the Step 14f flip, plus one auto-start defect.
@@ -339,7 +338,7 @@ that fails on `716f6ec23` over the daemon and passes in-process.
     TUI's: it cannot loosen a session another client holds, a refused launch rolls
     its settings back, and the posture in force is `enforcedSettings`.
   - **Not fixed:** `TERM2_SUPERVISED=1` budget caps are daemon-wide, set by
-    whichever client started the daemon (worth-revisiting item 21). A per-launch
+    whichever client started the daemon (worth-revisiting item 23). A per-launch
     field needs a Client API change.
 - **Settings file.** The daemon's `SettingsService` rewrote `settings.json` at
   startup (missing defaults, migrations) because `createDirectProductPorts`
@@ -430,7 +429,6 @@ that fails on `716f6ec23` over the daemon and passes in-process.
 
 ## D016 — Typed command outcomes ride in the error `details` (2026-11-28)
 
-(Written on `claude/daemon-tui-projection`; other branches may also take D013 or D014, so renumber on merge.)
 
 - **Context:** `session.command` (frozen in D010) returns `{ result }` only for a
   successful command. A failed `WireCommandResult` was thrown as an RPC error, so
@@ -449,3 +447,93 @@ that fails on `716f6ec23` over the daemon and passes in-process.
 
 - **Evidence note (from the independent review):** E1 (catalog errors surfaced) and E2 (the provider filter reads the daemon's own status) are a coupled pair. Reverting E1 alone regresses `/model <provider>/<model>`, and the e2e fixture passes on `716f6ec23` without either, so the pair has no base-red e2e evidence; each has red proofs only against the branch.
 - **Wire note:** `details.commandFailure` rides inside the existing `ClientApiError.details` record (`looseObject`), so a client that ignores `details` sees the same `code` and `message` as before; `session.create`'s configure failure carries it to its creator the same way.
+
+## D017 — Daemon mode is the default; in-process is the escape hatch (Step 14f, 2026-11-28)
+
+- **Context:** after Step 14e every local surface could run over the daemon, opt-in
+  through `TERM2_DAEMON_MODE=1`. The parity gaps the opt-in suites had not reached were
+  fixed on their own branches first (D012 launch fixes, D013 log
+  guard and session lifetime, D014 launch parity, D015 small fixes, D016 typed command outcomes); this entry
+  is the switch itself.
+- **Choice: the default and the escape hatch.** `daemonModeEnabled()`
+  (`src/app/daemon/host-mode/daemon-mode.ts`) is true unless `--in-process`,
+  `TERM2_IN_PROCESS=1` or `TERM2_DAEMON_MODE=0` asks for in-process. `--in-process` is a
+  global flag (`takeInProcessFlag`) that sets `TERM2_IN_PROCESS=1` for the process, so a
+  TUI `/restart` keeps it. `TERM2_DAEMON_MODE=1` restates the default and also sends ACP
+  v1 clients to the daemon; it cannot override a fallback the daemon has no way to serve.
+  A daemon that cannot be reached fails with the reason and the `--in-process` hint.
+- **Choice: automatic in-process fallbacks**, each with a stated reason (printed on stderr by
+  headless, the TUI before it takes the screen, `term2 serve` and `term2 acp`, and also logged):
+
+  | Launch fact | Why it stays in-process | Where recorded |
+  | --- | --- | --- |
+  | SSH (`--ssh`) | the daemon has no SSH execution target | |
+  | Configured public hooks (user, or trusted project) | the daemon composes no hook runtime | item 27 |
+  | Hook discovery itself failed | **fails closed**: unknown means stay in-process, with the error in the reason, never the daemon where hooks would silently not fire | item 27 |
+  | Terminal answers the program-status probe (OSC 7501) | only the launching process owns that terminal | item 27 |
+  | Socket path longer than `sun_path`; Windows | no usable daemon socket | |
+  | `term2 serve` with a custom issuer or audience | the daemon's gateway listener takes the defaults | item 10 |
+  | ACP v1 client (peeked from the first `initialize` frame) | over the daemon v1 loses "Run outside sandbox once" and cannot choose Assisted or Unattended | item 11 |
+
+  `term2 serve` and ACP compose no hooks in-process either, so they need no hook check.
+- **Choice: an idle daemon of another term2 version is replaced** by the next client
+  (`replaceIdleDaemonOfOtherVersion`: no turn, no background task, no other client). A
+  busy one keeps serving and the client says so. Before, an upgrade kept running the old
+  daemon's code. This needs `socket.resume()` in `sendSingleRpc`, because the handshake
+  leaves the socket paused.
+- **Choice: unreadable logs keep their reason, for every client.** A listing skips a corrupt or
+  unsupported-version log, so a lookup by id used to answer `not_found`. The daemon now checks the
+  file read-only (`unreadableLog`, `logReadFailure`) when a requested id is not listed and answers
+  `invalid_request` whose message is the reader's (`<file>:<line>: <reason>`), with
+  `details: { sessionId, unreadableLog: { path, reason } }` (informative note in
+  `spec/client-api.md` section 4.1; no new code). `session.launch` (TUI, headless, ACP launch),
+  the ACP daemon client's session lookup and `app.sessionRoot` (web resume) all use it. The
+  headless client no longer reads the log itself. The version notice for a daemon that stays in
+  use now says "in use" (an active turn or another attached client), not "busy".
+- **Choice: an auto-started daemon exits after ten idle minutes** (owner decision).
+  `spawnDetachedDaemon` passes `--idle-exit-ms 600000`; `term2 daemon` started by hand
+  has no idle exit unless given the flag. Idle means `daemon.status` shows zero attached
+  clients, zero sessions, zero turns and zero background tasks, held for the whole
+  duration (a poll in `daemon.ts`, unref'd, reset by any non-idle observation). Then it
+  shuts down gracefully through `performShutdown`, which also removes `daemon.json`, the
+  socket and the socket-path pointer. A client dialling during that shutdown takes the
+  existing draining recovery. It depends on item 12 (D013): idle sessions close when the
+  last client leaves, so `activeSessionCount` reaches 0. The next cold start also picks
+  up a fresh environment, which bounds items 9 and 26. Covered by
+  `tests/cli/host-mode.integration.test.ts` with a one-second window. Worth-revisiting
+  item 28 records what to revisit.
+- **Not ported from the parked flip branch:** whole-environment forwarding to the daemon
+  (D013 forwards what term2 reads, by name, and never the posture variables) and the
+  close-on-exit machinery (D013's `closeUnattached` replaces it).
+- **CI:** the behavioural lanes run daemon mode, the default. The escape hatch is covered
+  by the automatic fallbacks (SSH, hooks and ACP v1 cases keep running in-process), by
+  tests that construct in-process applications directly, and by
+  `tests/cli/host-mode.integration.test.ts`. A second full run per lane with
+  `TERM2_IN_PROCESS=1` would double every lane past the budget. The owner's decision stays:
+  two shards and the 120 s budget (`scripts/ci-budget.json`); lane timing in daemon mode is
+  recorded in the progress ledger, and bringing it under budget is separate work.
+- **Why:** the plan's step 0 makes "works like now" the flip criterion. Where the daemon
+  cannot yet behave like today, the launch stays in-process automatically rather than
+  changing behaviour silently.
+
+## D018 — Accepted/settled acks: correlation by id and read-your-writes by seq, no wire change (2026-11-28)
+
+- **Context:** Daemon flakes came from treating a side effect (the screen, a cleared input box, process exit, the
+  optimistic footer) as proof of an event the session had not yet made durable. Client and session are separate
+  processes, so those effects drift from the events they stood for.
+- **Choice: no wire change.** The log is single-writer with a strictly increasing `seq`, and every command a client
+  sends already leaves an accepted fact that carries the id it sent: a `submit`'s `requestId` is the
+  `queue_changed` / `queue_submitted` record's `clientRequestId`; a native command's `commandId` (the spec's
+  `clientRequestId` for `configure`) is `command_started` / `command_finished` `receipt.request.commandId`. A
+  turn's `queue_settled` carries its `turnId`. The client library (`src/host/session-acks.ts`, `connection.acks` on
+  every host connection, remote and in-process) folds each batch into local state and offers
+  `awaitAccepted(id)` (resolves with the batch's `seq`; rejects on a rejected admission, a rejected or interrupted
+  `command_finished`, a refused command result, disconnect or deadline), `awaitSeq(n)` and
+  `awaitSettled({ atLeastSeq?, turnId? })` (idle, no active turn, queue at rest; or that turn's `queue_settled`).
+  Every wait has a deadline (default 15 s) and ends on disconnect. "Applied" means folded into the connection's
+  state, not rendered.
+- **Not done:** an additive result field carrying the seq. Correlation by id was possible everywhere it was needed.
+  A duplicate admission or a replayed receipt answers an older fact that may predate the connection, so its wait
+  can only end by deadline; callers skip the wait for those results.
+- **Informative note:** `spec/client-api.md` section 6.2 notes that `session.accepted` facts carry the request ids above.
+

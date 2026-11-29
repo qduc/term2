@@ -54,6 +54,7 @@ import {
   checkConversationsDirectory,
   resolveConversationsDirectory as conversationsDirectory,
 } from './daemon/store-paths.js';
+import { takeInProcessFlag } from './daemon/host-mode/daemon-mode.js';
 
 const HOME_DIRECTORY_REFUSAL =
   'Headless startup refused from the home or root directory. Start in a project directory.';
@@ -101,12 +102,23 @@ async function runWithSignals(request: DirectHeadlessRequest): Promise<{
   // waits for its durable result.
   let turnHasStarted = false;
   let receivedSignal: NodeJS.Signals | undefined;
+  let lateSignal = false;
 
   // After the durable terminal only the stdio drain precedes `process.exit`; a
   // signal then keeps the settled code, so a second signal cannot win.
   const onSignal = (signal: NodeJS.Signals): void => {
     const settled = settledExitCode();
     if (settled !== undefined) process.exit(settled);
+    // The durable terminal has decided the result; the run only waits (bounded) for the session to settle the
+    // turn and closes. A daemon run spends a round trip there. The first late signal lets that finish; a repeat,
+    // or one after an earlier signal, exits now, still with the decided code: a signal never replaces it.
+    const decided = handle.decided();
+    if (decided !== undefined) {
+      if (lateSignal || receivedSignal !== undefined)
+        void exitAfterDrain(headlessExitCode({ ...decided, ...(receivedSignal ? { signal: receivedSignal } : {}) }));
+      lateSignal = true;
+      return;
+    }
     if (receivedSignal !== undefined) {
       process.exit(exitCodeForSignal(signal));
     }
@@ -280,6 +292,10 @@ async function runHeadless(prompt: string, options: SessionOptions): Promise<num
     lite: options.lite,
     ...(options.ssh === null ? {} : { ssh: options.ssh }),
   });
+  return headlessExitCode(result);
+}
+
+function headlessExitCode(result: { readonly kind: string; readonly signal?: NodeJS.Signals }): number {
   if (result.kind === 'completed') return 0;
   // A resumable context pause exits 2, as the current CLI does; the recovery text was already printed.
   if (result.kind === 'context_paused') return 2;
@@ -367,7 +383,10 @@ async function runServe(args: ServeArgs): Promise<number> {
   return launchDirect({ kind: 'serve', ...(await launcherBase()), args });
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+async function main(args: readonly string[]): Promise<number> {
+  const { argv, inProcess } = takeInProcessFlag(args);
+  // Through the environment, so a TUI `/restart` replacement and every launcher see it (D017).
+  if (inProcess) process.env['TERM2_IN_PROCESS'] = '1';
   const command: Command = parseCommandLine(argv);
   switch (command.kind) {
     case 'help':

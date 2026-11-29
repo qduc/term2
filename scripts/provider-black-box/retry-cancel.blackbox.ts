@@ -69,12 +69,16 @@ it('retries a failed turn and suppresses a cancelled live response', async () =>
     response.end();
   };
   try {
-    const idle = await child.waitForIdleInput();
+    await child.waitForIdleInput();
     await writePtyTextAndSubmit(child, '/retry-turn');
     await child.waitForVisibleOutput('Retry did not produce a new response.');
     expect(requests).toHaveLength(0);
     await writePtyTextAndSubmit(child, 'FAILED_ORIGINAL');
     await child.waitForState(() => requests.length === 1);
+    // Submitting publishes idle generations of its own (the refusal above, the gap before the turn starts), so a wait
+    // counted from the startup generation is satisfied while the turn is still failing and the next Enter is held.
+    // Count the failed turn's idle from the generation seen once the provider holds the request.
+    const requestIdle = child.readIdleGeneration();
     pending[0]!.write(
       `data: ${JSON.stringify({
         type: 'response.created',
@@ -93,7 +97,7 @@ it('retries a failed turn and suppresses a cancelled live response', async () =>
     );
     await child.waitForVisibleOutput('FIXTURE_FAILURE');
     expect(child.getVisibleOutput()).not.toContain('NOTICE_DONE_0');
-    const failedIdle = await child.waitForIdleInput({ after: idle });
+    const failedIdle = await child.waitForIdleInput({ after: requestIdle });
     await writePtyTextAndSubmit(child, '/retry-turn');
     await child.waitForState(() => requests.length === 2);
     expect(JSON.stringify(requests[1]!.input).match(/FAILED_ORIGINAL/g)).toHaveLength(1);

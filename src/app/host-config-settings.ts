@@ -79,12 +79,14 @@ export class DirectGlobalConfiguration {
     private readonly models: DirectModelBackend,
     private readonly allowWrite: boolean,
     private readonly capabilities?: ServerCapabilities,
-  ) {
-    this.#sandboxNotice = this.#probeSandbox();
-  }
+  ) {}
 
-  /** Cached machine probe. It is not consulted by approval. */
-  readonly #sandboxNotice: Promise<ShellSandboxNotice | undefined>;
+  /**
+   * Cached machine probe, taken with the first settings read: it loads the sandbox runtime and runs its
+   * dependency checks, about 50 ms that a daemon would otherwise spend before it listens. It is not consulted
+   * by approval.
+   */
+  #sandboxNotice: Promise<ShellSandboxNotice | undefined> | undefined;
 
   async #probeSandbox(): Promise<ShellSandboxNotice | undefined> {
     try {
@@ -113,7 +115,7 @@ export class DirectGlobalConfiguration {
 
   /** The notice is attached after the revision hash. It never changes a write. */
   async #withSandboxNotice(projection: SettingsProjection): Promise<SettingsProjection> {
-    const shellSandboxNotice = await this.#sandboxNotice;
+    const shellSandboxNotice = await (this.#sandboxNotice ??= this.#probeSandbox());
     return shellSandboxNotice ? { ...projection, shellSandboxNotice } : projection;
   }
 

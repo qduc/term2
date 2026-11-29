@@ -2,6 +2,7 @@ import { executeShellCommand } from '../tools/shell/execute-shell.js';
 import { formatShellExecutionOutput } from '../shared/utils/shell/shell-output.js';
 /** The interactive terminal client on the direct host. The app owns the connection and replaces it across sessions. */
 import fs from 'node:fs';
+import { holdSigintDuringTeardown } from '../shared/lib/exit-after-drain.js';
 import { stderr, stdin, stdout } from 'node:process';
 import React, { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Box, render } from 'ink';
@@ -24,6 +25,7 @@ import { openDirectSessionTarget, type DirectSessionTarget } from './application
 import { createDirectControlBridge, type DirectControlBridge } from './launch-control.js';
 import { createDirectTuiCommands } from './launch-tui-commands.js';
 import { printUsage } from './usage-report.js';
+import { createApprovalNotices } from '../clients/tui/presentation/hooks/approval-notices.js';
 import { createDirectTuiMenus } from './launch-tui-menus.js';
 import { performRestart, type DirectRestartPlan } from './launch-tui-restart.js';
 import type { DirectLaunchRequest } from './launch-types.js';
@@ -35,6 +37,7 @@ import type { DirectMcp } from './mcp.js';
 import { displaySessionId } from '../protocol/session-id.js';
 import { createInProcessTuiBackend, type TuiBackend } from './lib/tui-backend.js';
 import { runDaemonTuiSession } from './daemon/daemon-tui-backend.js';
+import { daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
 
 type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;
 type TerminalProbe = { readonly background: TerminalBackground; readonly programStatus: TerminalProgramStatus };
@@ -138,11 +141,11 @@ function DirectTuiSession({
   const [headerHeight, setHeaderHeight] = useState(4);
   // Holds what this client has folded, for the commands that read it.
   const latest = useRef(initial.snapshot);
-  // Approval notifications wait one macrotask (see onLiveEvent); this lets a same-burst close cancel one.
-  const pendingNotices = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const reconnecting = useRef(false);
   const displayMode = useSetting(settings, 'ui.displayMode') ?? 'concise';
   const notifier = useTerminalFocusNotifier({ stdout });
+  const approvalNotices = useMemo(() => createApprovalNotices(() => notifier.approvalNeeded()), [notifier]);
+  const observedConnection = useMemo(() => approvalNotices.observe(connection), [approvalNotices, connection]);
   const handleConnectionLost = useCallback(
     (_reason: string, info?: { readonly terminal?: boolean }) => {
       if (info?.terminal || !backend.reconnectSession || reconnecting.current) return;
@@ -234,7 +237,7 @@ function DirectTuiSession({
   );
   return (
     <Tui
-      connection={connection}
+      connection={observedConnection}
       retainedSnapshot={retainedSnapshot}
       header={
         <Box paddingLeft={2}>
@@ -252,28 +255,11 @@ function DirectTuiSession({
       integration={integration}
       onLiveEvent={(event) => {
         if (event.sessionId !== connection.sessionId) return;
-        // An approval opens only once a person must decide: the session reviews first and never
-        // publishes a request it approves itself (src/session/approval/approval-arbiter.ts).
-        // A person who answers during the review (`n`) opens and closes the request together; the
-        // close arrives in the same delivery burst, so wait one macrotask before notifying.
-        if (event.type === 'interaction_opened' && event.payload.interaction.kind === 'approval') {
-          const id = event.payload.interaction.requestId;
-          pendingNotices.current.set(
-            id,
-            setTimeout(() => {
-              pendingNotices.current.delete(id);
-              notifier.approvalNeeded();
-            }, 0),
-          );
-        }
-        if (event.type === 'interaction_resolved') {
-          clearTimeout(pendingNotices.current.get(event.payload.requestId));
-          pendingNotices.current.delete(event.payload.requestId);
-        }
         if (event.type === 'turn_ended' && event.payload.outcome === 'completed') notifier.turnComplete();
       }}
       onSnapshot={(snapshot) => {
         latest.current = snapshot;
+        approvalNotices.onState(snapshot);
       }}
       onExit={() => onExit(latest.current)}
     />
@@ -389,6 +375,7 @@ async function runTui(
   });
   const backend = createInProcessTuiBackend({ app, persistentSettings: settings, logger: selection.logger, mcp });
   let unmount: (() => void) | null = null;
+  let finalCode: number | undefined;
   let exitCode = 0;
   // Raw Ctrl+C is owned by Tui; outside signals unwind through the same cleanup.
   const onSignal = (signal: NodeJS.Signals): void => {
@@ -411,7 +398,7 @@ async function runTui(
     if (sessionId !== undefined) stdout.write(`Resumed conversation: ${displaySessionId(initial.sessionId)}\n`);
     if (request.goal) await app.setGoal(initial.sessionId, request.goal, 'launcher');
 
-    return await renderMountedTui({
+    return (finalCode = await renderMountedTui({
       backend,
       root,
       remote: target.restart,
@@ -429,14 +416,19 @@ async function runTui(
       setUnmount: (fn) => {
         unmount = fn;
       },
-    });
+    }));
   } finally {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
+    const releaseSigint = holdSigintDuringTeardown(() => finalCode);
     try {
       await bridge.close();
     } finally {
-      await backend.close();
+      try {
+        await backend.close();
+      } finally {
+        releaseSigint();
+      }
     }
   }
 }
@@ -444,8 +436,9 @@ async function runTui(
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
 export async function launchTui(request: InteractiveRequest, terminal: TerminalProbe): Promise<number> {
   const pending: Restart = {};
-  const useDaemon = process.env['TERM2_DAEMON_MODE'] === '1' && process.env['TERM2_IN_PROCESS'] !== '1' && !request.ssh;
-  let exitCode: number;
+  const useDaemon = await daemonAllowedFor(request, terminal.programStatus, (line) => stderr.write(`${line}\n`));
+  let exitCode = 0;
+  let exitCodeSet = false;
   try {
     if (useDaemon) {
       exitCode = await runDaemonTuiSession(request, (mounted) =>
@@ -472,11 +465,18 @@ export async function launchTui(request: InteractiveRequest, terminal: TerminalP
           });
         }
         exitCode = await runTui(request, target, pending, terminal, mcp);
+        exitCodeSet = true;
       } finally {
+        // runTui's own teardown ended above; the MCP and target close are part of the same exit.
+        const releaseSigint = holdSigintDuringTeardown(() => (exitCodeSet ? exitCode : undefined));
         try {
           await mcp?.close();
         } finally {
-          await target.close();
+          try {
+            await target.close();
+          } finally {
+            releaseSigint();
+          }
         }
       }
     }

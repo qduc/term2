@@ -32,6 +32,7 @@ import { storedSessionId } from '../../protocol/session-id.js';
 import type { DirectCommandConfiguration } from '../../session/command-types.js';
 import { createDurableGoal } from '../../session/goal.js';
 import type { DirectApplication } from '../application.js';
+import { unreadableLog } from '../../session/log.js';
 import { localGrant, requireLocalCaller } from '../application-workspaces.js';
 import type { DirectGlobalConfiguration } from '../host-config.js';
 import type { SettingsService } from '../settings.js';
@@ -77,6 +78,8 @@ function sanitizeSettingProjectionValue(key: string, value: unknown): unknown {
 
 export type DaemonV11Deps = {
   readonly app: DirectApplication;
+  /** The store the daemon serves, where a log that is not listed may still exist unreadable. */
+  readonly conversationsDir: string;
   readonly sessionIndex: SessionIndex;
   readonly mutations: GlobalMutationCoordinator;
   readonly configuration: DirectGlobalConfiguration;
@@ -115,6 +118,8 @@ async function launchDaemonSession(
   if ('ssh' in params) {
     throw new ClientApiRpcError('unavailable', 'SSH session launch over daemon is not enabled yet.');
   }
+  // Each launch sees settings.json as it is now, as each in-process run reads it at start.
+  deps.productSettings.reloadIfChangedOnDisk();
 
   const root = 'cwd' in params ? canonicalizeLocalCwd(params.cwd) : deps.resolveWorkspaceRoot(params.workspaceId);
   const workspaceId = deps.localWorkspaceIdForRoot(root);
@@ -165,6 +170,13 @@ async function launchDaemonSession(
       const normalized = storedSessionId(requestedId);
       targetSummary = stored.sessions.find((item) => item.id === normalized || item.id === requestedId);
       if (!targetSummary) {
+        // A log that exists but does not read is not listed; say why instead of "not found".
+        const unreadable = unreadableLog(deps.conversationsDir, requestedId);
+        if (unreadable) {
+          throw new ClientApiRpcError('invalid_request', unreadable.reason, {
+            details: { sessionId: requestedId, unreadableLog: unreadable },
+          });
+        }
         throw new ClientApiRpcError('not_found', `Session "${requestedId}" not found.`);
       }
       if (targetSummary.workspace.target !== 'local' || targetSummary.workspace.root !== root) {

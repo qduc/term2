@@ -429,9 +429,28 @@ operations before `app.close`; `shutdown` then closes managers. Host
 A reopened session replaces the old entry in `createDirectMcpRefresh` so later
 catalog notifications target the new runtime.
 
+## Which host a launch uses
+
+Daemon mode is the default (D017). `daemonModeEnabled()` in
+`src/app/daemon/host-mode/daemon-mode.ts` is false for `--in-process` (stripped
+by `takeInProcessFlag` in `cli.ts`, which sets `TERM2_IN_PROCESS=1` so `/restart`
+keeps it), `TERM2_IN_PROCESS=1`, `TERM2_DAEMON_MODE=0` and Windows.
+`daemonAllowedFor` (`host-mode/in-process-fallbacks.ts`) adds the per-launch
+fallbacks for the TUI and headless: SSH, configured hooks, a failed hook check
+(fails closed), an unusable socket path and a terminal that answers the
+program-status probe. The reason goes to the logger. `term2 serve`
+(`launch-serve-daemon.ts`) and ACP keep their own fallbacks (custom issuer or
+audience; ACP v1) and print their reason. Session lifetime after a client leaves
+is D013 (`closeUnattached`), not a close-on-exit step in the client. An
+auto-started daemon passes `--idle-exit-ms 600000` and exits when it has had no
+client, session, turn or background task for that long (`daemon.ts`).
+
 ## ACP over the daemon
 
-In daemon mode (`TERM2_DAEMON_MODE=1` without `TERM2_IN_PROCESS=1`) `launchAcp` hands off to
+In daemon mode (the default, D017; `--in-process` or `TERM2_IN_PROCESS=1` opts out) `launchAcp` peeks the
+client's first `initialize` frame (`acp/acp-version-peek.ts`): a v2 client goes to
+`launchAcpOverDaemon`, a v1 client stays in-process (worth-revisiting item 11)
+unless `TERM2_DAEMON_MODE=1` forces it. The daemon path hands off to
 `launchAcpOverDaemon` (`acp/launch-acp-daemon.ts`), a daemon client behind the
 same `createAcpBackend`. Every session it creates or resumes goes through
 `session.launch` with `clientMode: 'acp'`; later attaches are plain

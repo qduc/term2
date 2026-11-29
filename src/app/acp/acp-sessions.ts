@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import * as acp from '@agentclientprotocol/sdk';
+import type * as Acp from '@agentclientprotocol/sdk';
 import type { AcpSessionSetup } from '../../clients/acp/contract.js';
 import type { DirectConnection } from '../../host/in-process-direct-types.js';
 import type { WireNativeCommandOutcome } from '../../protocol/wire.js';
@@ -10,6 +10,17 @@ import { McpConnectionManager } from '../../tools/mcp/mcp-connection-manager.js'
 import type { ResolvedMcpServerConfig } from '../../tools/mcp/mcp-config.js';
 import { McpCallError, type McpToolSource } from '../../tools/mcp/mcp-tool-source.js';
 import { captureDirectMcpSource } from '../mcp-source.js';
+
+let acpSdk: typeof Acp | undefined;
+/**
+ * The ACP SDK builds its zod schemas when it is evaluated, about 40 ms of a daemon's start before it listens.
+ * The daemon reaches it only through ACP sessions, so it is loaded with the first one.
+ */
+async function loadAcpSdk(): Promise<typeof Acp> {
+  return (acpSdk ??= await import('@agentclientprotocol/sdk'));
+}
+/** The SDK if an ACP session has loaded it; until then no ACP request error can exist. */
+export const loadedAcpSdk = (): typeof Acp | undefined => acpSdk;
 
 type Resource = {
   readonly servers: NonNullable<AcpSessionSetup['mcpServers']>;
@@ -25,14 +36,17 @@ const empty: McpToolSource = {
 };
 
 /** Validate the entire list before connecting anything; never expand client env or persist secrets. */
-export function resolveAcpMcpServers(request: AcpSessionSetup): ResolvedMcpServerConfig[] {
+export function resolveAcpMcpServers(
+  request: AcpSessionSetup,
+  RequestError: typeof Acp.RequestError,
+): ResolvedMcpServerConfig[] {
   const names = new Set<string>();
   return (request.mcpServers ?? []).map((server) => {
     if (!server.name.trim() || names.has(server.name))
-      throw acp.RequestError.invalidParams(undefined, 'MCP server names must be nonempty and unique');
+      throw RequestError.invalidParams(undefined, 'MCP server names must be nonempty and unique');
     names.add(server.name);
     if (!('type' in server)) {
-      if (!server.command.trim()) throw acp.RequestError.invalidParams(undefined, 'MCP stdio command must be nonempty');
+      if (!server.command.trim()) throw RequestError.invalidParams(undefined, 'MCP stdio command must be nonempty');
       const env = Object.fromEntries(server.env.map(({ name, value }) => [name, value]));
       return {
         name: server.name,
@@ -45,7 +59,7 @@ export function resolveAcpMcpServers(request: AcpSessionSetup): ResolvedMcpServe
       };
     }
     if (server.type !== 'http' && server.type !== 'sse')
-      throw acp.RequestError.invalidParams(undefined, 'Unsupported MCP transport');
+      throw RequestError.invalidParams(undefined, 'Unsupported MCP transport');
     return {
       name: server.name,
       provenance: 'user',
@@ -58,6 +72,7 @@ export function resolveAcpMcpServers(request: AcpSessionSetup): ResolvedMcpServe
 
 /** Rebuild through one exact native receipt; admission is not installation evidence. */
 async function refresh(connection: DirectConnection): Promise<void> {
+  const acp = await loadAcpSdk();
   const commandId = randomUUID();
   const result = await connection.send({
     type: 'configure',
@@ -143,9 +158,10 @@ export function createAcpSessions() {
       };
     },
     async open(request: AcpSessionSetup, connect: () => Promise<DirectConnection>): Promise<DirectConnection> {
+      const acp = await loadAcpSdk();
       if (stopped) throw new acp.RequestError(-32010, 'ACP session resources are closed');
       const servers = request.mcpServers ?? [];
-      const resolved = resolveAcpMcpServers(request);
+      const resolved = resolveAcpMcpServers(request, acp.RequestError);
       const previous = request.sessionId ? current.get(request.sessionId) : undefined;
       const resource: Resource = {
         servers,

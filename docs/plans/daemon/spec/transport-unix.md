@@ -117,11 +117,21 @@ When a local CLI launches in default daemon mode (without `--in-process` / `TERM
 1. Client verifies `<runtimeDir>` / `<socketPath>` ownership (`lstat`) if present and attempts `connect(socketPath)`.
 2. On `ENOENT` or `ECONNREFUSED`:
    - Client spawns a detached `term2 daemon` process (`detached: true`, `stdio: 'ignore'`, forwarding isolation env vars such as `TERM2_CONVERSATIONS_DIR`, `TERM2_DAEMON_DIR`, `TERM2_DAEMON_SOCKET`, `TERM2_SETTINGS_DIR`).
-   - Client retries `connect()` with exponential backoff (`25ms → 50ms → 100ms → 200ms`, bounded total deadline `10_000 ms`).
+   - Client retries `connect()` every `20ms` (a cold daemon binds after 0.5-0.7 s, and a backoff that grew to `200ms` found a socket bound at 590 ms only at 775 ms), bounded total deadline `10_000 ms`.
    - If the socket remains absent (`ENOENT`/`ECONNREFUSED`) across retries (e.g., an old draining daemon just finished exiting while an earlier candidate backed off), Client MUST re-trigger one fresh daemon spawn before exhausting the deadline.
 3. Once connected, Client runs `protocol.hello`:
    - On `protocol.welcome`: proceed normally.
    - On `protocol_incompatible` (after which Host closes the socket): if `activeTurnCount === 0` and local upgrade is permitted, Client MAY open a fresh connection to `<socketPath>`, send the pre-handshake recovery request `daemon.shutdown({ mode: "graceful", whenIdle: true })`, wait for socket exit, respawn the daemon, and retry once; otherwise report an actionable version mismatch error.
+
+### 4.4 Test-only latency/jitter injection (non-normative)
+
+Not part of the protocol. When `TERM2_TEST_DAEMON_JITTER_MS=<max>` is set in a process that is also a test
+process (`NODE_ENV=test` or `TERM2_TEST_MODE=true`), the Host and the Unix client delay each outbound frame by a
+random 0..`max` ms (`TERM2_TEST_DAEMON_JITTER_SEED` makes it reproducible). Per-connection frame order is preserved,
+so every guarantee in §§2-3 (FIFO, silence after terminal events) still holds; only cross-connection and
+frame-versus-local-effect timing changes. A client that closes its socket flushes held frames first. Outside a test
+process the variable is ignored. Used to expose callers that treat a side effect as proof of an event
+(see `.agents/skills/testing/SKILL.md`). Implementation: `src/host/daemon/unix-jitter.ts`.
 
 ---
 

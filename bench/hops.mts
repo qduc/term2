@@ -74,6 +74,10 @@ Object.assign(process.env, {
   TERM2_CACHE_DIR: path.join(home, '.cache', 'term2'),
   TERM2_CONVERSATIONS_DIR: path.join(root, 'conversations'),
   DISABLE_LOGGING: '1',
+  // The hops are counted in this process, so the host must run here: by default the provider call happens in the
+  // daemon, another process (which a source entry cannot start either). From the daemon's RPC boundary on, a
+  // daemon turn runs the same session and runtime modules counted here.
+  TERM2_IN_PROCESS: '1',
 });
 process.chdir(workspace);
 

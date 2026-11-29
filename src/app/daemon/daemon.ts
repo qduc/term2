@@ -12,6 +12,8 @@
  * 5. Atomically write advisory `0600` `daemon.json`.
  * 6. On shutdown: drain/close, remove `daemon.json` and unlink `daemon.sock` BEFORE releasing lock.
  */
+import { mayCloseUnattached } from './launches/close-unattached.js';
+import { startIdleExit } from './lifecycle/idle-exit.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -65,6 +67,12 @@ export type StartTerm2DaemonOptions = {
   readonly socketPath?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly onShutdownRequested?: () => void;
+  /**
+   * Shut down gracefully once the daemon has been idle this long: no attached client, no session,
+   * no turn and no background task, held for the whole duration. Unset, the daemon runs until
+   * stopped. Only an auto-started daemon sets it (D017, worth-revisiting item 28).
+   */
+  readonly idleExitMs?: number;
 };
 
 export type Term2DaemonHandle =
@@ -239,10 +247,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         lifecycleObserver.current?.(event);
       },
       authority: activeServeLeases.createUnifiedAuthority(),
-      // Worth-revisiting item 12 (D013): an idle session no client uses closes, so the next resume reads its log
-      // from disk as in-process does. Not while a launch is still to attach it (item 18) or ACP holds it.
-      closeUnattached: (sessionId) =>
-        !launches.awaitedByAnother(sessionId, undefined) && daemonAcp?.holds(sessionId) !== true,
+      closeUnattached: (id) => mayCloseUnattached(id, launches, daemonAcp, app, product.settings),
     });
 
     const localOwnerApp = app;
@@ -309,6 +314,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     };
 
     let shutdownPromise: Promise<void> | null = null;
+    let idleTimer: NodeJS.Timeout | undefined;
     let resolveClosed!: () => void;
     const closed = new Promise<void>((resolve) => {
       resolveClosed = resolve;
@@ -320,6 +326,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       const mode = params.mode ?? 'graceful';
       const timeoutMs = params.timeoutMs ?? DEFAULT_GRACEFUL_SHUTDOWN_MS;
       rpcHolder.current?.markShuttingDown();
+      if (idleTimer) clearInterval(idleTimer);
       shutdownPromise = (async () => {
         try {
           if (mode === 'graceful') {
@@ -365,6 +372,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     const launchGate = createDaemonLaunchGate({ app: localOwnerApp, launches, saved: product.service });
     const baseV11Port = createDaemonV11Port({
       app: localOwnerApp,
+      conversationsDir: paths.conversationsDir,
       sessionIndex,
       mutations,
       configuration,
@@ -466,6 +474,9 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     });
     advertisementWritten = true;
     writeSocketPointer(paths.stateDir, paths.socketPath);
+    if (options.idleExitMs !== undefined && options.idleExitMs > 0) {
+      idleTimer = startIdleExit(options.idleExitMs, status, () => void performShutdown({ mode: 'graceful' }));
+    }
     return { kind: 'started', daemonId, paths, status, shutdown: performShutdown, closed };
   } catch (error) {
     await Promise.allSettled([

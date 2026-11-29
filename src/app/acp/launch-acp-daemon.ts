@@ -14,7 +14,13 @@ import fs from 'node:fs';
 import * as acp from '@agentclientprotocol/sdk';
 import type { McpServer } from '@agentclientprotocol/sdk';
 import { installationVersion } from '../../model/providers/fetch/logging-middleware.js';
-import { createAcpBackend, createStdioAcpIo, serveAcp, type AcpWorkspaces } from '../../clients/acp/index.js';
+import {
+  createAcpBackend,
+  createStdioAcpIo,
+  serveAcp,
+  type AcpIo,
+  type AcpWorkspaces,
+} from '../../clients/acp/index.js';
 import type { AcpSessionSetup } from '../../clients/acp/contract.js';
 import { ClientApiRpcError } from '../../host/daemon/daemon-errors.js';
 import type { RemoteDirectHost } from '../../host/daemon/remote-direct-host.js';
@@ -23,6 +29,7 @@ import type { SessionLaunchParams } from '../../protocol/client-api/client-api-s
 import { DirectProtocolError } from '../../protocol/errors.js';
 import { LOCAL_PRINCIPAL, localGrant } from '../application-workspaces.js';
 import { connectRemoteDirectHost } from '../daemon/connect-daemon-host.js';
+import { IN_PROCESS_HINT } from '../daemon/host-mode/daemon-mode.js';
 import { warnIfSandboxUnavailable } from '../sandbox-warning.js';
 import {
   acpApprovalMode,
@@ -33,6 +40,7 @@ import {
   type AcpRequest,
 } from './acp-common.js';
 import { resolveAcpMcpServers } from './acp-sessions.js';
+import { unreadableLog } from '../../session/log.js';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -88,7 +96,7 @@ async function sessionSettings(host: RemoteDirectHost, sessionId: string): Promi
   return settings?.entries ?? {};
 }
 
-function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags) {
+function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags, conversationsDir: string) {
   const roots = new Map<string, string>();
   const installed = new Set<string>();
   const operations = new Set<Promise<unknown>>();
@@ -107,6 +115,8 @@ function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags) {
       if (session) return session.workspace.root;
       cursor = page.cursor;
     } while (cursor !== undefined);
+    const unreadable = unreadableLog(conversationsDir, sessionId);
+    if (unreadable) throw new DirectProtocolError('storage_failure', unreadable.reason);
     throw new DirectProtocolError('not_found', 'Unknown direct session.');
   };
   const launch = async (params: SessionLaunchParams): Promise<string> => {
@@ -142,7 +152,7 @@ function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags) {
         (async () => {
           const supplied = request.mcpServers ?? [];
           // The same validation as in-process ACP, before anything is created.
-          resolveAcpMcpServers({ ...request, mcpServers: supplied });
+          resolveAcpMcpServers({ ...request, mcpServers: supplied }, acp.RequestError);
           if (request.sessionId) await resume(request.sessionId, request.cwd);
           let connection = await connect();
           const { sessionId } = connection;
@@ -202,9 +212,13 @@ function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags) {
   };
 }
 
-export async function launchAcpOverDaemon(request: AcpRequest): Promise<number> {
-  const io = createStdioAcpIo();
-  const flags = await applyAcpModelFlags(request, io);
+/** `prepared` carries the stdio and model flags `launchAcp` already consumed to choose this host. */
+export async function launchAcpOverDaemon(
+  request: AcpRequest,
+  prepared?: { readonly io: AcpIo; readonly flags: AcpModelFlags },
+): Promise<number> {
+  const io = prepared?.io ?? createStdioAcpIo();
+  const flags = prepared?.flags ?? (await applyAcpModelFlags(request, io));
   if (!flags) return 1;
   await warnIfSandboxUnavailable('acp', (line) => io.writeStderr(line));
 
@@ -217,6 +231,7 @@ export async function launchAcpOverDaemon(request: AcpRequest): Promise<number> 
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',
       env: process.env,
+      onNotice: (message) => io.writeStderr(`term2 acp: ${message}`),
     });
     host = connected.host;
     if (!connected.welcome.capabilities.includes('local_leases')) {
@@ -225,7 +240,7 @@ export async function launchAcpOverDaemon(request: AcpRequest): Promise<number> 
       return 1;
     }
   } catch (error) {
-    io.writeStderr(`term2 acp: cannot reach the term2 daemon: ${messageOf(error)}`);
+    io.writeStderr(`term2 acp: cannot reach the term2 daemon: ${messageOf(error)}; ${IN_PROCESS_HINT}`);
     return 1;
   }
 
@@ -235,7 +250,7 @@ export async function launchAcpOverDaemon(request: AcpRequest): Promise<number> 
   process.once('SIGTERM', onSignal);
   let exitCode = 1;
   let protocolVersion: 1 | 2 = 2;
-  const client = acpDaemonClient(host, flags);
+  const client = acpDaemonClient(host, flags, conversationsDir);
   try {
     const logger = {
       error: (message: string, fields: Readonly<Record<string, unknown>>) => selection.logger.error(message, fields),

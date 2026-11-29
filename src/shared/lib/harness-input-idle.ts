@@ -68,6 +68,30 @@ export function readHarnessIdleGeneration(path: string): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/**
+ * What the TUI published about the session state it has applied: the last accepted seq and whether the session
+ * was idle with its queue settled there. Line 2 of the idle file; line 1 stays the idle generation.
+ */
+export type HarnessAppliedState = { readonly seq: number; readonly settled: boolean; readonly acked: number };
+
+export function readHarnessApplied(path: string): HarnessAppliedState | null {
+  try {
+    const line = readFileSync(path, 'utf8').split('\n')[1];
+    if (!line) return null;
+    const parsed = JSON.parse(line) as Partial<HarnessAppliedState>;
+    return Number.isInteger(parsed.seq) && typeof parsed.settled === 'boolean'
+      ? { seq: parsed.seq!, settled: parsed.settled, acked: Number.isInteger(parsed.acked) ? parsed.acked! : 0 }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Last applied seq the child published; 0 before it publishes one. */
+export function readHarnessSeq(path: string): number {
+  return readHarnessApplied(path)?.seq ?? 0;
+}
+
 export async function waitForHarnessIdleGeneration(
   path: string,
   options: { after?: number; timeoutMs?: number } = {},
@@ -85,6 +109,11 @@ export async function waitForHarnessIdleGeneration(
       path,
     )}.`,
   );
+}
+
+/** How many of its own commands the TUI has seen acknowledged (accepted batch applied); 0 before it publishes. */
+export function readHarnessAcked(path: string): number {
+  return readHarnessApplied(path)?.acked ?? 0;
 }
 
 export async function waitForHarnessComposerValue(

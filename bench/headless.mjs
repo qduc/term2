@@ -112,7 +112,18 @@ async function scenario(script, agent = {}, app = {}) {
   s.close = async () => {
     s.server.closeAllConnections();
     await new Promise((resolve) => s.server.close(resolve));
-    fs.rmSync(root, { recursive: true, force: true });
+    // Each scenario's runs auto-start a daemon under its own home; left to its idle exit, every row's daemon
+    // stays resident (about 190 MB each) for the rest of the bench.
+    await new Promise((resolve) => {
+      const stop = spawn(process.execPath, [CLI, 'daemon', 'stop'], {
+        env: cliEnv(s),
+        stdio: 'ignore',
+        timeout: 30_000,
+      });
+      stop.once('error', resolve);
+      stop.once('close', resolve);
+    });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
   return s;
 }

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  readHarnessAcked,
   readHarnessComposerState,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
@@ -303,10 +304,19 @@ it.each(['esc', 'ctrl-c', 'editing', 'only-steers'] as const)(
     );
     session = spawnTerminal('node', [builtCli], { cwd: workspace, env });
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
+    // The composer clears on Enter, before the session admits the message, so an empty composer proves nothing
+    // about admission. The TUI counts its own commands whose accepted batch it has applied: the Nth ack is the Nth
+    // message taken (and, for a steer, listed), whatever the transport latency.
+    let sent = 0;
+    const waitForAcked = async (n: number) => {
+      await expect.poll(() => readHarnessAcked(idlePath), { timeout: 30_000, interval: 20 }).toBeGreaterThanOrEqual(n);
+    };
     const send = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 30_000 });
       session!.write('\r');
+      sent += 1;
+      await waitForAcked(sent);
     };
     await send('first question');
     await session.waitForOutput('PARTIAL-ANSWER', 60_000);
@@ -314,18 +324,12 @@ it.each(['esc', 'ctrl-c', 'editing', 'only-steers'] as const)(
       session.write('UNIQUE-FOLLOWUP');
       await waitForHarnessComposerValue(idlePath, 'UNIQUE-FOLLOWUP', { timeoutMs: 30_000 });
       session.write('\x1b\r'); // Alt+Enter: queue a follow-up, not a steer.
-      await session.waitForOutput('UNIQUE-FOLLOWUP', 30_000);
-      await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
-      // Queue projection can lead the send acknowledgement; avoid overlapping the next physical input.
-      // sleep-ok: the follow-up send's reply has to land before the next send (a pending send keeps the draft), and
-      // mid-turn nothing publishes that; the local reply takes milliseconds, so 500 ms covers a loaded runner.
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      sent += 1;
+      await waitForAcked(sent);
     }
     await send('UNIQUE-QUEUED-STEER');
     await session.waitForOutput('steer · mid-turn', 30_000);
-    await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
     await send('UNIQUE-SECOND-STEER');
-    await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
     if (mode === 'editing') {
       // Legacy selects the first steer after the follow-up and second steer. An Up that lands before the
       // previous selection renders reaches the editor instead, so wait for each selection's marker.
@@ -490,7 +494,7 @@ it.skipIf(process.platform !== 'linux')(
       .find((name) => name.endsWith('.jsonl'))!
       .replace('.jsonl', '');
     fs.rmSync(idlePath, { force: true });
-    if (process.env.TERM2_DAEMON_MODE === '1' && process.env.TERM2_IN_PROCESS !== '1') {
+    if (process.env.TERM2_IN_PROCESS !== '1' && process.env.TERM2_DAEMON_MODE !== '0') {
       // Over the daemon the turn outlives its killed client and keeps running (worth-revisiting item 12, D013):
       // only an idle session closes when its last client leaves. Interrupt it from a second client, leave, and
       // the next resume reads the interrupted turn from disk as in-process does.

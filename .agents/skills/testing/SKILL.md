@@ -71,7 +71,11 @@ exactly one shard. The lane prints a warning, never a failure, when a file's dur
 (and 10 s) from the map. Refresh the map after adding or reshaping slow files: run each tier once
 with `node scripts/run-ci-lane.mjs <lane> --durations-out=<file>.json`, then
 `node scripts/update-ci-durations.mjs integration=<f> e2e=<f> provider=<f>` (the tier keys are
-`integration`, `e2e` and `provider`; relative weights matter, so any idle machine will do). `bench` owns `bench/headless.mjs`, `bench/hops.mts`, and packed-tarball
+`integration`, `e2e` and `provider`; relative weights matter). An idle local machine is not always a
+fair proxy: the provider tier's daemon-mode weights from a 4-core sandbox put CI at 124 s / 101 s
+(Step 14f). When a lane is near its budget, weigh files by CI's own numbers instead: the lane's
+verbose log prints each test's duration, and summing them per file across both shards' logs gave
+a plan that scored back to CI's observed split exactly. `bench` owns `bench/headless.mjs`, `bench/hops.mts`, and packed-tarball
 smoke; `e2e` shard 1 owns golden parity.
 `bench/headless.mjs` runs its isolated rows through a core-sized pool (`HEADLESS_CONCURRENCY=1`
 for serial debugging); serially it added ~30 s to the integration lane's critical path.
@@ -120,7 +124,10 @@ requires the same transcript.
 - CI runs three workers (`playwright.config.ts`). The flows are wait-bound, so more workers cut wall time,
   but at four (2026-11-27, `fc45b4f`) the concise tool-row flow in `transcript.flow.ts` failed 1 in 68 runs:
   under load the settled "Read b.txt" label and the reply's first chunk landed in one render, so its
-  MutationObserver never saw the label. Re-measure that flow under load before raising the count.
+  MutationObserver never saw the label. It failed the same way at three workers on CI (Step 14f). The answer
+  step now waits on a `holdBefore` gate (`launch.ts`), so the label is drawn before any of the answer arrives;
+  16 of 16 passed at four workers with four busy loops. A flow that asserts an intermediate frame needs such a
+  gate: two chunks the double sends back to back may render together.
 - Build first, in this order: `pnpm build`, then `node scripts/build-web.mjs`. `pnpm build` replaces
   `dist/`, which removes `dist/web.js` and `dist/web-client`; the flows read the built page, so a web
   source change needs `build-web.mjs` again before it shows.
@@ -133,6 +140,56 @@ requires the same transcript.
   (`docs/plans/web-client/web-transcript-single-source.md`) says where a red-by-design flow may run.
 - Failure screenshots go to `TERM2_WEB_FLOW_OUTPUT` (a new temp directory when unset), never into the
   repository. Locally, Chromium comes from `pnpm exec playwright install chromium`.
+
+## Wait on acks and seq, not side effects
+
+A side effect is not proof of an event. Over the daemon the client and the session are separate processes, so the
+screen, the input box and process exit drift from the events they stood for. The log is single-writer with a
+strictly increasing `seq`, so wait on the event itself: the accepted batch that carries your request id, or a seq
+(`awaitAccepted`, `awaitSeq`, `awaitSettled` on `connection.acks`; `waitForHarnessSeq`, `waitForHarnessSettled`
+and the black-box child's `waitForAcked` / `waitForSeq` / `waitForSettled`, all from the idle file). Every wait has
+a deadline. A seq baseline read just before your write can be satisfied by an older fact still arriving; wait on the
+ack count or pass `atLeastSeq` from a previous ack. The mirror trap: a wait on a published counter (composer
+revision, idle generation) compares with strict `>`, so read its baseline right before the action it must follow,
+never after it (`Z` typed, then a baseline that already holds `Z`: the wait never ends) and never long before it
+(a startup generation that the refusal and turn-start gaps already passed: the wait returns while the turn still
+runs). Both produced a false "deaf composer" in Step 14f.
+
+| Stand-in signal | Why it lies | Wait on instead |
+| --- | --- | --- |
+| Input box cleared | Enter clears it before the session admits the message; a rejected steer restores it | `waitForAcked(n)` (own submit's accepted batch) or `waitForSeq` |
+| Queued-message edit's `queue_edited` seq applied | The accepted batch lands before the TUI leaves edit mode; leaving restores the draft set aside and merges text typed in between into it | `waitForAcked(n)`: the TUI counts the edit as acknowledged when it restores the draft (typing earlier is safe, but a key sent into the restore's remount can be dropped) |
+| Fixture server saw the turn's request | A server-side effect; the TUI may not have applied the send's ack, and a command typed before that stays in the composer (`/goal` is an RPC with no ack of its own) | `waitForAcked(n)` for the message that started the turn |
+| Error text on screen | Matches an earlier or optimistic message | the rejection or `command_finished` outcome of that command (`awaitAccepted` rejects) |
+| Process exit | The client can exit before the last durable fact exists (`queue_settled`) | `awaitSettled({ turnId })` before exit |
+| `running` status | A turn can start and end inside one batched burst and never render | `awaitSettled({ atLeastSeq })` / `waitForHarnessSettled` |
+| Idle file generation | An edge, satisfied by an older one (`after: 1`) | `waitForHarnessSettled` after it |
+| Optimistic footer | Shows the new mode before the daemon applied it | the command's ack (native commands in the TUI end their hold on it) |
+
+## Daemon latency/jitter injection (test-only)
+
+Daemon mode is the default, so e2e and provider black-box scenarios cross the Unix socket. In-process,
+"a side effect happened" and "the event was delivered" coincide; over the socket they drift apart, and a test
+(or product code) that reads one as proof of the other fails about 1 run in 10. To make those failures
+reproducible, delay every frame:
+
+```
+NODE_ENV=test TERM2_TEST_DAEMON_JITTER_MS=30 TERM2_TEST_DAEMON_JITTER_SEED=1 \
+  node scripts/run-ci-lane.mjs e2e --shard=1/2
+```
+
+- `TERM2_TEST_DAEMON_JITTER_MS=<max>` adds a random 0..max ms delay to each frame the client writes and each
+  frame the daemon writes (`session.accepted`, `session.live`, responses, requests). Delivery stays FIFO per
+  connection, as a real socket is; only timing relative to other connections, the local UI and process events moves.
+- `TERM2_TEST_DAEMON_JITTER_SEED=<int>` makes the delays reproducible per connection (the daemon and the client
+  each derive their own stream from it). Timer and scheduling noise still varies, so a seed narrows a failure, it
+  does not replay it exactly.
+- Active only when `NODE_ENV=test` or `TERM2_TEST_MODE=true` is set in the process; otherwise the variable is ignored.
+  Off, it costs one null check per write. The `TERM2_` prefix already forwards it to a spawned daemon.
+- Implementation: `src/host/daemon/unix-jitter.ts`, used by `daemon-unix.ts` and `unix-rpc-client.ts`.
+- Classify a failure that appears only under jitter before touching it: a product that infers an event from a side
+  effect; a test waiting on a stand-in signal (a file, a screen string, a sleep) instead of the event; or a deadline
+  that does not scale with the added latency. Only the first two are bugs to fix. Wait for the event itself.
 
 ## Keeping the slow tiers fast
 
@@ -216,6 +273,18 @@ CPU. The attribution and measurements are in
   missing HOME as removed killed 17 live children of `describe.concurrent` siblings
   in `acp/v1.integration` (their HOME is never created). Never reap by process name:
   other runs share the machine.
+- **A zombie is not alive.** `process.kill(pid, 0)` succeeds for an exited process nobody has
+  reaped. An auto-started daemon's parent is the CLI, which has gone by teardown, so the daemon
+  sits as a zombie until PID 1 reaps it: 1.5-1.9 s in a container whose PID 1 reaps slowly, though the
+  daemon exited 15 ms after SIGTERM. `removeWorld()` waited that out for every headless world
+  (`tests/helpers/loopback-chat-world.ts`, 1.8 s vs 4 ms in-process); it now reads the state from
+  `/proc/<pid>/stat`. Measure teardown with timestamps before blaming the product's shutdown: the
+  daemon's own shutdown body took 2 ms.
+- **Daemon mode costs a cold start per world, about 0.5 s.** Each isolated HOME starts its own
+  daemon: a cold daemon binds 0.5-0.7 s after the spawn (bundle load ~0.4 s, then 0.16 s to listen),
+  and the client's connect poll is 20 ms (`daemon-bootstrap.ts`). The first launch of a world pays
+  it; later launches in that world connect to the warm daemon (0.64 s vs 0.61 s in-process to an
+  idle composer). Count worlds, not launches, when estimating a daemon-mode file.
 - **Don't add a "settle" sleep after a wait that succeeded,** unless you can
   name what changes after the wait passes. If the next key could reach a
   component before it listens (Ink subscribes `useInput` in a passive effect,

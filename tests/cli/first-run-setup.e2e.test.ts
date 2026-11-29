@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { testCliPath, spawnTerminal } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
@@ -152,8 +153,19 @@ it.each(['unreachable', 'catalog'] as const)(
       throw new Error(`${String(error)}\nTerminal output:\n${session.getVisibleOutput().slice(-5000)}`);
     } finally {
       session.dispose();
+      // The run auto-started a daemon under this home; left to its idle exit it outlives the test by minutes.
+      spawnSync(process.execPath, [testCliPath('dist/cli.js'), 'daemon', 'stop'], {
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          XDG_STATE_HOME: stateDir,
+          TERM2_CONVERSATIONS_DIR: `${home}/conversations`,
+        },
+        stdio: 'ignore',
+        timeout: 30_000,
+      });
       await new Promise<void>((resolve) => fixture.close(() => resolve()));
-      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   },
 );

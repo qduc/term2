@@ -5,7 +5,7 @@
  * "Answer:" prompt with the question kept above; Escape (and Ctrl+C) interrupt. Multi-question answers are
  * collected here like legacy's pending-interaction state, then sent once with the wire's question IDs.
  */
-import React, { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import React, { useRef, useState, type MutableRefObject } from 'react';
 import { Box, Text } from 'ink';
 import { MultilineInput } from 'ink-prompt';
 import {
@@ -17,7 +17,6 @@ import {
 import type { TuiConnection } from './integration.js';
 import type { InteractionView, TuiState } from './state.js';
 import { answerInteraction, WireCommandFailure } from './commands.js';
-import { publishHarnessApprovalReviewSettled } from './harness-input.js';
 import { useInteractionInput, type InteractionInput, type InteractionInputHandler } from './interaction-input.js';
 import ApprovalPrompt, { type ApprovalDescriptor } from './approval-prompt.js';
 import { useTheme } from './presentation/components/theme.js';
@@ -167,17 +166,6 @@ export function ApprovalHost({
   readonly request: PromptRequest | undefined;
   readonly reviewing?: readonly WireReviewingApproval[];
 }): React.ReactElement | null {
-  const settled = useRef(new Set<string>());
-  const ids = (reviewing ?? []).map((item) => item.requestId).join('\n');
-  useEffect(() => {
-    const live = new Set(ids ? ids.split('\n') : []);
-    for (const requestId of settled.current)
-      if (!live.has(requestId)) {
-        settled.current.delete(requestId);
-        publishHarnessApprovalReviewSettled(requestId);
-      }
-    for (const requestId of live) settled.current.add(requestId);
-  }, [ids]);
   if (request) return <Host key={request.interaction.id} request={request} {...props} />;
   const review = reviewing?.[0];
   if (review)

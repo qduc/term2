@@ -154,7 +154,12 @@ async function restartOwnership(mode: 'foreground' | 'background'): Promise<void
       await child.waitForIdleInput({ after: idle });
       const tasks = async () => (await rpc(socketPath(), 'get', { topic: 'background' })).result.tasks;
       expect((await tasks()).some((task: any) => task.status === 'running')).toBe(true);
-      const ownedPid = Number((await readFile(join(work, 'owned-child.pid'), 'utf8')).trim());
+      // A running task only means the shell started; the node child writes its pid once it has booted, which
+      // under load can lag the task's running status.
+      const readPid = async () =>
+        Number((await readFile(join(work, 'owned-child.pid'), 'utf8').catch(() => '')).trim());
+      await expect.poll(readPid, { timeout: 30_000 }).toBeGreaterThan(0);
+      const ownedPid = await readPid();
       expect(ownedPid).toBeGreaterThan(0);
       await writePtyTextAndSubmit(child, '/restart');
       await child.waitForVisibleOutput('Live background work:');

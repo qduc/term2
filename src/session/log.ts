@@ -32,6 +32,7 @@
 
 import {
   closeSync,
+  existsSync,
   fstatSync,
   fsyncSync,
   ftruncateSync,
@@ -41,7 +42,7 @@ import {
   statSync,
   writeSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { LogPayloads } from './log-payloads.js';
 import { isKnownDirectFactType, validateFact } from './log-facts.js';
@@ -364,7 +365,13 @@ function createConversationLog(
 }
 
 /** A parse of one physical log with the file's identity at read time (stat taken before reading). */
-export type StampedLogRead = ParsedLog & { readonly size: number; readonly mtimeMs: number };
+export type StampedLogRead = ParsedLog & {
+  readonly size: number;
+  readonly mtimeMs: number;
+  /** The file's identity, size and mtime from the stat taken BEFORE the bytes were read, so a change that lands
+   * during or after the read never matches it. A stamp taken afterwards would pin stale parsed content. */
+  readonly stamp: string;
+};
 
 export type LogContinuationOptions = {
   /** An earlier read of this same file. Used instead of parsing again only while size and mtime still match. */
@@ -424,7 +431,7 @@ export function readFactLinesStamped(path: string, options: LogContinuationOptio
   const stat = statSync(path);
   const data = readFileSync(path);
   const parsed = parseLog(data, path, continuationSeq(options.afterSeq), options.prefix);
-  return { ...parsed, size: data.length, mtimeMs: stat.mtimeMs };
+  return { ...parsed, size: data.length, mtimeMs: stat.mtimeMs, stamp: `${stat.ino}:${stat.size}:${stat.mtimeMs}` };
 }
 
 /**
@@ -457,4 +464,35 @@ export function readFactLines(path: string, options: LogContinuationOptions = {}
 /** Pure fact projection of the same validated entries; never writes. */
 export function readFacts(path: string, options: LogContinuationOptions = {}): readonly Fact[] {
   return readFactLines(path, options).map((entry) => entry.fact);
+}
+
+/** Why the log at `path` cannot be read (an unknown version, a corrupt line), or null when it reads. */
+function logReadFailure(path: string): Error | null {
+  try {
+    readFactLines(path);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+type UnreadableLog = { readonly path: string; readonly reason: string };
+
+/**
+ * Why a conversation that a store listing does not show cannot be opened: its log exists but does
+ * not read (an unsupported version, a corrupt line). A listing skips such logs, so a lookup by id
+ * that only consults the listing would say "not found" where an in-process open names the file and
+ * the reason. Read-only; null when no log by that id exists or it reads.
+ */
+export function unreadableLog(conversationsDir: string, sessionId: string): UnreadableLog | null {
+  const bare = sessionId.replace(/^conv_/, '');
+  for (const name of new Set([sessionId, bare, `conv_${bare}`])) {
+    // The id becomes a file name here: refuse anything that is not a plain name.
+    if (name === '' || name !== basename(name)) continue;
+    const file = join(conversationsDir, `${name}.jsonl`);
+    if (!existsSync(file)) continue;
+    const failure = logReadFailure(file);
+    if (failure) return { path: file, reason: failure.message };
+  }
+  return null;
 }

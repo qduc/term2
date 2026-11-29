@@ -111,6 +111,12 @@ export const useProviderSelection = (
     setItems(providerSession.list());
   }, [providerSession]);
 
+  // A host that applies provider writes after `save` returns reports the new list through `subscribe`.
+  useEffect(() => {
+    if (!isOpen || !api.subscribe) return;
+    return api.subscribe(sessionId, loadProviderList);
+  }, [isOpen, api, sessionId, loadProviderList]);
+
   // Sync list of providers on open — resets wizard state when the menu opens.
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect */

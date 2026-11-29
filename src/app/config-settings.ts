@@ -94,10 +94,13 @@ export type DirectConfigurationIntent = {
 export function createDirectConfigSettings(
   current: ISettingsService,
   patch: DirectAppConfiguration,
+  /** Custom providers saved since `current` was read; they replace its own list. */
+  providers?: unknown,
 ): { readonly settings: ISettingsService; readonly intent: DirectConfigurationIntent } {
   const snapshot = Object.fromEntries(
     Object.keys(SettingsSchema.shape).map((root) => [root, structuredClone(current.getDynamic(root))]),
   );
+  if (providers !== undefined) snapshot.providers = structuredClone(providers);
   const sources = new Map<string, ReturnType<NonNullable<ISettingsService['getSource']>>>();
   const rememberSources = (value: unknown, path: string): void => {
     sources.set(path, current.getSource?.(path) ?? 'cli');

@@ -193,6 +193,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       closeWhenUnattached(attached.session.id);
     };
     let closed = false;
+    view.events.acks.seed(view.snapshot, fromSeq);
     const result = {
       sessionId: attached.session.id,
       get snapshot() {
@@ -202,6 +203,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       ...('cut' in view ? { cut: view.cut } : {}),
       events: view.events,
       batches: () => view.events.batches(),
+      acks: view.events.acks,
       async send(command: WireCommand): Promise<import('../protocol/wire.js').WireCommandResult> {
         if (closed || disposed || view.events.closed)
           return { ok: false, code: 'closed', message: 'Connection is closed.' };
@@ -214,7 +216,9 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
           await deps.authorize(principal, { kind: readOnly ? 'read' : 'write', sessionId: attached.session.id });
           if (closed || disposed || view.events.closed)
             return { ok: false, code: 'closed', message: 'Connection is closed.' };
-          return await applyDirectCommand(attached.session, command, deps.capabilities?.(attached.session));
+          const outcome = await applyDirectCommand(attached.session, command, deps.capabilities?.(attached.session));
+          view.events.acks.noteResult(command, outcome);
+          return outcome;
         } catch (error) {
           if (error instanceof DirectProtocolError) return { ok: false, code: error.code, message: error.message };
           return { ok: false, code: 'internal_error', message: 'Host command failed.' };

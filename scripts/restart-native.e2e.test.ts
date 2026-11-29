@@ -325,8 +325,14 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
       await expect.poll(() => requests.length).toBe(2);
       expect(JSON.stringify(requests[1])).toContain('history-before-native-restart');
       await child.waitForIdleInput();
+      const clearOffset = child.getOutput().length;
       await writePtyTextAndSubmit(child, '/clear');
       await expect.poll(async () => (await f.logs()).length).toBe(2);
+      // The new log only proves /clear started. Until the replacement session's opening is drawn, the old
+      // session component is still mounted: keys typed now (and their composer acknowledgements) belong to it.
+      await child.waitForState((state) =>
+        state.output.slice(clearOffset).includes('Type a message to start chatting.'),
+      );
       const latest = (await f.logs()).find((log) => log.file !== original)!;
       expect(
         latest.text

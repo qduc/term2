@@ -44,6 +44,7 @@ import {
   UNIX_MAX_OUTBOUND_BUFFER_BYTES,
   UNIX_MAX_OUTBOUND_FRAME_BYTES,
 } from './unix-framing.js';
+import { createFrameJitter, type FrameJitter } from './unix-jitter.js';
 
 const PRE_HANDSHAKE_TIMEOUT_MS = 5_000;
 const MAX_IN_FLIGHT_REQUESTS = 64;
@@ -73,6 +74,8 @@ type ClientConnection = {
   handshakeTimer: ReturnType<typeof setTimeout> | null;
   drainTimer: ReturnType<typeof setTimeout> | null;
   backpressured: boolean;
+  /** Test-only outbound delay (`unix-jitter.ts`); null in production. */
+  readonly jitter: FrameJitter | null;
 };
 
 export type DaemonUnixServerOptions = {
@@ -148,6 +151,8 @@ export class DaemonUnixServer {
   async close(): Promise<void> {
     for (const client of [...this.#clients]) {
       this.#cleanupClient(client);
+      // A graceful close delivers frames already written (e.g. the `daemon.shutdown` response).
+      client.jitter?.flush();
       client.socket.destroy();
     }
     if (!this.#listening) return;
@@ -169,6 +174,7 @@ export class DaemonUnixServer {
       handshakeTimer: null,
       drainTimer: null,
       backpressured: false,
+      jitter: createFrameJitter(this.#nextConnectionSeq),
     };
     this.#clients.add(client);
     client.handshakeTimer = setTimeout(() => {
@@ -355,7 +361,9 @@ export class DaemonUnixServer {
         },
       });
       this.#cleanupClient(client);
-      client.socket.end();
+      // `end()` must follow the error frame, which jitter may still be holding back.
+      if (client.jitter) client.jitter.enqueue(() => client.socket.end());
+      else client.socket.end();
       return;
     }
 
@@ -480,6 +488,16 @@ export class DaemonUnixServer {
     const encoded = `${JSON.stringify(frame)}\n`;
     const byteLen = Buffer.byteLength(encoded, 'utf8');
     if (byteLen > UNIX_MAX_OUTBOUND_FRAME_BYTES) return;
+    if (client.jitter) {
+      client.jitter.enqueue(() => {
+        if (!client.socket.destroyed) this.#flushFrame(client, encoded, byteLen);
+      });
+      return;
+    }
+    this.#flushFrame(client, encoded, byteLen);
+  }
+
+  #flushFrame(client: ClientConnection, encoded: string, byteLen: number): void {
     if (client.socket.writableLength + byteLen > this.#maxOutboundBufferBytes) {
       this.#cleanupClient(client);
       client.socket.destroy();

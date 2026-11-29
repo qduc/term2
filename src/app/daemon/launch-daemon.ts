@@ -13,7 +13,13 @@ export async function launchDirectDaemon(args: DaemonCliArgs): Promise<number> {
       allowIdleUpgrade: false,
       ...(args.socketPath ? { socketPath: args.socketPath } : {}),
       ...(args.stateDir ? { stateDir: args.stateDir } : {}),
+    }).catch((error: unknown) => {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ECONNREFUSED') throw error;
+      process.stderr.write(`term2 daemon ${args.action}: no term2 daemon is running\n`);
+      return null;
     });
+    if (!connected) return 1;
     try {
       const response =
         args.action === 'status'
@@ -35,6 +41,7 @@ export async function launchDirectDaemon(args: DaemonCliArgs): Promise<number> {
   const handle = await startTerm2Daemon({
     ...(args.socketPath ? { socketPath: args.socketPath } : {}),
     ...(args.stateDir ? { stateDir: args.stateDir } : {}),
+    ...(args.idleExitMs ? { idleExitMs: args.idleExitMs } : {}),
   });
   if (handle.kind === 'already_running') {
     return 0;

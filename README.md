@@ -80,6 +80,10 @@ bridge restart. See the guide for tested scope and remaining limits.
 
 `/restart` reloads the built CLI in place and resumes the conversation, recovering durably queued text (not unsaved editor drafts). It requires POSIX Node with `process.execve` support, a built `dist/cli.js` entry, and no Node flags, loaders, or `NODE_OPTIONS`. Live background work blocks restart unless you explicitly use `/restart stop`; active workspace leases reset to home scope. Finish foreground shell commands and pending input confirmations first. See [session restart](https://qduc.github.io/term2/using-term2/sessions/#restart-the-built-cli) for recovery limits.
 
+### The term2 daemon
+
+Sessions run in one background `term2 daemon` per user, started the first time you launch term2 and shared by the terminal UI, prompts, `term2 serve`, the web UI and `term2 acp`, so one session can be open in the terminal and the browser at once. Closing a client leaves the daemon running; an auto-started daemon exits after ten minutes with nothing attached or running. `term2 daemon status` and `term2 daemon stop` inspect and stop it, and after an upgrade an idle daemon is replaced automatically. `--in-process` (or `TERM2_IN_PROCESS=1`) skips the daemon and runs the session inside the launching process, as term2 did before. SSH sessions, configured hooks, terminals that take program-status reports, `term2 serve` with a custom `--issuer`/`--audience`, and ACP v1 clients run in-process automatically. See [the daemon reference](docs/reference/local-daemon.md).
+
 ## Approvals and sandbox
 
 Interactive sessions default to shell auto-approval `off` and an enabled shell sandbox. You can change these settings, so the active configuration matters. The sandbox constrains shell commands; it does not cover providers, external MCP servers, or every tool.

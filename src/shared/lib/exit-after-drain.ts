@@ -46,3 +46,30 @@ export async function exitAfterDrain(code: number): Promise<never> {
   process.off('SIGTERM', onSignal);
   process.exit(code);
 }
+
+/**
+ * Swallow one SIGINT during teardown; a second force-exits.
+ *
+ * An interactive run that has decided to exit (a double Ctrl+C) still tears down, and its terminal is
+ * back in cooked mode by then, so a further Ctrl+C becomes a real SIGINT. With the run-level handler
+ * already removed, the default action killed the process by signal and replaced the exit code the run
+ * had settled on (254 under a slow daemon link). The first such interrupt is that race and is dropped.
+ *
+ * Teardown is not guaranteed to be short: a hung daemon holds `close()` for the 30 s RPC timeout and an
+ * in-process MCP or target close has no cap. Evidence: a daemon stopped with SIGSTOP made a user's
+ * repeated Ctrl+C do nothing for that long. So any SIGINT after the first exits at once with the run's
+ * code (`getCode`, else the code a pending drain settled on, else 130); the result is already decided
+ * and only the unfinished cleanup is abandoned. One tolerated interrupt is the bound chosen because
+ * the race produces one key, and a person pressing again means "get out".
+ */
+export function holdSigintDuringTeardown(getCode?: () => number | undefined): () => void {
+  let seen = 0;
+  const onInterrupt = (): void => {
+    seen += 1;
+    if (seen > 1) process.exit(getCode?.() ?? settled ?? 130);
+  };
+  process.on('SIGINT', onInterrupt);
+  return () => {
+    process.off('SIGINT', onInterrupt);
+  };
+}

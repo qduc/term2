@@ -890,7 +890,8 @@ describe('term2 serve (child process)', () => {
         { sessionId: id },
       );
       await events.waitFor((event) => event.type === 'turn_ended' && event.turnId === turn.turnId, 45_000);
-      events.close();
+      // The stream stays attached (the disposables close it): a daemon closes a session nothing uses, and the
+      // grant changes below must find this one live to close it and count it.
       return requests.at(-1)!.tools;
     };
     const allowsWrite = async (id: string) =>

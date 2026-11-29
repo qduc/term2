@@ -8,10 +8,10 @@ right session. A session records what happened and applies Term2 policy, while
 
 | Launch path | Where the session lives |
 | --- | --- |
-| In-process | The launcher uses the host built by `createDirectApplication` in [application.ts](../../src/app/application.ts). This is the default path. |
+| In-process | The launcher uses the host built by `createDirectApplication` in [application.ts](../../src/app/application.ts). This is the escape hatch (`--in-process`) and the fallback for launches the daemon cannot serve. |
 | Daemon-backed | `startTerm2Daemon` builds the same host in a separate local process. TUI, headless and ACP clients connect over the Unix Client API. HTTP, named control sockets and Discord use daemon-owned listeners or connections scoped to the launcher. |
 
-The daemon path is opt-in. The launcher selects it for eligible invocations.
+The daemon path is the default for local launches (D017). The launcher falls back to in-process, with a stated reason, for launches the daemon cannot serve.
 The [source layers](layers.md#host-paths) identify the launchers and transport
 entry points. The [Client API specification](../plans/daemon/spec/client-api.md)
 defines the local RPC and stream boundary.

@@ -64,6 +64,12 @@ type ScopeState = {
   revision: string;
   projection: DaemonTuiProjection;
   readonly listeners: Set<(key?: string) => void>;
+  /**
+   * Keys with a local write the daemon has not answered yet, with how many. The local value of such a key is the
+   * newest the user set; an older snapshot (the answer to an earlier write, or a `settings.changed` echo of one)
+   * must not replace it, or a read in that window (a favorite toggled twice quickly) starts from a stale value.
+   */
+  readonly inFlight: Map<string, number>;
   unsubscribe?: () => Promise<void>;
   service: ISettingsService & MenuSettingsService & { reset(key: string): void };
 };
@@ -78,7 +84,10 @@ function normalizeProvider(raw: Record<string, unknown>): DaemonProviderProjecti
     label: String(raw['label'] ?? raw['id'] ?? ''),
     isCustom: raw['isCustom'] === true,
     isActive: raw['isActive'] === true || raw['active'] === true,
-    hasCredentials: raw['hasCredentials'] === true || credential?.['configured'] === true,
+    // `hasProviderCredentials` in-process: a provider that needs no credential (local Ollama) counts as configured.
+    hasCredentials:
+      raw['hasCredentials'] === true ||
+      (credential !== undefined && (credential['configured'] === true || credential['required'] !== true)),
     isDisabled: raw['isDisabled'] === true || raw['disabled'] === true,
     ...(typeof raw['type'] === 'string' ? { type: raw['type'] } : {}),
     ...(raw['hasBaseUrl'] === true ? { hasBaseUrl: true } : {}),
@@ -203,6 +212,28 @@ export class DaemonTuiSettingsStore {
     return this.#global.projection;
   }
 
+  /**
+   * Shows a custom provider the client has just asked the daemon to save, before the daemon's answer arrives.
+   * In-process the provider list is current when `save` returns and the user can act on the new row at once; over
+   * the daemon the next snapshot would otherwise leave a window where Enter lands on the row that was under the
+   * cursor before. The snapshot that follows replaces this entry, credentials and all.
+   */
+  showSavedProvider(sessionId: string, entry: DaemonProviderProjection, replacesId?: string): void {
+    for (const state of [this.#global, this.#sessions.get(sessionId)]) {
+      if (!state) continue;
+      const kept = state.projection.providers.filter((item) => item.id !== entry.id && item.id !== replacesId);
+      const providers = [...kept, entry].sort((a, b) => a.label.localeCompare(b.label, 'en'));
+      state.projection = { ...state.projection, providers };
+      for (const listener of [...state.listeners]) {
+        try {
+          listener();
+        } catch {
+          // Keep listener notifications isolated.
+        }
+      }
+    }
+  }
+
   async refresh(sessionId?: string): Promise<void> {
     const state = sessionId ? this.#sessions.get(sessionId) : this.#global;
     if (!state) return;
@@ -214,6 +245,8 @@ export class DaemonTuiSettingsStore {
     readonly sessionId?: string;
     readonly persist: boolean;
     readonly changes: readonly SettingsChangeV11[];
+    /** Called once when the daemon has answered (or refused) this write, just before its answer is applied. */
+    readonly onAnswered?: () => void;
   }): Promise<Record<string, unknown>> {
     const task = this.#writeQueue.then(() => this.#runUpdate(input));
     this.#writeQueue = task.catch(() => undefined);
@@ -241,6 +274,7 @@ export class DaemonTuiSettingsStore {
     readonly sessionId?: string;
     readonly persist: boolean;
     readonly changes: readonly SettingsChangeV11[];
+    readonly onAnswered?: () => void;
   }): Promise<Record<string, unknown>> {
     const state = input.sessionId ? this.#sessions.get(input.sessionId) ?? this.#global : this.#global;
     const requestId = `tui_${randomUUID()}`;
@@ -254,6 +288,7 @@ export class DaemonTuiSettingsStore {
         requestId,
         changes: [...input.changes],
       });
+      input.onAnswered?.();
       this.#applySnapshot(state, parseProjection(res));
       if (persist && state !== this.#global) {
         void this.refresh().catch(() => undefined);
@@ -268,6 +303,7 @@ export class DaemonTuiSettingsStore {
         await this.refresh(input.sessionId);
         return await attempt(state.revision);
       }
+      input.onAnswered?.();
       throw error;
     }
   }
@@ -295,15 +331,45 @@ export class DaemonTuiSettingsStore {
     state.unsubscribe = sub.unsubscribe;
   }
 
-  #applySnapshot(state: ScopeState, next: { revision: string; settings: DaemonTuiProjection }): void {
-    if (!next.settings || typeof next.settings !== 'object') return;
-    state.revision = next.revision;
-    state.projection = next.settings;
-    for (const listener of [...state.listeners]) {
-      try {
-        listener();
-      } catch {
-        // Keep listener notifications isolated.
+  #applySnapshot(state: ScopeState, received: { revision: string; settings: DaemonTuiProjection }): void {
+    if (!received.settings || typeof received.settings !== 'object') return;
+    const previous = state.projection.entries;
+    const previousAccess = JSON.stringify([
+      state.projection.providers,
+      state.projection.credentials,
+      state.projection.oauthAccounts,
+    ]);
+    state.revision = received.revision;
+    // Keep the newest local value of every key still waiting for its own answer (see `ScopeState.inFlight`).
+    const kept = [...state.inFlight.keys()].filter((key) => previous[key] !== undefined);
+    state.projection =
+      kept.length === 0
+        ? received.settings
+        : {
+            ...received.settings,
+            entries: { ...received.settings.entries, ...Object.fromEntries(kept.map((key) => [key, previous[key]!])) },
+          };
+    const next = { revision: received.revision, settings: state.projection };
+    // Name each key that changed, as an in-process settings service does. A keyless notification means "anything
+    // may have changed": the model picker answers it by clearing its provider catalogs, so announcing every echo of
+    // the client's own write (a favorite toggled) reloaded the list under the cursor and reset the selection.
+    const keys = Object.keys({ ...previous, ...next.settings.entries }).filter(
+      (key) => JSON.stringify(previous[key]?.value) !== JSON.stringify(next.settings.entries[key]?.value),
+    );
+    // Providers, credentials and OAuth accounts are not settings entries, yet in-process a saved provider or key
+    // is a settings write that notifies. The first-run gate waits on that to learn that a provider it just saved
+    // has credentials; without it the daemon TUI never left the provider step.
+    const accessChanged =
+      previousAccess !==
+      JSON.stringify([next.settings.providers, next.settings.credentials, next.settings.oauthAccounts]);
+    const notifications: (string | undefined)[] = keys.length === 0 && accessChanged ? [undefined] : keys;
+    for (const key of notifications) {
+      for (const listener of [...state.listeners]) {
+        try {
+          listener(key);
+        } catch {
+          // Keep listener notifications isolated.
+        }
       }
     }
   }
@@ -314,6 +380,7 @@ export class DaemonTuiSettingsStore {
       revision: '',
       projection: createEmptyProjection(sessionId),
       listeners: new Set(),
+      inFlight: new Map(),
       service: null as unknown as ScopeState['service'],
     };
 
@@ -354,24 +421,43 @@ export class DaemonTuiSettingsStore {
       }
     };
 
+    // Marks `key` as written locally and not yet answered; the returned release (idempotent) lifts the mark.
+    const holdLocal = (key: string): (() => void) => {
+      state.inFlight.set(key, (state.inFlight.get(key) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const left = (state.inFlight.get(key) ?? 1) - 1;
+        if (left > 0) state.inFlight.set(key, left);
+        else state.inFlight.delete(key);
+      };
+    };
+
     const commitAsync = (key: string, value: unknown, persist: boolean): void => {
       applyLocalOptimistic(key, value);
+      const release = holdLocal(key);
       void this.updateSettings({
         ...(sessionId ? { sessionId } : {}),
         persist,
         changes: [{ key, value }],
+        onAnswered: release,
       }).catch(() => {
+        release();
         void this.refresh(sessionId).catch(() => undefined);
       });
     };
 
     const resetKey = (key: string): void => {
       applyLocalOptimistic(key, readDefault(key));
+      const release = holdLocal(key);
       void this.updateSettings({
         ...(sessionId ? { sessionId } : {}),
         persist: true,
         changes: [{ key, reset: true }],
+        onAnswered: release,
       }).catch(() => {
+        release();
         void this.refresh(sessionId).catch(() => undefined);
       });
     };

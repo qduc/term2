@@ -196,7 +196,7 @@ export interface MenuSettingsService {
   getSource(key: string): SettingCompletionItem['source'];
   getStartupOverride(key: string): 'env' | 'cli' | undefined;
   isRuntimeModifiable(key: string): boolean;
-  onChange(listener: () => void): () => void;
+  onChange(listener: (key?: string) => void): () => void;
 }
 
 /** Legacy `ConversationListEntry` (src/session/conversation/conversation-persistence.ts). */
@@ -286,6 +286,11 @@ export interface TuiProviderMenu {
   /** Presets whose built-in provider (if any) is registered. */
   presets(): readonly MenuProviderPreset[];
   list(sessionId: string): MenuProviderItem[];
+  /**
+   * Calls `listener` when the provider list may have changed outside the menu's own calls (a daemon applies a
+   * save a moment after the menu issued it). In-process, `list` is current as soon as `save` returns.
+   */
+  subscribe?(sessionId: string, listener: () => void): () => void;
   save(
     sessionId: string,
     draft: MenuProviderDraft,

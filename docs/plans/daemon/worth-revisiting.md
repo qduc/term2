@@ -47,11 +47,11 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
      shell gets the first one's login. The posture variables
      (`SHELL_AUTO_APPROVE_MODE`, `SANDBOX_ENABLED`, `TERM2_SHOW_REVIEW`) are the
      exception: they are no longer forwarded and travel with each launch, so they
-     do not have this problem. `TERM2_SUPERVISED` does (item 21). Unsandboxed shell
+     do not have this problem. `TERM2_SUPERVISED` does (item 23). Unsandboxed shell
      commands in daemon sessions see only the forwarded variables, not the user's
      whole shell environment as in-process (for example `GITHUB_TOKEN` or a
      virtualenv's `VIRTUAL_ENV` and `PATH`); deciding what tool processes inherit
-     belongs here too.
+     belongs here too. The flip (D017) keeps this allowlist; items 26 and 28 bound how stale it gets.
 
 10. **Custom `--issuer` / `--audience` on `term2 serve`** *(Step 14e Part 1)*:
     - Frozen Client API v1.1 `daemon.serve.start` binds the standard `chatforge-bff` / `term2-gateway` issuer and audience (used by `term2-web` and default `term2 serve`). Deployments overriding `--issuer` or `--audience` fall back cleanly to in-process `term2 serve`. Consider adding optional `issuer` / `audience` fields in a future Client API minor bump if custom BFF deployments need daemon sharing.
@@ -285,7 +285,7 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       check (size and tail only, dropping dev/ino) for that filesystem over an
       off switch, and record the filesystem here.
 
-    - **Status: fixed** (D014). The headless client
+    - **Status: fixed** (D014, `claude/daemon-launch-parity`). The headless client
       sends its launch choices (`launchOverrides`): `--approval-mode`,
       `--show-review`, `SANDBOX_ENABLED` and the `--auto-approve` raise of `off`
       reach the session through the launch gate, as the TUI's already did. Covered
@@ -333,3 +333,71 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
     - The D015 pointer is written only after the winner binds, and a client never re-resolves
       it while waiting, so it does not help the loser. Fix idea: re-read the pointer on each dial
       retry in `dialWithAutoStart`.
+
+26. **A later client's environment does not reach a running daemon** *(Step 14f, D017; extends item 9)*:
+    - Accepted gap, now bounded by the idle exit (item 28): after the daemon has been idle
+      ten minutes the next client starts a new one with its own environment. A client
+      started while the daemon is busy still talks to it with the first client's values
+      (a new API key, a base URL, a proxy). In-process every launch read its own.
+    - A candidate if the gap bites: record a digest of the forwarded variables in
+      `daemon.json` and replace an idle daemon whose digest differs, as an idle daemon of
+      another version is replaced now (`replaceIdleDaemonOfOtherVersion`); a busy one
+      keeps serving with a notice. Replacing on any key rotation loses warm state, so it
+      is an owner decision.
+
+27. **Hooks and terminal program status over the daemon** *(Step 14f, D017)*:
+    - The daemon composes no hook runtime (`hooks: null`), and only the launching process
+      owns the terminal for OSC 7501 program status. Launches with configured hooks, a
+      hook check that failed (fails closed), or a terminal that answers the program-status
+      probe therefore stay in-process automatically; the reason is logged (TUI, headless).
+      Running hooks in the daemon needs a design: a hook runtime per workspace,
+      `session.start`/`session.end` tied to a client's session rather than the daemon's
+      lifetime, and status sent to the client's terminal.
+
+28. **Daemon idle exit** *(Step 14f, D017)*:
+    - Ten minutes (`--idle-exit-ms 600000`, only for an auto-started daemon) is the
+      owner's number, not a measured one. It trades a cold start (about half a second)
+      against a stale environment (item 26) and a resident process. Idle is zero attached
+      clients, sessions, turns and background tasks; a daemon serving only a `term2 serve`
+      lease stays up because the serve client is attached. Revisit with real usage: a
+      setting instead of a constant, and whether a live background-notice drain or an
+      open web session should count as use.
+
+29. **A menu command's composer text outlived the command when the user typed ahead over the daemon** *(Step 14f; `unattended-tui` "/auto-approve" refusal)* **(resolved)**:
+    - Cause: Enter on the `/auto-approve <mode>` value menu issues an `apply-settings` intent and the frame stays
+      open until the command returns. In-process that is within the same turn of the event loop; over the daemon it
+      spans two RPCs (`flushSettings`, `saveApprovalPreference`), and the footer already shows the new mode from
+      the optimistic projection. Text typed in that window edited the frame's draft, the frame no longer parsed, and
+      `MenuController.dispatch` dropped the intent result (`sourceFrame.id !== result.sourceFrameId`), so nothing
+      cleared the composer: the next submit was `/auto-approve unattendedCheck the runtime`. The test waits for the
+      footer's `Unattended`, which is not the end of the command over the daemon. A real user typing within tens of
+      milliseconds lost input the same way.
+    - Fix (`src/clients/tui/menus/menu-controller.ts`): the controller counts menu intents in flight and holds
+      every event routed to the active menu (`dispatchActiveEvent`) until the last result has been applied, then
+      replays them in order: against the frame if one is still open (an error leaves it open), otherwise as
+      composer edits through `applyMenuEditorEvent`. The held keys never touch the draft the intent was issued for,
+      so the result still finds its frame and the declared close policy clears the command. Keys only a menu can
+      act on (Enter, arrows) are dropped when the frame has closed; Escape is not held, so a stuck intent cannot
+      trap the user. Checked on the e2e in both modes (3 of 3 each, repeated 4 times over the daemon).
+30. **`conversation-loop` steering across two approvals was timing sensitive over the daemon** *(Step 14f)* **(resolved)**:
+    - Cause (test synchronisation, no product change): the composer is cleared on Enter, before the daemon has
+      admitted the steer, so `waitForComposerValue('')` and `waitForVisibleOutput('ORIGINAL_STEER')` (cumulative,
+      satisfied by the typed composer frame) did not prove admission. Under load the fixture completed the parent
+      turn first and the steer, carrying the finished turn's `expectedSteerTurnId`, was correctly rejected as
+      `steer_target_stopped` and returned to the composer. The same gap let the Up arrow that selects the queued
+      steer land before its row existed (no "e edit" hint), a second failure mode seen in the same runs. Before the
+      fix: 2 of 3 daemon runs at 3 workers alongside `provider-cli` failed, one of each mode.
+    - Fix (`scripts/provider-black-box/conversation-loop.blackbox.ts`): a `submitSteer` helper waits for the
+      queued-steer panel row (`│   <text>`, drawn from the daemon's state) after the submit, for every steer in
+      the scenario. The late-steer rejection is the designed outcome for a steer that reaches a stopped turn, so
+      it is not changed.
+
+31. **Daemon replacement compares version strings only, and `TERM2_SETTINGS_DIR` is not part of the daemon identity** *(Step 14f verifier findings F5 and F6)*:
+    - `replaceIdleDaemonOfOtherVersion` compares the client's and the daemon's version strings, so a
+      development rebuild of the same version is not replaced; stop it with `term2 daemon stop`.
+    - `TERM2_SETTINGS_DIR` is forwarded to the daemon by the `TERM2_` prefix rule and read only in
+      `startTerm2Daemon`; in-process hosts ignore it. The socket is derived from the conversation store,
+      so two clients with different settings directories and one store share the first one's daemon.
+      A candidate with item 26: include the settings directory in the daemon identity or digest.
+    - The `*_API_KEY` suffix rule forwards any such variable (for example `STRIPE_API_KEY`) to a daemon
+      the client starts. Extends item 26; the allowlist alternative is an owner decision.

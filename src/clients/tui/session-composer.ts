@@ -10,6 +10,7 @@ import {
   cancelForegroundWithSteers,
   sendNativeCommand,
   previewConfirmation,
+  noteQueueEditApplied,
   queueAction,
   receiptNotice,
   submitText,
@@ -257,10 +258,22 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     });
     restoreDraft({ text: item.skillEdit?.request ?? item.text, attachments: parts ?? [] });
   };
-  /** Leaves a queued-message edit, restoring the draft it replaced; false when nothing was being edited. */
-  const cancelQueueEdit = () => {
+  /**
+   * Leaves a queued-message edit, restoring the draft it replaced; false when nothing was being edited. `typed` is
+   * text the user entered after submitting the edit: it goes into the restored draft at the draft's cursor, where
+   * typing would have landed had the draft been restored the instant the edit was applied.
+   */
+  const cancelQueueEdit = (typed = '') => {
     if (!editing) return false;
-    replaceInput(editing.restoreText, editing.restoreCursor);
+    const { restoreText, restoreCursor } = editing;
+    // With no draft set aside the typed text already is the restored composer: remounting the input would only
+    // risk the keys that follow it.
+    if (typed && !restoreText) {
+      // Leave the composer as typed.
+    } else if (typed) {
+      const at = Math.min(Math.max(restoreCursor ?? restoreText.length, 0), restoreText.length);
+      replaceInput(`${restoreText.slice(0, at)}${typed}${restoreText.slice(at)}`, at + typed.length);
+    } else replaceInput(restoreText, restoreCursor);
     setImages(editing.restoreImages);
     setOtherParts(editing.restoreOther);
     setOriginalParts(editing.restoreOriginal);
@@ -288,7 +301,12 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
         changed ? parts : undefined,
       );
       if (await wasEditInvalidatedAfter(epoch, editing.id)) return null;
-      cancelQueueEdit();
+      // Enter cleared the composer, but the edit's batch reaches the TUI before this answer, so the user may have
+      // typed since: that text is newer than the draft set aside and must survive the restore.
+      await Promise.resolve();
+      const current = editor.current();
+      noteQueueEditApplied();
+      cancelQueueEdit(current === clean ? '' : current);
       return null; // legacy saves a queued edit without a line
     } catch (error) {
       if (await wasEditInvalidatedAfter(epoch, editing.id, true)) return null;

@@ -55,6 +55,12 @@ export type DirectConfigurationOptions = {
    * Called even for the current selection, so policy revocation can fail closed.
    */
   readonly authorizeModel: (next: ModelRef, previous: ModelRef) => void | Promise<void>;
+  /**
+   * The custom providers now saved. A session read its settings when it opened; a provider saved since (in-process
+   * the provider menu writes the session's copy too, over the daemon only the settings owner takes the write) is
+   * one this configure may name, and the registry it builds reads custom providers from these settings.
+   */
+  readonly providers?: unknown;
 };
 
 /**
@@ -67,7 +73,11 @@ export type DirectConfigurationOptions = {
 export async function prepareDirectConfiguration(
   options: DirectConfigurationOptions,
 ): Promise<DirectConfiguredGeneration> {
-  const { settings, intent } = createDirectConfigSettings(options.selection.settings, options.configuration);
+  const { settings, intent } = createDirectConfigSettings(
+    options.selection.settings,
+    options.configuration,
+    options.providers,
+  );
   const model = intent.modelSelection;
   await options.authorizeModel(model, options.context.model);
   const selection: ProfileSelection = {

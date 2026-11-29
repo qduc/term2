@@ -5,6 +5,7 @@
  * `DaemonTuiSettingsStore`, and supports bounded reconnect on dropped connections / `resync_required`.
  */
 import fs from 'node:fs';
+import { holdSigintDuringTeardown } from '../../shared/lib/exit-after-drain.js';
 import { stderr, stdout } from 'node:process';
 import type { MenuModelInfo, MenuPathEntry } from '../../clients/tui/integration.js';
 import type { DirectConnection, DirectReplayConnection } from '../../host/in-process-direct-types.js';
@@ -22,6 +23,7 @@ import { createDaemonControlBridge, type DaemonControlBridge } from './leases/co
 import type { UnixRpcClient } from '../../host/daemon/unix-rpc-client.js';
 import type { TuiBackend, TuiSkillEntry } from '../lib/tui-backend.js';
 import { connectRemoteDirectHost } from './connect-daemon-host.js';
+import { IN_PROCESS_HINT } from './host-mode/daemon-mode.js';
 import { createDaemonProviderMenu } from './daemon-tui-providers.js';
 import { DaemonTuiSettingsStore } from './daemon-tui-settings-store.js';
 import {
@@ -86,9 +88,18 @@ async function openDaemonTuiSession(
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',
       env: process.env,
+      // Before the TUI mounts, like the in-process MCP notices: stderr stays in the scrollback.
+      onNotice: (message) => {
+        request.selection.logger.warn(message);
+        process.stderr.write(`term2: ${message}\n`);
+      },
     });
 
-  let connected = await connect();
+  let connected = await connect().catch((error: unknown) => {
+    throw new Error(
+      `cannot reach the term2 daemon: ${error instanceof Error ? error.message : String(error)}; ${IN_PROCESS_HINT}`,
+    );
+  });
   let host: RemoteDirectHost = connected.host;
   const store = new DaemonTuiSettingsStore(host, {
     persists: request.selection.settings.persistsToFile?.() !== false,
@@ -366,6 +377,7 @@ export async function runDaemonTuiSession(
   const root = fs.realpathSync(process.cwd());
   const reconnected: { bridge?: DaemonControlBridge } = {};
   let unmount: (() => void) | null = null;
+  let finalCode: number | undefined;
   let exitCode = 0;
   const onSignal = (signal: NodeJS.Signals): void => {
     exitCode = signal === 'SIGINT' ? 130 : 143;
@@ -389,7 +401,7 @@ export async function runDaemonTuiSession(
       request.resumeId === undefined &&
       request.selection.settings.getSource?.('agent.modelSelection') === 'default' &&
       backend.persistentSettings.getSource?.('agent.modelSelection') === 'default';
-    return await mount({
+    return (finalCode = await mount({
       backend,
       root: launched.workspace.root,
       initial,
@@ -399,14 +411,19 @@ export async function runDaemonTuiSession(
       setUnmount: (fn) => {
         unmount = fn;
       },
-    });
+    }));
   } finally {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
+    const releaseSigint = holdSigintDuringTeardown(() => finalCode);
     try {
       await bridge.close();
     } finally {
-      await backend.close();
+      try {
+        await backend.close();
+      } finally {
+        releaseSigint();
+      }
     }
   }
 }

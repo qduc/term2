@@ -201,7 +201,7 @@ export function readDirectLogLineage(
     return cached.lineage;
   }
   const lineage = readLineage(directory, id, discovery, undefined);
-  const stats = lineage.segments.map((segment) => fileStamp(segment.path));
+  const stats = lineage.segments.map((segment) => segment.read?.stamp ?? 'missing');
   lineageCache.delete(key);
   lineageCache.set(key, { lineage, stats });
   while (lineageCache.size > 2) lineageCache.delete(lineageCache.keys().next().value!);

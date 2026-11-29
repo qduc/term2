@@ -214,6 +214,7 @@ export const helpText = (): string => `
         --refresh                        With --list-models, bypass the model catalog cache and re-fetch before listing
     -R, --resume [conversation-id|ls]    Resume the last conversation, a specific ID, or list recent conversations
         --fork                           Fork the resumed conversation into a new session (requires --resume)
+        --in-process                     Host the session in this process instead of the term2 daemon
     -h, --help                           Show help
     -v, --version                        Show version
 
@@ -231,6 +232,13 @@ export const helpText = (): string => `
     interactive picker in a TTY session with no prompt; the same picker also opens for an
     ambiguous or unmatched pattern. Elsewhere (no TTY, --json, or a prompt on the line) it is a
     no-op. If no model is selected, term2 starts with the configured default.
+
+  The term2 daemon ($ term2 daemon status | stop [--force])
+    Sessions run in one background daemon per user, shared by the terminal UI, prompts, term2 serve,
+    the web UI and term2 acp; an idle daemon from another term2 version is replaced automatically.
+    --in-process (or TERM2_IN_PROCESS=1, or TERM2_DAEMON_MODE=0) hosts the session in this process
+    instead. SSH, configured hooks, program-status terminals, a custom serve --issuer/--audience and
+    ACP v1 clients run in-process automatically (TERM2_DAEMON_MODE=1 sends ACP v1 to the daemon).
 
   Sandbox network approvals for the current project
     $ term2 sandbox-network allow <host> <port>

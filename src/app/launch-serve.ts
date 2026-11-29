@@ -39,7 +39,12 @@ import {
 import { prepareServeSshSurface } from './remote-context.js';
 import type { DirectLaunchRequest } from './launch-types.js';
 import { warnIfSandboxUnavailable } from './sandbox-warning.js';
-import { launchServeOverDaemon, shouldLaunchServeOverDaemon } from './daemon/leases/launch-serve-daemon.js';
+import {
+  launchServeOverDaemon,
+  serveDaemonFallbackReason,
+  shouldLaunchServeOverDaemon,
+} from './daemon/leases/launch-serve-daemon.js';
+import { daemonModeEnabled } from './daemon/host-mode/daemon-mode.js';
 
 type ServeRequest = Extract<DirectLaunchRequest, { readonly kind: 'serve' }>;
 
@@ -182,6 +187,8 @@ function serverAuthority(grants: DirectWorkspaceAuthority, directory: string, ow
 
 export async function launchServe({ args, selection }: ServeRequest): Promise<number> {
   if (shouldLaunchServeOverDaemon(args)) return launchServeOverDaemon(args);
+  const fallback = daemonModeEnabled() ? serveDaemonFallbackReason(args) : null;
+  if (fallback) process.stderr.write(`term2 serve: running in-process: ${fallback}\n`);
   let stateDir: string;
   let keys: Map<string, string>;
   let transportOptions: ServerTransportOptions;

@@ -69,14 +69,53 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     arguments: JSON.stringify({ command: 'printf x >> approval-effects.txt', sandbox: 'unsandboxed' }),
   });
   const message = (text: string) => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
+  // The composer clears on Enter, before the daemon has admitted the message, so an empty composer (or the
+  // typed text still on screen) proves nothing about admission. Admission is the accepted batch carrying the
+  // message's request id: the TUI counts its own acknowledged commands and publishes the count, so waiting for
+  // the Nth ack means the Nth message was taken. That keeps the parent turn from finishing, or the next key
+  // from landing, before a steer exists.
+  let sent = 0;
+  const submitMessage = async (text: string) => {
+    sent += 1;
+    await writePtyTextAndSubmit(child, text);
+    await child.waitForAcked(sent);
+  };
+  const submitSteer = submitMessage;
+  // A queue edit carries no request id, so no accepted batch names it, and the composer is not free when the batch
+  // lands: the TUI restores the draft it set aside for the edit once the session's answer arrives, replacing any text
+  // typed before then. The TUI counts that instant with its acknowledged commands, so wait for the next count.
+  const submitEdit = async (text: string, typedAfterApplied?: string) => {
+    await child.waitForAcked(sent);
+    const before = child.readAppliedSeq();
+    await writePtyTextAndSubmit(child, text);
+    await child.waitForSeq(before + 1);
+    // The accepted batch is applied; the session's answer (which ends edit mode and restores the set-aside draft)
+    // may not be. Typing here, without waiting for it, must not lose the text.
+    // Take the revision before the key: the editor publishes it at once, so a baseline read after the key would
+    // already include it and the wait below could never see a newer revision.
+    const typedRevision = child.readComposerRevision();
+    if (typedAfterApplied) await child.write(typedAfterApplied);
+    sent += 1;
+    await child.waitForAcked(sent);
+    // The text stays in the composer and leads the next message, so it is proven to survive without a key sent
+    // into the editor's remount that ends edit mode.
+    if (typedAfterApplied) await child.waitForComposerValue(typedAfterApplied, { afterRevision: typedRevision });
+  };
+  // Types `text` after text already in the composer and sends both as one message.
+  const submitAfterDraft = async (draft: string, text: string) => {
+    sent += 1;
+    const afterRevision = child.readComposerRevision();
+    await child.write(text);
+    await child.waitForComposerValue(draft + text, { afterRevision });
+    await child.write('\r');
+    await child.waitForAcked(sent);
+  };
   try {
     await child.waitForIdleInput();
-    await writePtyTextAndSubmit(child, 'FIRST_LOOP_INPUT');
+    await submitMessage('FIRST_LOOP_INPUT');
     await child.waitForState(() => requests.length === 1);
-    let revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'ORIGINAL_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
-    await child.waitForVisibleOutput('ORIGINAL_STEER');
+    let revision: number;
+    await submitSteer('ORIGINAL_STEER');
     await child.write('\u001b[A');
     await child.waitForVisibleOutput('e edit');
     revision = child.readComposerRevision();
@@ -87,12 +126,8 @@ it('edits and retracts pending steering while one turn crosses two manual approv
       await child.write('\u007f');
       await child.waitForComposerValue('ORIGINAL_STEER'.slice(0, remaining), { afterRevision: revision });
     }
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'EDITED_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'RETRACTED_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
+    await submitEdit('EDITED_STEER', 'Z');
+    await submitAfterDraft('Z', 'RETRACTED_STEER');
     const selectMarker = child.getOutput().length;
     await child.write('\u001b[A');
     await child.waitForState((s) => s.output.slice(selectMarker).includes('e edit'));
@@ -124,6 +159,9 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     complete(2, [message('TWO_APPROVALS_DONE')]);
     await child.waitForVisibleOutput('TWO_APPROVALS_DONE');
     await child.waitForIdleInput({ after: 1 });
+    // `after: 1` is satisfied by an earlier idle edge, so it does not show the turn ended in the TUI: a
+    // message sent now would still steer the finished turn. Settled is the TUI's applied state: no turn, queue at rest.
+    await child.waitForSettled();
     expect(requests).toHaveLength(3);
     expect(
       (requests[2]!.input as Record<string, unknown>[]).filter(
@@ -133,28 +171,25 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     expect(requests[2]!.previous_response_id).toBe('loop-response-1');
     expect(await readFile(join(lease.root, 'approval-effects.txt'), 'utf8')).toBe('xx');
     const idle = child.readIdleGeneration();
-    await writePtyTextAndSubmit(child, 'FALLBACK_PARENT');
+    await submitMessage('FALLBACK_PARENT');
     await child.waitForState(() => requests.length === 4);
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'RELEASED_FOLLOWUP');
-    await child.waitForComposerValue('', { afterRevision: revision });
+    await submitSteer('RELEASED_FOLLOWUP');
     complete(3, [message('PARENT_DONE')]);
     await child.waitForState(() => requests.length === 5);
     expect(JSON.stringify(requests[4]!.input).match(/RELEASED_FOLLOWUP/g)).toHaveLength(1);
     complete(4, [message('FOLLOWUP_DONE')]);
     await child.waitForVisibleOutput('FOLLOWUP_DONE');
     await child.waitForIdleInput({ after: idle });
+    await child.waitForSettled();
     expect(requests).toHaveLength(5);
     const beforeStop = child.readIdleGeneration();
-    await writePtyTextAndSubmit(child, 'STOP_PARENT');
+    await submitMessage('STOP_PARENT');
     await child.waitForState(() => requests.length === 6);
-    revision = child.readComposerRevision();
-    await writePtyTextAndSubmit(child, 'CANCELLED_STEER');
-    await child.waitForComposerValue('', { afterRevision: revision });
+    await submitSteer('CANCELLED_STEER');
     await child.write('\u0003');
     await child.waitForIdleInput({ after: beforeStop });
     expect(pending[5]!.destroyed).toBe(true);
-    await writePtyTextAndSubmit(child, 'AFTER_STOP');
+    await submitMessage('AFTER_STOP');
     await child.waitForState(() => requests.length === 7);
     expect(JSON.stringify(requests[6]!.input)).not.toContain('CANCELLED_STEER');
     expect(requests[6]!.previous_response_id).toBeUndefined();

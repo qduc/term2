@@ -14,6 +14,7 @@ import { ClientApiRpcError } from '../../../host/daemon/daemon-errors.js';
 import { UnixRpcClient } from '../../../host/daemon/unix-rpc-client.js';
 import { CLIENT_API_CAPABILITIES } from '../../../protocol/client-api/client-api-schema.js';
 import { connectOrStartDaemon } from '../daemon-bootstrap.js';
+import { daemonModeEnabled, daemonUnavailableReason, IN_PROCESS_HINT } from '../host-mode/daemon-mode.js';
 import { probeSocketConnectable, resolveDaemonPaths } from '../daemon-paths.js';
 import { warnIfSandboxUnavailable } from '../../sandbox-warning.js';
 import { loadBffPublicKeys, messageOf, prepareServeStateDir, resolveServeTransport } from './serve-lease-helpers.js';
@@ -21,12 +22,31 @@ import { loadBffPublicKeys, messageOf, prepareServeStateDir, resolveServeTranspo
 const DEFAULT_SERVE_ISSUER = 'chatforge-bff';
 const DEFAULT_SERVE_AUDIENCE = 'term2-gateway';
 
+/**
+ * Why this `term2 serve` must run in-process although daemon mode is on, or null. Client API
+ * v1.1 `daemon.serve.start` binds the standard issuer and audience; custom BFF deployments
+ * stay on the in-process path until a minor bump exposes them (worth-revisiting item 10).
+ */
+export function serveDaemonFallbackReason(args: ServeArgs): string | null {
+  if (args.issuer !== DEFAULT_SERVE_ISSUER || args.audience !== DEFAULT_SERVE_AUDIENCE)
+    return 'a custom --issuer or --audience is not available through the term2 daemon yet';
+  return daemonUnavailableReason(
+    isolatedServeState(args)
+      ? { stateDir: args.stateDir, conversationsDir: path.join(args.stateDir, 'conversations') }
+      : {},
+  );
+}
+
+/** A non-default --state-dir gets a daemon of its own, unless the environment already names one. */
+function isolatedServeState(args: ServeArgs): boolean {
+  const hasExplicitDaemonEnv = Boolean(
+    process.env['TERM2_DAEMON_SOCKET']?.trim() || process.env['TERM2_CONVERSATIONS_DIR']?.trim(),
+  );
+  return !hasExplicitDaemonEnv && args.stateDir !== defaultServeStateDir();
+}
+
 export function shouldLaunchServeOverDaemon(args: ServeArgs, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env['TERM2_IN_PROCESS'] === '1') return false;
-  if (env['TERM2_DAEMON_MODE'] !== '1') return false;
-  // Client API v1.1 `daemon.serve.start` binds the standard issuer/audience; custom BFF
-  // issuer/audience deployments stay on the in-process path until exposed in a minor bump.
-  return args.issuer === DEFAULT_SERVE_ISSUER && args.audience === DEFAULT_SERVE_AUDIENCE;
+  return daemonModeEnabled(env) && serveDaemonFallbackReason(args) === null;
 }
 
 export async function launchServeOverDaemon(args: ServeArgs): Promise<number> {
@@ -51,10 +71,7 @@ export async function launchServeOverDaemon(args: ServeArgs): Promise<number> {
 
   await warnIfSandboxUnavailable('serve', (line) => process.stderr.write(`${line}\n`));
 
-  const hasExplicitDaemonEnv = Boolean(
-    process.env['TERM2_DAEMON_SOCKET']?.trim() || process.env['TERM2_CONVERSATIONS_DIR']?.trim(),
-  );
-  const isIsolatedStateDir = !hasExplicitDaemonEnv && args.stateDir !== defaultServeStateDir();
+  const isIsolatedStateDir = isolatedServeState(args);
   const isolatedConversationsDir = isIsolatedStateDir ? path.join(stateDir, 'conversations') : undefined;
   let startedIsolatedDaemon = false;
   if (isIsolatedStateDir) {
@@ -69,10 +86,13 @@ export async function launchServeOverDaemon(args: ServeArgs): Promise<number> {
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',
       capabilities: [...CLIENT_API_CAPABILITIES],
+      onNotice: (message) => process.stderr.write(`term2 serve: ${message}\n`),
       ...(isIsolatedStateDir ? { stateDir, conversationsDir: isolatedConversationsDir } : {}),
     });
   } catch (error) {
-    process.stderr.write(`term2 serve: server failed to start: ${messageOf(error)}\n`);
+    process.stderr.write(
+      `term2 serve: server failed to start: cannot reach the term2 daemon: ${messageOf(error)}; ${IN_PROCESS_HINT}\n`,
+    );
     return 1;
   }
 

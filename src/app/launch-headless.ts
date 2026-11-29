@@ -11,8 +11,10 @@ import type { DirectHeadlessHandle, DirectHeadlessRequest, DirectHeadlessResult 
 import { displaySessionId } from '../protocol/session-id.js';
 import { LOCAL_PRINCIPAL } from './application-workspaces.js';
 import { connectRemoteDirectHost } from './daemon/connect-daemon-host.js';
-import { announceHeadlessMcpNotices } from './daemon/launches/headless-mcp-notice.js';
 import { launchOverrides } from './daemon/launches/launch-overrides.js';
+import { announceHeadlessMcpNotices } from './daemon/launches/headless-mcp-notice.js';
+import { IN_PROCESS_HINT } from './daemon/host-mode/daemon-mode.js';
+import { daemonAllowedFor } from './daemon/host-mode/in-process-fallbacks.js';
 
 function mapHeadlessOutcome(outcome: string): DirectHeadlessResult {
   switch (outcome) {
@@ -31,6 +33,7 @@ async function runHeadlessOverDaemon(
   request: DirectHeadlessRequest,
   stop: AbortController,
   setActive: (value: boolean) => void,
+  onDecided: (outcome: string) => void,
 ): Promise<DirectHeadlessResult> {
   const { io, prompt, resumeId, conversationsDir, selection, autoApprove = false, output = 'plain' } = request;
   await announceHeadlessMcpNotices(request);
@@ -41,6 +44,13 @@ async function runHeadlessOverDaemon(
     minSupportedVersion: '1.1',
     defaultApprovalPolicy: { mode: 'headless', autoApprove },
     env: process.env,
+    onNotice: (message) => {
+      if (!request.quiet) io.stderr.write(`term2: ${message}\n`);
+    },
+  }).catch((error: unknown) => {
+    throw new Error(
+      `cannot reach the term2 daemon: ${error instanceof Error ? error.message : String(error)}; ${IN_PROCESS_HINT}`,
+    );
   });
   try {
     const { settings } = selection;
@@ -87,6 +97,7 @@ async function runHeadlessOverDaemon(
         ...(request.showReasoning === undefined ? {} : { showReasoning: request.showReasoning }),
         ...(request.quiet === undefined ? {} : { quiet: request.quiet }),
         signal: stop.signal,
+        onDecided,
         sessionHandlesHeadlessApprovals: true,
         ...(resumeId === undefined ? {} : { expectedSessionId: launched.session.id }),
       });
@@ -103,14 +114,35 @@ async function runHeadlessOverDaemon(
 export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectHeadlessHandle {
   const stop = new AbortController();
   let active = false;
+  let decided: DirectHeadlessResult | undefined;
+  const onDecided = (outcome: string): void => {
+    decided = mapHeadlessOutcome(outcome);
+  };
 
   const execute = async (): Promise<DirectHeadlessResult> => {
     const { io, prompt, resumeId, conversationsDir, selection, autoApprove = false, output = 'plain' } = request;
-    if (process.env['TERM2_DAEMON_MODE'] === '1' && process.env['TERM2_IN_PROCESS'] !== '1' && !request.ssh) {
+    // Only a run attached to a terminal on both ends is probed (e.g. inside hc);
+    // pipes and redirects answer "no" at once. Sent first so it overlaps startup.
+    const programStatus = probeTerminal({
+      stdin: process.stdin,
+      stdout: process.stdout,
+      background: false,
+      programStatus: true,
+    }).then((result) => result.programStatus);
+    if (
+      await daemonAllowedFor(request, programStatus, (line) => {
+        if (!request.quiet) io.stderr.write(`${line}\n`);
+      })
+    ) {
       try {
-        return await runHeadlessOverDaemon(request, stop, (v) => {
-          active = v;
-        });
+        return await runHeadlessOverDaemon(
+          request,
+          stop,
+          (v) => {
+            active = v;
+          },
+          onDecided,
+        );
       } catch (error) {
         io.stderr.write(`error ${error instanceof Error ? error.message : String(error)}\n`);
         return { kind: 'failed' };
@@ -120,14 +152,6 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
     let target: DirectSessionTarget | null = null;
     let mcp: DirectMcp | undefined;
     let profileMetadata: Readonly<Record<string, unknown>> = {};
-    // Only a run attached to a terminal on both ends is probed (e.g. inside hc);
-    // pipes and redirects answer "no" at once. Sent first so it overlaps startup.
-    const programStatus = probeTerminal({
-      stdin: process.stdin,
-      stdout: process.stdout,
-      background: false,
-      programStatus: true,
-    }).then((result) => result.programStatus);
     try {
       const opened = await openDirectSessionTarget(request.ssh, request.lite === true, stop.signal);
       target = opened;
@@ -179,6 +203,7 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
         ...(request.showReasoning === undefined ? {} : { showReasoning: request.showReasoning }),
         ...(request.quiet === undefined ? {} : { quiet: request.quiet }),
         signal: stop.signal,
+        onDecided,
         sessionHandlesHeadlessApprovals: true,
         ...(sessionId === undefined ? {} : { expectedSessionId: sessionId }),
       });
@@ -207,6 +232,7 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
 
   return {
     result: execute(),
+    decided: () => decided,
     turnActive: () => active,
     cancel: () => stop.abort(),
   };

@@ -15,7 +15,15 @@ import { installationVersion } from '../../model/providers/fetch/logging-middlew
 import { probeSocketConnectable, resolveDaemonPaths, verifySocketOwnership } from './daemon-paths.js';
 
 const AUTO_START_DEADLINE_MS = 10_000;
-const BACKOFF_SCHEDULE_MS = [25, 50, 100, 200] as const;
+/** How long an auto-started daemon stays up with no client, session, turn or background task. */
+const AUTO_START_IDLE_EXIT_MS = 600_000;
+/**
+ * Pause between connect attempts while a spawned daemon starts. A cold start takes 0.5-0.7 s, and a
+ * failed connect to a missing socket is one cheap syscall, so a fixed short poll finds the socket
+ * within ~20 ms of the bind. The earlier 25/50/100/200 ms backoff reached 575 ms and then 775 ms, so a
+ * daemon that bound at 590 ms was found at 775 ms: ~100 ms lost per cold start on average, per launch.
+ */
+const AUTO_START_POLL_MS = 20;
 
 /**
  * The environment an auto-started daemon gets from the client that starts it (D014).
@@ -132,6 +140,8 @@ export type DaemonBootstrapOptions = {
   readonly allowIdleUpgrade?: boolean;
   readonly deadlineMs?: number;
   readonly env?: NodeJS.ProcessEnv;
+  /** Told when a daemon of another term2 version stays in use because it is busy. */
+  readonly onNotice?: (message: string) => void;
 };
 
 export type ConnectedDaemonSocket = {
@@ -165,7 +175,8 @@ function spawnDetachedDaemon(
 ): DaemonCandidate {
   const entry = options.cliEntrypoint ?? process.argv[1];
   if (!entry) throw new Error('Cannot determine term2 CLI entrypoint for daemon auto-start.');
-  const args = [entry, 'daemon', '--socket', socketPath];
+  // An auto-started daemon exits after ten idle minutes (D017); `term2 daemon` run by hand does not.
+  const args = [entry, 'daemon', '--socket', socketPath, '--idle-exit-ms', String(AUTO_START_IDLE_EXIT_MS)];
   if (options.stateDir) args.push('--state-dir', options.stateDir);
   const child = spawn(process.execPath, args, {
     detached: true,
@@ -262,6 +273,8 @@ export function sendSingleRpc(
     socket.on('data', onData);
     socket.once('error', onError);
     socket.once('close', onClose);
+    // A previous call may have paused the socket to hand unread frames on; this call reads them.
+    socket.resume();
     socket.write(`${JSON.stringify({ kind: 'request', id, method, params })}\n`, 'utf8');
   });
 }
@@ -310,12 +323,9 @@ async function dialWithAutoStart(
   };
   const candidate = spawnDetachedDaemon(socketPath, spawnOptions);
 
-  let attempt = 0;
   let respawned = false;
   while (Date.now() < deadline) {
-    const waitMs = BACKOFF_SCHEDULE_MS[Math.min(attempt, BACKOFF_SCHEDULE_MS.length - 1)]!;
-    await sleep(waitMs);
-    attempt += 1;
+    await sleep(AUTO_START_POLL_MS);
     try {
       verifySocketOwnership(socketPath);
       return await connectRawSocket(socketPath);
@@ -332,6 +342,58 @@ async function dialWithAutoStart(
     }
   }
   throw new Error(`Timed out waiting ${options.deadlineMs}ms for term2 daemon socket at ${socketPath}`);
+}
+
+type HandshakeAttempt = () => Promise<
+  | { readonly ok: true; readonly connected: ConnectedDaemonSocket }
+  | { readonly ok: false; readonly error: ClientApiError }
+>;
+
+/**
+ * A daemon started by another term2 installation (an upgrade or downgrade) speaks a compatible
+ * protocol but runs that installation's code. Before the flip an upgrade took effect at the
+ * next launch; to keep that, an idle daemon is shut down and this client's own is started.
+ * Idle means no turn, no background task and no other connected client, so nobody loses a
+ * live session; a busy daemon stays in use and the caller is told how to replace it.
+ */
+async function replaceIdleDaemonOfOtherVersion(
+  connected: ConnectedDaemonSocket,
+  clientVersion: string,
+  attemptHandshake: HandshakeAttempt,
+  onNotice: ((message: string) => void) | undefined,
+): Promise<ConnectedDaemonSocket> {
+  const daemonVersion = connected.welcome.daemonVersion;
+  try {
+    const status = await sendSingleRpc(connected.socket, 'version-status-1', 'daemon.status', {});
+    const counts = status.ok ? (status.result as Record<string, unknown>) : {};
+    const idle =
+      status.ok &&
+      counts['activeTurnCount'] === 0 &&
+      counts['activeBackgroundTaskCount'] === 0 &&
+      typeof counts['attachedClientCount'] === 'number' &&
+      counts['attachedClientCount'] <= 1;
+    if (idle) {
+      const shutdown = await sendSingleRpc(connected.socket, 'version-shutdown-1', 'daemon.shutdown', {
+        mode: 'graceful',
+        whenIdle: true,
+      });
+      if (shutdown.ok) {
+        connected.socket.destroy();
+        await waitForSocketExit(connected.socketPath, 3_000);
+        const next = await attemptHandshake();
+        if (next.ok) return next.connected;
+        throw new Error(`Term2 daemon handshake failed (${next.error.code}): ${next.error.message}`);
+      }
+    }
+  } catch (error) {
+    if (connected.socket.destroyed) throw error;
+    // The old daemon could not be asked; keep using it below.
+  }
+  onNotice?.(
+    `the running term2 daemon is version ${daemonVersion} and this term2 is ${clientVersion}; ` +
+      'it is in use (an active turn or another attached client), so it keeps serving until you run term2 daemon stop',
+  );
+  return connected;
 }
 
 export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Promise<ConnectedDaemonSocket> {
@@ -381,7 +443,12 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
   };
 
   const first = await attemptHandshake();
-  if (first.ok) return first.connected;
+  if (first.ok) {
+    if (first.connected.welcome.daemonVersion === clientVersion || !allowIdleUpgrade || !allowAutoStart) {
+      return first.connected;
+    }
+    return await replaceIdleDaemonOfOtherVersion(first.connected, clientVersion, attemptHandshake, options.onNotice);
+  }
 
   if (
     first.error.code === 'protocol_incompatible' &&

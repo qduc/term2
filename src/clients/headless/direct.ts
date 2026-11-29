@@ -22,6 +22,8 @@ import type { DirectHeadlessOptions, DirectHeadlessOutcome, DirectHeadlessResult
 
 export { decideHeadlessApproval } from './approvals.js';
 
+/** Bound for a session that will never settle the turn: the exit stays prompt. */
+const QUEUE_SETTLE_WAIT_MS = 2000;
 const DEFAULT_BACKGROUND_WAIT_MS = 60 * 60 * 1000;
 const MAX_BACKGROUND_WAIT_MS = 24 * 60 * 60 * 1000;
 /** Old non-interactive exit 2 terminal causes that are not context pauses. */
@@ -117,7 +119,19 @@ export async function runDirectHeadless(
     }
   };
 
-  const finish = (): DirectHeadlessResult => result('completed', 0, presentation.finish());
+  // The session appends `queue_settled` just after a turn's terminal event; returning on the terminal event
+  // could exit a daemon run before that last durable fact exists. Wait for it, bounded so a session that
+  // will never settle the turn (faulted, closing) still exits promptly; a timeout or disconnect changes nothing.
+  const settledResult = async (ended: DirectHeadlessResult): Promise<DirectHeadlessResult> => {
+    options.onDecided?.(ended.outcome);
+    if (lastTurnId !== null)
+      await connection.acks
+        ?.awaitSettled({ turnId: lastTurnId, timeoutMs: QUEUE_SETTLE_WAIT_MS })
+        .catch(() => undefined);
+    return ended;
+  };
+
+  const finish = (): Promise<DirectHeadlessResult> => settledResult(result('completed', 0, presentation.finish()));
 
   const failBackground = (message: string): DirectHeadlessResult => {
     cancelBackgroundWork();
@@ -375,7 +389,7 @@ export async function runDirectHeadless(
         }
         if (background !== null) {
           if (pendingNotices().length === 0 && activeTasks().length === 0 && expectedCompletion.size === 0)
-            return finish();
+            return await finish();
           return failBackground('Connection ended before background work settled.');
         }
         if (abortedBeforeStart || options.signal?.aborted) return result('cancelled', 1);
@@ -462,7 +476,7 @@ export async function runDirectHeadless(
         }
         if (outcome !== 'cancelled' && terminalCause !== undefined && BLOCKED_TERMINAL_CAUSES.has(terminalCause)) {
           presentation.blockedNotice(event.payload.notice, terminalCause);
-          return result('blocked', 2);
+          return await settledResult(result('blocked', 2));
         }
         if (outcome === 'completed') {
           // Both formats use accepted terminal text for completion; already
@@ -478,14 +492,14 @@ export async function runDirectHeadless(
           background.drainRequestId = null;
           continue;
         }
-        if (outcome === 'cancelled') return result('cancelled', 1);
+        if (outcome === 'cancelled') return await settledResult(result('cancelled', 1));
         if (outcome === 'interrupted') {
           if (event.payload.error) errorText(event.payload.error.message, event.payload.error.kind);
           else errorText('Turn interrupted.');
-          return result('interrupted', 1);
+          return await settledResult(result('interrupted', 1));
         }
-        return result(
-          ...presentation.failure(event.payload.error?.message ?? 'Turn failed.', event.payload.error?.kind),
+        return await settledResult(
+          result(...presentation.failure(event.payload.error?.message ?? 'Turn failed.', event.payload.error?.kind)),
         );
       }
     }
@@ -493,6 +507,8 @@ export async function runDirectHeadless(
     errorText(error instanceof Error ? error.message : String(error));
     return result('error', 1);
   } finally {
+    // Every return above that waits for queue_settled is `return await`: a bare `return promise` would run
+    // this close first, and closing rejects the pending settle wait, so the run would exit before the fact lands.
     options.signal?.removeEventListener('abort', onAbort);
     if (options.closeConnection !== false) connection.close();
     if (iterator) await iterator.return?.();

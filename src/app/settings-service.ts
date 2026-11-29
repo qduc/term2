@@ -144,6 +144,8 @@ export class SettingsService {
   private startupCli: Partial<SettingsData> = {};
   private runtimeOverrides = new Map<string, unknown>();
   private runtimeOverrideSources = new Map<string, SettingSource>();
+  /** settings.json's identity when this service last read or wrote it (`reloadIfChangedOnDisk`). */
+  private fileStamp: string | undefined;
   private resetAllAtRuntime = false;
   private lastDurableWrite: DurableWriteResult | undefined;
   private recoveryResult: SettingsCorruptionRecovery = { recovered: false };
@@ -210,6 +212,8 @@ export class SettingsService {
     // Load settings with precedence: CLI > Env > Config > Default
     const settingsFilePath = path.join(this.settingsDir, 'settings.json');
     const configFileExisted = fs.existsSync(settingsFilePath);
+    // Taken before the read: a write landing during it leaves a stamp that differs, so the next check reloads.
+    this.fileStamp = this.readFileStamp();
     const {
       validated,
       raw: rawFileConfig,
@@ -994,6 +998,68 @@ export class SettingsService {
     return this.recoveryResult;
   }
 
+  private readFileStamp(): string {
+    try {
+      const stat = fs.statSync(path.join(this.settingsDir, 'settings.json'));
+      return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+    } catch {
+      return 'missing';
+    }
+  }
+
+  /**
+   * For a long-lived owner (the daemon): re-reads settings.json when it changed outside this service since this
+   * service last read or wrote it, as a new in-process run would read it. The fresh read loads, migrates and
+   * registers providers like startup does but never writes the file; values set here at runtime stay on top.
+   * A file that no longer loads (a parse error, a newer version) leaves the current values. Returns whether
+   * anything was reloaded.
+   */
+  reloadIfChangedOnDisk(): boolean {
+    if (this.disableFilePersistence) return false;
+    const stamp = this.readFileStamp();
+    if (stamp === this.fileStamp) return false;
+    this.fileStamp = stamp;
+    let fresh: SettingsService;
+    try {
+      fresh = new SettingsService({
+        settingsDir: this.settingsDir,
+        env: this.startupEnv,
+        cli: this.startupCli,
+        disableFilePersistence: true,
+        startupWrites: false,
+        loggingService: this.loggingService,
+      });
+    } catch (error: unknown) {
+      if (!this.disableLogging) {
+        this.loggingService.warn('settings.json changed but could not be reloaded; keeping the loaded settings', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return false;
+    }
+    // A saved change ('config', or a reset to 'default') is in the file already, and the file now says something
+    // newer: only unsaved values ('cli') stay on top.
+    for (const [key, source] of [...this.runtimeOverrideSources]) {
+      if (source === 'cli') continue;
+      this.runtimeOverrides.delete(key);
+      this.runtimeOverrideSources.delete(key);
+    }
+    let next = fresh.settings;
+    for (const [key, value] of this.runtimeOverrides) next = this.applyRuntimeSetting(next, key, value);
+    this.settings = next;
+    this.sources = fresh.sources;
+    for (const [key, source] of this.runtimeOverrideSources) this.sources.set(key, source);
+    // The fresh read set the shared logger from the file; an unsaved level kept above governs it again.
+    try {
+      this.loggingService.setLogLevel(this.settings.logging.logLevel);
+      this.loggingService.setSuppressConsoleOutput(this.settings.logging.suppressConsoleOutput);
+    } catch {
+      // As at startup: a level the logger refuses leaves it as the file set it.
+    }
+    this.notifyChange();
+    return true;
+  }
+
   /**
    * Subscribe to changes; returns an unsubscribe function.
    */
@@ -1177,6 +1243,7 @@ export class SettingsService {
       loggingService: this.loggingService,
     });
     if (committed) {
+      this.fileStamp = this.readFileStamp();
       onCommitted?.();
       this.reconcileCommittedSettings(committed, implicitKeys);
       return { status: 'saved' };

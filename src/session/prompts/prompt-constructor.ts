@@ -2,7 +2,7 @@ import type { ExecutionContext } from '../../tools/execution-context.js';
 import type { ResolvedProfile } from '../../config/profiles/index.js';
 import { renderBareToolGuidance } from './tool-surface-guidance.js';
 import type { ScriptEditorSurface } from './tool-surface-guidance.js';
-import { followThroughGuidanceFor } from './model-follow-through.js';
+import { adaptBasePromptForModel, followThroughGuidanceFor } from './model-follow-through.js';
 
 type PromptConstructorBaseOptions = {
   profile: ResolvedProfile;
@@ -70,7 +70,7 @@ export function buildPromptSpec(options: PromptConstructorOptions): PromptSpec {
     throw new Error(`Profile '${profile.identity.id}' has no prompt: only markdown identities are supported.`);
   }
   return {
-    basePromptContent: renderBareToolGuidance(profile.instructions.identity.content, {
+    basePromptContent: renderBareToolGuidance(adaptBasePromptForModel(profile.instructions.identity.content, model), {
       fileReadEnabled,
       shellEnabled: shellOffered,
       backgroundShellEnabled: shellOffered && backgroundShellEnabled,

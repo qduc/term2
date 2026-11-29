@@ -1063,6 +1063,80 @@ export class SubagentToolFactory {
     this.#runExplorer = runExplorer;
   }
 
+  /** The scoped workspace read tools a role with `canRead` gets; none without it. */
+  #readTools(
+    definition: SubagentDefinition,
+    executionContext: ExecutionContext | undefined,
+    searchViaShell: boolean,
+  ): RegistryToolDefinition[] {
+    if (!definition.canRead) return [];
+    const tools: RegistryToolDefinition[] = [];
+    const fsReadScope = definition.filesystemScope?.read;
+    const isRemote = executionContext?.isRemote() ?? false;
+    // Shell-based search is preferred for roles that can use it, but explorer
+    // shell access is restricted to GREEN commands. Keep dedicated read tools
+    // available to read-only explorers as a safe fallback when shell search is
+    // blocked. Keep descriptions consistent so the model does not call an
+    // unregistered tool.
+    const readOnlyExplorerSearchFallback = definition.role === 'explorer' && !definition.canWrite;
+    const dedicatedSearchAvailable = !searchViaShell || readOnlyExplorerSearchFallback;
+    const globAvailable = dedicatedSearchAvailable;
+
+    tools.push(
+      this.#toolPolicy.wrapReadToolWithScope(
+        createReadFileToolDefinition({
+          executionContext,
+          allowOutsideWorkspace: false,
+          nestedCompatibility: this.#nestedCompatibility,
+        }),
+        fsReadScope,
+        (params) => params.path,
+      ),
+    );
+
+    if (dedicatedSearchAvailable) {
+      tools.push(
+        this.#toolPolicy.wrapReadToolWithScope(
+          createGrepToolDefinition({
+            executionContext,
+            globAvailable,
+            nestedCompatibility: this.#nestedCompatibility,
+          }),
+          fsReadScope,
+          (params) => params.path,
+        ),
+        this.#toolPolicy.wrapReadToolWithScope(
+          createFindFilesToolDefinition({
+            executionContext,
+            nestedCompatibility: this.#nestedCompatibility,
+          }),
+          fsReadScope,
+          (params) =>
+            // When path is omitted, the tool defaults to searching from the
+            // workspace root (CWD). Use the workspace root as the base path
+            // for scope validation. Never treat the glob pattern as a path.
+            params.path ?? '.',
+        ),
+      );
+    }
+
+    if (!isRemote) {
+      tools.push(
+        this.#toolPolicy.wrapReadToolWithScope(
+          createReadCodeOutlineToolDefinition({ executionContext }),
+          fsReadScope,
+          (params) => params.path,
+        ),
+        this.#toolPolicy.wrapReadToolWithScope(
+          createCodeContextSearchToolDefinition({ executionContext, globAvailable }),
+          fsReadScope,
+          (params) => params.path,
+        ),
+      );
+    }
+    return tools;
+  }
+
   buildToolDefinitions(
     definition: SubagentDefinition,
     filesChanged: string[],
@@ -1077,14 +1151,14 @@ export class SubagentToolFactory {
     const tools: RegistryToolDefinition[] = [];
     const executionContext = options?.executionContext ?? this.#executionContext;
     const cwd = executionContext?.getCwd() ?? process.cwd();
-    const isRemote = executionContext?.isRemote() ?? false;
 
     // Mentor is advisory-only; it must never inherit incidental capabilities.
     if (definition.role === 'mentor') return tools;
 
-    // Reviewer's only capability is delegating evidence collection to
-    // explorers; it receives no skills, memory, orchestrator, or workspace tools.
+    // Reviewer reads the code it judges and delegates only broad evidence sweeps
+    // to explorers; it receives no skills, memory, orchestrator, shell, or write tools.
     if (definition.role === 'reviewer') {
+      tools.push(...this.#readTools(definition, executionContext, searchViaShell));
       if (this.#runExplorer) tools.push(createRunExplorerToolDefinition(this.#runExplorer));
       registerToolFormatters(tools);
       return tools;
@@ -1119,69 +1193,7 @@ export class SubagentToolFactory {
     const fsReadScope = definition.filesystemScope?.read;
     const fsWriteScope = definition.filesystemScope?.write;
     const netScope = definition.networkScope;
-    // Shell-based search is preferred for roles that can use it, but explorer
-    // shell access is restricted to GREEN commands. Keep dedicated read tools
-    // available to read-only explorers as a safe fallback when shell search is
-    // blocked. Keep descriptions consistent so the model does not call an
-    // unregistered tool.
-    const readOnlyExplorerSearchFallback = definition.role === 'explorer' && definition.canRead && !definition.canWrite;
-    const dedicatedSearchAvailable = !searchViaShell || readOnlyExplorerSearchFallback;
-    const globAvailable = definition.canRead && dedicatedSearchAvailable;
-
-    if (definition.canRead) {
-      tools.push(
-        this.#toolPolicy.wrapReadToolWithScope(
-          createReadFileToolDefinition({
-            executionContext,
-            allowOutsideWorkspace: false,
-            nestedCompatibility: this.#nestedCompatibility,
-          }),
-          fsReadScope,
-          (params) => params.path,
-        ),
-      );
-
-      if (dedicatedSearchAvailable) {
-        tools.push(
-          this.#toolPolicy.wrapReadToolWithScope(
-            createGrepToolDefinition({
-              executionContext,
-              globAvailable,
-              nestedCompatibility: this.#nestedCompatibility,
-            }),
-            fsReadScope,
-            (params) => params.path,
-          ),
-          this.#toolPolicy.wrapReadToolWithScope(
-            createFindFilesToolDefinition({
-              executionContext,
-              nestedCompatibility: this.#nestedCompatibility,
-            }),
-            fsReadScope,
-            (params) =>
-              // When path is omitted, the tool defaults to searching from the
-              // workspace root (CWD). Use the workspace root as the base path
-              // for scope validation. Never treat the glob pattern as a path.
-              params.path ?? '.',
-          ),
-        );
-      }
-
-      if (!isRemote) {
-        tools.push(
-          this.#toolPolicy.wrapReadToolWithScope(
-            createReadCodeOutlineToolDefinition({ executionContext }),
-            fsReadScope,
-            (params) => params.path,
-          ),
-          this.#toolPolicy.wrapReadToolWithScope(
-            createCodeContextSearchToolDefinition({ executionContext, globAvailable }),
-            fsReadScope,
-            (params) => params.path,
-          ),
-        );
-      }
-    }
+    tools.push(...this.#readTools(definition, executionContext, searchViaShell));
 
     if (features.web) {
       const { search: webSearch, fetch: webFetch } = createWebToolPair({

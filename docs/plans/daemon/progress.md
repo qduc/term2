@@ -470,6 +470,9 @@ The margin is thin: the same code ran integration shard 2 at 114 s on the merge 
 bundle (about 300 ms of a cold start overlaps). It needs the client's "will this command use the daemon"
 decision before argument parsing, so it is security-relevant and needs an independent verifier.
 
+CI later moved to three shards per tier (integration, e2e, provider-black-box) in qduc/term2#494.
+The timings in this section are from the earlier two-shard runs.
+
 ### Open follow-ups
 
 - The 61 baselined `inferred-absence` hits have not been audited site by site.

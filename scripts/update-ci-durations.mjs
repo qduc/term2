@@ -10,12 +10,14 @@
 //   node scripts/update-ci-durations.mjs integration=/tmp/integration.json e2e=/tmp/e2e.json provider=/tmp/provider.json
 //
 // A tier not named keeps its entries; named tiers are replaced, so files that no longer exist drop
-// out. Only relative weights matter, so a report from any machine will do; use an otherwise idle one.
+// out. Shard counts match .github/workflows/ci.yml. Weights are file wall time. A local report is
+// not a fair proxy once a lane is near the budget: sandboxed shell cases cost more on CI than on
+// an idle machine (a local map pushed integration to 134 s / 105 s). Refresh from CI logs instead.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { assignShards, observedSeconds } from './ci-duration-plan.mjs';
 
 const mapFile = new URL('./ci-test-durations.json', import.meta.url);
-const SHARDS = 2;
+const SHARDS = { integration: 3, e2e: 3, provider: 3 };
 let map = {};
 try {
   map = JSON.parse(readFileSync(mapFile, 'utf8'));
@@ -33,9 +35,11 @@ for (const arg of args) {
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([name, seconds]) => [name, Math.round(seconds * 10) / 10]),
   );
-  const before = assignShards(Object.keys(next), SHARDS, map[tier] ?? {}).map((s) => s.seconds.toFixed(1));
+  const shards = SHARDS[tier];
+  if (!shards) throw new Error(`No CI shard count for tier "${tier}"`);
+  const before = assignShards(Object.keys(next), shards, map[tier] ?? {}).map((s) => s.seconds.toFixed(1));
   map[tier] = next;
-  const after = assignShards(Object.keys(next), SHARDS, next).map((s) => s.seconds.toFixed(1));
+  const after = assignShards(Object.keys(next), shards, next).map((s) => s.seconds.toFixed(1));
   console.log(`${tier}: ${Object.keys(next).length} files; predicted shard seconds ${before} (old map) -> ${after}`);
 }
 writeFileSync(mapFile, `${JSON.stringify(map, null, 2)}\n`);

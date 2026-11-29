@@ -63,10 +63,12 @@ for golden/CI-budget changes. It does not wait for behavioral lanes. Every behav
 also runs, unless every changed file in a pull request is inert (the `changes` job in
 `.github/workflows/ci.yml` defines inert); then only the expensive test work skips.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
-`integration` and `e2e` shard that inventory across three runners
-(`scripts/run-ci-lane.mjs <lane> --shard=i/3`); `provider-black-box` stays at two (`--shard=i/2`).
-Two shards of integration and e2e were finishing at 100–118 s of code time, and runner noise
-pushed a lane over the 120 s budget in `scripts/ci-budget.json`. Files are assigned by measured
+`integration`, `e2e` and `provider-black-box` each shard that inventory across three runners
+(`scripts/run-ci-lane.mjs <lane> --shard=i/3`). Two shards were finishing at 100–118 s of code
+time, and runner noise pushed a lane over the 120 s budget in `scripts/ci-budget.json`.
+Provider stayed at two until a three-shard integration/e2e run still measured its lanes at
+113 s and 121 s (run 46225912304), above the ~100 s target the split is there to hold.
+Files are assigned by measured
 duration (longest-first greedy onto the lightest shard, from `scripts/ci-test-durations.json`; a
 file missing from the map weighs the tier's median), so adding a file moves only that file instead
 of reshuffling a round-robin, and every file runs in exactly one shard. The lane prints a warning,

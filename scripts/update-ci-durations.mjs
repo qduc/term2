@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { assignShards, observedSeconds } from './ci-duration-plan.mjs';
 
 const mapFile = new URL('./ci-test-durations.json', import.meta.url);
-const SHARDS = { integration: 3, e2e: 3, provider: 2 };
+const SHARDS = { integration: 3, e2e: 3, provider: 3 };
 let map = {};
 try {
   map = JSON.parse(readFileSync(mapFile, 'utf8'));

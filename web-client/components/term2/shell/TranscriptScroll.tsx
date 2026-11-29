@@ -8,7 +8,6 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
 type ScrollRefs = {
   scrollRef: RefObject<HTMLDivElement | null>;
   lastScrollTopRef: RefObject<number>;
-  /** Counts the reader's own upward scrolls away from the bottom, so a live reply can tell it was left alone. */
   readerScrollsRef: RefObject<number>;
 };
 
@@ -21,92 +20,93 @@ export function useTranscriptScroll() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastScrollTopRef = useRef(0);
   const readerScrollsRef = useRef(0);
+  const userScrollAtRef = useRef(0);
+  const noteUserScroll = useCallback(() => {
+    userScrollAtRef.current = performance.now();
+  }, []);
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
-    // A hidden transcript (settings page open) has no box; its scroll events say nothing.
     if (!el || el.clientHeight === 0) return;
     const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
-    // Only unpin when the reader actually scrolls up; streaming growth between frames must not
-    // falsely unpin and flash the "Jump to latest" button.
     if (isNearBottom(el)) {
       dispatch({ type: 'SCROLLED', pinned: true });
-    } else if (!store.get().pinned || el.scrollTop < prevTop) {
+    } else if (!store.get().pinned || (el.scrollTop < prevTop && performance.now() - userScrollAtRef.current < 500)) {
       if (el.scrollTop < prevTop) readerScrollsRef.current += 1;
       dispatch({ type: 'SCROLLED', pinned: false });
     }
   }, [dispatch, store]);
   const scrollToLatest = useCallback(() => {
+    dispatch({ type: 'SCROLLED', pinned: true });
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, []);
-  return { scrollRef, lastScrollTopRef, readerScrollsRef, onScroll, scrollToLatest };
+  }, [dispatch]);
+  return { scrollRef, lastScrollTopRef, readerScrollsRef, onScroll, noteUserScroll, scrollToLatest };
 }
 
-/** Positions each live reply once and preserves the reading position as its text grows. */
-export function TranscriptPin({ scrollRef, lastScrollTopRef, readerScrollsRef }: ScrollRefs) {
-  const { dispatch } = useShell();
+/** Reserve only the unused part of the latest exchange's viewport, then follow overflow until the reader scrolls away. */
+export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
+  const { dispatch, store } = useShell();
   const { settingsOpen } = useShellEnv();
   const pinned = useShellState((s) => s.pinned);
   const sessionId = useSessionView((v) => v.sessionId);
   const turns = useSessionView((v) => v.turns);
   const pendingInteraction = useSessionView((v) => v.pendingInteraction);
   const liveStatus = useChatFacts((f) => f.liveStatus);
-  const replyRef = useRef<{ sessionId: string; turnId: string; positioned: boolean; readerScrolls: number } | null>(
-    null,
-  );
+  const previousRef = useRef<{ sessionId: string | null; turnId: string | null }>({ sessionId: null, turnId: null });
   const wasHiddenRef = useRef(false);
+
+  const updateSpace = useCallback((el: HTMLDivElement) => {
+    const spacer = el.querySelector<HTMLElement>('[data-transcript-spacer]');
+    const articles = el.querySelectorAll<HTMLElement>('[data-turn-id]');
+    const last = articles[articles.length - 1];
+    if (!spacer) return;
+    const style = getComputedStyle(el);
+    const available = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const used = last ? spacer.getBoundingClientRect().top - last.getBoundingClientRect().top : available;
+    const height = Math.max(0, Math.round(available - used));
+    if (spacer.style.height !== `${height}px`) spacer.style.height = `${height}px`;
+  }, []);
 
   useIsomorphicLayoutEffect(() => {
     const el = scrollRef.current;
-    const latestTurn = turns.at(-1);
-    if (replyRef.current && (replyRef.current.sessionId !== sessionId || replyRef.current.turnId !== latestTurn?.turnId)) {
-      replyRef.current = null;
-    }
-    if (!replyRef.current && (latestTurn?.status === 'streaming' || latestTurn?.status === 'pending')) {
-      replyRef.current = { sessionId, turnId: latestTurn.turnId, positioned: false, readerScrolls: readerScrollsRef.current };
-    }
-    const reply = replyRef.current;
+    const latest = turns.at(-1);
+    const previous = previousRef.current;
+    const newTurn = Boolean(latest && (latest.status === 'streaming' || latest.status === 'pending') &&
+      (previous.sessionId !== sessionId || previous.turnId !== latest.turnId));
+    previousRef.current = { sessionId, turnId: latest?.turnId ?? null };
     const wasHidden = wasHiddenRef.current;
     wasHiddenRef.current = settingsOpen;
-    if (!el || settingsOpen || el.clientHeight === 0) return;
-
-    if (wasHidden) el.scrollTop = lastScrollTopRef.current;
-    if (reply && !reply.positioned && latestTurn?.text) {
-      // The reader scrolled away while the reply was on its way: they are reading something else, so the reply
-      // starts where it is and the view stays put. Returning to the bottom first counts as leaving it alone.
-      if (readerScrollsRef.current !== reply.readerScrolls && !isNearBottom(el)) reply.positioned = true;
-    }
-    if (reply && !reply.positioned && latestTurn?.text) {
-      const start = el.querySelector(`[data-turn-id="${CSS.escape(reply.turnId)}"] [data-reply-start]`);
-      if (start) {
-        const inset = Number.parseFloat(getComputedStyle(el).paddingTop);
-        el.scrollTop += start.getBoundingClientRect().top - el.getBoundingClientRect().top - inset;
-        reply.positioned = true;
+    if (!el || settingsOpen || !el.clientHeight) return;
+    updateSpace(el);
+    if (wasHidden) {
+      el.scrollTop = lastScrollTopRef.current;
+    } else if (newTurn && latest) {
+      const article = el.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(latest.turnId)}"]`);
+      if (article) {
+        el.scrollTop += article.getBoundingClientRect().top - el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).paddingTop);
+        dispatch({ type: 'SCROLLED', pinned: true });
       }
-    }
-
-    if (reply?.positioned) {
-      // The dock still needs to know when there is more output below the viewport.
-      dispatch({ type: 'SCROLLED', pinned: isNearBottom(el) });
     } else if (pinned) {
       el.scrollTop = el.scrollHeight;
     }
     lastScrollTopRef.current = el.scrollTop;
-  }, [dispatch, turns, pendingInteraction, liveStatus, pinned, sessionId, settingsOpen, scrollRef, lastScrollTopRef, readerScrollsRef]);
+  }, [dispatch, turns, pendingInteraction, liveStatus, pinned, sessionId, settingsOpen, scrollRef, lastScrollTopRef, updateSpace]);
 
   useEffect(() => {
     const el = scrollRef.current;
     const content = el?.firstElementChild;
     if (!el || !content) return;
-    // Paced text can grow between session updates. Keep the jump button in sync without moving the viewport.
     const observer = new ResizeObserver(() => {
-      if (replyRef.current?.positioned && el.clientHeight > 0) {
-        dispatch({ type: 'SCROLLED', pinned: isNearBottom(el) });
+      if (!el.clientHeight) return;
+      updateSpace(el);
+      if (store.get().pinned) {
+        el.scrollTop = el.scrollHeight;
+        lastScrollTopRef.current = el.scrollTop;
       }
     });
     observer.observe(content);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [dispatch, scrollRef]);
+  }, [scrollRef, store, updateSpace, lastScrollTopRef]);
   return null;
 }

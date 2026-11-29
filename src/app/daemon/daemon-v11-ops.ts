@@ -427,6 +427,7 @@ async function listDaemonModelsV11(
   params: ModelsListParamsV11,
 ): Promise<Record<string, unknown>> {
   requireLocalCaller(principal);
+  deps.productSettings.reloadIfChangedOnDisk();
   const favorites = getFavoriteModelInfos(deps.productSettings).map((entry) => `${entry.provider}/${entry.id}`);
   const nicknames = Object.fromEntries(
     getNicknameEntries(deps.productSettings).map((entry) => [

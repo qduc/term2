@@ -54,8 +54,8 @@
       "reason": "The launcher owns terminal output and TUI cleanup across both daemon and direct mounts; the extra wiring observes mounted snapshots, clears OSC status on exit, and handles the old-daemon fallback before opening a direct target. Status mapping itself lives in terminal-program-status.ts. Remove this ceiling when the mounted UI code moves out of the launcher."
     },
     "src/host/daemon/daemon-unix.ts": {
-      "lines": 520,
-      "reason": "One Unix server: accept, handshake, framing, backpressure and RPC dispatch per connection. Step 14f added 19 lines of the test-only jitter hook (unix-jitter.ts holds the mode itself): it has to sit on the one frame-write path, beside the backpressure check, and on the close and error-end paths, so delayed frames keep per-connection FIFO order and are flushed before the socket ends. Launch isolation adds one injected value and one field to the Unix welcome; splitting that serialization away would hide where this local-only value gets sent. Removable if connection handshake/limits move out as their own module."
+      "lines": 530,
+      "reason": "One Unix server: accept, handshake, framing, backpressure and RPC dispatch per connection. Step 14f added 19 lines of the test-only jitter hook (unix-jitter.ts holds the mode itself): it has to sit on the one frame-write path, beside the backpressure check, and on the close and error-end paths, so delayed frames keep per-connection FIFO order and are flushed before the socket ends. Launch isolation injects an environment comparison and places its refusal before version negotiation so a conflict cannot trigger daemon replacement; the welcome serializes only the success bit. Proof construction and comparison live in the app. Removable if connection handshake/limits move out as their own module."
     },
     "src/clients/headless/direct.ts": {
       "lines": 517,

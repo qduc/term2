@@ -70,6 +70,10 @@
             "minLength": 1,
             "pattern": "^[^\\x00-\\x1F\\x7F]+$"
           }
+        },
+        "launchEnvironmentProof": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{96}$"
         }
       },
       "required": ["protocolVersion", "minSupportedVersion", "clientKind", "clientVersion"],
@@ -107,9 +111,9 @@
         "upgradeRecommended": {
           "type": "boolean"
         },
-        "launchEnvironmentFingerprint": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
+        "launchEnvironmentVerified": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": ["protocolVersion", "daemonId", "daemonVersion", "capabilities"],

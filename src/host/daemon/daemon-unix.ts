@@ -86,7 +86,7 @@ export type DaemonUnixServerOptions = {
   readonly pid: number;
   readonly capabilities: readonly string[];
   readonly activeTurnCount: () => number;
-  readonly launchEnvironmentFingerprint?: string;
+  readonly checkLaunchEnvironment?: (proof: string) => boolean;
   readonly preHandshakeTimeoutMs?: number;
   readonly maxInboundLineBytes?: number;
   readonly maxOutboundBufferBytes?: number;
@@ -348,6 +348,17 @@ export class DaemonUnixServer {
       return;
     }
 
+    const proof = hello.data.launchEnvironmentProof;
+    const verified = proof === undefined ? undefined : this.options.checkLaunchEnvironment?.(proof);
+    if (verified === false) {
+      this.#sendError(client, id, {
+        code: 'forbidden',
+        message:
+          'the running term2 daemon has a different launch environment; use the matching shell or stop it with `term2 daemon stop` before retrying',
+      });
+      return;
+    }
+
     const negotiated = negotiateProtocolVersion(hello.data.minSupportedVersion, hello.data.protocolVersion);
     if (!negotiated.ok) {
       this.#sendError(client, id, {
@@ -381,7 +392,7 @@ export class DaemonUnixServer {
       daemonVersion: this.options.daemonVersion,
       pid: this.options.pid,
       capabilities,
-      launchEnvironmentFingerprint: this.options.launchEnvironmentFingerprint,
+      launchEnvironmentVerified: verified || undefined,
     });
   }
 

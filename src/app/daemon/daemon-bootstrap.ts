@@ -13,9 +13,11 @@ import {
 import { CLIENT_API_MIN_SUPPORTED_VERSION, CLIENT_API_VERSION } from '../../protocol/client-api/version-negotiation.js';
 import { installationVersion } from '../../model/providers/fetch/logging-middleware.js';
 import { probeSocketConnectable, resolveDaemonPaths, verifySocketOwnership } from './daemon-paths.js';
-import { launchEnvironmentFingerprint } from './launches/launch-environment.js';
+import { buildDaemonEnv, createLaunchEnvironmentProof } from './launches/launch-environment.js';
 
 const AUTO_START_DEADLINE_MS = 10_000;
+const LAUNCH_ENVIRONMENT_UNVERIFIED =
+  'the running term2 daemon cannot verify this launch environment; stop it with `term2 daemon stop` and retry';
 /** How long an auto-started daemon stays up with no client, session, turn or background task. */
 const AUTO_START_IDLE_EXIT_MS = 600_000;
 /**
@@ -25,108 +27,6 @@ const AUTO_START_IDLE_EXIT_MS = 600_000;
  * daemon that bound at 590 ms was found at 775 ms: ~100 ms lost per cold start on average, per launch.
  */
 const AUTO_START_POLL_MS = 20;
-
-/**
- * The environment an auto-started daemon gets from the client that starts it (D014).
- *
- * The rule: forward what term2's own host-side code reads (settings env overrides, provider endpoints and
- * credential homes, logging switches, paths, the Node runtime and network setup), by exact name or by one
- * of the provider prefixes in `isForwardedDaemonEnvKey`. Nothing else: the daemon outlives the client and
- * serves later clients from other shells, which never reach it (worth-revisiting item 9).
- *
- * Deliberately not forwarded:
- * - Per-launch posture (`DAEMON_LAUNCH_ONLY_ENV_KEYS`). A client sends what these set with each
- *   `session.launch` (`launch-overrides.ts`). Only `TERM2_SHOW_REVIEW` was forwarded on `main` (via the
- *   `TERM2_*` prefix); `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` matched no rule and are listed so a
- *   future prefix cannot forward them. A daemon started directly with them in its own environment uses
- *   them as defaults for clients that send none: unchanged, and a deliberate act of whoever starts it.
- * - The client's terminal identity (`TERM_PROGRAM`, `TMUX`, `COLORFGBG`, `SSH_*`): the client reads them.
- * - `SSH_AUTH_SOCK`: SSH sessions stay in-process; per-client forwarding is worth-revisiting item 6.
- *
- * A new `process.env` read in host-side code needs an entry here, or the daemon silently runs without it
- * (a dropped `CODEX_HOME` made Codex read `~/.codex`, which can hold another account's login).
- */
-const FORWARDED_DAEMON_ENV_KEYS = [
-  // Process basics and locale.
-  'PATH',
-  'HOME',
-  'USER',
-  'LOGNAME',
-  'SHELL',
-  'LANG',
-  'LC_ALL',
-  'TERM',
-  // Scratch and XDG roots.
-  'TMPDIR',
-  'TEMP',
-  'TMP',
-  'XDG_CONFIG_HOME',
-  'XDG_DATA_HOME',
-  'XDG_STATE_HOME',
-  'XDG_CACHE_HOME',
-  'XDG_RUNTIME_DIR',
-  // Node runtime. NODE_COMPILE_CACHE saves about 200 ms of every cold daemon start.
-  'NODE_ENV',
-  'NODE_OPTIONS',
-  'NODE_COMPILE_CACHE',
-  // TLS and proxies. NODE_USE_ENV_PROXY makes Node's own fetch honour the proxy variables.
-  'NODE_USE_ENV_PROXY',
-  'SSL_CERT_FILE',
-  'SSL_CERT_DIR',
-  'NODE_EXTRA_CA_CERTS',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'NO_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'no_proxy',
-  // Provider endpoints and credential homes (codex-auth, codex.provider, grok-auth, grok.provider,
-  // settings-env). The credential homes also tell the sandbox which login files to hide
-  // (agent-credential-paths).
-  'CODEX_HOME',
-  'CODEX_BASE_URL',
-  'CHATGPT_LOCAL_HOME',
-  'GROK_HOME',
-  'GROK_BASE_URL',
-  'CLAUDE_CONFIG_DIR',
-  'OPENROUTER_BASE_URL',
-  'OPENROUTER_REFERRER',
-  'OPENROUTER_TITLE',
-  // Web search (settings-env; the API keys match the `_API_KEY` rule).
-  'FIRECRAWL_BASE_URL',
-  'SEARXNG_BASE_URL',
-  'WEB_SEARCH_PROVIDER',
-  // Logging (settings-env, logging-service).
-  'LOG_LEVEL',
-  'LOG_CATEGORIES',
-  'LOG_SAMPLE_RATE',
-  'LOG_VERBOSE_PAYLOADS',
-  'LOG_FILE_OPERATIONS',
-  'DISABLE_LOGGING',
-  'DEBUG_LOGGING',
-  'DEBUG_BASH_TOOL',
-] as const;
-
-/** Read from the environment by `buildEnvOverrides`, but a launch choice: sent per launch, never inherited. */
-const DAEMON_LAUNCH_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
-  'SHELL_AUTO_APPROVE_MODE',
-  'SANDBOX_ENABLED',
-  'TERM2_SHOW_REVIEW',
-  'TERM2_SUPERVISED',
-]);
-
-/** Prefix rules: term2's own variables and provider keys whose names vary by provider. */
-function isForwardedDaemonEnvKey(key: string): boolean {
-  if (DAEMON_LAUNCH_ONLY_ENV_KEYS.has(key)) return false;
-  return (
-    key.startsWith('TERM2_') ||
-    key.endsWith('_API_KEY') ||
-    key.startsWith('OPENAI_') ||
-    key.startsWith('ANTHROPIC_') ||
-    key.startsWith('GOOGLE_') ||
-    key.startsWith('GEMINI_')
-  );
-}
 
 export type DaemonBootstrapOptions = {
   readonly clientKind: string;
@@ -152,22 +52,6 @@ export type ConnectedDaemonSocket = {
   readonly socketPath: string;
   readonly welcome: ProtocolWelcomeResult;
 };
-
-function buildDaemonEnv(
-  source: NodeJS.ProcessEnv,
-  overrides: { conversationsDir?: string; socketPath?: string },
-): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const key of FORWARDED_DAEMON_ENV_KEYS) {
-    if (source[key] !== undefined) out[key] = source[key];
-  }
-  for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && isForwardedDaemonEnvKey(key)) out[key] = value;
-  }
-  if (overrides.conversationsDir) out['TERM2_CONVERSATIONS_DIR'] = overrides.conversationsDir;
-  if (overrides.socketPath) out['TERM2_DAEMON_SOCKET'] = overrides.socketPath;
-  return out;
-}
 
 /** A spawned daemon candidate. `exited()` turns true once it has exited, or failed to start. */
 type DaemonCandidate = { exited(): boolean };
@@ -442,24 +326,19 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
         clientKind: options.clientKind,
         clientVersion,
         capabilities: [...capabilities],
+        launchEnvironmentProof: options.checkLaunchEnvironment ? createLaunchEnvironmentProof(env) : undefined,
       });
       if (!response.ok) {
+        // Older daemons strictly validate hello and reject the new field as unknown.
+        if (options.checkLaunchEnvironment && response.error.code === 'invalid_request') {
+          throw new Error(LAUNCH_ENVIRONMENT_UNVERIFIED);
+        }
         socket.destroy();
         return { ok: false, error: response.error, socketPath };
       }
       const welcome = CLIENT_API_SCHEMAS.protocolWelcomeResult.parse(response.result);
-      if (options.checkLaunchEnvironment) {
-        const fingerprint = welcome.launchEnvironmentFingerprint;
-        if (!fingerprint) {
-          throw new Error(
-            'the running term2 daemon cannot verify this launch environment; stop it with `term2 daemon stop` and retry',
-          );
-        }
-        if (fingerprint !== launchEnvironmentFingerprint(env, welcome.daemonId)) {
-          throw new Error(
-            'the running term2 daemon has a different launch environment; use the matching shell or stop it with `term2 daemon stop` before retrying',
-          );
-        }
+      if (options.checkLaunchEnvironment && !welcome.launchEnvironmentVerified) {
+        throw new Error(LAUNCH_ENVIRONMENT_UNVERIFIED);
       }
       return { ok: true, connected: { socket, socketPath, welcome } };
     } catch (error) {

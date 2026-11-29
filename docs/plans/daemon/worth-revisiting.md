@@ -39,15 +39,15 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
      choices, and provider credentials explicit in the TUI API review. Review
      the chosen client-visible environment behavior with the SSH agent case in
      item 6.
-   - **Forwarding and this gap (D014):** the auto-started daemon now gets every
-     variable term2's host-side code reads (`FORWARDED_DAEMON_ENV_KEYS` in
-     `daemon-bootstrap.ts`), but only from the client that starts it. A later
+    - **Forwarding and the original gap (D014):** the auto-started daemon only gets
+      host-side environment variables from the client that starts it
+      (`buildDaemonEnv` in `launch-environment.ts`). Before item 26, a later
      client with another `CODEX_HOME`, `OPENROUTER_BASE_URL` or `NODE_OPTIONS`
      still runs with the first client's values; a second Codex account in another
      shell gets the first one's login. The posture variables
      (`SHELL_AUTO_APPROVE_MODE`, `SANDBOX_ENABLED`, `TERM2_SHOW_REVIEW`) are the
      exception: they are no longer forwarded and travel with each launch, so they
-     do not have this problem. `TERM2_SUPERVISED` does (item 23). Unsandboxed shell
+      do not have this problem. `TERM2_SUPERVISED` now also follows the launch (item 23). Unsandboxed shell
      commands in daemon sessions see only the forwarded variables, not the user's
      whole shell environment as in-process (for example `GITHUB_TOKEN` or a
      virtualenv's `VIRTUAL_ENV` and `PATH`); deciding what tool processes inherit
@@ -334,15 +334,18 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       runtime directory choices still bypass the pointer.
 
 26. **A later client's environment does not reach a running daemon** *(Step 14f, D017; extends item 9)*:
-    - Accepted gap, now bounded by the idle exit (item 28): after the daemon has been idle
+    - Original gap, bounded by the idle exit (item 28): after the daemon has been idle
       ten minutes the next client starts a new one with its own environment. A client
       started while the daemon is busy still talks to it with the first client's values
       (a new API key, a base URL, a proxy). In-process every launch read its own.
-    - Owner decision (2026-11-29): refuse local launches with a different settings
+    - **Fixed per owner decision (2026-11-29):** refuse local launches with a different settings
       location, provider credential or endpoint, or proxy/TLS environment. Explain
       the conflict and leave the running daemon alone; no concurrent accounts in one
       store and no automatic replacement on a conflict. Other inherited environment
       differences remain outside this check.
+    - Comparing the raw environment would miss two ways to select different host behavior:
+      a relative credential path depends on the process's working directory, and
+      `NODE_OPTIONS=--use-env-proxy` can activate identical proxy variables in only one process.
 
 27. **Hooks and terminal program status over the daemon** *(Step 14f, D017)*:
     - **Shipped in `a5b7e9bc5` (#497).** The daemon supports public hooks; TUI and headless

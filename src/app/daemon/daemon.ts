@@ -42,7 +42,7 @@ import { createDaemonV11Port } from './daemon-v11-ops.js';
 import { createLocalWorkspaceRoots, localWorkspaceIdForRoot } from './launches/local-workspace-roots.js';
 import { createDaemonLaunchGate } from './launches/launch-gate.js';
 import { DaemonLaunchPolicies } from './launches/launch-policies.js';
-import { launchEnvironmentFingerprint } from './launches/launch-environment.js';
+import { captureLaunchEnvironmentCheck } from './launches/launch-environment.js';
 import { createDaemonAcp } from '../acp/daemon-acp.js';
 import { DaemonServeLeaseManager } from './leases/serve-lease.js';
 import { DaemonControlLeases } from './leases/control-lease.js';
@@ -455,7 +455,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       pid: process.pid,
       capabilities: advertisedCapabilities,
       activeTurnCount: () => getCounts().activeTurnCount,
-      launchEnvironmentFingerprint: launchEnvironmentFingerprint(effectiveEnv, daemonId),
+      checkLaunchEnvironment: captureLaunchEnvironmentCheck(effectiveEnv),
     });
     await unixServer.listen(paths.socketPath);
     socketBound = true;

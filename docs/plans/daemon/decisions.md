@@ -476,6 +476,8 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   | ACP v1 client (peeked from the first `initialize` frame) | over the daemon v1 loses "Run outside sandbox once" and cannot choose Assisted or Unattended | item 11 |
 
   `term2 serve` and ACP compose no hooks in-process either, so they need no hook check.
+  The public-hook and OSC 7501 rows describe the initial default switch; #497 later moved hooks
+  into the daemon and status output into the launching client (see worth-revisiting item 27).
 - **Choice: an idle daemon of another term2 version is replaced** by the next client
   (`replaceIdleDaemonOfOtherVersion`: no turn, no background task, no other client). A
   busy one keeps serving and the client says so. Before, an upgrade kept running the old

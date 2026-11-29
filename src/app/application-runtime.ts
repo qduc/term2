@@ -62,7 +62,7 @@ export type DirectLauncherSurface = Omit<ToolSurfaceOptions, 'workspace' | 'inte
 export type DirectSessionPolicy = Pick<
   DirectRuntimeOptions,
   'approvalAlwaysAsks' | 'requireSandbox' | 'persistSessionConfiguration' | 'authorizeModel'
-> & { readonly refuseSetting?: SettingRefusal };
+> & { readonly refuseSetting?: SettingRefusal; readonly supervised?: boolean };
 
 export type DirectRuntimeOptions = {
   readonly conversationsDir?: string;

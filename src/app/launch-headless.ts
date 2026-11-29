@@ -46,6 +46,7 @@ async function runHeadlessOverDaemon(
   await announceHeadlessMcpNotices(request);
   const connected = await connectRemoteDirectHost({
     clientKind: 'headless',
+    checkLaunchEnvironment: true,
     conversationsDir,
     protocolVersion: '1.1',
     minSupportedVersion: '1.1',

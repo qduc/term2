@@ -620,8 +620,13 @@ default. `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` were never forwarded (n
 or prefix rule matched them) and stay out. A daemon started directly with them in its
 own environment uses them as its defaults for clients that send none; that is
 unchanged and a deliberate act of whoever starts it. A new `process.env` read in code that runs in the daemon needs
-an entry there. The daemon keeps the environment it started with; a later client's
-different values never reach it (D014, worth-revisiting item 9).
+an entry there. The daemon keeps the host environment it started with. Before
+launching, local CLI clients compare the daemon's settings location, provider
+credentials and endpoints, and proxy/TLS environment with their own. If those
+differ, the launch stops without replacing the daemon or starting a turn. Use the
+matching shell, or stop the daemon and restart it from the intended shell.
+`TERM2_SUPERVISED=1` instead follows `session.launch`; it never becomes another
+client's default.
 
 The client respawns a daemon candidate once, and only after the first one has
 exited without the socket appearing (a draining daemon still held the lock, or

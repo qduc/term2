@@ -13,6 +13,7 @@ import {
 import { CLIENT_API_MIN_SUPPORTED_VERSION, CLIENT_API_VERSION } from '../../protocol/client-api/version-negotiation.js';
 import { installationVersion } from '../../model/providers/fetch/logging-middleware.js';
 import { probeSocketConnectable, resolveDaemonPaths, verifySocketOwnership } from './daemon-paths.js';
+import { launchEnvironmentFingerprint } from './launches/launch-environment.js';
 
 const AUTO_START_DEADLINE_MS = 10_000;
 /** How long an auto-started daemon stays up with no client, session, turn or background task. */
@@ -111,6 +112,7 @@ const DAEMON_LAUNCH_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   'SHELL_AUTO_APPROVE_MODE',
   'SANDBOX_ENABLED',
   'TERM2_SHOW_REVIEW',
+  'TERM2_SUPERVISED',
 ]);
 
 /** Prefix rules: term2's own variables and provider keys whose names vary by provider. */
@@ -139,6 +141,7 @@ export type DaemonBootstrapOptions = {
   readonly allowAutoStart?: boolean;
   readonly allowIdleUpgrade?: boolean;
   readonly deadlineMs?: number;
+  readonly checkLaunchEnvironment?: boolean;
   readonly env?: NodeJS.ProcessEnv;
   /** Told when a daemon of another term2 version stays in use because it is busy. */
   readonly onNotice?: (message: string) => void;
@@ -445,6 +448,19 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
         return { ok: false, error: response.error, socketPath };
       }
       const welcome = CLIENT_API_SCHEMAS.protocolWelcomeResult.parse(response.result);
+      if (options.checkLaunchEnvironment) {
+        const fingerprint = welcome.launchEnvironmentFingerprint;
+        if (!fingerprint) {
+          throw new Error(
+            'the running term2 daemon cannot verify this launch environment; stop it with `term2 daemon stop` and retry',
+          );
+        }
+        if (fingerprint !== launchEnvironmentFingerprint(env, welcome.daemonId)) {
+          throw new Error(
+            'the running term2 daemon has a different launch environment; use the matching shell or stop it with `term2 daemon stop` before retrying',
+          );
+        }
+      }
       return { ok: true, connected: { socket, socketPath, welcome } };
     } catch (error) {
       socket.destroy();

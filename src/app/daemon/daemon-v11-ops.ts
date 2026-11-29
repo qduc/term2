@@ -135,10 +135,11 @@ async function launchDaemonSession(
     ...(params.profileId ? { profileId: params.profileId } : {}),
   };
   const launchFlags =
-    params.requireSandbox !== undefined || params.clientMode !== undefined
+    params.requireSandbox !== undefined || params.clientMode !== undefined || params.supervised
       ? {
           ...(params.requireSandbox !== undefined ? { requireSandbox: params.requireSandbox } : {}),
           ...(params.clientMode !== undefined ? { clientMode: params.clientMode } : {}),
+          ...(params.supervised ? { supervised: true as const } : {}),
         }
       : undefined;
 

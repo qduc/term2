@@ -16,7 +16,7 @@ import type { ISettingsService } from '../../../shared/service-interfaces.js';
 
 export type LaunchOverrides = Pick<
   SessionLaunchParams,
-  'model' | 'reasoning' | 'approvalMode' | 'showReview' | 'sandboxEnabled'
+  'model' | 'reasoning' | 'approvalMode' | 'showReview' | 'sandboxEnabled' | 'supervised'
 >;
 
 function isLaunchChoice(settings: Pick<ISettingsService, 'getSource'>, key: string): boolean {
@@ -27,7 +27,7 @@ function isLaunchChoice(settings: Pick<ISettingsService, 'getSource'>, key: stri
 /** The posture fields alone: what a `/resume` or a reattach carries, so a session keeps its own model and goal. */
 export function launchPostureOverrides(
   settings: Pick<ISettingsService, 'get' | 'getSource'>,
-): Pick<LaunchOverrides, 'approvalMode' | 'showReview' | 'sandboxEnabled'> {
+): Pick<LaunchOverrides, 'approvalMode' | 'showReview' | 'sandboxEnabled' | 'supervised'> {
   const approvalMode = isLaunchChoice(settings, 'shell.autoApproveMode')
     ? settings.get('shell.autoApproveMode')
     : undefined;
@@ -37,6 +37,7 @@ export function launchPostureOverrides(
     ...(approvalMode ? { approvalMode } : {}),
     ...(showReview !== undefined ? { showReview } : {}),
     ...(sandboxEnabled !== undefined ? { sandboxEnabled } : {}),
+    ...(process.env.TERM2_SUPERVISED === '1' ? { supervised: true as const } : {}),
   };
 }
 

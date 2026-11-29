@@ -85,6 +85,10 @@ const ProtocolWelcomeResultSchema = z.looseObject({
   pid: PositiveInt.optional(),
   capabilities: z.array(ControlFreeString),
   upgradeRecommended: z.boolean().optional(),
+  launchEnvironmentFingerprint: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
 });
 
 const DaemonStatusResultSchema = z.looseObject({

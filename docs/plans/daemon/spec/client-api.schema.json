@@ -106,6 +106,10 @@
         },
         "upgradeRecommended": {
           "type": "boolean"
+        },
+        "launchEnvironmentFingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       },
       "required": ["protocolVersion", "daemonId", "daemonVersion", "capabilities"],
@@ -1687,6 +1691,10 @@
             "publicHooks": {
               "type": "boolean",
               "const": true
+            },
+            "supervised": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": ["cwd", "selection"],
@@ -1840,6 +1848,10 @@
               "enum": ["interactive", "headless", "acp"]
             },
             "publicHooks": {
+              "type": "boolean",
+              "const": true
+            },
+            "supervised": {
               "type": "boolean",
               "const": true
             }
@@ -2013,6 +2025,10 @@
               "enum": ["interactive", "headless", "acp"]
             },
             "publicHooks": {
+              "type": "boolean",
+              "const": true
+            },
+            "supervised": {
               "type": "boolean",
               "const": true
             }

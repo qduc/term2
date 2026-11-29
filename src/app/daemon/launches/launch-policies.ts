@@ -8,7 +8,7 @@ import type { ModelRef } from '../../../model/index.js';
 import type { SessionApprovalPolicy, SessionLaunchParams } from '../../../protocol/client-api/client-api-schema.js';
 
 /** Launch-only surface flags; the daemon records them for the runtime the launch opens. */
-export type DaemonLaunchFlags = Pick<SessionLaunchParams, 'requireSandbox' | 'clientMode'>;
+export type DaemonLaunchFlags = Pick<SessionLaunchParams, 'requireSandbox' | 'clientMode' | 'supervised'>;
 
 /** What one create or launch hands the session it starts, and that session's id when it opens an existing one. */
 export type DaemonLaunchValues = {

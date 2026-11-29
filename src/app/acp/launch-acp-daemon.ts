@@ -120,7 +120,8 @@ function acpDaemonClient(host: RemoteDirectHost, flags: AcpModelFlags, conversat
     throw new DirectProtocolError('not_found', 'Unknown direct session.');
   };
   const launch = async (params: SessionLaunchParams): Promise<string> => {
-    const launched = await rpc(() => host.launchSession(params));
+    const supervised = process.env.TERM2_SUPERVISED === '1';
+    const launched = await rpc(() => host.launchSession({ ...params, ...(supervised ? { supervised: true } : {}) }));
     roots.set(launched.session.id, launched.workspace.root);
     return launched.session.id;
   };
@@ -227,6 +228,7 @@ export async function launchAcpOverDaemon(
   try {
     const connected = await connectRemoteDirectHost({
       clientKind: 'acp',
+      checkLaunchEnvironment: true,
       conversationsDir,
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',

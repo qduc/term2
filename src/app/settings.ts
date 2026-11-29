@@ -126,6 +126,7 @@ type SessionSettingsLaunch = {
   readonly profileExplicit?: boolean;
   readonly approvalAlwaysAsks?: boolean;
   readonly requireSandbox?: boolean;
+  readonly supervised?: boolean;
   readonly refuseSetting?: SettingRefusal;
 };
 
@@ -135,7 +136,7 @@ type SessionSettingsLaunch = {
  * session's saved selection must not change another session's.
  */
 export function createSessionSettings(
-  { selection, profileExplicit, approvalAlwaysAsks, requireSandbox, refuseSetting }: SessionSettingsLaunch,
+  { selection, profileExplicit, approvalAlwaysAsks, requireSandbox, supervised, refuseSetting }: SessionSettingsLaunch,
   { metadata, configuration, model }: DirectRuntimeContext,
 ): SettingsService {
   const continued = continuedSettings.getStore();
@@ -143,7 +144,7 @@ export function createSessionSettings(
   const settingsDir = selection.settings instanceof SettingsService ? selection.settings.settingsDir : undefined;
   const settings = new SessionSettingsService({
     ...(settingsDir ? { settingsDir } : {}),
-    env: buildEnvOverrides(),
+    env: buildEnvOverrides(supervised),
     loggingService: selection.logger,
   });
   // `/clear` must not undo what someone changed, least of all a tightened approval

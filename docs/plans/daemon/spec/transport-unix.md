@@ -121,7 +121,7 @@ When a local CLI launches in default daemon mode (without `--in-process` / `TERM
    - With no explicit socket or runtime directory override, the client rechecks the state directory's socket pointer on retry. The singleton lock winner may have published a socket in another `XDG_RUNTIME_DIR` since the first dial. The same ownership checks apply to the discovered path.
    - If the socket remains absent (`ENOENT`/`ECONNREFUSED`) across retries (e.g., an old draining daemon just finished exiting while an earlier candidate backed off), Client MUST re-trigger one fresh daemon spawn before exhausting the deadline.
 3. Once connected, Client runs `protocol.hello`:
-   - On `protocol.welcome`: proceed normally.
+   - On `protocol.welcome`: local launch clients compare the optional `launchEnvironmentFingerprint` to their effective host environment before asking the daemon to launch anything. A mismatch or missing fingerprint stops the launch with a restart hint; management requests such as `daemon status` and `daemon stop` do not require the check. The fingerprint is scoped to the daemon instance, is not persisted, and carries no raw setting or credential values.
    - On `protocol_incompatible` (after which Host closes the socket): if `activeTurnCount === 0` and local upgrade is permitted, Client MAY open a fresh connection to `<socketPath>`, send the pre-handshake recovery request `daemon.shutdown({ mode: "graceful", whenIdle: true })`, wait for socket exit, respawn the daemon, and retry once; otherwise report an actionable version mismatch error.
 
 ### 4.4 Test-only latency/jitter injection (non-normative)

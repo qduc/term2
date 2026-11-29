@@ -86,6 +86,7 @@ export type DaemonUnixServerOptions = {
   readonly pid: number;
   readonly capabilities: readonly string[];
   readonly activeTurnCount: () => number;
+  readonly launchEnvironmentFingerprint?: string;
   readonly preHandshakeTimeoutMs?: number;
   readonly maxInboundLineBytes?: number;
   readonly maxOutboundBufferBytes?: number;
@@ -380,6 +381,7 @@ export class DaemonUnixServer {
       daemonVersion: this.options.daemonVersion,
       pid: this.options.pid,
       capabilities,
+      launchEnvironmentFingerprint: this.options.launchEnvironmentFingerprint,
     });
   }
 

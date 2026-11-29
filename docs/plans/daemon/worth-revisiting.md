@@ -307,9 +307,8 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       the second run's request): in-process supervised 8192 and unsupervised
       32000; a daemon started unsupervised gave a later supervised client 32000,
       and a daemon started supervised gave a later unsupervised client 8192.
-    - Fixing it needs the caps (or a supervised flag) in `session.launch`, a Client
-      API change. Until then a supervised run should start with no daemon running,
-      or use `TERM2_IN_PROCESS=1`.
+    - Local clients now carry `supervised: true` on `session.launch`; the daemon
+      starts with ordinary defaults, then applies the limits only to that session.
 
 24. **A deliberate save drops an `agent.openrouter` endpoint from memory** *(found fixing D014)*:
     - Any save goes through `stripSensitiveSettings`, which removes
@@ -339,20 +338,16 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       ten minutes the next client starts a new one with its own environment. A client
       started while the daemon is busy still talks to it with the first client's values
       (a new API key, a base URL, a proxy). In-process every launch read its own.
-    - A candidate if the gap bites: record a digest of the forwarded variables in
-      `daemon.json` and replace an idle daemon whose digest differs, as an idle daemon of
-      another version is replaced now (`replaceIdleDaemonOfOtherVersion`); a busy one
-      keeps serving with a notice. Replacing on any key rotation loses warm state, so it
-      is an owner decision.
+    - Owner decision (2026-11-29): refuse local launches with a different settings
+      location, provider credential or endpoint, or proxy/TLS environment. Explain
+      the conflict and leave the running daemon alone; no concurrent accounts in one
+      store and no automatic replacement on a conflict. Other inherited environment
+      differences remain outside this check.
 
 27. **Hooks and terminal program status over the daemon** *(Step 14f, D017)*:
-    - The daemon composes no hook runtime (`hooks: null`), and only the launching process
-      owns the terminal for OSC 7501 program status. Launches with configured hooks, a
-      hook check that failed (fails closed), or a terminal that answers the program-status
-      probe therefore stay in-process automatically; the reason is logged (TUI, headless).
-      Running hooks in the daemon needs a design: a hook runtime per workspace,
-      `session.start`/`session.end` tied to a client's session rather than the daemon's
-      lifetime, and status sent to the client's terminal.
+    - **Shipped in `a5b7e9bc5` (#497).** The daemon supports public hooks; TUI and headless
+      clients write status to their own terminal. A client still checks hook support before
+      attaching to an older daemon so configured hooks are not silently dropped.
 
 28. **Daemon idle exit** *(Step 14f, D017)*:
     - Ten minutes (`--idle-exit-ms 600000`, only for an auto-started daemon) is the

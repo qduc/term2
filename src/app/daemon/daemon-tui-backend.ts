@@ -86,6 +86,7 @@ async function openDaemonTuiSession(
   const connect = () =>
     connectRemoteDirectHost({
       clientKind: 'tui',
+      checkLaunchEnvironment: true,
       conversationsDir: request.conversationsDir,
       protocolVersion: '1.1',
       minSupportedVersion: '1.1',

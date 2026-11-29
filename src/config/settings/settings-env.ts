@@ -12,7 +12,7 @@ export type DeepPartial<T> = T extends (...args: never[]) => unknown
  * Build environment-derived overrides from process.env
  * Used during CLI initialization.
  */
-export function buildEnvOverrides(): Partial<SettingsData> {
+export function buildEnvOverrides(supervised?: boolean): Partial<SettingsData> {
   const env = typeof process !== 'undefined' ? process.env : {};
   const openrouter: DeepPartial<NonNullable<SettingsData['agent']['openrouter']>> = {};
   if (env.OPENROUTER_API_KEY) openrouter.apiKey = env.OPENROUTER_API_KEY;
@@ -77,7 +77,7 @@ export function buildEnvOverrides(): Partial<SettingsData> {
 
   const agent: DeepPartial<SettingsData['agent']> = { openrouter, openai };
   // Explicit unattended profile; leaves interactive and persisted defaults intact.
-  if (env.TERM2_SUPERVISED === '1') {
+  if (supervised ?? env.TERM2_SUPERVISED === '1') {
     agent.maxRequestInputTokens = 80_000;
     agent.maxOutputTokens = 8_192;
     agent.contextCompaction = { enabled: true, mode: 'local', compactThreshold: 0.8, compactThresholdTokens: 60_000 };

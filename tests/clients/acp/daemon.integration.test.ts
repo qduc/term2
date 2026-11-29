@@ -242,6 +242,7 @@ describe('term2 acp over the daemon (built CLI)', () => {
       TERM2_DAEMON_SOCKET: daemonSocket,
       TERM2_CONVERSATIONS_DIR: path.join(daemonState, 'conversations'),
       TERM2_CACHE_DIR: path.join(root, 'cache'),
+      OPENAI_API_KEY: 'daemon-provider-secret',
     });
     const settingsDir = resolveSettingsDirectory({ homeDir: home, env: base });
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 });
@@ -265,12 +266,13 @@ describe('term2 acp over the daemon (built CLI)', () => {
       }),
     );
 
-    // The daemon has a provider key and its own PATH; the ACP process has neither.
+    // The launcher matches the daemon's provider environment, but passes a distinct PATH.
+    // Neither process's provider key may reach the ACP session's MCP child.
     const daemon = spawn(
       process.execPath,
       [cliPath, 'daemon', 'start', '--socket', daemonSocket, '--state-dir', daemonState],
       {
-        env: { ...base, PATH: `/daemon-path-marker:${base['PATH']}`, OPENAI_API_KEY: 'daemon-provider-secret' },
+        env: { ...base, PATH: `/daemon-path-marker:${base['PATH']}` },
         stdio: 'ignore',
       },
     );

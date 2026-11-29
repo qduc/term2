@@ -89,7 +89,7 @@ export interface SessionIndex {
     readonly activeTurnCount: number;
     readonly activeBackgroundTaskCount: number;
   };
-  dispose(): void;
+  dispose(): Promise<void>;
 }
 
 type Subscriber = {
@@ -168,7 +168,7 @@ function sameRecord(a: SessionIndexRecord | undefined, b: SessionIndexRecord): b
   );
 }
 
-export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
+export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ensureSeeded(): Promise<void> } {
   const records = new Map<string, SessionIndexRecord>();
   const subscribers = new Set<Subscriber>();
   const coalesceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -298,11 +298,30 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
     return items;
   };
 
+  let seeded = false;
+  let seeding: Promise<void> | undefined;
+  const seed = () =>
+    (seeding ??= Promise.resolve()
+      .then(async () => {
+        const page = await deps.listStored();
+        if (disposed) return;
+        for (const summary of page.sessions) {
+          // Before the first seed, any existing record came from activity in this daemon.
+          if (!seeded && records.has(summary.id)) continue;
+          upsertFromStoredSummary(summary, false);
+        }
+        seeded = true;
+      })
+      .finally(() => {
+        seeding = undefined;
+      }));
+  const ensureSeeded = async () => {
+    if (!seeded) await seed();
+  };
+
   return {
-    async seed() {
-      const page = await deps.listStored();
-      for (const summary of page.sessions) upsertFromStoredSummary(summary, false);
-    },
+    seed,
+    ensureSeeded,
 
     async refresh(sessionId) {
       const page = await deps.listStored();
@@ -416,7 +435,8 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
       // A project listing (the resume picker) reads the dormant sessions' logs afresh, as an in-process listing
       // does: a log edited, restored or written by another process since the last event would otherwise show
       // the model and title of the last event this daemon saw. The catalogue only reads what changed.
-      if (options?.workspaceRoot) await this.seed().catch(() => undefined);
+      if (options?.workspaceRoot && seeded) await seed().catch(() => undefined);
+      else await ensureSeeded();
       const all = await collectVisible(principal, options?.workspaceId, options?.workspaceRoot);
       const remaining = after
         ? all.filter(
@@ -430,6 +450,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
     },
 
     async subscribe(principal, options, listener) {
+      await ensureSeeded();
       const limit = Math.max(1, Math.min(500, options.limit ?? 200));
       // Capture snapshot and register subscriber without dropping updates arriving during visibility resolution.
       const queued: SessionListStreamEvent[] = [];
@@ -465,6 +486,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
     },
 
     async get(principal, sessionId) {
+      if (!records.has(sessionId)) await ensureSeeded();
       const record = records.get(sessionId);
       if (!record) return null;
       const vis = await deps.resolveVisibility(principal, record);
@@ -485,11 +507,12 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex {
       return { activeSessionCount, activeTurnCount, activeBackgroundTaskCount };
     },
 
-    dispose() {
+    async dispose() {
       disposed = true;
       for (const timer of coalesceTimers.values()) clearTimeout(timer);
       coalesceTimers.clear();
       subscribers.clear();
+      await seeding?.catch(() => undefined);
     },
   };
 }

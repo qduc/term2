@@ -293,6 +293,51 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     return client;
   }
 
+  it('launches fresh sessions without rebuilding history and still resolves a stored workspace after restart', async () => {
+    const { root, stateDir, runtimeDir, socketPath, workspace } = makeSandboxRoot();
+    const conversationsDir = path.join(stateDir, 'conversations');
+    const cache = `${conversationsDir}.list-v1.json`;
+    const settingsDir = path.join(root, 'settings');
+    const freshWorkspace = path.join(root, 'fresh');
+    fs.mkdirSync(settingsDir);
+    fs.mkdirSync(freshWorkspace);
+    writeTouchSettings(settingsDir, await touchProvider());
+    const start = async () => {
+      const daemon = await startTerm2Daemon({
+        stateDir,
+        conversationsDir,
+        socketPath,
+        env: { ...process.env, TERM2_DAEMON_DIR: runtimeDir, TERM2_SETTINGS_DIR: settingsDir },
+      });
+      if (daemon.kind !== 'started') throw new Error('Expected a new daemon');
+      cleanups.push(() => daemon.shutdown({ mode: 'immediate' }));
+      return daemon;
+    };
+    const first = await start();
+    const firstClient = await openV11Client(socketPath, 'tui');
+    const stored = await firstClient.request('session.launch', { cwd: workspace, selection: { kind: 'new' } });
+    if (!stored.ok) throw new Error(JSON.stringify(stored.error));
+    const { workspaceId } = stored.result.workspace as { workspaceId: string };
+    await first.shutdown({ mode: 'immediate' });
+    fs.rmSync(cache, { force: true });
+
+    await start();
+    const client = await openV11Client(socketPath, 'tui');
+    const fresh = await client.request('session.launch', { cwd: freshWorkspace, selection: { kind: 'new' } });
+    expect(fresh.ok).toBe(true);
+    expect(fs.existsSync(cache)).toBe(false);
+
+    const reopened = await client.request('session.launch', {
+      workspaceId,
+      selection: { kind: 'resume', sessionId: sessionIdOf(stored) },
+    });
+    expect(sessionIdOf(reopened)).toBe(sessionIdOf(stored));
+    expect(await client.request('session.list', {})).toMatchObject({
+      ok: true,
+      result: { sessions: expect.arrayContaining([expect.objectContaining({ id: sessionIdOf(stored) })]) },
+    });
+  });
+
   it('enforces 0700/0600 permissions, singleton lock, stale socket guard, handshake rules, and 4 MiB line cap', async () => {
     const { stateDir, runtimeDir, socketPath, workspace } = makeSandboxRoot();
     const conversationsDir = path.join(stateDir, 'conversations');

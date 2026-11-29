@@ -86,7 +86,7 @@ export type DaemonV11Deps = {
   readonly productSettings: SettingsService;
   readonly localWorkspaceIdForRoot: (root: string) => string;
   readonly recordLocalWorkspace: (root: string) => void;
-  readonly resolveWorkspaceRoot: (workspaceId: string) => string;
+  readonly resolveWorkspaceRoot: (workspaceId: string) => Promise<string>;
   /** Opens each launch's session with its values, and holds it to the posture it asked for. */
   readonly launchGate: DaemonLaunchGate;
   readonly publicHooks: Pick<
@@ -125,7 +125,7 @@ async function launchDaemonSession(
   // Each launch sees settings.json as it is now, as each in-process run reads it at start.
   deps.productSettings.reloadIfChangedOnDisk();
 
-  const root = 'cwd' in params ? canonicalizeLocalCwd(params.cwd) : deps.resolveWorkspaceRoot(params.workspaceId);
+  const root = 'cwd' in params ? canonicalizeLocalCwd(params.cwd) : await deps.resolveWorkspaceRoot(params.workspaceId);
   const workspaceId = deps.localWorkspaceIdForRoot(root);
   const grant: WorkspaceGrant = localGrant(root);
 

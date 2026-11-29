@@ -219,7 +219,7 @@ export function wrapSessionIndexWithLease(
     get: (principal, sessionId) => run(() => index.get(tag(principal), sessionId)),
     subscribe: (principal, options, listener) => run(() => index.subscribe(tag(principal), options, listener)),
     counts: () => index.counts(),
-    dispose: () => undefined,
+    dispose: async () => undefined,
   };
 }
 

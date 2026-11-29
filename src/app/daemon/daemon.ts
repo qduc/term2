@@ -256,15 +256,6 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     const localOwnerApp = app;
     const knownWorkspaceRoots = new Map<string, string>();
     const recordLocalWorkspace = (root: string) => knownWorkspaceRoots.set(localWorkspaceIdForRoot(root), root);
-    const resolveWorkspaceRoot = (workspaceId: string): string => {
-      const root = knownWorkspaceRoots.get(workspaceId);
-      try {
-        if (root && fs.realpathSync(root) === root && fs.statSync(root).isDirectory()) return root;
-      } catch {
-        // A stored workspace can disappear between daemon startup and admission.
-      }
-      throw new DirectProtocolError('not_found', 'Unknown local workspace.');
-    };
     const sessionIndex = createSessionIndex({
       async listStored() {
         const page = await localOwnerApp.listStoredSessions();
@@ -279,6 +270,16 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       resolveBinding: (sessionId) => activeServeLeases.resolveBinding(sessionId),
       resolveVisibility: (principal, record) => activeServeLeases.resolveVisibility(principal, record),
     });
+    const resolveWorkspaceRoot = async (workspaceId: string): Promise<string> => {
+      if (!knownWorkspaceRoots.has(workspaceId)) await sessionIndex.ensureSeeded();
+      const root = knownWorkspaceRoots.get(workspaceId);
+      try {
+        if (root && fs.realpathSync(root) === root && fs.statSync(root).isDirectory()) return root;
+      } catch {
+        // A stored workspace can disappear before admission.
+      }
+      throw new DirectProtocolError('not_found', 'Unknown local workspace.');
+    };
     activeServeLeases.bindRuntime(localOwnerApp, sessionIndex);
     lifecycleObserver.current = (event) => sessionIndex.observeLifecycle(event);
     const activeDaemonAcp = (daemonAcp = createDaemonAcp({
@@ -287,7 +288,6 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       isAcpSession,
       sessionIndex,
     }));
-    await sessionIndex.seed();
     controlLeases.attach(localOwnerApp, sessionIndex, resolveWorkspaceRoot, (sessionId) => {
       const { isHeadless, isAcp } = launchMode(sessionId);
       return !isHeadless && !isAcp;
@@ -348,7 +348,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
             try {
               await serveLeases?.closeAll();
               await controlLeases.closeAll();
-              sessionIndex.dispose();
+              await sessionIndex.dispose();
               await app?.close();
               await closeMcp();
             } finally {
@@ -390,7 +390,10 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     const v11Port = {
       ...baseV11Port,
       ...activeDaemonAcp.guardV11(baseV11Port),
-      serveStart: activeServeLeases.startLease.bind(activeServeLeases),
+      async serveStart(...args: Parameters<typeof activeServeLeases.startLease>) {
+        await sessionIndex.ensureSeeded();
+        return activeServeLeases.startLease(...args);
+      },
       serveStop: activeServeLeases.stopLease.bind(activeServeLeases),
       controlBind: controlLeases.controlBind.bind(controlLeases),
       controlRebind: controlLeases.controlRebind.bind(controlLeases),
@@ -438,7 +441,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         },
         async resolveWorkspaceGrant(principal, workspaceId) {
           requireLocalCaller(principal);
-          return localGrant(resolveWorkspaceRoot(workspaceId));
+          return localGrant(await resolveWorkspaceRoot(workspaceId));
         },
         withCreatePolicy: (policy, create) => launches.withLaunch(policy ? { policy } : {}, create),
         forkSession: (_principal, sourceSessionId) => localOwnerApp.forkSession(sourceSessionId),

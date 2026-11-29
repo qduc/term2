@@ -260,7 +260,7 @@ describe('Client API v1.0 conformance', () => {
     );
     await transport.start();
     cleanup.push(async () => {
-      index.dispose();
+      await index.dispose();
       await transport.stop();
       await rm(directory, { recursive: true, force: true });
     });

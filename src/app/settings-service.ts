@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LoggingService } from '../session/logging/logging-service.js';
-import { clearModelCache } from '../model/model-service.js';
 import { getProvider, upsertProvider } from '../model/providers/registry.js';
+import { reconcileChangedProviderModels } from './lib/settings-provider-reconciliation.js';
 import { createOpenAICompatibleProviderDefinition } from '../model/providers/openai-compatible-lazy.js';
 import { resolveProviderId, resolveProviderName } from '../config/settings/custom-provider-normalization.js';
 import {
@@ -71,24 +72,6 @@ function cloneSettingValue<T>(value: T): T {
   }
 
   return structuredClone(value);
-}
-
-/** Canonical JSON comparison for provider config entries (key order does not matter). */
-function providerConfigsEqual(a: unknown, b: unknown): boolean {
-  return JSON.stringify(sortObjectKeys(a)) === JSON.stringify(sortObjectKeys(b));
-}
-
-function sortObjectKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortObjectKeys);
-  if (value !== null && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, sortObjectKeys(record[key])]),
-    );
-  }
-  return value;
 }
 
 function setSettingValue(target: Record<string, any>, key: string, value: unknown): void {
@@ -213,7 +196,7 @@ export class SettingsService {
     const settingsFilePath = path.join(this.settingsDir, 'settings.json');
     const configFileExisted = fs.existsSync(settingsFilePath);
     // Taken before the read: a write landing during it leaves a stamp that differs, so the next check reloads.
-    this.fileStamp = this.readFileStamp();
+    this.fileStamp = this.disableFilePersistence ? 'missing' : this.readFileStamp();
     const {
       validated,
       raw: rawFileConfig,
@@ -468,43 +451,6 @@ export class SettingsService {
           });
         }
       }
-    }
-  }
-
-  /**
-   * Invalidate the process-global model cache for exactly the custom providers
-   * whose persisted configuration changed at the settings boundary (added,
-   * removed, or modified under the same id). Providers whose configuration is
-   * untouched keep their cached model lists; there is deliberately no global
-   * wipe here. This runs at the provider-update boundary (before the settings
-   * change is broadcast), so the next model-selection load re-fetches the new
-   * configuration instead of presenting stale models from the previous one.
-   */
-  private invalidateChangedProviderModelCaches(previous: unknown, next: unknown): void {
-    const indexById = (list: unknown): Map<string, unknown> => {
-      const byId = new Map<string, unknown>();
-      if (!Array.isArray(list)) return byId;
-      for (const entry of list) {
-        const id = resolveProviderId(entry);
-        if (id) byId.set(id, entry);
-      }
-      return byId;
-    };
-
-    const prevById = indexById(previous);
-    const nextById = indexById(next);
-
-    const affected = new Set<string>();
-    for (const [id, prevEntry] of prevById) {
-      const nextEntry = nextById.get(id);
-      if (!nextEntry || !providerConfigsEqual(prevEntry, nextEntry)) affected.add(id);
-    }
-    for (const id of nextById.keys()) {
-      if (!prevById.has(id)) affected.add(id);
-    }
-
-    for (const id of affected) {
-      clearModelCache(id);
     }
   }
 
@@ -839,7 +785,7 @@ export class SettingsService {
     if (key === 'app.activeProfileId') this.normalizeProfileSelection(key, value);
 
     if (key === 'providers') {
-      this.invalidateChangedProviderModelCaches(previousProviders, value);
+      reconcileChangedProviderModels(previousProviders, value);
     }
 
     this.recordRuntimeOverride(key, this.runtimeValueForChange(key, value, outputIntent), 'config');
@@ -904,7 +850,7 @@ export class SettingsService {
     if (durableResult.status !== 'saved') return durableResult;
 
     for (const change of canonicalChanges) this.notifyChange(change.key);
-    if (previousProviders) this.invalidateChangedProviderModelCaches(previousProviders, this.settings.providers);
+    if (previousProviders) reconcileChangedProviderModels(previousProviders, this.settings.providers);
     return durableResult;
   }
 
@@ -948,7 +894,7 @@ export class SettingsService {
         this.normalizeProfileSelection(key, defaultValue);
       }
       if (key === 'providers') {
-        this.invalidateChangedProviderModelCaches(previousProviders, defaultValue);
+        reconcileChangedProviderModels(previousProviders, defaultValue);
       }
       this.sources.set(key, 'default');
       this.recordRuntimeOverride(key, defaultValue, 'default');
@@ -956,7 +902,7 @@ export class SettingsService {
       // Reset all settings
       const previousProviders = this.settings.providers;
       this.settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
-      this.invalidateChangedProviderModelCaches(previousProviders, DEFAULT_SETTINGS.providers);
+      reconcileChangedProviderModels(previousProviders, DEFAULT_SETTINGS.providers);
       this.sources.clear();
       this.resetAllAtRuntime = true;
       this.runtimeOverrides.clear();
@@ -1000,8 +946,10 @@ export class SettingsService {
 
   private readFileStamp(): string {
     try {
-      const stat = fs.statSync(path.join(this.settingsDir, 'settings.json'));
-      return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+      // An in-place edit can preserve inode, byte count and timestamp. Compare the settings bytes.
+      return createHash('sha256')
+        .update(fs.readFileSync(path.join(this.settingsDir, 'settings.json')))
+        .digest('hex');
     } catch {
       return 'missing';
     }
@@ -1046,6 +994,8 @@ export class SettingsService {
     }
     let next = fresh.settings;
     for (const [key, value] of this.runtimeOverrides) next = this.applyRuntimeSetting(next, key, value);
+    // The fresh read upserts its definitions; it does not know which prior definitions to retire.
+    reconcileChangedProviderModels(this.settings.providers, next.providers, true);
     this.settings = next;
     this.sources = fresh.sources;
     for (const [key, source] of this.runtimeOverrideSources) this.sources.set(key, source);

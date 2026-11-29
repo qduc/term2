@@ -12,7 +12,7 @@ import {
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
-import { connectOrStartDaemon } from '../../src/app/daemon/daemon-bootstrap.js';
+import { connectOrStartDaemon, sendSingleRpc } from '../../src/app/daemon/daemon-bootstrap.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import { spawnTerminal, type TerminalSession } from '../helpers/terminal-e2e.js';
@@ -218,6 +218,51 @@ const HOST_ENV = {
   daemon: { TERM2_DAEMON_MODE: '1', TERM2_IN_PROCESS: '0' },
   inProcess: { TERM2_DAEMON_MODE: '0', TERM2_IN_PROCESS: '1' },
 } as const;
+
+it('reloads an equally sized settings rewrite and retires a removed provider without restart', async () => {
+  const w = await prepare();
+  const env = { ...w.env, ...HOST_ENV.daemon };
+  const settingsFile = path.join(resolveSettingsDirectory({ homeDir: w.home, env }), 'settings.json');
+  const initial = fs.readFileSync(settingsFile, 'utf8');
+  const config = JSON.parse(initial) as { providers: { name: string }[] };
+  config.providers.push({ ...config.providers[0]!, name: 'temporary' });
+  const settings = JSON.stringify(config);
+  const mtime = new Date(2025, 0, 1);
+  const rewrite = (data: string, timestamp: Date) => {
+    fs.writeFileSync(settingsFile, data);
+    fs.utimesSync(settingsFile, timestamp, timestamp);
+  };
+  const run = async () => {
+    const result = await cli(env, ['--profile', 'bare', 'Say something']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('DONE');
+  };
+  const listTemporaryModels = async () => {
+    const { socket } = await connectOrStartDaemon({ clientKind: 'daemon_cli', env, allowAutoStart: false });
+    try {
+      const response = await sendSingleRpc(socket, 'temporary-models', 'models.list', { provider: 'temporary' });
+      if (!response.ok) throw new Error(response.error.message);
+      return (response.result as { models: { id: string }[] }).models.map(({ id }) => id);
+    } finally {
+      socket.destroy();
+    }
+  };
+
+  rewrite(settings, mtime);
+  await run();
+  expect(await listTemporaryModels()).toEqual(['mock-alpha']);
+
+  const updated = settings.replace('mock-alpha', 'mock-bravo');
+  expect(updated).toHaveLength(settings.length);
+  rewrite(updated, mtime);
+  await run();
+  expect.soft(provider!.requests().map(({ model }) => model)).toEqual(['mock-alpha', 'mock-bravo']);
+
+  // Change the timestamp in this step so the registry regression is independent of the stamp bug.
+  rewrite(initial, new Date(mtime.getTime() + 10_000));
+  // An already connected TUI can reopen its model picker without a new session launch.
+  expect(await listTemporaryModels()).toEqual([]);
+}, 30_000);
 
 const POSTURE_ROWS = [
   {

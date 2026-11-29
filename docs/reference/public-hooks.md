@@ -22,6 +22,11 @@ preventing Term2 from starting. Hook code runs in the Term2 process with the
 same operating-system permissions as Term2 and is not protected by tool
 approval or the shell sandbox.
 
+In daemon mode, the launching CLI still loads and executes hooks. The daemon
+forwards live activity to at most one opted-in CLI connection per session; it
+does not load hook files or replay events missed while disconnected. A viewer
+does not run hooks just by attaching to a session.
+
 ## Authoring a hook
 
 Each file default-exports a registration function. The public declaration

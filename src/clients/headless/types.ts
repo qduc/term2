@@ -1,5 +1,12 @@
 /** Headless public types. Intent is expressed only through the direct wire contract. */
-import type { WireContent, WireDecision, WireInteraction, WireOrigin, WireSubmission } from '../../protocol/wire.js';
+import type {
+  WireContent,
+  WireDecision,
+  WireEvent,
+  WireInteraction,
+  WireOrigin,
+  WireSubmission,
+} from '../../protocol/wire.js';
 
 export type HeadlessIo = {
   readonly stdout: { write(text: string): unknown };
@@ -45,6 +52,8 @@ export type DirectHeadlessOptions = {
   readonly signal?: AbortSignal;
   /** Called once the outcome is decided, before the run waits (bounded) for the session to settle the turn. */
   readonly onDecided?: (outcome: DirectHeadlessOutcome) => void;
+  /** Observe events from this run's existing subscription without opening another consumer. */
+  readonly onEvent?: (event: WireEvent) => void;
   /** App-composed policy. When absent, the conservative headless policy below is used. */
   readonly decideApproval?: HeadlessApprovalDecider;
   /** True when the session itself settles headless interactions by policy (D003); client only observes wire events. */

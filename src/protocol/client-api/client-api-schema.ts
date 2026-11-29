@@ -41,7 +41,7 @@ export const CLIENT_API_HTTP_CAPABILITIES = [
   'daemon_control',
   'mcp',
 ] as const;
-export const CLIENT_API_CAPABILITIES = [...CLIENT_API_HTTP_CAPABILITIES, 'local_leases'] as const;
+export const CLIENT_API_CAPABILITIES = [...CLIENT_API_HTTP_CAPABILITIES, 'local_leases', 'public_hooks'] as const;
 
 const CLIENT_API_ERROR_CODES = [
   'protocol_incompatible',

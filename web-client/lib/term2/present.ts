@@ -402,6 +402,26 @@ function branchTurns(root: WireSnapshot, branch: Branch): readonly Term2TurnView
   return turns;
 }
 
+type Notifications = NonNullable<WireSnapshot['notifications']>;
+const notificationMemo = new WeakMap<Notifications, { readonly hidden: string; readonly kept: Notifications }>();
+/**
+ * Rollover keeps the predecessor's notifications but not its turns (nor does a rewind keep its turns). A notice
+ * delivered to a turn this backing session no longer has stays hidden with that turn; the transcript would
+ * otherwise put it at the tail with undelivered ones, burying the latest reply under stale cards.
+ */
+function currentNotifications(snapshot: WireSnapshot): Notifications {
+  const all = snapshot.notifications ?? { notices: [], deliveries: [] };
+  const own = new Set([snapshot.activeTurnId, ...(snapshot.turnResults ?? []).map((result) => result.turnId)]);
+  for (const message of snapshot.messages) own.add(message.turnId ?? null);
+  const gone = all.deliveries.flatMap((delivery) => (own.has(delivery.turnId) ? [] : delivery.notificationIds));
+  if (gone.length === 0) return all;
+  const known = notificationMemo.get(all);
+  if (known?.hidden === gone.join('\n')) return known.kept;
+  const kept = { ...all, notices: all.notices.filter((notice) => !gone.includes(notice.id)) };
+  notificationMemo.set(all, { hidden: gone.join('\n'), kept });
+  return kept;
+}
+
 /** The slices of the snapshot the panels read; components never read the snapshot itself. */
 function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string | undefined) => boolean): Term2SessionFacts {
   const branchesByTask = new Map<string, Branch>();
@@ -414,7 +434,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     queue: snapshot.queue,
     queueState: snapshot.queueState,
     queuePauseReason: snapshot.queuePauseReason ?? null,
-    notifications: snapshot.notifications ?? { notices: [], deliveries: [] },
+    notifications: currentNotifications(snapshot),
     requestCosts: snapshot.requestCosts ?? [],
     usage: snapshot.usage,
     lastUsage: snapshot.lastUsage ?? null,
@@ -434,7 +454,8 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     goal: snapshot.goal,
     goalProposal: snapshot.goalProposal ?? null,
     verification: snapshot.verification,
-    notices: snapshot.notices,
+    // Notices render after the transcript: a retry's line (at index retry.id) shows only while it waits.
+    notices: snapshot.notices.filter((notice, index) => notice.kind !== 'retrying' || snapshot.retry?.id === index),
     lastError: snapshot.lastError,
     unorderedTranscript: false,
     rolledOver: snapshot.backingSessionId !== snapshot.sessionId,

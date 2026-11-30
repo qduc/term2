@@ -77,7 +77,9 @@ See [the delegation public interface](../../src/delegation/README.md).
 The [CI workflow](../../.github/workflows/ci.yml) runs production typechecking
 and static repository guards in `quality`. It runs the headless path probe in
 `bench` and golden parity in `e2e`. Behavioral lanes can skip inert pull
-requests. The `port` check aggregates the lanes.
+requests, and a push to `main` skips every lane when a passing pull request run
+already tested the same tree (`already-tested`). The `port` check aggregates the
+lanes.
 
 | Rule | Check |
 | ---- | ----- |

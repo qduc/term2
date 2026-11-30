@@ -212,13 +212,21 @@ it('detaches a live reader that stops reading only after the drain timeout', asy
   let request: http.ClientRequest | undefined;
   try {
     await transport.start();
-    // Only the drain deadline is faked; socket I/O stays real.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Advance the monotonic deadline and its timers together; socket I/O stays real.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    let pauseObserved!: () => void;
+    let pauseFailed!: (error: Error) => void;
+    const paused = new Promise<void>((resolve, reject) => {
+      pauseObserved = resolve;
+      pauseFailed = reject;
+    });
     request = http.get({ socketPath, path: '/', headers: { 'x-term2-assertion': 'transport-fixture' } }, (response) => {
       response.pause();
       response.on('error', () => {});
+      pauseObserved();
     });
-    request.on('error', () => {});
+    request.on('error', pauseFailed);
+    await paused;
     // Let the 25 MB burst fill the socket until the stream is waiting for drain.
     for (let turn = 0; turn < 5_000 && vi.getTimerCount() === 0; turn++) await nextTurn();
     expect(vi.getTimerCount()).toBeGreaterThan(0);

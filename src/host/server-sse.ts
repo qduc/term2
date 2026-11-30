@@ -203,7 +203,7 @@ function eventStream<U>(
             response.once('close', done);
             if (response.destroyed) done();
           });
-        // When frame writes first stopped fitting the buffer; null once a write fits again.
+        // Monotonic elapsed time for one backpressure episode; wall-clock changes cannot extend it.
         let backpressuredSince: number | null = null;
         const writeDraining = async (unit: U) => {
           if (contained?.(unit)) return;
@@ -212,8 +212,8 @@ function eventStream<U>(
             return;
           }
           if (closed) return;
-          backpressuredSince ??= Date.now();
-          await waitForDrain(DRAIN_TIMEOUT_MS - (Date.now() - backpressuredSince));
+          backpressuredSince ??= performance.now();
+          await waitForDrain(DRAIN_TIMEOUT_MS - (performance.now() - backpressuredSince));
         };
         // Consume during snapshot drain so this transport's backlog is bounded. This is only a
         // transient subscriber queue; it is never persisted or used as a reconnect authority.

@@ -7,6 +7,8 @@ export type DirectQueueDelivery = 'steer' | 'follow_up' | 'reject_if_busy';
 export type DirectQueueSubmission = Omit<DirectSubmission, 'delivery'> & {
   /** Omission is a follow-up. Interactive callers must select their intended delivery. */
   readonly delivery?: DirectQueueDelivery | 'auto';
+  /** Original conditional steer intent, even when the accepted delivery became an ordinary follow-up. */
+  readonly steerOrFollowUpTurnId?: TurnId;
   /** Original human receipt time, never the later queue dispatch time. */
   readonly humanInputAt?: string;
 };
@@ -136,4 +138,6 @@ export type DirectQueueEnvironment = {
   readonly capacity?: number;
   /** Session's compaction/restart reservation; never inferred from engine segments. */
   readonly dispatchHeld?: boolean;
+  /** A completed target in this history, without an accepted queue cancellation. */
+  readonly steerTargetCompleted?: (turnId: TurnId) => boolean;
 };

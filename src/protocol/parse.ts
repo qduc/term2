@@ -245,10 +245,24 @@ export function parseWireCommand(raw: unknown): WireCommand {
   const value = object(raw);
   switch (value.type) {
     case 'submit': {
-      fields(value, ['type', 'requestId', 'text', 'attachments', 'origin', 'delivery', 'expectedSteerTurnId']);
+      fields(value, [
+        'type',
+        'requestId',
+        'text',
+        'attachments',
+        'origin',
+        'delivery',
+        'expectedSteerTurnId',
+        'steerOrFollowUpTurnId',
+      ]);
       if (value.attachments !== undefined && !Array.isArray(value.attachments)) invalid('Expected attachments array');
       if (value.expectedSteerTurnId !== undefined && value.delivery !== 'steer')
         invalid('Expected steer turn requires steer delivery');
+      if (
+        value.steerOrFollowUpTurnId !== undefined &&
+        (value.delivery !== 'steer' || value.expectedSteerTurnId !== undefined)
+      )
+        invalid('Steer-or-follow-up requires steer delivery and its own target');
       return {
         type: value.type,
         requestId: id(value.requestId, 'requestId'),
@@ -257,6 +271,9 @@ export function parseWireCommand(raw: unknown): WireCommand {
         ...(value.origin !== undefined ? { origin: parseWireOrigin(value.origin) } : {}),
         ...(value.expectedSteerTurnId !== undefined
           ? { expectedSteerTurnId: id(value.expectedSteerTurnId, 'expected steer turn') }
+          : {}),
+        ...(value.steerOrFollowUpTurnId !== undefined
+          ? { steerOrFollowUpTurnId: id(value.steerOrFollowUpTurnId, 'steer-or-follow-up turn') }
           : {}),
         ...(value.delivery !== undefined
           ? { delivery: choice(value.delivery, ['auto', 'steer', 'follow_up', 'reject_if_busy'] as const, 'delivery') }

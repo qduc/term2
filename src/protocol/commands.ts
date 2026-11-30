@@ -50,7 +50,11 @@ async function dispatch(
       };
       const delivery = command.delivery ?? 'auto';
       const admission = await session.submitWithDelivery(
-        { ...request, delivery },
+        {
+          ...request,
+          delivery,
+          ...(command.steerOrFollowUpTurnId ? { steerOrFollowUpTurnId: command.steerOrFollowUpTurnId as TurnId } : {}),
+        },
         command.expectedSteerTurnId as TurnId | undefined,
       );
       return { ok: true, kind: 'admitted', admission };

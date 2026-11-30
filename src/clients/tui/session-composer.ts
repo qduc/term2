@@ -3,7 +3,7 @@
  */
 import { useCallback, useRef, useState } from 'react';
 import type { ImageRef } from 'ink-prompt';
-import type { WireContent, WireSubmission } from '../../protocol/wire.js';
+import type { WireContent } from '../../protocol/wire.js';
 import type { QueueItem, TuiState } from './state.js';
 import { primaryDraft, restoreAttachments, wireAttachments } from './draft.js';
 import {
@@ -187,27 +187,6 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     }
     return true;
   };
-  /**
-   * Submit a draft. A steer is pinned to the turn this client last rendered; when that turn ended on its own
-   * before admission (it finished, or a background notice took over), the steer goes again as an ordinary
-   * message. After a cancel here it still fails, so restoreLateSteer returns it and the agent stays stopped.
-   */
-  const submitDraft = (
-    connection: TuiConnection,
-    text: string,
-    parts: readonly WireContent[],
-    delivery: WireSubmission['delivery'],
-    turnId: string | null | undefined,
-    submission: ReturnType<typeof beginSubmission>,
-  ): Promise<void> =>
-    submitText(connection, text, parts, delivery, turnId ?? undefined, submission.requestId).catch(
-      async (error: unknown) => {
-        const late = error instanceof WireCommandFailure && error.code === 'steer_target_stopped';
-        const cancelled = submission.submissionEpoch !== cancellationEpoch.current || pendingCancel.current !== null;
-        if (!late || cancelled) throw error;
-        await submitText(connection, text, parts, 'auto');
-      },
-    );
   const lateSteerNotice = (epoch: number, fallback: string) =>
     epoch === cancellationEpoch.current ? fallback : 'Cancelled. Your queued message is back in the input.';
   const restoreLateSteer = async (submitted: string, parts: readonly WireContent[]): Promise<void> => {
@@ -365,7 +344,6 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
       wasEditInvalidatedAfter,
       restoreLateSteer,
       lateSteerNotice,
-      submitDraft,
     },
     rewindDraft,
     onImagesChange,

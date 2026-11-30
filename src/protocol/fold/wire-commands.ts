@@ -34,6 +34,8 @@ export type WireSubmission = {
   readonly origin?: WireOrigin;
   readonly delivery?: 'auto' | 'steer' | 'follow_up' | 'reject_if_busy';
   readonly expectedSteerTurnId?: string;
+  /** Steer this turn, or submit an ordinary follow-up if it completed without an accepted stop. */
+  readonly steerOrFollowUpTurnId?: string;
 };
 export type WireCommand =
   | ({ readonly type: 'submit' } & WireSubmission)

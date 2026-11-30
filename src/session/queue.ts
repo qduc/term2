@@ -48,14 +48,16 @@ export function submitDirectQueue(
   expectedSteerTurnId?: TurnId,
 ): DirectQueuePlan<DirectAdmission> {
   const delivery = request.delivery === undefined || request.delivery === 'auto' ? 'follow_up' : request.delivery;
-  const body = structuredClone({ ...request, delivery });
+  let body = structuredClone({ ...request, delivery });
+  const conditionalTarget = body.steerOrFollowUpTurnId;
   const reject = (reason: string) =>
     makePlan(state, [], { kind: 'rejected' as const, clientRequestId: request.clientRequestId, reason });
   if (
     !body.clientRequestId ||
     !validContent(body.content) ||
     !validDirectQueueOrigin(body.origin) ||
-    (body.delivery !== 'steer' && body.delivery !== 'follow_up' && body.delivery !== 'reject_if_busy')
+    (body.delivery !== 'steer' && body.delivery !== 'follow_up' && body.delivery !== 'reject_if_busy') ||
+    (conditionalTarget !== undefined && (!conditionalTarget || body.delivery !== 'steer' || expectedSteerTurnId))
   )
     return reject('invalid');
   const previous = state.records.find((record) => record.request.clientRequestId === body.clientRequestId);
@@ -67,11 +69,12 @@ export function submitDirectQueue(
       original: previous.admission,
     });
   }
-  if (
-    expectedSteerTurnId &&
-    (body.delivery !== 'steer' || state.active?.turnId !== expectedSteerTurnId || state.active.phase !== 'running')
-  )
-    return reject('steer_target_stopped');
+  const target = conditionalTarget ?? expectedSteerTurnId;
+  if (target && (body.delivery !== 'steer' || state.active?.turnId !== target || state.active.phase !== 'running')) {
+    if (!conditionalTarget || !environment.steerTargetCompleted?.(conditionalTarget))
+      return reject('steer_target_stopped');
+    body = { ...body, delivery: 'follow_up' };
+  }
   const busy = Boolean(environment.dispatchHeld || state.active || state.pause || state.pending.length);
   if (body.delivery === 'reject_if_busy' && busy) return reject('busy');
   const steering = body.delivery === 'steer' && state.active?.phase === 'running';
@@ -290,7 +293,11 @@ function validContent(content: readonly ContentPart[]): boolean {
 // Compare the domain body, not object property insertion order or dispatch time.
 function submissionKey(request: DirectQueueSubmission): string {
   return JSON.stringify([
-    request.delivery === undefined || request.delivery === 'auto' ? 'follow_up' : request.delivery,
+    request.steerOrFollowUpTurnId !== undefined
+      ? ['steer_or_follow_up', request.steerOrFollowUpTurnId]
+      : request.delivery === undefined || request.delivery === 'auto'
+      ? 'follow_up'
+      : request.delivery,
     directQueueContentKey(request.content),
     directQueueOriginKey(request.origin),
     request.humanInputAt ?? null,

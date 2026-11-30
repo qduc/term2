@@ -39,6 +39,7 @@ const record = z.object({
     clientRequestId: id,
     content,
     delivery,
+    steerOrFollowUpTurnId: id.optional(),
     origin: originSchema.optional(),
     humanInputAt: id.optional(),
   }),

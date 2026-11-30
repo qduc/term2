@@ -5,7 +5,12 @@ import type { ConversationLog } from './log.js';
 import type { Fact, FactLine } from './facts.js';
 import { isDirectTaskFact } from './facts.js';
 import { initialDirectContextState } from './context.js';
-import { createDirectQueueState } from './queue.js';
+import {
+  createDirectQueueState,
+  submitDirectQueue,
+  type DirectQueueEnvironment,
+  type DirectQueueSubmission,
+} from './queue.js';
 import { recoverDirectBackground, recoverDirectBackgroundNotices } from './background-replay.js';
 import { foldFact, type FoldState } from './fold-fact.js';
 import type { DirectTaskState } from './background-types.js';
@@ -76,6 +81,27 @@ export class ConversationJournal {
   }
   get failure(): ModelError | null {
     return this.#failure;
+  }
+  planSubmission(request: DirectQueueSubmission, environment: DirectQueueEnvironment, expectedSteerTurnId?: TurnId) {
+    return submitDirectQueue(
+      this.#folded.queue,
+      request,
+      { ...environment, steerTargetCompleted: (turnId) => this.#steerTargetCompleted(turnId) },
+      expectedSteerTurnId,
+    );
+  }
+  /** Only called for late conditional steers. A completion does not erase an accepted stop. */
+  #steerTargetCompleted(turnId: TurnId): boolean {
+    let completed = false;
+    for (let i = this.facts.length - 1; i >= 0; i--) {
+      const fact = this.facts[i]!;
+      if (fact.type === 'session_rotated' || (fact.type === 'history_replaced' && fact.reason !== 'compaction'))
+        return false;
+      if (fact.type === 'queue_cancelling' && fact.turnId === turnId) return false;
+      if (fact.type === 'turn_ended' && fact.turnId === turnId) completed = fact.outcome === 'completed';
+      if (fact.type === 'turn_started' && fact.turnId === turnId) return completed;
+    }
+    return false;
   }
   get commandReceipts(): DirectCommandReceipts {
     return this.#folded.commands;

@@ -55,7 +55,7 @@ export async function submitText(
   text: string,
   attachments: readonly WireContent[] = [],
   delivery: WireSubmission['delivery'] = 'auto',
-  expectedSteerTurnId?: string,
+  steerOrFollowUpTurnId?: string,
   requestId = randomUUID(),
   skill?: { readonly name: string; readonly request: string },
 ): Promise<void> {
@@ -64,7 +64,7 @@ export async function submitText(
     requestId,
     text,
     delivery,
-    ...(expectedSteerTurnId && delivery === 'steer' ? { expectedSteerTurnId } : {}),
+    ...(steerOrFollowUpTurnId && delivery === 'steer' ? { steerOrFollowUpTurnId } : {}),
     ...(attachments.length ? { attachments } : {}),
     origin: { kind: 'tui', ...(skill ? { skill } : {}) },
   });

@@ -228,6 +228,8 @@ export interface DirectSession {
   command(
     request: import('./command-types.js').DirectCommandRequest,
   ): Promise<import('./command-types.js').DirectCommandResult>;
+  /** Enable this runtime's automatic delivery after interactive launch admission. Idempotent. */
+  enableBackgroundNotificationDelivery(): void;
   /** Drain one current notice batch into a real silent root turn; duplicate keys return the original admission. */
   drainBackgroundNotifications(
     clientRequestId: string,

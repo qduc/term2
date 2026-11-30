@@ -171,8 +171,11 @@ live session did (measured at roughly 800 tokens per 2.5 KB result).
 What reopen adds, all through the log:
 
 - **Pending notices.** A notice enqueued but not delivered when the process
-  died stays pending. The TUI drains it on attach, as a silent turn before the
-  user types, which is where the live session would have put it. A headless
+  died stays pending. Interactive launch enables automatic delivery in Session,
+  which can admit a silent turn before the next human input. The scheduler wakes
+  on accepted notices and after foreground/queue dispatch becomes idle; it does
+  not depend on a projection, an attached reader, or client retries. It never
+  jumps a pending or paused queue. A headless
   run has no such moment, so the first human turn of a resumed session delivers
   the notices enqueued before the reopen (`journal.reopenedAt`) *ahead of* its
   user message (`ConversationBackground.deliverReopened`, committed before the

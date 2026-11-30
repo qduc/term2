@@ -235,7 +235,6 @@ function DirectTuiSession({
           onConnectionChange(next);
         },
       }),
-      disableClientNotificationDrain: backend.mode === 'daemon',
       onConnectionLost: backend.reconnectSession ? handleConnectionLost : undefined,
     }),
     [backend, root, remote, bridge, restart, logger, onConnectionChange, unconfiguredSessionId, handleConnectionLost],
@@ -375,6 +374,7 @@ async function runTui(
       mcp,
     }),
     mcpCatalog: mcp ?? null,
+    autoDrainBackgroundNotifications: true,
     // The person at this terminal named the model, as with `-m` today.
     authorizeModel: () => undefined,
     authority: target.authority,

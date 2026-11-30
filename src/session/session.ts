@@ -19,6 +19,7 @@ import type {
 import type { Fact, FactLine } from './facts.js';
 import { recoverDirectFinalWindow } from './final.js';
 import type { ConversationLog } from './log.js';
+import { pendingDirectNotifications } from './notifications.js';
 import { initialDirectState, interruptedDirectState, reduceDirectFact, type DirectPublicState } from './state.js';
 
 type DirectDurableUpdate = Extract<DirectSessionUpdate, { readonly type: 'fact' }>;
@@ -78,6 +79,8 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
   const subscribers = new Set<Subscriber>();
   const pending: DirectSessionUpdate[] = [];
   let scheduled = false;
+  let automaticDelivery = false;
+  let deliveryScheduled = false;
 
   // Replayed entries get positions in this runtime's projection order; these
   // are not historical ordinals from the process that originally wrote them.
@@ -176,6 +179,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
         durable.push(update);
         publish(update);
       }
+      if (accepted.some((fact) => fact.type === 'background_notice_enqueued')) scheduleBackgroundDelivery();
       return lines;
     },
     close: () => options.log.close(),
@@ -275,7 +279,31 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     if (active || closing || fault) return;
     const started = conversation.advanceQueue(requestSettings());
     if (started) startDrain(started.turn, started.turnId);
+    else scheduleBackgroundDelivery();
   };
+  function scheduleBackgroundDelivery(): void {
+    if (!automaticDelivery || deliveryScheduled) return;
+    deliveryScheduled = true;
+    // No reentrant append from the journal's accepted-notice callback. Queue and
+    // cleanup own the foreground until their own boundaries have settled.
+    queueMicrotask(() => {
+      deliveryScheduled = false;
+      if (active || closing || fault || state.status !== 'idle' || state.activeTurnId) return;
+      const { active: running, pause, pending } = state.queue;
+      if (running || pause || pending.length || !pendingDirectNotifications(state.notifications).length) return;
+      try {
+        drainBackgroundNotifications(`drain_${randomUUID()}`);
+      } catch (error) {
+        recordFault(error);
+      }
+    });
+  }
+  function drainBackgroundNotifications(clientRequestId: string) {
+    if (closing || fault) return { kind: 'not_admitting' as const, reason: fault?.message ?? 'Session is closed' };
+    const { result, started } = conversation.drainBackgroundNotifications(clientRequestId, requestSettings());
+    if (started) startDrain(started.turn, started.turnId);
+    return result;
+  }
   const executeCommand = (
     request: import('./command-types.js').DirectCommandRequest,
   ): Promise<import('./command-types.js').DirectCommandResult> => {
@@ -345,14 +373,13 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     },
     acceptedHistory: () => conversation.acceptedHistory(),
     configureTaskCheckIn: (target, policy) => conversation.configureTaskCheckIn(target, policy),
-    drainBackgroundNotifications(clientRequestId) {
-      if (closing || fault)
-        return Promise.resolve({ kind: 'not_admitting' as const, reason: fault?.message ?? 'Session is closed' });
-      const { result, started } = conversation.drainBackgroundNotifications(clientRequestId, {
-        ...requestSettings(),
-      });
-      if (started) startDrain(started.turn, started.turnId);
-      return Promise.resolve(structuredClone(result));
+    enableBackgroundNotificationDelivery() {
+      if (automaticDelivery) return;
+      automaticDelivery = true;
+      scheduleBackgroundDelivery();
+    },
+    async drainBackgroundNotifications(clientRequestId) {
+      return structuredClone(drainBackgroundNotifications(clientRequestId));
     },
     rewindTargets: () => conversation.rewindTargets(),
     commandRevision: () => conversation.commandRevision(),

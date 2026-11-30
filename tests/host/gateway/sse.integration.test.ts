@@ -400,13 +400,12 @@ it('carries a steered message through the queue on the agent-wire-v2 stream', as
   const { createDirectQueueState, planDirectQueue, submitDirectQueue } = await import('../../../src/session/queue.js');
 
   const at = '2026-11-25T00:00:00.000Z';
-  const projection = new DirectProjection(
+  const projection = DirectProjection.forReplay(
     initialDirectState(
       'session-1',
       { root: '/tmp', target: 'local', access: 'read' },
       { provider: 'openai', model: 'gpt-5' },
     ),
-    0,
   );
   const events: WireEvent[] = [];
   let seq = 0;
@@ -546,13 +545,12 @@ it('preserves provider error messages on a failed turn on the agent-wire-v2 stre
   const { createDirectQueueState, submitDirectQueue } = await import('../../../src/session/queue.js');
 
   const at = '2026-11-25T01:16:42.000Z';
-  const projection = new DirectProjection(
+  const projection = DirectProjection.forReplay(
     initialDirectState(
       'session-1',
       { root: '/tmp', target: 'local', access: 'read' },
       { provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1017' },
     ),
-    0,
   );
   const events: WireEvent[] = [];
   let seq = 0;

@@ -55,7 +55,8 @@ imports Session, Engine or adopted code, and never opens conversation storage.
 
 - `submit` carries a client request ID, `{kind:'cli'}` origin and optional
   attachments/delivery. Command acknowledgement is admission only: the run
-  waits for the submitted turn's `turn_ended`. Queued/steering admissions wait
+  waits for the submitted turn's accepted `turn_ended`. A null-seq session fault
+  returns an error without emitting a final response. Queued/steering admissions wait
   for the matching `turn_started` or `admission` frame by message ID, including
   the admission embedded in `turn_started` (never a second same-seq frame).
 - Plain stdout streams answer deltas and writes only the suffix a completed

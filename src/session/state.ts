@@ -1,6 +1,6 @@
 /** Public direct-Session projection. Provider history is never retained here. */
 import type { TurnId } from '../engine/index.js';
-import type { ContentPart, ModelError, ModelRef, Usage } from '../model/index.js';
+import type { ContentPart, ModelRef } from '../model/index.js';
 import type { Workspace } from '../tools/index.js';
 import type { DirectMessage, DirectSessionState, DirectToolDisplay } from './facade-types.js';
 export type { DirectDraft } from './facade-types.js';
@@ -14,6 +14,7 @@ import { withNotice } from './input-notice.js';
 import { INTERRUPTED_BEFORE_START } from './replay-active-turn.js';
 import { withdrawDisplayDraft } from './state-messages.js';
 import { directSubmittedTurn } from './queue-state.js';
+import { activeTaskStatus, dormantSessionStatus } from './activity.js';
 export { directSubmittedTurn } from './queue-state.js';
 
 export type DirectDisplayTool = DirectToolDisplay & {
@@ -26,11 +27,10 @@ type DirectReadMessage = DirectMessage & {
   /** Ephemeral read-model provenance, never a durable fact or wire field. */
   readonly transcriptObservation?: true;
 };
-/** The shared public read model plus explicit non-durable runtime failure. */
+/** The native read model retains private transcript provenance. */
 export type DirectPublicState = Omit<DirectSessionState, 'tools' | 'messages'> & {
   readonly messages: readonly DirectReadMessage[];
   readonly tools: readonly DirectDisplayTool[];
-  readonly runtimeError: ModelError | null;
 };
 
 /** Starts an empty read model; accepted facts, not provider calls, advance it. */
@@ -45,16 +45,13 @@ export function initialDirectState(id: string, workspace: Workspace, model: Mode
     tools: [],
     pendingInteractions: [],
     admissions: [],
-    usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
     activeTurnId: null,
     drafts: [],
     reasoning: '',
-    runtimeError: null,
     terminal: null,
     context: initialDirectContextState(),
     tasks: [],
     queue: createDirectQueueState(),
-    turnResults: [],
     requestCosts: [],
     commands: [],
     notifications: { notices: [], deliveries: [] },
@@ -164,15 +161,11 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
         tools: [],
         drafts: [],
         reasoning: '',
-        usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
-        lastUsage: undefined,
-        lastSpeed: undefined,
         codexQuota: undefined,
         codexFiveHourQuota: undefined,
         terminal: null,
-        runtimeError: null,
+        sessionFault: undefined,
         timeline: [],
-        turnResults: [],
         // Task/queue/command/goal/notification owners and request-cost accounting survive.
       };
     case 'history_replaced': {
@@ -185,14 +178,9 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
       const messageIds = new Set(messages.map((message) => message.id));
       return {
         ...state,
-        lastUsage: undefined,
-        lastSpeed: undefined,
         messages,
         drafts: state.drafts.filter((draft) => retained.has(draft.id)),
         timeline: state.timeline.filter((entry) => entry.kind !== 'message' || messageIds.has(entry.id)),
-        ...(fact.reason === 'retry_turn' || fact.reason === 'retry_tool'
-          ? { turnResults: markRetried(state.turnResults, fact.supersededTurnId ?? state.turnResults.at(-1)?.turnId) }
-          : {}),
       };
     }
     case 'budget_opened':
@@ -215,8 +203,6 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
         codexFiveHourQuota: undefined,
         configuration: structuredClone(configuration),
         model: fact.configuration.model,
-        lastUsage: undefined,
-        lastSpeed: undefined,
       };
     }
     case 'session_started':
@@ -227,7 +213,7 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
         status: 'running',
         activeTurnId: fact.turnId,
         reasoning: '',
-        runtimeError: null,
+        sessionFault: undefined,
         terminal: null,
         messages: [
           ...state.messages,
@@ -363,8 +349,6 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
           : state.status,
       };
     }
-    case 'usage':
-      return { ...state, usage: addUsage(state.usage, fact.usage), lastUsage: fact.usage, lastSpeed: fact.speed };
     case 'turn_ended': {
       const dropped = (tool: DirectDisplayTool) =>
         fact.outcome === 'cancelled' && tool.turnId === fact.turnId && tool.unstarted === true;
@@ -395,18 +379,6 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
           ...(fact.terminalCause ? { terminalCause: fact.terminalCause } : {}),
           ...(fact.notice ? { notice: fact.notice } : {}),
         },
-        turnResults: [
-          ...state.turnResults,
-          {
-            turnId: fact.turnId,
-            ...(fact.finalWindow ? { finalWindow: fact.finalWindow } : {}),
-            outcome: fact.outcome,
-            messages: state.messages.filter((message) => message.turnId === fact.turnId),
-            ...(fact.error ? { error: fact.error } : {}),
-            ...(fact.terminalCause ? { terminalCause: fact.terminalCause } : {}),
-            ...(fact.notice ? { notice: fact.notice } : {}),
-          },
-        ],
       };
     }
     default:
@@ -415,22 +387,23 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
 }
 
 /** Reopening cannot resurrect a live interaction or claim an unobserved effect finished. */
-export function interruptedDirectState(state: DirectPublicState): DirectPublicState {
-  const unfinished = state.tasks.some((task) => ['running', 'waiting_for_answer', 'cancelling'].includes(task.status));
+export function interruptedDirectState(state: DirectPublicState, reason: 'reopen' | 'writer_fault'): DirectPublicState {
+  const unfinished = state.tasks.some((task) => activeTaskStatus(task.status));
   const commands = recoverDirectCommands(state.commands).reduce(
     (receipts, fact) => foldFact({ commands: receipts }, fact).commands,
     state.commands,
   );
-  if (!state.activeTurnId && !unfinished) return { ...state, commands };
+  if (!state.activeTurnId && !unfinished && reason === 'reopen') return { ...state, commands };
   return {
     ...state,
     commands,
-    status: state.status === 'closed' ? 'closed' : 'interrupted',
+    status: reason === 'writer_fault' ? 'interrupted' : dormantSessionStatus(state.status, unfinished),
+    ...(reason === 'reopen' ? { reopenedInterruption: { turnId: state.activeTurnId } } : {}),
     activeTurnId: null,
     pendingInteractions: [],
     pendingBudgets: [],
     tasks: state.tasks.map((task) =>
-      ['running', 'waiting_for_answer', 'cancelling'].includes(task.status)
+      activeTaskStatus(task.status)
         ? {
             ...task,
             status: 'interrupted',
@@ -443,13 +416,6 @@ export function interruptedDirectState(state: DirectPublicState): DirectPublicSt
       tool.status === 'started' ? { ...tool, status: 'unknown', phase: 'unknown' } : tool,
     ),
   };
-}
-
-function markRetried(
-  results: DirectPublicState['turnResults'],
-  turnId: string | undefined,
-): DirectPublicState['turnResults'] {
-  return results.map((result) => (result.turnId === turnId && !result.retried ? { ...result, retried: true } : result));
 }
 
 function messageFor(item: {
@@ -471,20 +437,6 @@ function replaceMessage(
   return messages.flatMap((entry, offset) =>
     offset === index ? [message] : entry.id === replaces || entry.id === message.id ? [] : [entry],
   );
-}
-
-function addUsage(left: Usage, right: Usage): Usage {
-  return {
-    inputTokens: left.inputTokens + right.inputTokens,
-    outputTokens: left.outputTokens + right.outputTokens,
-    cachedInputTokens: left.cachedInputTokens + right.cachedInputTokens,
-    ...(left.cacheWriteTokens !== undefined || right.cacheWriteTokens !== undefined
-      ? { cacheWriteTokens: (left.cacheWriteTokens ?? 0) + (right.cacheWriteTokens ?? 0) }
-      : {}),
-    ...(left.cacheWrite1hTokens !== undefined || right.cacheWrite1hTokens !== undefined
-      ? { cacheWrite1hTokens: (left.cacheWrite1hTokens ?? 0) + (right.cacheWrite1hTokens ?? 0) }
-      : {}),
-  };
 }
 
 function replaceTool(tools: readonly DirectDisplayTool[], tool: DirectDisplayTool): readonly DirectDisplayTool[] {

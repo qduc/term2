@@ -72,6 +72,7 @@ export type WireSnapshot = {
   readonly usage: WireUsage;
   readonly lastUsage?: WireUsage;
   readonly lastSpeed?: { readonly tps: number; readonly approximate: boolean };
+  /** Live provider observations; absent on cold reopen and reset at configuration/rotation. */
   readonly codexQuota?: import('./wire-types.js').WireCodexQuota;
   readonly codexFiveHourQuota?: import('./wire-types.js').WireCodexQuota;
   /** Live backoff before a retry the user is told about; cleared by the next output or terminal. */
@@ -114,6 +115,10 @@ export type WireSnapshot = {
   readonly verification: WireVerification | null;
   readonly notices: readonly WireNotice[];
   readonly lastError: WireError | null;
+  /** Live-only writer fault. The named turn, if any, has not settled. */
+  readonly sessionFault?: { readonly turnId: string | null; readonly error: WireError };
+  /** Cold reopen found unfinished work in the accepted prefix, not an accepted terminal. */
+  readonly reopenedInterruption?: { readonly turnId: string | null };
   readonly terminal: ({ readonly turnId: string } & WireTerminal) | null;
   /** First accepted display positions. Tool IDs resolve to tools or unmatched
    * results by real executionId; a result slot does not imply a call/start/name.
@@ -298,7 +303,8 @@ export type WireEventPayloads = {
   };
   goal_proposed: { readonly goal: WireGoal };
   verification: { readonly verification: WireVerification | null };
-  error: { readonly error: WireError };
+  /** A writer fault uses scope=session and a null seq; it is never a turn terminal. */
+  error: { readonly error: WireError; readonly scope?: 'session' };
 };
 export type WireEventType = keyof WireEventPayloads;
 export type WireEvent = {

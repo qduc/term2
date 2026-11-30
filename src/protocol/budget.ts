@@ -5,7 +5,7 @@ import type { WireBudgetRequest, WireEvent } from './wire.js';
 
 type BudgetFact = Extract<Fact, { readonly type: 'budget_opened' | 'budget_closed' | 'budget_observed' }>;
 /** Copy actual measured evidence and accounting; never convert it into a settled price. */
-export function publicBudgetRequest(fact: Extract<BudgetFact, { readonly type: 'budget_opened' }>): WireBudgetRequest {
+function publicBudgetRequest(fact: Extract<BudgetFact, { readonly type: 'budget_opened' }>): WireBudgetRequest {
   return { requestId: fact.requestId, turnId: fact.turnId, evidence: fact.evidence, snapshot: fact.snapshot };
 }
 /** Each accepted observation/open/closure has one cursor-addressable frame. */

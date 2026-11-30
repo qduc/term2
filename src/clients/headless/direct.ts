@@ -439,6 +439,12 @@ export async function runDirectHeadless(
         continue;
       }
 
+      if (event.type === 'error') {
+        presentation.event(event, targetTurnId);
+        if (event.seq === null && event.payload.scope === 'session') return result('error', 1);
+        continue;
+      }
+
       if (targetTurnId === null) {
         if (event.type === 'turn_started' && event.turnId !== null) {
           const admitted = event.payload.admission ? admissionIdentity(event.payload.admission) : null;
@@ -455,7 +461,6 @@ export async function runDirectHeadless(
           }
           continue;
         }
-        if (event.type === 'error') presentation.event(event, targetTurnId);
         continue;
       }
 
@@ -479,11 +484,7 @@ export async function runDirectHeadless(
           // Both formats use accepted terminal text for completion; already
           // streamed progress remains visible even when its attempt was withdrawn.
           presentation.completeTurn(event.payload.notice);
-          if (background === null) {
-            background = { deadline: Date.now() + backgroundWaitTimeoutMs, nextDrainAt: 0, drainRequestId: null };
-            targetTurnId = null;
-            continue;
-          }
+          background ??= { deadline: Date.now() + backgroundWaitTimeoutMs, nextDrainAt: 0, drainRequestId: null };
           targetTurnId = null;
           background.nextDrainAt = 0;
           background.drainRequestId = null;

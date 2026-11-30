@@ -64,6 +64,8 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
               thinking: false,
               reasoningIdentity: null,
               lastError: null,
+              sessionFault: undefined,
+              reopenedInterruption: undefined,
               terminal: null,
             }
           : {}),
@@ -265,6 +267,8 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
         timeline: [],
         turnResults: [],
         lastError: null,
+        sessionFault: undefined,
+        reopenedInterruption: undefined,
         retryEligibility: { turn: false, tool: false },
       };
     }
@@ -315,6 +319,7 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
           inputTokens: state.usage.inputTokens + event.payload.usage.inputTokens,
           outputTokens: state.usage.outputTokens + event.payload.usage.outputTokens,
           cachedInputTokens: state.usage.cachedInputTokens + event.payload.usage.cachedInputTokens,
+          ...sumCacheWrites(state.usage, event.payload.usage),
         },
       };
     case 'status_changed':
@@ -417,7 +422,13 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
     case 'verification':
       return { ...state, verification: event.payload.verification };
     case 'error':
-      return { ...state, lastError: event.payload.error };
+      return {
+        ...state,
+        lastError: event.payload.error,
+        ...(event.seq === null && event.payload.scope === 'session'
+          ? { sessionFault: { turnId: event.turnId, error: event.payload.error } }
+          : {}),
+      };
     // Presentation only: these DTOs still require actual Session producers. They do
     // not authorize retries, discard public history, or complete a parent turn.
     case 'retrying':
@@ -435,4 +446,15 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
         (branch, child) => reduceWireEvent(branch, child, options),
       );
   }
+}
+
+function sumCacheWrites(left: WireSnapshot['usage'], right: WireSnapshot['usage']) {
+  return {
+    ...(left.cacheWriteTokens !== undefined || right.cacheWriteTokens !== undefined
+      ? { cacheWriteTokens: (left.cacheWriteTokens ?? 0) + (right.cacheWriteTokens ?? 0) }
+      : {}),
+    ...(left.cacheWrite1hTokens !== undefined || right.cacheWrite1hTokens !== undefined
+      ? { cacheWrite1hTokens: (left.cacheWrite1hTokens ?? 0) + (right.cacheWrite1hTokens ?? 0) }
+      : {}),
+  };
 }

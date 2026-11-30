@@ -199,7 +199,7 @@ WireEventPayloads.compaction_failed: WireCompactionFailed
 WireEventPayloads.compaction_started: WireCompactionStarted
 WireEventPayloads.configuration: WireConfiguration
 WireEventPayloads.cost: { readonly totalUsd: number; readonly currency: "USD"; }
-WireEventPayloads.error: { readonly error: WireError; }
+WireEventPayloads.error: { readonly error: WireError; readonly scope?: "session" | undefined; }
 WireEventPayloads.goal: { readonly goal: WireGoal | null; readonly generation?: number | undefined; readonly source?: "user" | "launcher" | "proposal" | "goal_check" | undefined; }
 WireEventPayloads.goal_proposed: { readonly goal: WireGoal; }
 WireEventPayloads.history_replaced: { readonly retainTranscript?: true | undefined; readonly reason: "rewind" | "compaction" | "retry_turn" | "retry_tool"; readonly retainedMessageIds?: ReadonlyArray<string> | undefined; readonly supersededTurnId?: string | null | undefined; readonly compactionId?: string | undefined; }
@@ -334,7 +334,7 @@ WireEvent[type=cost].readonly sessionId: string
 WireEvent[type=cost].readonly turnId: string | null
 WireEvent[type=cost].readonly type: "cost"
 WireEvent[type=error].readonly occurredAt?: string | null | undefined
-WireEvent[type=error].readonly payload: { readonly error: WireError; }
+WireEvent[type=error].readonly payload: { readonly error: WireError; readonly scope?: "session" | undefined; }
 WireEvent[type=error].readonly seq: number | null
 WireEvent[type=error].readonly sessionId: string
 WireEvent[type=error].readonly turnId: string | null
@@ -732,11 +732,13 @@ WireSnapshot.readonly queueState: "idle" | "running" | "paused" | "cancelling" |
 WireSnapshot.readonly reasoning: string
 WireSnapshot.readonly reasoningBlocks?: ReadonlyArray<WireReasoningBlock> | undefined
 WireSnapshot.readonly reasoningIdentity?: { readonly messageId: string; readonly turnId: string | null; readonly modelStep: number | null; } | null | undefined
+WireSnapshot.readonly reopenedInterruption?: { readonly turnId: string | null; } | undefined
 WireSnapshot.readonly requestCosts?: ReadonlyArray<WireRequestCost> | undefined
 WireSnapshot.readonly retry?: { readonly id: number; readonly attempt: number; readonly maxRetries: number; readonly delayMs: number; } | undefined
 WireSnapshot.readonly retryEligibility: WireRetry
 WireSnapshot.readonly reviewingApprovals?: ReadonlyArray<WireReviewingApproval> | undefined
 WireSnapshot.readonly seq: number | null
+WireSnapshot.readonly sessionFault?: { readonly turnId: string | null; readonly error: WireError; } | undefined
 WireSnapshot.readonly sessionId: string
 WireSnapshot.readonly status: WireStatus
 WireSnapshot.readonly submissions?: ReadonlyArray<WireSubmissionRecord> | undefined
@@ -783,6 +785,7 @@ WireTask.readonly mode?: "foreground" | "background" | undefined
 WireTask.readonly model?: WireModel | undefined
 WireTask.readonly name?: string | undefined
 WireTask.readonly origin?: WireOrigin | undefined
+WireTask.readonly outcomeUnobserved?: true | undefined
 WireTask.readonly parentExecutionId?: string | undefined
 WireTask.readonly pendingQuestion?: { readonly messageId: string; readonly question: string; } | undefined
 WireTask.readonly progress?: string | undefined

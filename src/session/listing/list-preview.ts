@@ -2,7 +2,6 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { Fact } from '../facts.js';
-import type { DirectSessionState } from '../facade-types.js';
 import { directLogicalEnds } from '../rolling-log.js';
 
 const TITLE_CAP_BYTES = 8 * 1024 * 1024;
@@ -43,10 +42,6 @@ export function canonicalTitleFromFacts(facts: readonly Fact[]): string | undefi
     }
   }
   return undefined;
-}
-
-export function dormantSessionStatus(status: DirectSessionState['status']): DirectSessionState['status'] {
-  return status === 'running' || status === 'awaiting_interaction' ? 'interrupted' : status;
 }
 
 function titleFromLine(line: Buffer): string | undefined {

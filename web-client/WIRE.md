@@ -275,16 +275,19 @@ claims runtime reopen/reconnect/provider parity or gate acceptance.
 
 ## Live errors and transient runtime lifecycle
 
-Native/server `error` is live-only with exact `{error:{kind,message,retryable?,
-retryAfterMs?}}`. Shared source must reject an accepted error even if a common
+Native `error` is live-only. A writer fault adds `scope: 'session'` and carries
+the affected turn ID (or null). Native snapshots carry the same `sessionFault`
+overlay; `reopenedInterruption` represents unavailable work on cold open without
+inventing a fault error or turn result. Shared source must reject an accepted error even if a common
 change union represents its type. Browser accepted reduction uses the narrowed accepted alias and fails closed on unsupported changes;
 there is no accepted notice/terminal conversion. Actual live errors display in
 connection-local evidence, never advance a checkpoint and disappear on disconnect/
 hydration rather than becoming replayable history.
 
-A real null-seq synchronized turn_ended failure maps to **live `turn_failed`**
-with actual turnId/outcome/reason and optional native finalText/cause. The same
-name in an accepted envelope retains the existing durable meaning; envelope kind
+Only at the pinned agent-wire v2 boundary, a scoped writer fault with a turn ID
+maps to **live `error` and `turn_failed`** (`reason: 'interrupted'`), without a
+final answer, timestamp or cursor. Native Term2 does not emit a synthetic
+`turn_ended`. The same name in an accepted envelope retains the existing durable meaning; envelope kind
 must not be lost. `presentTerm2SessionView` overlays live failed activity/error
 on the existing actual turn only. It creates no turn/result and does not mutate
 the accepted turn status, accepted transcript or checkpoint. UI labels the

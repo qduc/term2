@@ -16,7 +16,7 @@ export function historyObservation(
   const messages = known && retainedMessageIds.flatMap((id) => known.get(id) ?? []);
   const retained = messages && new Set(messages.map((message) => message.id));
   const turnsWithMessages = messages && new Set(messages.map((message) => message.turnId));
-  // Only older wire producers omit this field on retries.
+  // Historical logs and wire producers omit this field. Only the public fold selects a legacy result.
   const source =
     supersededTurnId === undefined && (reason === 'retry_turn' || reason === 'retry_tool')
       ? state.turnResults?.at(-1)?.turnId

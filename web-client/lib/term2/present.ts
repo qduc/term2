@@ -49,7 +49,7 @@ export interface Term2SessionFacts {
   goalProposal: NonNullable<WireSnapshot['goalProposal']> | null;
   verification: WireSnapshot['verification'];
   notices: WireSnapshot['notices'];
-  /** Rule 13: a session-level fault, shown once instead of a live-only overlay. */
+  /** Rule 13: the error banner/turn detail may include an explicitly live-only session fault. */
   lastError: WireSnapshot['lastError'];
   /** Rule 2: the snapshot has tools but no timeline, so no order can be shown. */
   unorderedTranscript: boolean;
@@ -208,9 +208,9 @@ function command(tool: WireTool, result: WireTurnResult | undefined): Term2Comma
 
 function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot): Term2TurnView {
   const { entries, notices, result, blocks, usage, active, interruptedLast } = inputs;
-  // Rule 13: a runtime fault (Session interrupted with an error, no accepted terminal) is shown on the turn it
-  // interrupted, as the turn's failure.
-  const fault = !result && interruptedLast && snapshot.lastError ? snapshot.lastError : undefined;
+  // Older servers signalled a runtime fault with interrupted status and lastError alone.
+  const faultError = snapshot.sessionFault?.error ?? (snapshot.reopenedInterruption ? null : snapshot.lastError);
+  const fault = !result && interruptedLast ? faultError ?? undefined : undefined;
   const items: Term2TurnItem[] = [];
   const commands: Term2Command[] = [];
   const texts: string[] = [];
@@ -535,7 +535,7 @@ export function present(
   }
   const live = [snapshot.liveReasoning, snapshot.thinking, snapshot.retry, snapshot.notices, snapshot.status, snapshot.terminal];
   const cache = previous?.sessionId === sessionId ? memo.get(previous) : undefined;
-  const last = snapshot.status === 'interrupted' ? lastTurnId(snapshot) : undefined;
+  const last = snapshot.status === 'interrupted' ? (snapshot.sessionFault ?? snapshot.reopenedInterruption ?? { turnId: lastTurnId(snapshot) }).turnId : undefined;
   const nextCache = new Map<string, { inputs: TurnInputs; turn: Term2TurnView }>();
   const turns: Term2TurnView[] = [];
   for (const [turnId, entries] of grouped) {

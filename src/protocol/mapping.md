@@ -24,8 +24,8 @@ an authoritative **post-tail** state synchronization and live updates. Connectio
 snapshot is null. A current snapshot is NEVER sent before old facts. Lost transient
 progress is not replayable; the final synchronization replaces retained transient
 state with what the actual Session currently knows. Real publication positions stay
-private. Runtime-only poisoned-writer errors have null-seq error/semantic-terminal
-frames, never invented accepted terminal facts.
+private. Runtime-only poisoned-writer errors have null-seq `error` frames with
+`scope: 'session'`, never `turn_ended` frames or invented accepted facts.
 
 The current native `DirectSessionState.timeline` is authoritative for message/tool
 snapshot order; reasoning/task entries retain their own public presentation scopes.
@@ -81,23 +81,36 @@ timeline with call/start-only slots. No new event, sequence or journal is needed
 | transient reasoning_delta | reasoning_delta; unknown step/message identity stays null |
 | transient tool_progress | tool_progress |
 | transient tool_call_streaming_delta | live-only actual turn/step/count/source scope; branch wrapper uses native ancestry, all seq null |
-| live state | snapshot; real runtimeError additionally settles event-driven clients with null seq |
+| live state | snapshot; a writer fault also emits null-seq `error` with `scope: 'session'` to release event-driven clients |
 
-The accepted wire fold owns `turnResults`, the current `terminal`, and task
-settlement. A state synchronization carries those fields forward and uses the
-fold's turn results for submission reads. It does not reinterpret native
-historical results or infer a task outcome from a descriptor. Cold attach and
-cursor replay build the accepted prefix before applying the same synchronization.
-An unfinished task can be shown as interrupted on reopen or writer fault; that
-overlay never overwrites an accepted task result. A writer fault and live quota
-remain distinct from accepted terminal facts. Other fields, including transcript
-detail, still use native reconciliation; a destructive edit still publishes a
-synchronizing snapshot for those fields.
+The wire fold starts empty. Live, cold attach and cursor replay all bring it to
+the accepted boundary before applying a captured state. The fold owns usage
+(including optional cache-write counters), per-request freshness/speed, turn
+results and terminal, request costs, queue and submission reads, notifications,
+goals/verification, accepted notices, task results and accepted interaction
+payloads. In particular synchronization cannot replace the review on an open
+interaction with an unenriched native request. A cost display without a
+producer is not inferred from usage; settled cost records are independent.
+Native reconciliation still supplies transcript detail and timing-sensitive
+state; a destructive edit still publishes a synchronizing snapshot. Review
+progress, streamed reasoning, transient notices and retry countdowns aren't
+accepted history and need not appear on a new replay projection.
+
+An interrupted cold open supplies `reopenedInterruption` with the interrupted
+turn ID if there was one. A runtime writer fault supplies `sessionFault` with
+its affected turn ID and error; a cold open cannot recover the live error.
+Either overlay can remove unavailable waits or flag unfinished task rows as
+`outcomeUnobserved`, without replacing accepted terminal/task results. A live Codex quota
+is an independent runtime observation (`codexQuota`, `codexFiveHourQuota`), not
+part of accepted usage. Sidebar activity uses the snapshot's waits and task
+states when attached; the catalogue computes a dormant summary without opening
+the session, applying the same interruption policy (no live waits or tasks).
 
 Accepted retries name the prior root turn in `supersededTurnId`. A retry of an
 interrupted turn without an accepted terminal must not mark an earlier failure
 as retried. Old logs without the field keep their historical last-result rule
-at the native adapter. The pinned external agent-wire v2 history event retains
+only in `fold/lifecycle.ts`; the adapter passes identity or its absence, and the
+native replay check only validates the explicit field. The pinned external agent-wire v2 history event retains
 its existing shape; the identity and retained message selection travel on native
 Term2 streams, including `direct-wire-v2`.
 

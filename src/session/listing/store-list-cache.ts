@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { latestDirectConfiguration } from '../configuration.js';
 import type { DirectLogLineage } from '../rolling-log.js';
 import { initialDirectState, reduceDirectFact } from '../state.js';
-import { canonicalTitleFromFacts, dormantSessionStatus, firstPromptFromFacts } from './list-preview.js';
+import { canonicalTitleFromFacts, firstPromptFromFacts } from './list-preview.js';
+import { activeTaskStatus, dormantSessionStatus } from '../activity.js';
 import { directLogCatalogue } from './log-catalogue.js';
 
 function project(lineage: DirectLogLineage) {
@@ -28,7 +29,10 @@ function project(lineage: DirectLogLineage) {
     createdAt: entries[0]!.at,
     updatedAt: entries.at(-1)!.at,
     latestSequence: entries.at(-1)!.seq,
-    status: dormantSessionStatus(folded.status),
+    status: dormantSessionStatus(
+      folded.status,
+      folded.tasks.some((task) => activeTaskStatus(task.status)),
+    ),
   };
 }
 
@@ -87,7 +91,7 @@ if (!isMainThread && workerData?.storeListProjectionJob) {
 }
 
 export function createStoreListCache(directory: string) {
-  const filename = `${directory}.list-v1.json`;
+  const filename = `${directory}.list-v2.json`;
   let rows: Map<string, CachedRow> | undefined;
   return async (workspace?: string) => {
     if (!rows) {

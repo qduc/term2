@@ -285,6 +285,8 @@ export type WireTask = {
   readonly completedAt?: number;
   readonly text?: string;
   readonly progress?: string;
+  /** A runtime interruption overlay, not evidence of an accepted task_finished. */
+  readonly outcomeUnobserved?: true;
   readonly result?: WireTaskResult;
 };
 /** Legacy src/tools/background-task-activity.ts BackgroundTaskObservation, as wire data. */

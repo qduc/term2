@@ -4,7 +4,6 @@ import { rotationConfiguration, projectItem, projectTextDelta, publicHistoryEdit
  * Session alone commits/answers; this class only maintains the public read model.
  */
 import type { DirectSessionState, DirectSessionUpdate } from '../session/facade-types.js';
-import { initialDirectState } from '../session/state.js';
 import { contextFactEvent } from './context.js';
 import type { DirectQueueState } from '../session/queue-types.js';
 import { createDirectQueueState, directQueueSteeredInput } from '../session/queue-state.js';
@@ -29,7 +28,7 @@ import {
   publicToolContent,
   publicTerminal,
 } from './public.js';
-import { runtimeDirectError, snapshotDirectState } from './state.js';
+import { emptyWireSnapshot, snapshotDirectState } from './state.js';
 import { reduceWireEvent } from './reducer.js';
 import { withRootShares } from './fold/branch-fold.js';
 
@@ -52,17 +51,14 @@ export class DirectProjection {
       readonly role?: string;
     }
   >();
-  constructor(state: DirectSessionState & { readonly queue?: DirectQueueState }, seq: number | null = null) {
-    // Every published snapshot has carried `branches`, [] without subagents; the fold fills it from here.
-    this.#state = { ...snapshotDirectState(state), seq, branches: [] };
+  private constructor(state: Pick<DirectSessionState, 'id' | 'model' | 'workspace'>) {
+    this.#state = emptyWireSnapshot(state);
     this.#workspace = state.workspace;
-    this.#queue = state.queue ?? createDirectQueueState();
+    this.#queue = createDirectQueueState();
   }
   /** Reconstruct historical context from Session-owned accepted facts, not current state. */
-  static forReplay(state: DirectSessionState): DirectProjection {
-    const projection = new DirectProjection(initialDirectState(state.id, state.workspace, state.model), 0);
-    projection.#state = { ...projection.#state, timeline: [] };
-    return projection;
+  static forReplay(state: Pick<DirectSessionState, 'id' | 'model' | 'workspace'>): DirectProjection {
+    return new DirectProjection(state);
   }
   /** One public root/branch cut, exactly what the shared fold holds; no log read or second clock is introduced. */
   get snapshot(): WireSnapshot {
@@ -133,19 +129,14 @@ export class DirectProjection {
   }
   /** Apply an atomic captured state AFTER its accepted prefix; no domain event is accepted here. */
   synchronize(state: DirectSessionState): readonly WireEvent[] {
-    if ('queue' in state && state.queue) this.#queue = state.queue as DirectQueueState;
     const snapshot = snapshotDirectState(state, this.#state);
-    const error = runtimeDirectError(state);
+    const fault = snapshot.sessionFault;
+    const previous = this.#state.sessionFault;
     const freshError =
-      error && (error.kind !== this.#state.lastError?.kind || error.message !== this.#state.lastError?.message);
-    // A poisoned writer reports a real semantic failure through state, not a fact.
-    // Settle event-driven consumers too, while the following authoritative snapshot
-    // retains the Session's interrupted status and does not invent a durable terminal.
+      fault && (fault.error.kind !== previous?.error.kind || fault.error.message !== previous?.error.message);
+    // A poisoned writer can release event-driven clients, but it cannot settle an accepted turn.
     const events: readonly WireEvent[] = [
-      ...(freshError ? [this.#event('error', { error }, null, this.#state.activeTurnId)] : []),
-      ...(freshError && this.#state.activeTurnId
-        ? [this.#event('turn_ended', { outcome: 'failed', error }, null, this.#state.activeTurnId)]
-        : []),
+      ...(freshError ? [this.#event('error', { error: fault.error, scope: 'session' }, null, fault.turnId)] : []),
       // Branch state is not Session state: keep what the fold holds, with its shares of the new root re-selected.
       this.#event(
         'snapshot',
@@ -294,9 +285,11 @@ export class DirectProjection {
         ];
       case 'branch_started': {
         const task = this.#state.tasks.find((task) => task.id === fact.taskId);
-        const projection = DirectProjection.forReplay(
-          initialDirectState(this.#state.sessionId, this.#workspace, task?.model ?? this.#state.model),
-        );
+        const projection = DirectProjection.forReplay({
+          id: this.#state.sessionId,
+          workspace: this.#workspace,
+          model: task?.model ?? this.#state.model,
+        });
         const parentTurnId = fact.parentTurnId;
         this.#branches.set(fact.branchId, {
           projection,

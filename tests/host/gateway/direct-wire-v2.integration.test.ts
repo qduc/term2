@@ -204,7 +204,7 @@ function scriptedSession(script: typeof SCRIPT = SCRIPT) {
     state = {
       ...state,
       status: 'interrupted',
-      runtimeError: { kind: 'provider', message, retryable: false }, // as session.ts sets it on a writer fault
+      sessionFault: { turnId: state.activeTurnId, error: { kind: 'provider', message, retryable: false } },
     } as typeof state;
     for (const listener of listeners) listener({ type: 'state', position, state: state as never });
   };

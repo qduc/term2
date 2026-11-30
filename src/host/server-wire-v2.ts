@@ -27,6 +27,7 @@ import type {
 } from '../protocol/wire.js';
 import type { ServerInteractions } from './server-interactions.js';
 import { canonicalCandidate, canonicalCommandMessageCandidates, type CanonicalEventContext } from './server-events.js';
+import { text } from './server-event-values.js';
 import { ServerHttpError } from './server-errors.js';
 
 /** Native/BFF/browser acceptance includes background questions and their tool tracking;
@@ -84,6 +85,19 @@ export function encodeAgentWireV2(
   if (event.type === 'snapshot') return null;
   const changes = changesFor(event, interactions, context);
   if (event.seq === null) {
+    // The pinned vocabulary has no scoped error. Translate only at this compatibility boundary.
+    if (event.type === 'error' && event.payload.scope === 'session' && event.turnId !== null)
+      changes.push(
+        change({
+          type: 'turn_failed',
+          payload: {
+            turnId: event.turnId,
+            outcome: 'failed',
+            reason: 'interrupted',
+            errorMessage: text(event.payload.error.message, 4_096),
+          },
+        }),
+      );
     const live = changes.filter(isLiveChange);
     return live.length ? { schemaVersion: 2, kind: 'live', sessionId: event.sessionId, changes: live } : null;
   }
@@ -257,7 +271,7 @@ function exactChange(event: WireEvent, branch?: AgentWireV2Branch): AgentWireV2C
     case 'tool_called':
       return change({ type: 'tool_called', payload: event.payload }, branch);
     case 'error':
-      return change({ type: 'error', payload: event.payload }, branch);
+      return change({ type: 'error', payload: { error: event.payload.error } }, branch);
     case 'tool_progress':
       return change({ type: 'tool_progress', payload: event.payload }, branch);
     case 'tool_call_streaming_delta':

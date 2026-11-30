@@ -119,7 +119,7 @@ function publicTaskOwner(task: WireTask): WireTaskOwner {
   };
 }
 /** The request keeps its real child turn; its owner retains the accepted parent/role. */
-export function publicTaskInteraction(request: DirectTaskInteraction, task: WireTask) {
+function publicTaskInteraction(request: DirectTaskInteraction, task: WireTask) {
   return { ...publicInteraction(request), taskOwner: publicTaskOwner(task) };
 }
 /** Reopen/poisoned writer cannot observe an unfinished task's outcome. Never overwrite an accepted result. */
@@ -135,6 +135,7 @@ export function withInterruptedTasks(
       ? {
           ...task,
           status: 'interrupted',
+          outcomeUnobserved: true,
           pendingQuestion: undefined,
           result: { kind: 'interrupted', reason: 'outcome_unobserved' },
           text: undefined,

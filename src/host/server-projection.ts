@@ -1,5 +1,6 @@
 /** Encode the direct public read model for the private HTTP client; never replay provider history. */
 import type { WireSnapshot, WireTool } from '../protocol/wire.js';
+import { activeTaskStatus } from '../session/activity.js';
 import type { Principal, ServerSessionPresentation, SessionMetadata } from './server-contracts.js';
 import { ServerHttpError } from './server-errors.js';
 import type { ServerInteractions } from './server-interactions.js';
@@ -63,9 +64,7 @@ export function deriveSnapshotSummary(snapshot: WireSnapshot): DerivedSnapshotSu
   const pendingBudgets = snapshot.pendingBudgets?.length ?? 0;
   const pendingInteractions = snapshot.pendingInteractions.length;
   const pendingInteractionCount = pendingInteractions + pendingBudgets;
-  const activeBackgroundTaskCount = (snapshot.tasks ?? []).filter(
-    (task) => task.status === 'running' || task.status === 'awaiting_interaction' || task.status === 'cancelling',
-  ).length;
+  const activeBackgroundTaskCount = (snapshot.tasks ?? []).filter((task) => activeTaskStatus(task.status)).length;
   let status: WireSnapshot['status'] = snapshot.status;
   let awaitingKind: 'approval' | 'question' | 'budget' | undefined;
   if (snapshot.status === 'closed') {

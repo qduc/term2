@@ -7,6 +7,56 @@ description: Published release highlights and changes available only on main.
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.3.0 - November 30, 2026
+
+- Every client now runs through a shared per-user daemon that starts on demand and exits after 10 idle minutes: the terminal UI, headless runs, `term2 serve`, ACP and the control socket. `--in-process` or `TERM2_IN_PROCESS=1` keeps the old in-process runtime. See [`term2 daemon`](/term2/reference/cli-flags/#daemon-term2-daemon) and [when the daemon refuses a launch](/term2/troubleshooting/#7-the-daemon-refuses-a-launch).
+- Public hooks and OSC 7501 terminal status keep working in daemon mode, and headless JSON output stays free of terminal control sequences.
+- The web interface gains a "This machine (~)" workspace and per-chat SSH workspaces, durable goals, live approval reviews you can take over, run-budget controls, session search and context rollover.
+- Streaming web replies appear at a steady pace, and the chat page no longer jumps while replies, tools and dialogs arrive.
+- GPT-6.2 and later get follow-through guidance and cache the system prompt instead of re-billing it every turn.
+- Fixes for Codex over HTTP, mid-conversation notices rejected by Google and Anthropic models, steers sent as a turn ends, and settings edits a running daemon missed.
+
+See the [2.3.0 changelog](https://github.com/qduc/term2/blob/v2.3.0/CHANGELOG.md) for details.
+
+## 2.2.0 - November 26, 2026
+
+- The web model picker supports arrow keys, provider tabs and the same search ranking as the terminal picker.
+- Live and reloaded web chats show one transcript, and attached images appear in it.
+- Approvals report sandbox denials, and `term2 serve` fails fast when another server owns the state directory.
+
+See the [2.2.0 changelog](https://github.com/qduc/term2/blob/v2.2.0/CHANGELOG.md) for details.
+
+## 2.1.1 - November 25, 2026
+
+- First-run provider setup is guided in the web interface, and both interfaces ask for an explicit model when one is needed.
+- The web interface uses less CPU during running sessions and shows provider errors when a turn fails.
+
+See the [2.1.1 changelog](https://github.com/qduc/term2/blob/v2.1.1/CHANGELOG.md) for details.
+
+## 2.1.0 - November 24, 2026
+
+- `term2-web` runs the bundled local web interface and its private gateway together. See [Start the browser interface](/term2/remote/web-gateway/#start-the-browser-interface).
+- Configure providers, models, permissions, tools, context and saved folders from the web interface; pick a model and reasoning effort per chat, edit messages and retry replies.
+- Read-access sessions always run shell commands in the sandbox, and Docker host control always needs approval.
+
+See the [2.1.0 changelog](https://github.com/qduc/term2/blob/v2.1.0/CHANGELOG.md) for details.
+
+## 2.0.1 - November 23, 2026
+
+- A smaller fixed request prefix: shorter tool descriptions and a bounded skill catalog.
+- Menu text fields show the cursor and support `Ctrl+A` / `Ctrl+E` and word jumps.
+
+See the [2.0.1 changelog](https://github.com/qduc/term2/blob/v2.0.1/CHANGELOG.md) for details.
+
+## 2.0.0 - November 22, 2026
+
+- **Breaking:** headless runs no longer need `--auto-approve` to use tools; the flag now selects reviewer-backed approval. Read [Upgrading from 1.x](/term2/using-term2/non-interactive/#upgrading-from-1x) before upgrading scripts.
+- **Breaking:** the `advisory` approval mode is replaced by `off` with `--show-review`. Saved settings migrate automatically.
+- A new [unattended mode](/term2/safety/approvals/#unattended-mode) reviews eligible requests without live prompts, refuses what it cannot approve, and takes a workspace snapshot as a recovery point.
+- `tools.maxOutputChars` caps every model-facing tool result. Sandboxed shell scratch files go to `$TMPDIR`; direct writes to `/tmp` are refused.
+
+See the [2.0.0 changelog](https://github.com/qduc/term2/blob/v2.0.0/CHANGELOG.md) for upgrade steps and the full list of fixes.
+
 ## 1.4.0 - November 19, 2026
 
 - Terminals that speak the OSC 7501 program-status protocol (Ghostty, Rex, hc) can show whether term2 is idle, working or waiting for a person without screen scraping. Piped headless runs emit no escape bytes.
@@ -194,4 +244,4 @@ This documentation site builds from `main`, so it can describe work ahead of the
 
 The `web-client/` application is separate from this documentation site and connects through the private `term2 serve` gateway. Follow [gateway setup](/term2/remote/web-gateway/) for integration requirements.
 
-For the complete release history, see the [repository changelog](https://github.com/qduc/term2/blob/main/CHANGELOG.md). For changes on main since 1.2.0, see the [tag-to-main comparison](https://github.com/qduc/term2/compare/v1.2.0...main).
+For the complete release history, see the [repository changelog](https://github.com/qduc/term2/blob/main/CHANGELOG.md). For changes on main since 2.3.0, see the [tag-to-main comparison](https://github.com/qduc/term2/compare/v2.3.0...main).

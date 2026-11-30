@@ -61,7 +61,14 @@ policy (`check-root`, `check-no-unit-tests`), production typechecking, architect
 repository guards, the static Vitest guards, generated verification, and review approval
 for golden/CI-budget changes. It does not wait for behavioral lanes. Every behavioral tier
 also runs, unless every changed file in a pull request is inert (the `changes` job in
-`.github/workflows/ci.yml` defines inert); then only the expensive test work skips.
+`.github/workflows/ci.yml` defines inert); then only the expensive test work skips. A
+`package.json` edit that changes only `"version"` is inert, so a release PR runs `quality`
+alone; `publish.yml` tests the tagged build before publishing.
+A push to `main` does not repeat a pull request's run: a passing PR run records its tested merge
+tree, and `already-tested` skips `quality` and every lane when the pushed tree matches it (or
+matches an inert run's tree and the parent's `main` run passed). When `main` moved before the
+merge, the trees differ and everything runs. A skipped `main` run cites the pull request run
+that is its evidence; rerunning it skips again.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
 `integration`, `e2e` and `provider-black-box` each shard that inventory across three runners
 (`scripts/run-ci-lane.mjs <lane> --shard=i/3`). Two shards were finishing at 100–118 s of code
@@ -92,7 +99,7 @@ long file runs early from its second run on.
 `web-browser` is a separate job, not a Vitest tier: it builds the CLI and the web UI, installs
 Chromium and runs `pnpm test:web-browser`.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including
-`web-browser` (or skips justified by an inert pull request), and that every lane/shard stays within
+`web-browser` (or skips justified by an inert pull request or an already-tested tree), and that every lane/shard stays within
 `scripts/ci-budget.json`.
 Known docs/evidence formats may skip tests; unknown extensions and executable scripts under
 `docs/` run every tier. Follow any late CI failure through to a passing run or a blocker someone

@@ -141,9 +141,11 @@ async function restartOwnership(mode: 'foreground' | 'background'): Promise<void
     await child.waitForIdleInput();
     const socketPath = () => listControlAdvertisements(runtimeDir)[0]!.socketPath;
     const idle = child.readIdleGeneration();
+    // submit-ok: the foreground turn stays open until the test calls finishForeground, so it never goes quiet
     await writePtyTextAndSubmit(child, 'start owned work');
     await expect.poll(() => requests, { timeout: READINESS_TIMEOUT_MS }).toBeGreaterThan(0);
     if (mode === 'foreground') {
+      // submit-ok: /restart stop is sent while the foreground operation still runs, so the test steers mid-turn
       await writePtyTextAndSubmit(child, '/restart stop');
       await child.waitForVisibleOutput('Finish or stop the current foreground operation');
       expect(requests).toBe(1);
@@ -161,10 +163,12 @@ async function restartOwnership(mode: 'foreground' | 'background'): Promise<void
       await expect.poll(readPid, { timeout: 30_000 }).toBeGreaterThan(0);
       const ownedPid = await readPid();
       expect(ownedPid).toBeGreaterThan(0);
+      // submit-ok: /restart replaces the process; the test reads the new process output instead
       await writePtyTextAndSubmit(child, '/restart');
       await child.waitForVisibleOutput('Live background work:');
       expect((await tasks()).some((task: any) => task.status === 'running')).toBe(true);
       expect(ownedPid).toBeGreaterThan(0);
+      // submit-ok: /restart stop replaces the process; the test waits for the resumed conversation
       await writePtyTextAndSubmit(child, '/restart stop');
       await child.waitForVisibleOutput('Resumed conversation:');
       const logs = (await readdir(workspace.paths.conversationsDir)).filter((file) => file.endsWith('.jsonl'));
@@ -191,6 +195,7 @@ async function restartOwnership(mode: 'foreground' | 'background'): Promise<void
     }
     if (mode === 'background')
       await expect.poll(() => child.readComposerRevision(), { timeout: READINESS_TIMEOUT_MS }).toBe(1);
+    // submit-ok: /quit ends the process; the test waits for its exit
     await writePtyTextAndSubmit(child, '/quit');
     await child.waitForExit();
   } finally {

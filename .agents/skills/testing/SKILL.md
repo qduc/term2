@@ -169,6 +169,13 @@ runs). Both produced a false "deaf composer" in Step 14f.
 | Idle file generation | An edge, satisfied by an older one (`after: 1`) | `waitForHarnessSettled` after it |
 | Optimistic footer | Shows the new mode before the daemon applied it | the command's ack (native commands in the TUI end their hold on it) |
 
+Submitting a typed line is the commonest place this goes wrong: type, Enter, then read a counter or the screen
+and wait "after" it. Use `sendLine(session, idlePath, text)` (`tests/helpers/harness-waits.ts`): it returns once the
+TUI counted the line as handled while the session was quiet, and returns the idle generation published with it.
+It does not cover screen paint, so still wait for the text you check. A line whose effects wait on the person,
+replace the process or are acted on mid-turn keeps its raw submit with `// submit-ok: <why>`; the `raw-submits`
+rule in `scripts/check-rules.mjs` enforces this.
+
 ## Daemon latency/jitter injection (test-only)
 
 Daemon mode is the default, so e2e and provider black-box scenarios cross the Unix socket. In-process,
@@ -193,6 +200,13 @@ NODE_ENV=test TERM2_TEST_DAEMON_JITTER_MS=30 TERM2_TEST_DAEMON_JITTER_SEED=1 \
 - Classify a failure that appears only under jitter before touching it: a product that infers an event from a side
   effect; a test waiting on a stand-in signal (a file, a screen string, a sleep) instead of the event; or a deadline
   that does not scale with the added latency. Only the first two are bugs to fix. Wait for the event itself.
+- Hand-written delays (a temporary `await sleep` patched into the app to widen a race) prove only what real slowness
+  could do. Put the delay where real latency lives: before a guard that decides whether the work is still current,
+  never between the guard and the work it protects. In November 2026 a delay placed after `useClient`'s
+  `if (!active) return;` let a replaced connection write its old snapshot after `/clear`, so `/restart` resumed the
+  old conversation 3/10 runs. The same delay before the guard gave 0/10, and a probe found no stale write in an
+  unpatched full e2e run: the "product bug" was the patch. Check a reproduction under injected delay with a
+  probe on the unpatched build before fixing product code.
 
 ## Keeping the slow tiers fast
 

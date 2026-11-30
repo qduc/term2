@@ -21,7 +21,7 @@ import { useSessionComposer } from './session-composer.js';
 import { useTerminalSize } from './terminal.js';
 import { useCommandTranscriptViewport } from './command-transcript.js';
 import { TranscriptFrame } from './viewport.js';
-import { useHarnessInput, useReviewSettledSignal } from './harness-input.js';
+import { noteHarnessSubmissionFinished, useHarnessInput, useReviewSettledSignal } from './harness-input.js';
 import { replaceSession } from './replace-session.js';
 import { runBridgeCommand } from './bridge-command.js';
 import { useSendConfirmation } from './send-confirmation.js';
@@ -162,7 +162,11 @@ export function TuiSession({
     actions: {
       runCommand,
       notice: setNotice,
-      command: (text) => handoffRef.current.command(text, () => integration.command(connection, text)),
+      // A menu applying a typed value (`/effort high`) runs it here, not through `submit`: that also ends the line.
+      command: (text) =>
+        handoffRef.current
+          .command(text, () => integration.command(connection, text))
+          .finally(noteHarnessSubmissionFinished),
       rewind: (item, how) => void executeRewind(item.targetId, how),
     },
   });
@@ -261,7 +265,7 @@ export function TuiSession({
   // Not under an Esc-closed menu's placeholder: the input that takes the next keys mounts a render later.
   const harnessMounted = (menuStack.open || !rewindHidden) && !menuStack.closedEmpty;
   useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, client);
-  const submit = async (
+  const runSubmit = async (
     input: string,
     submittedImages: ImageRef[] = images,
     delivery: WireSubmission['delivery'] = state.activeTurnId ? 'steer' : 'auto',
@@ -413,6 +417,8 @@ export function TuiSession({
       }
     }
   };
+  // Every way out of a submission (sent, run, refused, held, restored) is one finished input for the harness.
+  const submit = (...args: Parameters<typeof runSubmit>) => runSubmit(...args).finally(noteHarnessSubmissionFinished);
   submitRef.current = (text) => void submit(text, [], undefined, false, true);
   return (
     <TranscriptFrame viewport={viewport}>

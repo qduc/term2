@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WireSnapshot } from '../../protocol/wire.js';
 import { ackedCommandCount } from './commands.js';
 
@@ -11,27 +11,61 @@ let composerRevision = 0;
 let approvalRevision = 0;
 let confirmationRevision = 0;
 let lastPublishedState = '';
+/** A submission finished and no idle generation has been published since. Module state: survives a session remount. */
+let submissionPending = false;
+let submissionsFinished = 0;
+/** Finished submissions as of the last published idle generation: line 2's `handled`. */
+let submissionsHandled = 0;
+/** The mounted `useHarnessInput`, rerun when a submission finishes even if nothing it reads changed. */
+const submissionListeners = new Set<() => void>();
+
+/**
+ * The composer finished with one typed line: its submit handler (sent, run, refused or restored), or a menu that
+ * applied a value from it (`/auto-approve unattended`, `/effort high`). The next idle generation
+ * is then published even without a render edge: a fast command's busy state can be batched away by React, and a
+ * harness that typed a line must still see exactly one generation that comes after it.
+ */
+export function noteHarnessSubmissionFinished(): void {
+  if (!process.env['TERM2_HARNESS_IDLE_PATH']) return;
+  submissionsFinished += 1;
+  submissionPending = true;
+  for (const listener of submissionListeners) listener();
+}
 
 /**
  * Publish opt-in native composer acknowledgments in the harness's idle/composer file format.
  *
- * A new idle generation is published on each render edge into idle, and also when `turnsSettled` (a count of
- * turns seen ending on the wire) advanced while the composer is idle now: a daemon turn can start and end in
- * one batched burst, so its busy state is never rendered and there is no edge to publish on. Both paths
- * require `active && !processing` in the rendered state, so idle is never published during a turn.
+ * Idle means the composer owns input, no turn runs, and the session is quiet (`isWireQuiet`: no queued work and
+ * no undelivered background notice that would start a silent turn). A new generation is published on each render
+ * edge into idle; when `turnsSettled` (turns seen ending on the wire) advanced while idle, because a daemon turn
+ * can start and end in one batched burst with no rendered edge; and once after each finished submission. So a
+ * harness that reads the generation before typing a line, then waits past it, wakes only when that line's
+ * effects are over.
  */
 export function useHarnessInput(
   active: boolean,
   processing: boolean,
   value: string,
   mounted = true,
-  client: { readonly turnsSettled: number; readonly seq: number; readonly settled: boolean } = {
+  client: {
+    readonly turnsSettled: number;
+    readonly seq: number;
+    readonly settled: boolean;
+    readonly quiet?: boolean;
+  } = {
     turnsSettled: 0,
     seq: 0,
     settled: false,
   },
 ): void {
-  const { turnsSettled } = client;
+  const { turnsSettled, quiet = true } = client;
+  // Changes whenever `noteHarnessSubmissionFinished` was called, so the effect below reruns.
+  const [submissions, setSubmissions] = useState(0);
+  useEffect(() => {
+    const listener = () => setSubmissions((count) => count + 1);
+    submissionListeners.add(listener);
+    return () => void submissionListeners.delete(listener);
+  }, []);
   const applied = { seq: client.seq, settled: client.settled, acked: ackedCommandCount() };
   const seenSettled = useRef(turnsSettled);
   useEffect(() => {
@@ -44,20 +78,35 @@ export function useHarnessInput(
       publishComposer(path, value);
     }
 
-    const idle = active && !processing;
+    const idle = active && !processing && quiet;
     const settledSinceLast = turnsSettled !== seenSettled.current;
     seenSettled.current = turnsSettled;
     const edge = idle !== lastIdle;
     lastIdle = idle;
-    const bump = idle && (edge || settledSinceLast);
-    if (bump) generation += 1;
+    const bump = idle && (edge || settledSinceLast || submissionPending);
+    if (bump) {
+      generation += 1;
+      submissionPending = false;
+      submissionsHandled = submissionsFinished;
+    }
     // Line 1 is the idle generation (what `readHarnessIdleGeneration` parses); line 2 is the applied seq, the settled flag
-    // and the count of this client's own acknowledged commands. A change to either rewrites the file; only an idle edge advances the generation.
-    const state = JSON.stringify(applied);
+    // and the count of this client's own acknowledged commands. A change to either rewrites the file; only a bump advances the generation.
+    const state = JSON.stringify({ ...applied, handled: submissionsHandled });
     if (!bump && state === lastPublishedState) return;
     lastPublishedState = state;
     writeAtomically(path, `${generation}\n${state ? `${state}\n` : ''}`);
-  }, [active, processing, value, mounted, turnsSettled, applied.seq, applied.settled, applied.acked]);
+  }, [
+    active,
+    processing,
+    quiet,
+    submissions,
+    value,
+    mounted,
+    turnsSettled,
+    applied.seq,
+    applied.settled,
+    applied.acked,
+  ]);
 }
 
 /** Legacy ApprovalPrompt's opt-in signal: published after the prompt's input handler is in place. */

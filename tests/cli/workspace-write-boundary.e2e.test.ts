@@ -71,6 +71,7 @@ it(
     const submit = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text);
+      // submit-ok: each write opens an approval prompt the test answers next
       session!.write('\r');
     };
     await submit('write the first file');

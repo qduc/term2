@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 it('retries a failed turn and suppresses a cancelled live response', async () => {
   const requests: Record<string, unknown>[] = [];
@@ -70,9 +71,10 @@ it('retries a failed turn and suppresses a cancelled live response', async () =>
   };
   try {
     await child.waitForIdleInput();
-    await writePtyTextAndSubmit(child, '/retry-turn');
+    await sendLine(child, lease.paths.idlePath, '/retry-turn');
     await child.waitForVisibleOutput('Retry did not produce a new response.');
     expect(requests).toHaveLength(0);
+    // submit-ok: the fixture holds this turn's response open; the test writes its failure frames after the submit
     await writePtyTextAndSubmit(child, 'FAILED_ORIGINAL');
     await child.waitForState(() => requests.length === 1);
     // Submitting publishes idle generations of its own (the refusal above, the gap before the turn starts), so a wait
@@ -98,6 +100,7 @@ it('retries a failed turn and suppresses a cancelled live response', async () =>
     await child.waitForVisibleOutput('FIXTURE_FAILURE');
     expect(child.getVisibleOutput()).not.toContain('NOTICE_DONE_0');
     const failedIdle = await child.waitForIdleInput({ after: requestIdle });
+    // submit-ok: the fixture holds the retry response open; the test completes it after this submit
     await writePtyTextAndSubmit(child, '/retry-turn');
     await child.waitForState(() => requests.length === 2);
     expect(JSON.stringify(requests[1]!.input).match(/FAILED_ORIGINAL/g)).toHaveLength(1);
@@ -106,6 +109,7 @@ it('retries a failed turn and suppresses a cancelled live response', async () =>
     complete(1);
     await child.waitForVisibleOutput('NOTICE_DONE_1');
     const retryIdle = await child.waitForIdleInput({ after: failedIdle });
+    // submit-ok: the test streams partial output and then presses Ctrl+C to cancel this turn mid-stream
     await writePtyTextAndSubmit(child, 'CANCEL_LIVE');
     await child.waitForState(() => requests.length === 3);
     pending[2]!.write(
@@ -127,6 +131,7 @@ it('retries a failed turn and suppresses a cancelled live response', async () =>
         `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'LATE_CANCELLED_TEXT' })}\n\n`,
       ),
     ).toBe(false);
+    // submit-ok: the fixture holds this turn's response open; complete(3) finishes it after the submit
     await writePtyTextAndSubmit(child, 'AFTER_CANCEL');
     await child.waitForState(() => requests.length === 4);
     expect(requests[3]!.previous_response_id).toBeUndefined();

@@ -169,6 +169,7 @@ describe('provider black-box harness', () => {
       },
     } as PtyChildDriver;
 
+    // submit-ok: this test checks the writePtyTextAndSubmit helper itself on a fake child with no harness idle path
     await writePtyTextAndSubmit(child, 'fixture prompt');
 
     expect(events).toEqual(['write:"fixture prompt"', 'ack:"fixture prompt":4', 'write:"\\r"']);

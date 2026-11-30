@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createIsolatedWorkspaceLease,
   exitInteractive,
-  writePtyTextAndSubmit,
   type IsolatedWorkspaceLease,
   type PtyChildDriver,
 } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 /**
  * A between-turn effort change (`/effort`) on a model with a cache-preserving
@@ -194,12 +194,11 @@ async function drive(
     env: { TERM2_CONVERSATIONS_DIR: workspace.paths.conversationsDir },
   });
   cleanups.push(() => child.cleanup());
-  let idle = await child.waitForIdleInput();
+  await child.waitForIdleInput();
   for (const step of steps) {
-    await writePtyTextAndSubmit(child, step);
+    await sendLine(child, workspace.paths.idlePath, step);
     if (step.startsWith('/effort ')) await child.waitForVisibleOutput(`${model} · ${step.slice('/effort '.length)}`);
     if (step === '/compact') await child.waitForVisibleOutput('Context compacted locally');
-    idle = await child.waitForIdleInput({ after: idle });
   }
   if (options.expectVisible) await child.waitForVisibleOutput(options.expectVisible);
   await exitInteractive(child);

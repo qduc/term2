@@ -6,11 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnTerminal, testCliPath, createTestChildEnv } from '../helpers/terminal-e2e.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
-import {
-  HARNESS_IDLE_ENV,
-  waitForHarnessComposerValue,
-  waitForHarnessIdleGeneration,
-} from '../helpers/harness-waits.js';
+import { HARNESS_IDLE_ENV, sendLine, waitForHarnessIdleGeneration } from '../helpers/harness-waits.js';
 
 const cli = testCliPath(fileURLToPath(new URL('../../dist/src/app/cli.js', import.meta.url)));
 // Seconds until the 'expiry' case's quota window resets; the footer drops it on a timer at that moment.
@@ -125,9 +121,7 @@ it.each(['expiry', 'five-hour-expiry', 'configuration', 'secondary', 'five-hour-
     try {
       let generation = await waitForHarnessIdleGeneration(idle, { timeoutMs: 60000 });
       const submit = async (text: string) => {
-        terminal.write(text);
-        await waitForHarnessComposerValue(idle, text, { timeoutMs: 60000 });
-        terminal.write('\r');
+        await sendLine(terminal, idle, text, { timeoutMs: 60000 });
       };
       await submit('first');
       await terminal.waitForOutput('REPLY-1', 30000);

@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 import {
   createIsolatedWorkspaceLease,
   writePtyTextAndSubmit,
@@ -128,10 +129,8 @@ async function scenario(options: {
   let session = await launch();
   /** Type a prompt and wait for the reply whose token the fixture will print, then for the composer. */
   const say = async (prompt: string, reply: string) => {
-    const idle = session.readIdleGeneration();
-    await writePtyTextAndSubmit(session, prompt);
+    await sendLine(session, lease.paths.idlePath, prompt);
     await session.waitForOutput(reply);
-    await session.waitForIdleInput({ after: idle });
   };
   const logs = async (): Promise<{ name: string; id: string; facts: Fact[] }[]> =>
     Promise.all(
@@ -147,6 +146,7 @@ async function scenario(options: {
         })),
     );
   const resume = async (id: string) => {
+    // submit-ok: /quit ends the process, so the test waits for its exit instead of the idle channel
     await writePtyTextAndSubmit(session, '/quit');
     expect((await session.waitForExit()).exitCode).toBe(0);
     session = await launch(['--resume', id]);
@@ -201,6 +201,7 @@ describe('automatic session rollover', () => {
       // Turn 3's request is the one that carries the reminder; the model answers it with the handoff, and the
       // successor's own first turn follows without anyone typing.
       const idle = run.child().readIdleGeneration();
+      // submit-ok: the test inspects each in-flight provider request (requestsReach) while the turn is still running
       await writePtyTextAndSubmit(run.child(), 'charlie three');
       await run.requestsReach(3);
       const reminded = run.mains()[2]!;
@@ -383,6 +384,7 @@ describe('automatic compaction and rollover in one conversation', () => {
         },
       });
       await run.say('alpha one', 'REPLY_1');
+      // submit-ok: the test counts in-flight provider requests (requestsReach) while the rollover turn is still running
       await writePtyTextAndSubmit(run.child(), 'bravo two');
       await run.requestsReach(5);
 

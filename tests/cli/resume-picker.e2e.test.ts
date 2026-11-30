@@ -15,6 +15,7 @@ import {
 } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -577,6 +578,7 @@ it(
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 30_000 });
     session.write('/quit');
     await waitForHarnessComposerValue(idlePath, '/quit', { timeoutMs: 30_000 });
+    // submit-ok: /quit ends the process; the test then waits for its exit
     session.write('\r');
     await session.waitForExit(30_000);
     expect(fs.readFileSync(path.join(conversations, sourceFile), 'utf8')).toBe(sourceBeforeFork);
@@ -588,14 +590,13 @@ it(
       { cwd: workspace, env, cols: 160, rows: 40 },
     );
     const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 30_000 });
-    session.write('forked selection');
-    await waitForHarnessComposerValue(idlePath, 'forked selection', { timeoutMs: 30_000 });
-    session.write('\r');
+    await sendLine(session, idlePath, 'forked selection', { timeoutMs: 30_000 });
     await session.waitForOutput('done', 30_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 30_000 });
     expect(requestBodies.at(-1)).toMatchObject({ model: 'mock-alpha', reasoning_effort: 'low' });
     session.write('/quit');
     await waitForHarnessComposerValue(idlePath, '/quit', { timeoutMs: 30_000 });
+    // submit-ok: /quit ends the process; the test then waits for its exit
     session.write('\r');
     await session.waitForExit(30_000);
     expect(fs.readFileSync(path.join(conversations, sourceFile), 'utf8')).toBe(sourceBeforeFork);

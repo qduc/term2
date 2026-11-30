@@ -77,6 +77,7 @@ it('edits and retracts pending steering while one turn crosses two manual approv
   let sent = 0;
   const submitMessage = async (text: string) => {
     sent += 1;
+    // submit-ok: submitMessage serves steer and stop lines the test sends while the turn they start is running
     await writePtyTextAndSubmit(child, text);
     await child.waitForAcked(sent);
   };
@@ -87,6 +88,7 @@ it('edits and retracts pending steering while one turn crosses two manual approv
   const submitEdit = async (text: string, typedAfterApplied?: string) => {
     await child.waitForAcked(sent);
     const before = child.readAppliedSeq();
+    // submit-ok: queue edits are typed while the turn holding the queued message is still running
     await writePtyTextAndSubmit(child, text);
     await child.waitForSeq(before + 1);
     // The accepted batch is applied; the session's answer (which ends edit mode and restores the set-aside draft)
@@ -107,6 +109,7 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     const afterRevision = child.readComposerRevision();
     await child.write(text);
     await child.waitForComposerValue(draft + text, { afterRevision });
+    // submit-ok: the test queues this steer mid-turn and waits for its acknowledgement instead of quiet
     await child.write('\r');
     await child.waitForAcked(sent);
   };

@@ -142,6 +142,7 @@ it.skipIf(process.platform !== 'linux')('retries the original pasted image and c
     await child.waitForVisibleOutput('NOTICE_DONE_1');
     const retryIdle = await child.waitForIdleInput({ after: nextIdle });
     await child.waitForComposerValue('', { afterRevision: 0 });
+    // submit-ok: scripted turn answered by complete(2) after this line; sendLine would wait for quiet first
     await writePtyTextAndSubmit(child, 'SECOND_NOTICE_INPUT');
     await child.waitForState(() => requests.length === 3);
     expect(JSON.stringify(requests[2]!.input)).toContain('SECOND_NOTICE_INPUT');

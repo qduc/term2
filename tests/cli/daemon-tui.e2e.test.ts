@@ -15,6 +15,7 @@ import type { WireEvent } from '../../src/protocol/wire.js';
 import {
   HARNESS_IDLE_ENV,
   readHarnessIdleGeneration,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -178,6 +179,7 @@ function createFixture(baseUrl: string, prefix: string): DaemonTuiFixture {
 async function submitLine(session: TerminalSession, idlePath: string, text: string): Promise<void> {
   session.write(text);
   await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 30_000 });
+  // submit-ok: callers include /restart and /quit (process replaced or ended) and approval or menu prompts
   session.write('\r');
 }
 
@@ -565,7 +567,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
       await tui.waitForOutput('mock-alpha', 30_000);
 
-      await submitLine(tui, fixture.idlePath, '/settings ui.displayMode standard');
+      await sendLine(tui, fixture.idlePath, '/settings ui.displayMode standard');
       // The settings command finished (the composer cleared; Esc out if its menu stayed open) ...
       await expect
         .poll(
@@ -644,7 +646,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await tui.waitForOutput('mock-alpha', 30_000);
 
       // 1. /settings live write persists to daemon settings.json.
-      await submitLine(tui, fixture.idlePath, '/settings ui.displayMode standard');
+      await sendLine(tui, fixture.idlePath, '/settings ui.displayMode standard');
       await expect
         .poll(
           () => {
@@ -671,7 +673,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
         .toBe('');
 
       // 2. /model switches live session AND persists new default to daemon settings.json.
-      await submitLine(tui, fixture.idlePath, '/model mock-beta --provider=mockprov');
+      await sendLine(tui, fixture.idlePath, '/model mock-beta --provider=mockprov');
       await tui.waitForOutput('Set model to mock-beta (mockprov)', {
         timeoutMs: 30_000,
         failOn: otherResult('Set model to ', 'mock-beta (mockprov)'),
@@ -695,11 +697,11 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
 
       // 4. /goal set + /goal show reads WireGoal.text cleanly (never prints undefined).
-      await submitLine(tui, fixture.idlePath, '/goal set Ship daemon TUI --criteria All gates pass');
+      await sendLine(tui, fixture.idlePath, '/goal set Ship daemon TUI --criteria All gates pass');
       await tui.waitForOutput('Goal (active): Ship daemon TUI', 30_000);
       await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
       const beforeGoalShow = tui.getVisibleOutput().length;
-      await submitLine(tui, fixture.idlePath, '/goal show');
+      await sendLine(tui, fixture.idlePath, '/goal show');
       await expect
         .poll(() => tui.getVisibleOutput().slice(beforeGoalShow), { timeout: 30_000 })
         .toContain('Goal (active): Ship daemon TUI');
@@ -952,7 +954,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       expect(String(toolResult?.content)).toContain('probe-1');
 
       // `/clear` starts a new session; the socket follows it (session.control.rebind).
-      await submitLine(tui, fixture.idlePath, '/clear');
+      await sendLine(tui, fixture.idlePath, '/clear');
       let clearedSession = '';
       await expect
         .poll(

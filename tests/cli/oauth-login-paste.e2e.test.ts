@@ -61,11 +61,13 @@ describe.skipIf(process.platform === 'win32')('Grok login with the redirect past
     async () => {
       const { terminal, authorize } = await startGrokLogin();
 
+      // submit-ok: the login flow is waiting for pasted input; a non-callback line must be rejected while it waits
       terminal.write('this is not a callback\r');
       await terminal.waitForOutput(NOT_A_CALLBACK);
       expect(auth.requests).toHaveLength(0);
 
       // What the browser's address bar shows after the redirect, copied back into the terminal.
+      // submit-ok: the login flow is waiting for the pasted redirect, then the test waits for the process to exit
       terminal.write(`${authorize.callback({ code: 'pasted-url-code', state: authorize.param('state') })}\r`);
       const exit = await terminal.waitForExit();
       expect(exit.exitCode, terminal.getVisibleOutput()).toBe(0);
@@ -87,6 +89,7 @@ describe.skipIf(process.platform === 'win32')('Grok login with the redirect past
 
   it('accepts the bare authorization code alone', { timeout: TIMEOUT }, async () => {
     const { terminal } = await startGrokLogin();
+    // submit-ok: the login flow is waiting for the pasted bare code; the test then waits for the process to exit
     terminal.write('bare-code-from-address-bar\r');
     const exit = await terminal.waitForExit();
     expect(exit.exitCode, terminal.getVisibleOutput()).toBe(0);
@@ -99,6 +102,7 @@ describe.skipIf(process.platform === 'win32')('Grok login with the redirect past
     { timeout: TIMEOUT },
     async () => {
       const { terminal, authorize } = await startGrokLogin();
+      // submit-ok: the login flow is waiting for a pasted redirect with a forged state; the test waits for its exit
       terminal.write(`${authorize.callback({ code: 'forged-code', state: 'not-the-issued-state' })}\r`);
       const exit = await terminal.waitForExit();
       expect(exit.exitCode, terminal.getVisibleOutput()).toBe(1);

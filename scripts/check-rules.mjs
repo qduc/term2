@@ -14,6 +14,9 @@
 //   6b. Inferred absence: a test does not wait for some screen text and then assert an absence from one read of the
 //      screen (scripts/gates/inferred-absence.mjs); `// absence-ok: <signal>; <why>` or a per-file ceiling in
 //      rule-baseline.json inferredAbsence.
+//   6c. Raw submits: a slow-tier test submits a line with `sendLine`, which returns once the TUI handled it while
+//      quiet (scripts/gates/raw-submits.mjs); `// submit-ok: <why sendLine does not fit>` or a per-file ceiling in
+//      rule-baseline.json rawSubmits.
 //   7-10. The settled web-transcript architecture (scripts/gates/architecture-rules.mjs): the fold imports nothing
 //      outside itself; only the session store (and present.ts, for types) imports the browser's fold bundle; the
 //      browser's old reducers stay deleted; the fold's interface report is current (this one builds a TypeScript
@@ -28,6 +31,7 @@ import ts from 'typescript';
 import { exceptionKeys, failureMap, reportAndExit } from './gates/rules.mjs';
 import { findFixedSleeps, slowTierFiles } from './gates/fixed-sleeps.mjs';
 import { findInferredAbsence, inferredAbsenceFiles } from './gates/inferred-absence.mjs';
+import { findRawSubmits } from './gates/raw-submits.mjs';
 import { checkArchitecture } from './gates/architecture-rules.mjs';
 import { checkWebShell } from './gates/web-shell-rules.mjs';
 
@@ -312,6 +316,35 @@ for (const [file, ceiling] of absenceCeilings) {
     absence(`rule-baseline.json inferredAbsence ${file}: ${now} hits now, ${ceiling} recorded; lower the count`);
 }
 
+// 6c. Raw submits: a typed line plus Enter that does not wait for the TUI to handle it. Per-file ceiling.
+const submits = add('raw-submits');
+const submitCeilings = new Map();
+for (const entry of baseline.rawSubmits ?? []) {
+  const [file] = exceptionKeys([entry], 'file', submits);
+  if (file === undefined) continue;
+  if (!Number.isInteger(entry.count) || entry.count < 1)
+    submits(`rule-baseline.json rawSubmits ${file} needs a positive integer "count"`);
+  else submitCeilings.set(file, entry.count);
+}
+const submitScan = findRawSubmits(repo, tierFiles);
+for (const { file, line } of submitScan.badComments)
+  submits(`${file}:${line}: submit-ok needs a reason: \`// submit-ok: <why sendLine does not fit>\``);
+const submitsByFile = Map.groupBy(submitScan.unjustified, (site) => site.file);
+for (const [file, sites] of submitsByFile) {
+  const ceiling = submitCeilings.get(file) ?? 0;
+  if (sites.length > ceiling)
+    for (const { line, shape } of sites)
+      submits(
+        `${file}:${line}: raw submit (${shape}); use sendLine or justify it; ${sites.length} in this file, ${ceiling} recorded`,
+      );
+}
+for (const [file, ceiling] of submitCeilings) {
+  const now = submitsByFile.get(file)?.length ?? 0;
+  if (!tierFiles.includes(file)) submits(`rule-baseline.json rawSubmits names ${file}, not a slow-tier test; remove it`);
+  else if (now < ceiling)
+    submits(`rule-baseline.json rawSubmits ${file}: ${now} raw submits now, ${ceiling} recorded; lower the count`);
+}
+
 // 7-10. The settled web-transcript architecture (scripts/gates/architecture-rules.mjs).
 checkArchitecture(repo, (rule) => add(rule));
 
@@ -323,5 +356,6 @@ reportAndExit(
   `rule check passed (${found.size} recorded unused exports, ${wireAllowed.size} recorded wire-event exceptions, ` +
     `${duplicateAllowed.size} recorded duplicate basenames, ${sleepScan.justified} sleep-ok sleeps, ` +
     `${sleepScan.unjustified.length} recorded fixed sleeps in ${sleepCeilings.size} files, ` +
-    `${absenceScan.sites.length} recorded inferred-absence reads in ${absenceCeilings.size} files)`,
+    `${absenceScan.sites.length} recorded inferred-absence reads in ${absenceCeilings.size} files, ` +
+    `${submitScan.justified} submit-ok submits, ${submitScan.unjustified.length} recorded raw submits in ${submitCeilings.size} files)`,
 );

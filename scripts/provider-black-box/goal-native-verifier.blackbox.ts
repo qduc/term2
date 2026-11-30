@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 it.each(['pass', 'inconclusive', 'stale', 'fail'] as const)(
   'verifier %s on an uncommitted working tree',
@@ -94,11 +95,13 @@ it.each(['pass', 'inconclusive', 'stale', 'fail'] as const)(
       );
     try {
       const idle = await child.waitForIdleInput();
-      await writePtyTextAndSubmit(
+      await sendLine(
         child,
+        lease.paths.idlePath,
         '/goal set Verify fixture --criteria proof.txt contains VERIFIED_FIXTURE_CONTENT',
       );
       await child.waitForVisibleOutput('Goal (active): Verify fixture');
+      // submit-ok: scripted turn answered by complete(0) after this line; sendLine would wait for quiet first
       await writePtyTextAndSubmit(child, 'Verify the fixture');
       await child.waitForState(() => requests.length === 1);
       complete(0, [

@@ -9,6 +9,7 @@ import {
   writePtyTextAndSubmit,
   type IsolatedWorkspaceLease,
 } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 /**
  * Regression for the meaningful crash window: the tool body has already run
@@ -216,6 +217,7 @@ describe('crash after tool effect but before the tool result', () => {
     // Turn 1: the model issues the shell call; the effect lands on disk.
     const first = await start();
     await first.waitForIdleInput();
+    // submit-ok: the test SIGKILLs the process mid-turn, after the effect lands and before any tool_result
     await writePtyTextAndSubmit(first, 'Append exactly one fixture marker; then finish the unfinished task.');
 
     const effectDeadline = Date.now() + 40_000;
@@ -254,9 +256,11 @@ describe('crash after tool effect but before the tool result', () => {
     const resumed = await start(['--resume', conversationId, '--fork']);
     await resumed.waitForVisibleOutput('Resumed conversation:');
     const resumedIdle = await resumed.waitForIdleInput();
-    await writePtyTextAndSubmit(
+    await sendLine(
       resumed,
+      lease.paths.idlePath,
       'Continue the unfinished task, verify the interrupted action before any retry.',
+      { timeoutMs: 40_000 },
     );
     await resumed.waitForVisibleOutput('crash-window-verified-final', 40_000);
     await resumed.waitForIdleInput({ after: resumedIdle });

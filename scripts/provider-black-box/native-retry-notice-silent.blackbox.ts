@@ -84,6 +84,7 @@ it.skipIf(process.platform !== 'linux')('replays a silent background turn notice
   });
   try {
     const idle = await child.waitForIdleInput();
+    // submit-ok: the test releases the background job and answers the scripted turns with complete() after this line
     await writePtyTextAndSubmit(child, 'START_BACKGROUND');
     await child.waitForState(() => requests.length === 1);
     complete(0, [call('background-call', 'while [ ! -e .fixture-release ]; do sleep 0.05; done', true)]);
@@ -104,6 +105,7 @@ it.skipIf(process.platform !== 'linux')('replays a silent background turn notice
     await child.waitForVisibleOutput('SILENT_DONE');
     await child.waitForIdleInput({ after: silentIdle });
     await child.waitForComposerValue('', { afterRevision: 0 });
+    // submit-ok: /retry-tool starts a scripted turn that complete(4) answers after this line
     await writePtyTextAndSubmit(child, '/retry-tool');
     await child.waitForState(() => requests.length === 5);
     expect(requests[4]!.input).toEqual(expect.arrayContaining(notice));

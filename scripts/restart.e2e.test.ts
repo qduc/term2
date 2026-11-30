@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promis
 import { join, resolve, relative } from 'node:path';
 import { expect, it } from 'vitest';
 import { copyBuiltCli } from '../tests/helpers/copy-built-cli.js';
+import { sendLine } from '../tests/helpers/harness-waits.js';
 import {
   compiledIdentifier,
   patchCompiledModule as patchFixtureModule,
@@ -136,7 +137,7 @@ export default function register(term2) { for (const type of ['session.start', '
       const activeLeaf = async () => listControlAdvertisements(join(workspace.root, 'runtime'))[0]!.sessionId;
       const original = await activeLeaf();
       const beforeFirstTurn = child.readIdleGeneration();
-      await writePtyTextAndSubmit(child, 'history-before-restart');
+      await sendLine(child, workspace.paths.idlePath, 'history-before-restart');
       await child.waitForVisibleOutput('restart-fixture-answer');
       await child.waitForIdleInput({ after: beforeFirstTurn });
       // Compile a changed real command module to the current entry's build tree.
@@ -149,7 +150,7 @@ export default function register(term2) { for (const type of ['session.start', '
       );
       // `advisory` was removed from the approval matrix; the replacement also sets showReview.
       const beforeApproval = child.readIdleGeneration();
-      await writePtyTextAndSubmit(child, '/auto-approve off --show-review');
+      await sendLine(child, workspace.paths.idlePath, '/auto-approve off --show-review');
       await expect
         .poll(
           async () =>
@@ -166,6 +167,7 @@ export default function register(term2) { for (const type of ['session.start', '
       expect(savedSettings.app).toEqual(initialSettings.app);
       expect(savedSettings.memory).toEqual(initialSettings.memory);
       expect(savedSettings.shell.timeout).toBe(23456);
+      // submit-ok: /restart replaces the running process, so no quiet session follows for sendLine to wait on
       await writePtyTextAndSubmit(child, '/restart');
       await child.waitForVisibleOutput('Restart recovery command:');
       // Exec resets the idle counter, so the old generation is not an after token.
@@ -175,14 +177,14 @@ export default function register(term2) { for (const type of ['session.start', '
       expect(await identity()).toEqual(before);
       expect(await activeLeaf()).toBe(original);
       const beforeHelp = child.readIdleGeneration();
-      await writePtyTextAndSubmit(child, '/help');
+      await sendLine(child, workspace.paths.idlePath, '/help');
       await child.waitForVisibleOutput('Changed compiled core B');
       const turnIdle = await child.waitForIdleInput({ after: beforeHelp });
-      await writePtyTextAndSubmit(child, 'history-after-restart');
+      await sendLine(child, workspace.paths.idlePath, 'history-after-restart');
       await child.waitForState(() => requests.length === 2);
       expect(JSON.stringify(requests[1])).toContain('history-before-restart');
       await child.waitForIdleInput({ after: turnIdle });
-      await writePtyTextAndSubmit(child, '/clear');
+      await sendLine(child, workspace.paths.idlePath, '/clear');
       await expect.poll(activeLeaf, { timeout: READINESS_TIMEOUT_MS }).not.toBe(original);
       const latest = await activeLeaf();
       expect(latest).not.toBe(original);
@@ -194,6 +196,7 @@ export default function register(term2) { for (const type of ['session.start', '
           .map((line) => JSON.parse(line).fact.type),
       ).toEqual(['session_started']);
       const resumeCount = child.getVisibleOutput().split('Resumed conversation:').length;
+      // submit-ok: /restart execs a new process; the test waits for its recovery output, not a quiet session
       await writePtyTextAndSubmit(child, '/restart');
       await child.waitForState(
         (snapshot) => snapshot.visibleOutput.split('Resumed conversation:').length > resumeCount,
@@ -203,7 +206,7 @@ export default function register(term2) { for (const type of ['session.start', '
       await expect.poll(() => child.readComposerRevision(), { timeout: READINESS_TIMEOUT_MS }).toBe(1);
       const helpOutputOffset = child.getVisibleOutput().length;
       const beforeHelpRevision = child.readComposerRevision();
-      await writePtyTextAndSubmit(child, '/help');
+      await sendLine(child, workspace.paths.idlePath, '/help');
       // Old help output is still in the PTY history; wait for this command and
       // its composer clear before the next input can share a chunk with Enter.
       await child.waitForState(
@@ -218,6 +221,7 @@ export default function register(term2) { for (const type of ['session.start', '
       // Native resumes the empty leaf without appending a fact.
       expect(afterRestart).toBe(emptyLeaf);
       expect(requests).toHaveLength(2);
+      // submit-ok: /quit ends the process; the test waits for its exit code, not for quiet
       await writePtyTextAndSubmit(child, '/quit');
       expect((await child.waitForExit()).exitCode).toBe(0);
       const hooks = (await readFile(join(workspace.root, 'hook-events.jsonl'), 'utf8'))
@@ -332,11 +336,13 @@ it.each(['runner', 'missing-entry', 'cleanup', 'lock', 'writer-close', 'native-e
       });
       await child.waitForIdleInput();
       if (fault === 'missing-entry') await import('node:fs/promises').then((fs) => fs.unlink(entry));
+      // submit-ok: /restart in this fault case replaces the process under test
       await writePtyTextAndSubmit(child, '/restart');
       if (fault === 'runner' || fault === 'missing-entry') {
         await child.waitForVisibleOutput('Manual resume:');
-        await writePtyTextAndSubmit(child, '/help');
+        await sendLine(child, workspace.paths.idlePath, '/help');
         await child.waitForVisibleOutput('Keyboard shortcuts');
+        // submit-ok: /quit ends the process; the test waits for its exit code
         await writePtyTextAndSubmit(child, '/quit');
         expect((await child.waitForExit()).exitCode).toBe(0);
       } else if (fault === 'native-exec') {

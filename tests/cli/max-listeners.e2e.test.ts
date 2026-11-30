@@ -100,6 +100,7 @@ it('opens an approval reason without a resize listener warning', { timeout: 120_
   await waitForHarnessIdleGeneration(idle, { timeoutMs: 60_000 });
   session.write('need a shell');
   await waitForHarnessComposerValue(idle, 'need a shell', { timeoutMs: 60_000 });
+  // submit-ok: the shell request opens an Allow once prompt the test answers next
   session.write('\r');
   await session.waitForOutput('Allow once', 60_000);
   session.write('n');

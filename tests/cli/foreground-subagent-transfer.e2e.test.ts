@@ -144,6 +144,7 @@ it(
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     session.write('look it up');
     await waitForHarnessComposerValue(idlePath, 'look it up', { timeoutMs: 60_000 });
+    // submit-ok: the root turn stays blocked on the foreground child, which the test asserts mid-turn
     session.write('\r');
 
     await expect.poll(() => childArrived, { timeout: 60_000 }).toBe(true);
@@ -273,6 +274,7 @@ it(
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     session.write('read it');
     await waitForHarnessComposerValue(idlePath, 'read it', { timeoutMs: 60_000 });
+    // submit-ok: the read opens the 'Allow this read outside the workspace?' prompt the test answers next
     session.write('\r');
 
     await session.waitForOutput('Allow this read outside the workspace?', 60_000);
@@ -389,6 +391,7 @@ it(
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     session.write('review it');
     await waitForHarnessComposerValue(idlePath, 'review it', { timeoutMs: 60_000 });
+    // submit-ok: the test asserts the root turn is still blocked on the explorer child mid-turn
     session.write('\r');
 
     await expect.poll(() => explorerArrived, { timeout: 60_000 }).toBe(true);

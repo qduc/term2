@@ -16,6 +16,7 @@ import {
 import {
   HARNESS_IDLE_ENV,
   readHarnessComposerState,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -407,6 +408,7 @@ it.each([
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     session.write('Write the approved marker outside the sandbox');
     await waitForHarnessComposerValue(idlePath, 'Write the approved marker outside the sandbox', { timeoutMs: 60_000 });
+    // submit-ok: the write opens an approval prompt in the manual variant, which the test answers next
     session.write('\r');
     if (!automatic) {
       await session.waitForOutput(
@@ -518,6 +520,7 @@ it(
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     session.write(`Read ${outsideFile}`);
     await waitForHarnessComposerValue(idlePath, `Read ${outsideFile}`, { timeoutMs: 60_000 });
+    // submit-ok: the read opens an approval prompt the test answers next
     session.write('\r');
     await session.waitForOutput('READ_OUTSIDE_FINISHED', 60_000);
     expect(providerBodies.length).toBeGreaterThanOrEqual(3);
@@ -576,6 +579,7 @@ it(
     await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
     session.write(`Read ${firstFile} and ${secondFile}`);
     await waitForHarnessComposerValue(idlePath, `Read ${firstFile} and ${secondFile}`, { timeoutMs: 60_000 });
+    // submit-ok: the read opens an approval prompt the test answers next
     session.write('\r');
     await session.waitForOutput('Allow this folder for this session', 60_000);
     // Move selection from "Allow once" to "Allow this folder for this session" and confirm once the
@@ -871,6 +875,7 @@ async function runCommand(
     expect(session.getVisibleOutput()).toContain('Start a new conversation');
     session.write('mod');
     await waitForHarnessComposerValue(idlePath, '/mod', { timeoutMs: 60_000 });
+    // submit-ok: /mod opens the model picker the test checks next
     session.write('\r');
     await session.waitForOutput('Select model', 30_000);
     session.write('\x1b');
@@ -878,6 +883,7 @@ async function runCommand(
     // `/res` highlights /restart first in legacy's list; `/resu` leaves only /resume.
     session.write('/resu');
     await waitForHarnessComposerValue(idlePath, '/resu', { timeoutMs: 60_000 });
+    // submit-ok: /resume opens the conversation picker the test checks next
     session.write('\r');
     await session.waitForOutput('Resume Conversation', 30_000);
     return;
@@ -905,10 +911,7 @@ async function runCommand(
   if (exerciseMenu === 'prefix-enter') {
     // Enter executes /clear, replacing the existing conversation.
     const beforeClear = session.getOutput().length;
-    session.write('/cl');
-    await waitForHarnessComposerValue(idlePath, '/cl', { timeoutMs: 60_000 });
-    session.write('\r');
-    await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 60_000 });
+    await sendLine(session, idlePath, '/cl', { timeoutMs: 60_000 });
     // Legacy /clear prints the New conversation rule under the old transcript instead of clearing the screen.
     await vi.waitFor(() => expect(session!.getOutput().slice(beforeClear)).toContain('New conversation'), {
       timeout: 30_000,
@@ -924,6 +927,7 @@ async function runCommand(
     await session.waitForOutput('Show commands and keyboard shortcuts', 30_000);
     session.write('\t');
     await waitForHarnessComposerValue(idlePath, '/help ', { timeoutMs: 60_000 });
+    // submit-ok: Enter runs the command completed from the slash menu; sendLine would type it a second time
     session.write('\r');
     await session.waitForOutput('/help —', 30_000);
   }
@@ -1022,9 +1026,7 @@ it('/usage agrees with the cached share in the status bar', { timeout: TIMEOUT_M
   expect(session!.getVisibleOutput()).toContain('54% cached');
   expect(session!.getVisibleOutput()).toContain('Ctx 78k');
   expect(session!.getVisibleOutput()).toMatch(/\d+(?:\.\d+)?t\/s/);
-  session!.write('/queue nonsense');
-  await waitForHarnessComposerValue(path.join(root, 'home', 'input-idle'), '/queue nonsense', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, path.join(root, 'home', 'input-idle'), '/queue nonsense', { timeoutMs: 60_000 });
   await session!.waitForOutput('Unknown command /queue', 30_000);
   const visible = session!.getVisibleOutput();
   const afterNotice = visible.slice(visible.lastIndexOf('▌ term²'));
@@ -1044,13 +1046,12 @@ it('last-request context survives resume without becoming cumulative usage', { t
   await runCommand('/usage', 'Token usage: 78,021 input', 'hello', false, true);
   const home = path.join(root, 'home');
   const idlePath = path.join(home, 'input-idle');
-  session!.write('second request');
-  await waitForHarnessComposerValue(idlePath, 'second request', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, 'second request', { timeoutMs: 60_000 });
   await session!.waitForOutput('done', 30_000);
   await session!.waitForOutput('Ctx 12k', 30_000);
   session!.write('/quit');
   await waitForHarnessComposerValue(idlePath, '/quit', { timeoutMs: 60_000 });
+  // submit-ok: /quit ends the process; the test waits for its exit
   session!.write('\r');
   expect((await session!.waitForExit(30_000)).exitCode).toBe(0);
   const conversation = fs.readdirSync(path.join(root, 'conversations')).find((name) => name.endsWith('.jsonl'))!;

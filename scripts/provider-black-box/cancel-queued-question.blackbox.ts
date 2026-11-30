@@ -108,8 +108,10 @@ it.skip.each(['openai', 'codex'] as const)(
     });
     try {
       const idle = await child.waitForIdleInput();
+      // submit-ok: opens a question prompt the test answers or cancels with Esc, so it never reaches quiet
       await writePtyTextAndSubmit(child, 'QUESTION_PARENT');
       await child.waitForState(() => requests.length === 1);
+      // submit-ok: steers mid-turn while the question is pending; the test releases the question with Esc afterwards
       await writePtyTextAndSubmit(child, 'RELEASED_STEER');
       // The text appears in the composer before Enter is consumed. Wait for the
       // pending-steer row so the question cannot take ownership of that Enter.
@@ -148,6 +150,7 @@ it.skip.each(['openai', 'codex'] as const)(
       await child.waitForVisibleOutput('RELEASED_DONE');
       const afterRelease = await child.waitForIdleInput({ after: idle });
       expect(requests).toHaveLength(2);
+      // submit-ok: scripted turn answered by complete(2) after this line; sendLine would wait for quiet first
       await writePtyTextAndSubmit(child, 'FRESH_FOLLOWUP');
       await child.waitForState(() => requests.length === 3);
       expect(JSON.stringify(requests[2]!.input)).toContain('FRESH_FOLLOWUP');

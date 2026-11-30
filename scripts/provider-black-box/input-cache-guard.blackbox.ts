@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 it.skipIf(process.platform !== 'linux')('confirms a large uncached request after undo before dispatch', async () => {
   const requests: Record<string, unknown>[] = [];
@@ -94,17 +95,19 @@ it.skipIf(process.platform !== 'linux')('confirms a large uncached request after
   let phase = 'initial cache setup';
   try {
     const idle = await child.waitForIdleInput();
+    // submit-ok: scripted turn answered by complete(0) after this line; sendLine would wait for quiet first
     await writePtyTextAndSubmit(child, 'FIRST_CACHE_INPUT');
     await child.waitForState(() => requests.length === 1);
     complete(0);
     await child.waitForVisibleOutput('NOTICE_DONE_0');
     const firstIdle = await child.waitForIdleInput({ after: idle });
+    // submit-ok: scripted turn answered by complete(1) after this line; sendLine would wait for quiet first
     await writePtyTextAndSubmit(child, 'SECOND_CACHE_INPUT');
     await child.waitForState(() => requests.length === 2);
     complete(1);
     await child.waitForVisibleOutput('NOTICE_DONE_1');
     await child.waitForIdleInput({ after: firstIdle });
-    await writePtyTextAndSubmit(child, '/undo 2');
+    await sendLine(child, lease.paths.idlePath, '/undo 2');
     await child.waitForComposerValue('SECOND_CACHE_INPUT', { afterRevision: 0 });
     for (let remaining = 'SECOND_CACHE_INPUT'.length - 1; remaining >= 0; remaining--) {
       await child.write('\u007f');

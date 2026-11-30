@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
   readHarnessComposerState,
@@ -173,9 +174,11 @@ it('text and Enter in one write submit while a turn is streaming', { timeout: TI
   const { idlePath } = await start([{ text: 'STREAMING-TEXT', hang: true }, { text: 'STEERED-REPLY' }]);
   session!.write('first question');
   await waitForHarnessComposerValue(idlePath, 'first question', { timeoutMs: 60_000 });
+  // submit-ok: the first turn hangs mid-stream; the steer below is sent while it still streams
   session!.write('\r');
   await session!.waitForOutput('STREAMING-TEXT', 60_000);
   // A sender that writes text and CR together while the stream renders: the draft must be sent, not kept.
+  // submit-ok: the steer is sent while the hanging first reply is still streaming
   session!.write('steer now\r');
   await session!.waitForOutput('steer · mid-turn', 30_000);
   await until(() => composer(idlePath) === '', 'submitted steer clears the draft');
@@ -201,10 +204,12 @@ it('retries a steered turn after a dropped connection', { timeout: TIMEOUT_MS },
   ]);
   session!.write('original question');
   await waitForHarnessComposerValue(idlePath, 'original question', { timeoutMs: 30_000 });
+  // submit-ok: the original turn hangs mid-stream; the steer below is sent while it streams
   session!.write('\r');
   await session!.waitForOutput('ORIGINAL-PARTIAL', 60_000);
   session!.write('steer unique instruction');
   await waitForHarnessComposerValue(idlePath, 'steer unique instruction', { timeoutMs: 30_000 });
+  // submit-ok: the steer is sent while the original reply is still streaming
   session!.write('\r');
   await session!.waitForOutput('steer · mid-turn', 30_000);
   finishHanging!();
@@ -215,9 +220,7 @@ it('retries a steered turn after a dropped connection', { timeout: TIMEOUT_MS },
   // at once to the local fixture, well inside 500 ms.
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(received).toHaveLength(2);
-  session!.write('/retry');
-  await waitForHarnessComposerValue(idlePath, '/retry', { timeoutMs: 30_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, '/retry', { timeoutMs: 30_000 });
   await session!.waitForOutput('RECOVERED-ANSWER', 60_000);
   await until(() => received.length >= 3, 'retry request');
   expect(received[2]).toContain('steer unique instruction');
@@ -230,8 +233,10 @@ it('a steer waits for a retry response and then reaches the provider', { timeout
   );
   session!.write('retry question');
   await waitForHarnessComposerValue(idlePath, 'retry question', { timeoutMs: 60_000 });
+  // submit-ok: the retried turn hangs mid-stream; the steer below is sent while it streams
   session!.write('\r');
   await session!.waitForOutput('RECOVERED-PARTIAL', 60_000);
+  // submit-ok: the steer is sent while the retried reply is still streaming
   session!.write('recovery steer\r');
   await session!.waitForOutput('steer · mid-turn', 30_000);
   expect(received).toHaveLength(2);
@@ -250,20 +255,17 @@ it('retry redraw restores older static history while the new response streams', 
     { text: 'RETRY-STREAMING', hang: true },
   ]);
   let idle = readHarnessIdleGeneration(idlePath);
-  session!.write('earlier question');
-  await waitForHarnessComposerValue(idlePath, 'earlier question', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, 'earlier question', { timeoutMs: 60_000 });
   await session!.waitForOutput('HISTORY-PREFIX-MARKER', 60_000);
   idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-  session!.write('question to retry');
-  await waitForHarnessComposerValue(idlePath, 'question to retry', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, 'question to retry', { timeoutMs: 60_000 });
   await session!.waitForOutput('retryable failure', 60_000);
   await session!.waitForOutput('Use /retry turn to try again.', 30_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
   const before = session!.getOutput().length;
   session!.write('/retry turn');
   await waitForHarnessComposerValue(idlePath, '/retry turn', { timeoutMs: 30_000 });
+  // submit-ok: the retry streams a hanging reply that the redraw check reads mid-stream
   session!.write('\r');
   await session!.waitForOutput('RETRY-STREAMING', 60_000);
   const retryOutput = session!.getVisibleOutput();
@@ -278,15 +280,11 @@ it('retry redraw restores older static history while the new response streams', 
 it('retry redraws after authoritative history replacement', { timeout: TIMEOUT_MS }, async () => {
   const { idlePath } = await start([{ fail: true }, { text: 'RETRY-REPLY' }]);
   const idle = readHarnessIdleGeneration(idlePath);
-  session!.write('question to retry');
-  await waitForHarnessComposerValue(idlePath, 'question to retry', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, 'question to retry', { timeoutMs: 60_000 });
   await session!.waitForOutput('retryable failure', 60_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
   const before = session!.getOutput().length;
-  session!.write('/retry-turn');
-  await waitForHarnessComposerValue(idlePath, '/retry-turn', { timeoutMs: 30_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, '/retry-turn', { timeoutMs: 30_000 });
   // Legacy /retry-turn prints no notice on success; the second request is the signal.
   await until(() => received.length >= 2, 'retry dispatches a second model request');
   await session!.waitForOutput('RETRY-REPLY', 15_000);
@@ -296,17 +294,13 @@ it('retry redraws after authoritative history replacement', { timeout: TIMEOUT_M
 it('rewind and clear redraw the terminal after successful history replacement', { timeout: TIMEOUT_MS }, async () => {
   const { idlePath } = await start([{ text: 'REWIND-REPLY' }]);
   const idle = readHarnessIdleGeneration(idlePath);
-  session!.write('question to rewind');
-  await waitForHarnessComposerValue(idlePath, 'question to rewind', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, 'question to rewind', { timeoutMs: 60_000 });
   await session!.waitForOutput('REWIND-REPLY', 60_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
 
   const erase = '\u001b[2J\u001b[3J\u001b[H';
   const beforeRewind = session!.getOutput().length;
-  session!.write('/rewind last');
-  await waitForHarnessComposerValue(idlePath, '/rewind last', { timeoutMs: 30_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, '/rewind last', { timeoutMs: 30_000 });
   await waitForHarnessComposerValue(idlePath, 'question to rewind', { timeoutMs: 30_000 });
   // Composer telemetry and PTY output arrive independently; wait for the redraw itself.
   await until(() => session!.getOutput().slice(beforeRewind).includes(erase), 'rewind redraws the terminal');
@@ -314,9 +308,7 @@ it('rewind and clear redraw the terminal after successful history replacement', 
   session!.write('\x03');
   await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
   const beforeClear = session!.getOutput().length;
-  session!.write('/clear');
-  await waitForHarnessComposerValue(idlePath, '/clear', { timeoutMs: 30_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, '/clear', { timeoutMs: 30_000 });
   await until(() => {
     const frame = session!.getOutput().slice(Math.max(session!.getOutput().lastIndexOf(erase), beforeClear));
     return frame.includes('term²') && !frame.includes('REWIND-REPLY') && !frame.includes('question to rewind');
@@ -331,6 +323,7 @@ it('a bracketed paste keeps its Enter as a newline and does not submit', { timeo
 
 it('a chunk with several lines (unbracketed paste) is not auto-submitted', { timeout: TIMEOUT_MS }, async () => {
   const { idlePath } = await start([{ text: 'done' }]);
+  // submit-ok: the multi-line chunk is the raw input under test; it must stay in the draft, not submit
   session!.write('one\rtwo\r');
   await until(() => composer(idlePath) === 'one\ntwo\n', 'the lines stay in the draft');
 });
@@ -343,6 +336,7 @@ it(
     session!.write('abc');
     await waitForHarnessComposerValue(idlePath, 'abc', { timeoutMs: 60_000 });
     const idleBeforeSend = readHarnessIdleGeneration(idlePath);
+    // submit-ok: one chunk of text and Enter is the coalesced input under test
     session!.write('def\r');
     await session!.waitForOutput('REPLY-TO-ABCDEF', 30_000);
     // Read the draft once the turn is over and the composer owns input again, not after a fixed 1.5 s.
@@ -364,10 +358,12 @@ it('admits a steer at a tool boundary and can retry from the retained result', {
   const idle = readHarnessIdleGeneration(idlePath);
   session!.write('first question');
   await waitForHarnessComposerValue(idlePath, 'first question', { timeoutMs: 60_000 });
+  // submit-ok: the first turn hangs at the tool boundary; the steer below is typed while it streams
   session!.write('\r');
   await session!.waitForOutput('TOOL-STREAM', 60_000);
   session!.write('tool boundary steer');
   await waitForHarnessComposerValue(idlePath, 'tool boundary steer', { timeoutMs: 30_000 });
+  // submit-ok: the steer is sent at the tool boundary while the turn still streams
   session!.write('\r');
   await session!.waitForOutput('steer · mid-turn', 30_000);
   expect(received).toHaveLength(1);
@@ -380,9 +376,7 @@ it('admits a steer at a tool boundary and can retry from the retained result', {
   expect(session!.getVisibleOutput()).not.toContain('Stopped');
 
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-  session!.write('/retry tool');
-  await waitForHarnessComposerValue(idlePath, '/retry tool', { timeoutMs: 30_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, '/retry tool', { timeoutMs: 30_000 });
   await session!.waitForOutput('RETRY-FROM-TOOL', 30_000);
   expect(received).toHaveLength(3);
   const { messages } = JSON.parse(received[2]!);
@@ -400,13 +394,16 @@ it('a second message sent while the first is still being sent is kept, not lost'
   const { idlePath } = await start([{ text: 'STREAMING-TEXT', hang: true }, { text: 'done' }]);
   session!.write('first question');
   await waitForHarnessComposerValue(idlePath, 'first question', { timeoutMs: 60_000 });
+  // submit-ok: the first turn hangs mid-stream; both steers below are sent while it streams
   session!.write('\r');
   await session!.waitForOutput('STREAMING-TEXT', 60_000);
   // Two messages a few milliseconds apart: the second arrives while the first send may still be in flight.
+  // submit-ok: the first steer is sent while the hanging reply streams; the gap to the second is the behaviour under test
   session!.write('steer alpha\r');
   // sleep-ok: not a wait but the gap under test, two sends a few milliseconds apart; 15 ms keeps them in separate
   // reads while the first send is still in flight.
   await new Promise((resolve) => setTimeout(resolve, 15));
+  // submit-ok: the second steer is sent a few ms after the first, the gap under test
   session!.write('steer bravo\r');
   const logged = () =>
     fs
@@ -427,10 +424,12 @@ it('finishes a reply before applying a queued steer without a stopped marker', {
   const { idlePath } = await start([{ text: 'PARTIAL-OLD-REPLY', hang: true }, { text: 'NEW-REPLY' }]);
   session!.write('first question');
   await waitForHarnessComposerValue(idlePath, 'first question', { timeoutMs: 60_000 });
+  // submit-ok: the first turn hangs mid-stream; the steer below is sent while it streams
   session!.write('\r');
   await session!.waitForOutput('PARTIAL-OLD-REPLY', 60_000);
   session!.write('STEER-PROMPT');
   await waitForHarnessComposerValue(idlePath, 'STEER-PROMPT', { timeoutMs: 30_000 });
+  // submit-ok: the steer is sent while the hanging reply streams; the queue order is checked after it
   session!.write('\r');
   await session!.waitForOutput('steer · mid-turn', 30_000);
   expect(received).toHaveLength(1);
@@ -459,6 +458,7 @@ it.skipIf(process.platform !== 'linux')(
     const send = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+      // submit-ok: every caller sends during the hanging PARTIAL-SKILL-QUEUE turn, so sendLine would wait on that turn
       session!.write('\r');
     };
     await send('first question');
@@ -535,13 +535,12 @@ it(
   async () => {
     const { idlePath } = await start([{ text: 'UNDO-FIRST-REPLY' }, { text: 'UNDO-EDITED-REPLY' }]);
     const idle = readHarnessIdleGeneration(idlePath);
-    session!.write('undo original question');
-    await waitForHarnessComposerValue(idlePath, 'undo original question', { timeoutMs: 60_000 });
-    session!.write('\r');
+    await sendLine(session!, idlePath, 'undo original question', { timeoutMs: 60_000 });
     await session!.waitForOutput('UNDO-FIRST-REPLY', 60_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
     session!.write('/undo');
     await waitForHarnessComposerValue(idlePath, '/undo', { timeoutMs: 60_000 });
+    // submit-ok: /undo opens the rewind picker, which the test answers with Enter next
     session!.write('\r');
     await session!.waitForOutput('/undo is now /rewind edit — /rewind for the full picker.', 15_000);
     await session!.waitForOutput('↳ discards 1 reply', 15_000);
@@ -552,6 +551,7 @@ it(
     expect(received).toHaveLength(1);
     session!.write(' edited');
     await waitForHarnessComposerValue(idlePath, 'undo original question edited', { timeoutMs: 60_000 });
+    // submit-ok: the picker restored this draft and the test appends to it; sendLine would type only the suffix
     session!.write('\r');
     await session!.waitForOutput('UNDO-EDITED-REPLY', 60_000);
     expect(received).toHaveLength(2);
@@ -573,14 +573,10 @@ it(
 it('undo accepts an explicit last target without auto-sending', { timeout: TIMEOUT_MS }, async () => {
   const { idlePath } = await start([{ text: 'UNDO-LAST-REPLY' }]);
   const idle = readHarnessIdleGeneration(idlePath);
-  session!.write('explicit undo target');
-  await waitForHarnessComposerValue(idlePath, 'explicit undo target', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, 'explicit undo target', { timeoutMs: 60_000 });
   await session!.waitForOutput('UNDO-LAST-REPLY', 60_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-  session!.write('/undo last');
-  await waitForHarnessComposerValue(idlePath, '/undo last', { timeoutMs: 60_000 });
-  session!.write('\r');
+  await sendLine(session!, idlePath, '/undo last', { timeoutMs: 60_000 });
   // Legacy's alias line goes with the rewound turn and is never drawn (scenario cmd-undo-last); the draft is the signal.
   await waitForHarnessComposerValue(idlePath, 'explicit undo target', { timeoutMs: 60_000 });
   expect(received).toHaveLength(1);

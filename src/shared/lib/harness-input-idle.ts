@@ -72,7 +72,13 @@ export function readHarnessIdleGeneration(path: string): number {
  * What the TUI published about the session state it has applied: the last accepted seq and whether the session
  * was idle with its queue settled there. Line 2 of the idle file; line 1 stays the idle generation.
  */
-export type HarnessAppliedState = { readonly seq: number; readonly settled: boolean; readonly acked: number };
+export type HarnessAppliedState = {
+  readonly seq: number;
+  readonly settled: boolean;
+  readonly acked: number;
+  /** Submitted lines whose effects were over (composer idle, session quiet) when an idle generation was published. */
+  readonly handled: number;
+};
 
 export function readHarnessApplied(path: string): HarnessAppliedState | null {
   try {
@@ -80,7 +86,12 @@ export function readHarnessApplied(path: string): HarnessAppliedState | null {
     if (!line) return null;
     const parsed = JSON.parse(line) as Partial<HarnessAppliedState>;
     return Number.isInteger(parsed.seq) && typeof parsed.settled === 'boolean'
-      ? { seq: parsed.seq!, settled: parsed.settled, acked: Number.isInteger(parsed.acked) ? parsed.acked! : 0 }
+      ? {
+          seq: parsed.seq!,
+          settled: parsed.settled,
+          acked: Number.isInteger(parsed.acked) ? parsed.acked! : 0,
+          handled: Number.isInteger(parsed.handled) ? parsed.handled! : 0,
+        }
       : null;
   } catch {
     return null;

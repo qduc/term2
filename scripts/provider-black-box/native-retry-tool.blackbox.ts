@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 // Runs on both CLIs: legacy is the oracle for these flows.
 it('native retries from the last tool result without re-executing the tool', async () => {
@@ -76,9 +77,10 @@ it('native retries from the last tool result without re-executing the tool', asy
   });
   try {
     const idle = await child.waitForIdleInput();
-    await writePtyTextAndSubmit(child, '/retry-tool');
+    await sendLine(child, lease.paths.idlePath, '/retry-tool');
     await child.waitForVisibleOutput('No tool call to retry.');
     expect(requests).toHaveLength(0);
+    // submit-ok: the turn opens the 'Allow this action?' prompt that the test answers with y
     await writePtyTextAndSubmit(child, 'ORIGINAL_RETRY_INPUT');
     await child.waitForState(() => requests.length === 1);
     complete(0, [call('retry-call')]);
@@ -89,6 +91,7 @@ it('native retries from the last tool result without re-executing the tool', asy
     complete(1, [message('ANSWER_TO_REMOVE')]);
     await child.waitForVisibleOutput('ANSWER_TO_REMOVE');
     const nextIdle = await child.waitForIdleInput({ after: idle });
+    // submit-ok: the fixture holds the retry response open; complete(2) finishes it after the submit
     await writePtyTextAndSubmit(child, '/retry-tool');
     await child.waitForState(() => requests.length === 3);
     const retryInput = requests[2]!.input as Record<string, unknown>[];

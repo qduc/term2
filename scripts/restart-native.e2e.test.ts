@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { expect, it } from 'vitest';
 import { listControlAdvertisements } from '../src/clients/control-socket/control-socket.js';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-black-box/provider-test-harness.js';
+import { sendLine } from '../tests/helpers/harness-waits.js';
 
 const productionEnv = {
   NODE_ENV: 'production',
@@ -175,7 +176,7 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
         child.waitForComposerValue('', { afterRevision: child.readComposerRevision(), timeoutMs: 250 }),
       ).rejects.toThrow('Timed out');
       // Legacy's Ctrl+G opens the task manager over a running background task.
-      await writePtyTextAndSubmit(child, 'start a background task');
+      await sendLine(child, f.workspace.paths.idlePath, 'start a background task');
       await child.waitForVisibleOutput('native-restart-answer');
       await child.waitForIdleInput({ after: idle });
       await child.write('\u0007');
@@ -190,8 +191,9 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
       await child.write('\u001b');
       await child.waitForIdleInput({ after: panelIdle });
       expect(child.readComposerRevision()).toBe(panelRevision);
-      await writePtyTextAndSubmit(child, '/help');
+      await sendLine(child, f.workspace.paths.idlePath, '/help');
       await child.waitForVisibleOutput('Keyboard shortcuts');
+      // submit-ok: /quit ends the process; the test waits for its exit
       await writePtyTextAndSubmit(child, '/quit');
       expect((await child.waitForExit()).exitCode).toBe(0);
       // The task's call and the reply after it; nothing typed while the manager owned input was sent.
@@ -212,11 +214,13 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
       const child = f.child;
       const { requests } = f;
       await child.waitForIdleInput();
+      // submit-ok: the held seed reply keeps this turn running, and the test queues behind it
       await writePtyTextAndSubmit(child, 'start native seed turn');
       await expect.poll(() => requests.length).toBe(1);
       // Legacy queues a follow-up with Alt+Enter.
       await child.write('retained plain text');
       await child.waitForComposerValue('retained plain text');
+      // submit-ok: Alt+Enter queues a follow-up while the held seed turn is still running
       await child.write('\u001b\r');
       await child.waitForVisibleOutput('│   retained plain text');
       // The public control stop preserves queued work and creates the real manual pause.
@@ -239,6 +243,7 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
         factsBefore.filter((fact) => fact.type === 'queue_started' && fact.messageId === retained.record.messageId),
       ).toHaveLength(0);
       const offset = child.getOutput().length;
+      // submit-ok: /restart replaces the process; the test waits for the new composer
       await writePtyTextAndSubmit(child, '/restart');
       const preExec = child.readComposerRevision();
       await child.waitForState((state) => state.output.slice(offset).includes('Resumed conversation:'));
@@ -246,8 +251,9 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
       await expect.poll(() => child.readComposerRevision() < preExec, { timeout: 30_000 }).toBe(true);
       await child.waitForComposerValue('', { afterRevision: 0 });
       await expect.poll(() => f.queuePause(), { timeout: 30_000 }).toBe('paused/manual');
-      await writePtyTextAndSubmit(child, '/help');
+      await sendLine(child, f.workspace.paths.idlePath, '/help');
       await child.waitForVisibleOutput('Keyboard shortcuts');
+      // submit-ok: /quit ends the process; the test waits for its exit
       await writePtyTextAndSubmit(child, '/quit');
       expect((await child.waitForExit()).exitCode).toBe(0);
       expect(requests).toHaveLength(1);
@@ -297,18 +303,19 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
         };
       };
       const originalIdentity = await identity();
-      await writePtyTextAndSubmit(child, 'history-before-native-restart');
+      await sendLine(child, f.workspace.paths.idlePath, 'history-before-native-restart');
       await child.waitForVisibleOutput('native-restart-answer');
       await child.waitForIdleInput();
       const original = (await f.logs())[0]!.file;
       const commands = join(f.workspace.root, 'direct-dist/src/clients/tui/menus/legacy-commands.js');
       await patchCompiledModule(commands, 'Exit the application', 'Changed compiled core B');
       // Running module must still be A; B is only available after real exec.
-      await writePtyTextAndSubmit(child, '/help');
+      await sendLine(child, f.workspace.paths.idlePath, '/help');
       await child.waitForVisibleOutput('Exit the application');
       expect(child.getVisibleOutput()).not.toContain('Changed compiled core B');
       const restart = async () => {
         const offset = child.getOutput().length;
+        // submit-ok: /restart replaces the process inside restart(); the new composer is awaited there
         await writePtyTextAndSubmit(child, '/restart');
         const preExec = child.readComposerRevision();
         await child.waitForState((state) => state.output.slice(offset).includes('Resumed conversation:'));
@@ -319,14 +326,14 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
       await restart();
       expect(await identity()).toEqual(originalIdentity);
       expect((await f.logs()).map((log) => log.file)).toEqual([original]);
-      await writePtyTextAndSubmit(child, '/help');
+      await sendLine(child, f.workspace.paths.idlePath, '/help');
       await child.waitForVisibleOutput('Changed compiled core B');
-      await writePtyTextAndSubmit(child, 'history-after-native-restart');
+      await sendLine(child, f.workspace.paths.idlePath, 'history-after-native-restart');
       await expect.poll(() => requests.length).toBe(2);
       expect(JSON.stringify(requests[1])).toContain('history-before-native-restart');
       await child.waitForIdleInput();
       const clearOffset = child.getOutput().length;
-      await writePtyTextAndSubmit(child, '/clear');
+      await sendLine(child, f.workspace.paths.idlePath, '/clear');
       await expect.poll(async () => (await f.logs()).length).toBe(2);
       // The new log only proves /clear started. Until the replacement session's opening is drawn, the old
       // session component is still mounted: keys typed now (and their composer acknowledgements) belong to it.
@@ -342,12 +349,13 @@ it.skipIf(process.platform !== 'linux' || !process.execve)(
       ).toEqual(['session_started']);
       await restart();
       const helpOffset = child.getOutput().length;
-      await writePtyTextAndSubmit(child, '/help');
+      await sendLine(child, f.workspace.paths.idlePath, '/help');
       await child.waitForState((state) => state.output.slice(helpOffset).includes('Changed compiled core B'));
       await child.waitForComposerValue('', { afterRevision: 0 });
       expect(await identity()).toEqual(originalIdentity);
       expect((await f.logs()).find((log) => log.file === latest.file)!.text).toBe(latest.text);
       expect(requests).toHaveLength(2);
+      // submit-ok: /quit ends the process; the test waits for its exit
       await writePtyTextAndSubmit(child, '/quit');
       expect((await child.waitForExit()).exitCode).toBe(0);
     } finally {

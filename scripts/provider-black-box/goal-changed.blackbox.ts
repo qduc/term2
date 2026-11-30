@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 it('does not credit a goal check to a replacement goal', async () => {
   const requests: Record<string, unknown>[] = [];
@@ -86,8 +87,9 @@ it('does not credit a goal check to a replacement goal', async () => {
     );
   try {
     const idle = await child.waitForIdleInput();
-    await writePtyTextAndSubmit(child, '/goal set Original goal --criteria proof.txt');
+    await sendLine(child, lease.paths.idlePath, '/goal set Original goal --criteria proof.txt');
     await child.waitForVisibleOutput('Goal (active): Original goal');
+    // submit-ok: the test replaces the goal while this turn is still running, so the line cannot wait for quiet
     await writePtyTextAndSubmit(child, 'WORK_FOR_ORIGINAL');
     // A request reaching the fixture is not the session taking the message: the composer holds a draft while its own
     // send is unacknowledged, so a command typed before that stays in it. The message is taken once the TUI has applied
@@ -95,6 +97,7 @@ it('does not credit a goal check to a replacement goal', async () => {
     // its result when the RPC answers, which the visible-output waits cover).
     await child.waitForAcked(1);
     await child.waitForState(() => requests.length === 1);
+    // submit-ok: replaces the goal while the turn started above is still running; the test only then answers it
     await writePtyTextAndSubmit(child, '/goal set Replacement goal --criteria proof.txt');
     await child.waitForVisibleOutput('Goal (active): Replacement goal');
     complete(0, [

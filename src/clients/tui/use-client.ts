@@ -4,7 +4,7 @@ import type { DirectConnection, DirectReplayConnection } from '../../host/in-pro
 import { DirectProtocolError } from '../../protocol/errors.js';
 import type { WireEvent, WireSnapshot } from '../../protocol/wire.js';
 import { reduceWireEvent } from '../../protocol/reducer.js';
-import { isWireSettled } from '../../host/session-acks.js';
+import { isWireQuiet, isWireSettled } from '../../host/session-acks.js';
 import { projectSnapshot } from './projection.js';
 import type { TuiState } from './state.js';
 
@@ -35,6 +35,8 @@ export function useClient(
   /** Last accepted seq applied to the rendered state, and whether the session is idle with its queue settled there. */
   seq: number;
   settled: boolean;
+  /** Nothing will start without a person: see `isWireQuiet`. */
+  quiet: boolean;
 } {
   const callback = useRef(onSnapshot);
   callback.current = onSnapshot;
@@ -49,11 +51,19 @@ export function useClient(
     error: null as string | null,
     historyRevision: 0,
     turnsSettled: 0,
+    noticeTurnPending: false,
   }));
   const visible =
     current.connection === connection
       ? current
-      : { connection, wire: initialSnapshot(connection, retained), error: null, historyRevision: 0, turnsSettled: 0 };
+      : {
+          connection,
+          wire: initialSnapshot(connection, retained),
+          error: null,
+          historyRevision: 0,
+          turnsSettled: 0,
+          noticeTurnPending: false,
+        };
   useEffect(() => {
     let active = true;
     let wire = initialSnapshot(connection, retained);
@@ -61,8 +71,11 @@ export function useClient(
     // Counts turns seen ending on the wire, event by event. React batches the setCurrent calls of a burst, so a
     // turn that starts and ends inside one burst never renders as active; this still counts it.
     let turnsSettled = 0;
+    // A notice delivery that owns a silent turn is published before that turn starts, as its own event. Between
+    // the two the state reads as quiet (notices delivered, no turn), a state the session never rests in.
+    let noticeTurn: string | null = null;
     let awaitingReplacement = false;
-    setCurrent({ connection, wire, error: null, historyRevision, turnsSettled });
+    setCurrent({ connection, wire, error: null, historyRevision, turnsSettled, noticeTurnPending: false });
     callback.current?.(wire);
     void (async () => {
       try {
@@ -89,13 +102,28 @@ export function useClient(
           const live = event.type !== 'snapshot' && event.seq !== null && event.seq > (wire.seq ?? -1);
           if (event.type === 'history_replaced' && !event.payload.retainTranscript) awaitingReplacement = true;
           const turnWasActive = Boolean(wire.activeTurnId);
+          // A delivery into the running turn names that turn; any other delivery starts its own.
+          if (event.type === 'background_notices_delivered' && event.payload.turnId !== wire.activeTurnId)
+            noticeTurn = event.payload.turnId;
           wire = reduceWireEvent(wire, event);
           if (turnWasActive && !wire.activeTurnId) turnsSettled++;
+          if (
+            noticeTurn &&
+            (wire.activeTurnId === noticeTurn || wire.turnResults?.some((result) => result.turnId === noticeTurn))
+          )
+            noticeTurn = null;
           if (event.type === 'snapshot' && awaitingReplacement) {
             historyRevision++;
             awaitingReplacement = false;
           }
-          setCurrent({ connection, wire, error: null, historyRevision, turnsSettled });
+          setCurrent({
+            connection,
+            wire,
+            error: null,
+            historyRevision,
+            turnsSettled,
+            noticeTurnPending: noticeTurn !== null,
+          });
           callback.current?.(wire);
           if (live) liveCallback.current?.(event);
           // Await admission, not completion. Keep one attempt in flight without
@@ -134,5 +162,6 @@ export function useClient(
     turnsSettled: visible.turnsSettled,
     seq: visible.wire.seq ?? 0,
     settled: isWireSettled(visible.wire),
+    quiet: isWireQuiet(visible.wire) && !visible.noticeTurnPending,
   };
 }

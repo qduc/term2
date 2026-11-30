@@ -470,7 +470,9 @@ argumentCharCount, and only supplied toolName/callId/itemId/callIndex. Call/item
 index identities stay distinct; no execution ID, fake delta, completed tool/item
 or persisted/replayed progress is created. Native branch envelopes produce a
 null-seq subagent wrapper with actual task/branch/parent/root and inner child turn;
-root active identity/usage/transcript are untouched. Shared reducer intentionally
+the root Session and branch driver stamp a distinct owner using their own admitted
+turn. The mapper cannot infer branch scope from optional fields or use the current
+projected turn for live progress. Root active identity/usage/transcript are untouched. Shared reducer intentionally
 retains no streaming replay state. `legacyToolCallStreamingDelta` returns only the
 old type/count/optional name, with actual scope left on wire envelopes. --json is
 still gated pending the remaining authoritative final/legacy coverage contracts.

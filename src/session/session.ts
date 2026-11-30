@@ -194,7 +194,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     state = { ...interruptedDirectState(state), status: 'interrupted', runtimeError: fault };
     publishState();
   };
-  const drain = async (turn: Turn, admittedTurnId: TurnId | null): Promise<void> => {
+  const drain = async (turn: Turn, admittedTurnId: TurnId): Promise<void> => {
     try {
       let terminal = false;
       for await (const event of turn.events) {
@@ -215,11 +215,14 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
           const { retryType, ...rest } = event;
           publish({ type: 'transient', position: ++position, event: { ...rest, toolName, retryType } });
         }
-        if (
-          event.type === 'reasoning_delta' ||
-          event.type === 'tool_progress' ||
-          event.type === 'tool_call_streaming_delta'
-        ) {
+        if (event.type === 'tool_call_streaming_delta') {
+          const { turnId: _engineTurnId, ...progress } = event;
+          publish({
+            type: 'transient',
+            position: ++position,
+            event: { ...progress, owner: { kind: 'root', turnId: admittedTurnId } },
+          });
+        } else if (event.type === 'reasoning_delta' || event.type === 'tool_progress') {
           if (event.type === 'reasoning_delta') state = { ...state, reasoning: state.reasoning + event.delta };
           publish({ type: 'transient', position: ++position, event });
         }
@@ -228,7 +231,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
           // A poisoned writer's failed terminal is semantic only, never a fake fact.
           if (
             event.result.kind === 'failed' &&
-            (!admittedTurnId || state.terminal?.turnId !== admittedTurnId || state.terminal.outcome !== 'failed')
+            (state.terminal?.turnId !== admittedTurnId || state.terminal.outcome !== 'failed')
           ) {
             recordFault(event.result.error.message);
           }
@@ -236,14 +239,13 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       }
       if (!terminal) throw new Error(`conversation ${options.id} ended without a terminal event`);
       active = null; // actual iterator completion is the Session completion barrier
-      if (admittedTurnId && !closing && !fault) {
+      if (!closing && !fault) {
         const outcome = state.terminal?.turnId === admittedTurnId ? state.terminal.outcome : 'interrupted';
         conversation.queue({ kind: 'settled', turnId: admittedTurnId, outcome });
       }
       // A tool's accepted request is consumed only after its SAME physical
       // iterator and queue settlement, before another queued root can dispatch.
-      const rollover =
-        admittedTurnId && !closing && !fault ? conversation.rolloverAtBoundary(admittedTurnId) : undefined;
+      const rollover = !closing && !fault ? conversation.rolloverAtBoundary(admittedTurnId) : undefined;
       if (rollover) await executeCommand(rollover);
       publishState();
       if (!closing && !fault) advance();
@@ -254,7 +256,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       throw error;
     }
   };
-  const startDrain = (turn: Turn, admittedTurnId: TurnId | null): void => {
+  const startDrain = (turn: Turn, admittedTurnId: TurnId): void => {
     const done = Promise.resolve().then(() => drain(turn, admittedTurnId));
     active = { turn, done };
     // close() still observes this rejection. Avoid an unhandled rejection while

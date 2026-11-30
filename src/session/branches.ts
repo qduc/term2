@@ -171,14 +171,20 @@ export function createDirectBranchDriver(options: {
             !(event.type === 'item' && event.item.type === 'tool_result')
           )
             continue;
-          if (event.type === 'tool_call_streaming_delta')
+          if (event.type === 'tool_call_streaming_delta') {
+            const { turnId: _engineTurnId, ...progress } = event;
             options.publish?.({
-              ...event,
-              branchId,
-              taskId: context.task.taskId,
-              parentTurnId: options.parentTurnId,
-              rootTurnId: options.rootTurnId,
+              ...progress,
+              owner: {
+                kind: 'branch',
+                turnId,
+                branchId,
+                taskId: context.task.taskId,
+                parentTurnId: options.parentTurnId,
+                rootTurnId: options.rootTurnId,
+              },
             });
+          }
           // Legacy's activity tracker (subagent-async-registry): what the manager's "Last activity" row names.
           if (event.type === 'tool_call_streaming_delta')
             context.observe({

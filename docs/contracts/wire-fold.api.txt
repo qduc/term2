@@ -755,6 +755,7 @@ WireSubmission.readonly delivery?: "auto" | "steer" | "follow_up" | "reject_if_b
 WireSubmission.readonly expectedSteerTurnId?: string | undefined
 WireSubmission.readonly origin?: WireOrigin | undefined
 WireSubmission.readonly requestId: string
+WireSubmission.readonly steerOrFollowUpTurnId?: string | undefined
 WireSubmission.readonly text: string
 WireSubmissionRecord.readonly admission: WireAdmission
 WireSubmissionRecord.readonly clientRequestId: string

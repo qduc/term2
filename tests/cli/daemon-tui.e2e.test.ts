@@ -1,8 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,6 +12,7 @@ import { connectRemoteDirectHost } from '../../src/app/daemon/connect-daemon-hos
 import { LOCAL_PRINCIPAL } from '../../src/app/application-workspaces.js';
 import { controlDirectory } from '../../src/clients/control-socket/control-socket.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
+import { reduceWireEvent } from '../../src/protocol/fold/index.js';
 import { displaySessionId } from '../../src/protocol/session-id.js';
 import type { WireEvent } from '../../src/protocol/wire.js';
 import {
@@ -183,6 +186,42 @@ async function submitLine(session: TerminalSession, idlePath: string, text: stri
   session.write('\r');
 }
 
+/** Gate one preview at the real Unix boundary; all frames from the daemon still flow. */
+async function holdPreview(socketPath: string, upstreamPath: string, text: string) {
+  const incoming = new Set<net.Socket>();
+  let expose = (_forward: () => void) => {};
+  const held = new Promise<() => void>((resolve) => {
+    expose = resolve;
+  });
+  const server = net.createServer((client) => {
+    incoming.add(client);
+    const upstream = net.createConnection(upstreamPath);
+    client.on('error', () => upstream.destroy());
+    upstream.on('error', () => client.destroy());
+    client.on('close', () => {
+      incoming.delete(client);
+      upstream.destroy();
+    });
+    upstream.pipe(client);
+    const lines = createInterface({ input: client, crlfDelay: Infinity });
+    lines.on('line', (line) => {
+      const frame = JSON.parse(line) as { params?: { command?: { type: string; text?: string } } };
+      const forward = () => upstream.write(`${line}\n`);
+      if (frame.params?.command?.type === 'preview' && frame.params.command.text === text) expose(forward);
+      else forward();
+    });
+  });
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(socketPath, resolve));
+  return {
+    held,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const client of incoming) client.destroy();
+        server.close(() => resolve());
+      }),
+  };
+}
+
 /** The built standalone control client: it reaches the session only through the advertised socket. */
 async function runControl(args: readonly string[], env: NodeJS.ProcessEnv, cwd: string, input = ''): Promise<string> {
   const child = spawn(process.execPath, [builtCli, 'control', ...args], { cwd, env: createTestChildEnv(env) });
@@ -233,6 +272,124 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       }
     }
   });
+
+  it.each(['complete', 'cancel'] as const)(
+    'resolves a delayed steer after the target ends by %s across daemon attachments',
+    async (ending) => {
+      const provider = await startProvider(['original reply', 'late reply'], 1);
+      cleanups.push(() => provider.close());
+      const fixture = createFixture(provider.baseUrl, 't2-steer');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+      const env = createTestChildEnv(fixture.env);
+      const peer = await connectRemoteDirectHost({
+        clientKind: 'control',
+        cliEntrypoint: builtCli,
+        conversationsDir: fixture.conversationsDir,
+        stateDir: fixture.stateDir,
+        protocolVersion: '1.1',
+        minSupportedVersion: '1.1',
+        env,
+      });
+      cleanups.push(async () => {
+        await execFileAsync(process.execPath, [builtCli, 'daemon', 'stop', '--socket', fixture.socketPath], {
+          cwd: fixture.daemonCwd,
+          env,
+          timeout: 10_000,
+        }).catch(() => undefined);
+      });
+      cleanups.push(() => peer.host.dispose());
+      const proxyPath = path.join(fixture.runtimeDir, 'p.sock');
+      const proxy = await holdPreview(proxyPath, fixture.socketPath, 'late steer');
+      cleanups.push(() => proxy.close());
+      const tui = spawnTerminal(process.execPath, [builtCli], {
+        cwd: fixture.workspace,
+        env: { ...fixture.env, TERM2_DAEMON_SOCKET: proxyPath },
+      });
+      cleanups.push(() => tui.dispose());
+      await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 15_000 });
+      const listed = await peer.host.listSessionsByCwd(fixture.workspace);
+      expect(listed.sessions).toHaveLength(1);
+      const sessionId = listed.sessions[0]!.id;
+      const conn = await peer.host.connect(LOCAL_PRINCIPAL, sessionId);
+      let live = conn.snapshot;
+      const read = (async () => {
+        for await (const event of conn.events) live = reduceWireEvent(live, event);
+      })();
+      cleanups.push(async () => {
+        conn.close();
+        await read;
+      });
+      await submitLine(tui, fixture.idlePath, 'original turn');
+      await expect.poll(() => provider.requests().length).toBe(1);
+      await expect.poll(() => live.activeTurnId).toEqual(expect.any(String));
+      const turnId = live.activeTurnId!;
+      await tui.waitForOutput('steer', 10_000);
+      const send = sendLine(tui, fixture.idlePath, 'late steer');
+      const release = await Promise.race([
+        proxy.held,
+        send.then(() => {
+          throw new Error('The TUI finished submitting before its preview was held');
+        }),
+      ]);
+      if (ending === 'complete') provider.release();
+      else {
+        const cancelled = await conn.send({ type: 'cancel', target: { kind: 'foreground' }, expectedTurnId: turnId });
+        expect(cancelled).toMatchObject({ ok: true, kind: 'abort', result: { kind: 'aborted', turnId } });
+      }
+      await expect
+        .poll(() => live.turnResults?.find((turn) => turn.turnId === turnId))
+        .toMatchObject({ outcome: ending === 'complete' ? 'completed' : 'cancelled' });
+      release();
+      await send;
+      const expectedTurns = ending === 'complete' ? 2 : 1;
+      expect(provider.requests()).toHaveLength(expectedTurns);
+      await expect
+        .poll(() => ({ queue: live.queueState, turnCount: live.turnResults?.length }))
+        .toEqual({ queue: 'idle', turnCount: expectedTurns });
+      expect(live.submissions).toHaveLength(expectedTurns);
+      if (ending === 'cancel') await waitForHarnessComposerValue(fixture.idlePath, 'late steer', { timeoutMs: 2_000 });
+      const reattached = await peer.host.connect(LOCAL_PRINCIPAL, sessionId);
+      cleanups.push(() => reattached.close());
+      const outcomes = (snapshot: typeof live) =>
+        snapshot.turnResults?.map(({ turnId, outcome }) => ({ turnId, outcome }));
+      expect(reattached.snapshot.queueState).toBe(live.queueState);
+      expect(reattached.snapshot.submissions).toEqual(live.submissions);
+      expect(outcomes(reattached.snapshot)).toEqual(outcomes(live));
+
+      // A strict steer must not become a follow-up even when its target completed.
+      await expect(
+        reattached.send({
+          type: 'submit',
+          requestId: 'strict',
+          text: 'do not follow up',
+          delivery: 'steer',
+          expectedSteerTurnId: turnId,
+        }),
+      ).resolves.toMatchObject({ kind: 'admitted', admission: { kind: 'rejected', reason: 'steer_target_stopped' } });
+      if (ending === 'complete') {
+        const followUp = live.submissions?.at(-1);
+        expect(followUp).toMatchObject({ delivery: 'follow_up', stage: 'finished', outcome: 'completed' });
+        const retry = {
+          type: 'submit',
+          requestId: followUp!.clientRequestId,
+          text: 'late steer',
+          delivery: 'steer',
+          steerOrFollowUpTurnId: turnId,
+          origin: { kind: 'tui' },
+        } as const;
+        await expect(reattached.send(retry)).resolves.toMatchObject({
+          kind: 'admitted',
+          admission: { kind: 'duplicate', original: followUp!.admission },
+        });
+        await expect(reattached.send({ ...retry, steerOrFollowUpTurnId: 'unknown-turn' })).resolves.toMatchObject({
+          kind: 'admitted',
+          admission: { kind: 'rejected', reason: 'request_conflict' },
+        });
+      }
+      expect(provider.requests()).toHaveLength(expectedTurns);
+    },
+    TIMEOUT_MS,
+  );
 
   it(
     'keeps delayed terminal probe replies out of the composer',

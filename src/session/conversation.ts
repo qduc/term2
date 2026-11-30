@@ -25,7 +25,7 @@ import { type DirectContextFact } from './context.js';
 import { planDirectTiming } from './time-gap.js';
 import { parseDirectOrigin } from './origin.js';
 import type { DirectQueueEffect } from './queue-types.js';
-import { planDirectQueue, submitDirectQueue } from './queue.js';
+import { planDirectQueue } from './queue.js';
 import { directRolloverAtBoundary } from './rollover.js';
 import { DirectRunBudgets } from './run-budget.js';
 import { foreignCompactionRefusal } from '../model/history-compatibility.js';
@@ -471,7 +471,7 @@ function conversation(
             reason: journal.failure?.message ?? 'session is closed',
           },
         };
-      const plan = submitDirectQueue(journal.queueState, request, environment(), expectedSteerTurnId);
+      const plan = journal.planSubmission(request, environment(), expectedSteerTurnId);
       // Queue receipts/conflicts win before compatibility: no new input is accepted by a duplicate.
       if (plan.result.kind !== 'rejected' && plan.result.kind !== 'duplicate') {
         const reason = foreignCompactionRefusal(liveReplay().history, settings.model.provider);

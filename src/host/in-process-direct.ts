@@ -61,7 +61,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
   /** Every subscriber queue and its session, replay views included: they do not belong to an attachment. */
   const connections = new Map<DirectEventQueue, { sessionId: string; local: boolean }>();
   const creates = new Set<Promise<DirectSession>>();
-  const closingSessions = new Map<string, Promise<void>>();
+  const closingSessions = new Map<string, { readonly done: Promise<void>; readonly policy: { revoke: boolean } }>();
   let disposed = false;
   let disposal: Promise<void> | null = null;
   const open = (): void => {
@@ -146,7 +146,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
 
   async function attachment(id: string): Promise<DirectAttachment> {
     // A failed close still drops its attachment (release), so this open starts from disk either way.
-    await closingSessions.get(id)?.catch(() => undefined);
+    await closingSessions.get(id)?.done.catch(() => undefined);
     open();
     // A live session whose log can no longer be written as it knows it (another program changed the file, or
     // an append failed) is opened again from disk once nothing uses it, instead of handing out the stale one.
@@ -157,7 +157,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       open();
     } else if (closingSessions.has(id)) {
       // Another caller started that close after this one's first wait: do not hand out the closing session.
-      await closingSessions.get(id)!.catch(() => undefined);
+      await closingSessions.get(id)!.done.catch(() => undefined);
       open();
     }
     let pending = attachments.get(id);
@@ -235,24 +235,28 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
   }
   async function release(sessionId: string, reason: 'closed' | 'workspace_revoked' = 'closed'): Promise<void> {
     const existing = closingSessions.get(sessionId);
-    if (existing) return await existing;
+    if (existing) {
+      if (reason === 'workspace_revoked') existing.policy.revoke = true;
+      return await existing.done;
+    }
     const pending = attachments.get(sessionId);
     if (!pending) return;
-    const closing = (async () => {
+    const policy = { revoke: reason === 'workspace_revoked' };
+    const done = (async () => {
       const attached = await pending;
       const workspace = sessionWorkspace(attached.session);
       const lastSnapshot = attached.snapshot;
       let drained = false;
       try {
         await attached.session.close();
-        drained = reason === 'closed';
+        drained = true;
       } finally {
         // Finish trusted streams (including replay) before detaching presentation.
         // Gateway readers retain discard semantics: a later grant change must not
         // expose a backlog from an already released attachment.
         for (const [events, connection] of [...connections]) {
           if (connection.sessionId !== sessionId) continue;
-          if (drained && connection.local) events.finish();
+          if (drained && !policy.revoke && connection.local) events.finish();
           else events.close();
         }
         attached.close();
@@ -264,9 +268,10 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
         }
       }
     })();
+    const closing = { policy, done };
     closingSessions.set(sessionId, closing);
     try {
-      await closing;
+      await done;
     } finally {
       if (closingSessions.get(sessionId) === closing) closingSessions.delete(sessionId);
     }

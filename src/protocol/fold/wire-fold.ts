@@ -10,6 +10,7 @@ import {
   compactionOutcome,
   ENDS_RETRY,
   retrying,
+  settledNotifications,
 } from './reducer-notices.js';
 import type { WireEvent, WireSnapshot } from './wire-types.js';
 import { commandReceipts, delta, message, timeline, withNotice } from './transcript.js';
@@ -238,11 +239,12 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
     case 'session_rotated': {
       if (event.payload.logicalSessionId !== state.sessionId)
         throw new Error('Session rotation belongs to a different logical session');
-      // Foreground provider context is physically replaced. Task/queue/command/
-      // notification owners, goal/context, and accepted cost/request audit survive.
+      // Foreground provider context is physically replaced. Task/queue/command owners, pending notices,
+      // goal/context, and accepted cost/request audit survive; delivered notices leave with their turns.
       const { reasoningBlocks: _blocks, turnUsage: _usage, ...kept } = withoutLiveReasoning(state);
       return {
         ...kept,
+        notifications: settledNotifications(state.notifications),
         backingSessionId: event.payload.backingSessionId,
         model: event.payload.configuration.model,
         configuration: { ...event.payload.configuration },

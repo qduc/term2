@@ -1,5 +1,5 @@
 /** Legacy's live notice lines for compaction and retries, folded into the snapshot. */
-import type { WireEvent, WireNotice, WireSnapshot } from './wire-types.js';
+import type { WireEvent, WireMessage, WireNotice, WireNotifications, WireSnapshot } from './wire-types.js';
 
 export const COMPACTION_NOTICE = 'context_compaction';
 export const COMPACTING = 'Compacting context...';
@@ -8,6 +8,26 @@ export const COMPACTING = 'Compacting context...';
 function noticeAnchor(state: WireSnapshot): { readonly after?: string } {
   const last = state.timeline?.at(-1);
   return last ? { after: `${last.kind}:${last.id}` } : {};
+}
+
+/** An anchor as the row it now names: a notice said after a streaming draft follows the message that replaced it. */
+export function settledNoticeAnchor(after: string, messages: readonly WireMessage[]): string {
+  const prefix = 'message:';
+  if (!after.startsWith(prefix)) return after;
+  const draft = after.slice(prefix.length);
+  const accepted = messages.find((message) => message.replacesDraftId === draft);
+  return accepted ? `${prefix}${accepted.id}` : after;
+}
+
+/**
+ * Public notifications across a rollover: only notices still waiting for delivery. A delivered notice belongs to a
+ * predecessor turn the successor never shows, so a client would have nowhere to place it but the end. The host keeps
+ * them (a drain dedupes on its earlier deliveries); the public snapshot does not.
+ */
+export function settledNotifications(notifications: WireNotifications | undefined): WireNotifications | undefined {
+  if (!notifications) return notifications;
+  const delivered = new Set(notifications.deliveries.flatMap((delivery) => delivery.notificationIds));
+  return { notices: notifications.notices.filter((notice) => !delivered.has(notice.id)), deliveries: [] };
 }
 
 /** A notice line anchored to the transcript position it was said at. */

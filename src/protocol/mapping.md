@@ -268,10 +268,16 @@ Local editor/navigation/reset actions are intentionally not wire commands.
 
 The shared reducer retains retry/compaction notices; scoped subagent events update their task and add a
 notice only for a nested error. Each retained notice carries `after`, the `${kind}:${id}` of the last accepted
-timeline row when it was appended, so the TUI can render it as a transcript system row in the position it was
-said (`clients/tui/projection.ts`) instead of a pinned live line, matching legacy's system messages. A notice whose anchored
-row left the history (rewound or retried away) is dropped with it, as legacy truncates its system lines; a notice with no
-recorded anchor is appended at the end. Legacy retrying/compacted DTOs still
+timeline row when it was appended, so each client renders it as a transcript row in the position it was
+said (TUI `clients/tui/projection.ts`, web `web-client/lib/term2/present.ts`) instead of a pinned live line, matching
+legacy's system messages. Both settle a draft anchor through `settledNoticeAnchor` (`fold/reducer-notices.ts`). A notice
+whose anchored row left the history (rewound, retried away, or a predecessor's after rollover) is dropped with it, as
+legacy truncates its system lines; a notice with no recorded anchor is appended at the end.
+
+Background notifications follow the same rule across a rollover: `session_rotated` keeps only notices still waiting for
+delivery (`settledNotifications`). A delivered notice belongs to a predecessor turn the successor never shows, so a client
+could only append it at the end, after the newest reply. The host keeps every delivery (a drain dedupes on them);
+`protocol/state.ts` publishes only what the fold kept. Legacy retrying/compacted DTOs still
 need corresponding native producers; real branch/history facts now have direct
 mappings. Notice retention is not runtime evidence that these paths occurred.
 A scoped subagent event updates that agent's task (text, progress); only a nested `error` also adds a

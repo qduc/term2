@@ -464,7 +464,8 @@ export type Term2TurnItem =
   | { kind: 'user'; id: string; text: string; content?: readonly unknown[] }
   | { kind: 'reasoning'; id: string; text: string; streaming?: boolean; modelStep?: number }
   | { kind: 'text'; id: string; text: string; draft?: boolean; modelStep?: number }
-  | { kind: 'tool'; executionId: string };
+  | { kind: 'tool'; executionId: string }
+  | { kind: 'notice'; id: string; text: string } // retry/compaction/history line, where it was said
 export interface Term2TurnView {
   turnId: string;
   role: 'user' | 'assistant';

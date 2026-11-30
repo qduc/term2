@@ -9,6 +9,7 @@
 import type {
   WireBranchSnapshot,
   WireMessage,
+  WireNotice,
   WireReasoningBlock,
   WireSnapshot,
   WireTask,
@@ -74,6 +75,7 @@ const TEXT_CAP = 100_000; // rule 14
 const ERROR_MESSAGE_CAP = 4_096;
 const COMMAND_ERROR_CAP = 10_000;
 const COMPACTION_NOTICE = 'context_compaction';
+const COMPACTING_LINE = 'Compacting context...';
 const cap = (text: string, limit: number) => (text.length > limit ? text.slice(0, limit) : text);
 
 /** Rule 7: the one table from a native error kind to the reason a failed turn shows (the server's errorReason). */
@@ -101,8 +103,12 @@ export function failureReason(kind: string | undefined): string {
 }
 
 type Entry = { readonly kind: 'message'; readonly message: WireMessage } | { readonly kind: 'tool'; readonly tool: WireTool };
+const keyOf = (entry: Entry) => (entry.kind === 'tool' ? `tool:${entry.tool.executionId}` : `message:${entry.message.id}`);
+/** A notice line placed after the visible row (`key`) it followed. */
+type PlacedNotice = { readonly key: string; readonly notice: WireNotice; readonly id: string };
 type TurnInputs = {
   readonly entries: readonly Entry[];
+  readonly notices: readonly PlacedNotice[];
   readonly result: WireTurnResult | undefined;
   readonly blocks: readonly WireReasoningBlock[];
   readonly usage: WireUsage | undefined;
@@ -122,6 +128,12 @@ const sameInputs = (a: TurnInputs, b: TurnInputs) =>
   a.active === b.active &&
   a.interruptedLast === b.interruptedLast &&
   sameList(a.blocks, b.blocks) &&
+  // Ids are snapshot indices: a removed earlier notice shifts them without changing this turn's notice objects.
+  a.notices.length === b.notices.length &&
+  a.notices.every(({ notice, id, key }, index) => {
+    const other = b.notices[index]!;
+    return other.notice === notice && other.id === id && other.key === key;
+  }) &&
   sameList(a.live, b.live) &&
   a.entries.length === b.entries.length &&
   a.entries.every((entry, index) => {
@@ -195,7 +207,7 @@ function command(tool: WireTool, result: WireTurnResult | undefined): Term2Comma
 }
 
 function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot): Term2TurnView {
-  const { entries, result, blocks, usage, active, interruptedLast } = inputs;
+  const { entries, notices, result, blocks, usage, active, interruptedLast } = inputs;
   // Rule 13: a runtime fault (Session interrupted with an error, no accepted terminal) is shown on the turn it
   // interrupted, as the turn's failure.
   const fault = !result && interruptedLast && snapshot.lastError ? snapshot.lastError : undefined;
@@ -207,7 +219,10 @@ function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot)
   let userContent: readonly unknown[] | undefined;
   // Where each block goes: after the item its anchor names, or first (rule 8).
   const itemIndexOf = new Map<string, number>();
+  // Where each notice goes: after its row, even a row that shows no item of its own.
+  const endOf = new Map<string, number>();
   for (const [index, entry] of entries.entries()) {
+    if (index > 0) endOf.set(keyOf(entries[index - 1]!), items.length);
     if (entry.kind === 'tool') {
       commands.push(command(entry.tool, result));
       items.push({ kind: 'tool', executionId: entry.tool.executionId });
@@ -240,21 +255,30 @@ function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot)
     });
     itemIndexOf.set(`message:${message.id}`, items.length);
   }
-  // Rule 8: accepted blocks after their anchors (inserting from the back keeps earlier positions valid).
-  const placed = blocks
-    .map((block, order) => ({
-      block,
-      order,
+  if (entries.length) endOf.set(keyOf(entries.at(-1)!), items.length);
+  // Rule 8: accepted blocks after their anchors (inserting from the back keeps earlier positions valid). A notice
+  // precedes a block that follows the same row: the block's step began after the line was said.
+  const placed: { readonly at: number; readonly order: number; readonly item: Term2TurnItem }[] = [
+    ...notices
+      // While the turn runs, its note says it is compacting; the started line returns only as the outcome.
+      .filter(({ notice }) => !(active && notice.kind === COMPACTION_NOTICE && notice.message === COMPACTING_LINE))
+      .map(({ key, notice, id }, order) => ({
+        at: endOf.get(key) ?? items.length,
+        order: order - notices.length,
+        item: { kind: 'notice' as const, id, text: cap(notice.message, ERROR_MESSAGE_CAP) },
+      })),
+    ...blocks.map((block, order) => ({
       at: block.after ? itemIndexOf.get(`${block.after.kind}:${block.after.id}`) ?? 0 : 0,
-    }))
-    .sort((a, b) => b.at - a.at || b.order - a.order);
-  for (const { block, at } of placed)
-    items.splice(at, 0, {
-      kind: 'reasoning',
-      id: block.messageId,
-      text: cap(block.text, TEXT_CAP),
-      ...(block.modelStep !== null ? { modelStep: block.modelStep } : {}),
-    });
+      order,
+      item: {
+        kind: 'reasoning' as const,
+        id: block.messageId,
+        text: cap(block.text, TEXT_CAP),
+        ...(block.modelStep !== null ? { modelStep: block.modelStep } : {}),
+      },
+    })),
+  ];
+  for (const { at, item } of placed.sort((a, b) => b.at - a.at || b.order - a.order)) items.splice(at, 0, item);
   const liveReasoning = active ? snapshot.liveReasoning ?? '' : '';
   if (active && (liveReasoning.length > 0 || (snapshot.thinking && blocks.length === 0))) {
     const liveItem: Term2TurnItem = {
@@ -333,7 +357,7 @@ function lastTurnId(snapshot: WireSnapshot): string | undefined {
 function turnNote(snapshot: WireSnapshot): string | undefined {
   if (snapshot.retry) return `retrying (attempt ${snapshot.retry.attempt}/${snapshot.retry.maxRetries})`;
   const compaction = snapshot.notices.filter((notice) => notice.kind === COMPACTION_NOTICE).at(-1);
-  if (compaction?.message === 'Compacting context...') return 'compacting context…';
+  if (compaction?.message === COMPACTING_LINE) return 'compacting context…';
   if (compaction?.message.startsWith('Context compaction failed')) return 'compaction failed';
   return undefined;
 }
@@ -388,6 +412,7 @@ function branchTurns(root: WireSnapshot, branch: Branch): readonly Term2TurnView
       turnId,
       {
         entries,
+        notices: [],
         result: results.get(turnId),
         blocks: [],
         usage: undefined,
@@ -402,26 +427,6 @@ function branchTurns(root: WireSnapshot, branch: Branch): readonly Term2TurnView
   return turns;
 }
 
-type Notifications = NonNullable<WireSnapshot['notifications']>;
-const notificationMemo = new WeakMap<Notifications, { readonly hidden: string; readonly kept: Notifications }>();
-/**
- * Rollover keeps the predecessor's notifications but not its turns (nor does a rewind keep its turns). A notice
- * delivered to a turn this backing session no longer has stays hidden with that turn; the transcript would
- * otherwise put it at the tail with undelivered ones, burying the latest reply under stale cards.
- */
-function currentNotifications(snapshot: WireSnapshot): Notifications {
-  const all = snapshot.notifications ?? { notices: [], deliveries: [] };
-  const own = new Set([snapshot.activeTurnId, ...(snapshot.turnResults ?? []).map((result) => result.turnId)]);
-  for (const message of snapshot.messages) own.add(message.turnId ?? null);
-  const gone = all.deliveries.flatMap((delivery) => (own.has(delivery.turnId) ? [] : delivery.notificationIds));
-  if (gone.length === 0) return all;
-  const known = notificationMemo.get(all);
-  if (known?.hidden === gone.join('\n')) return known.kept;
-  const kept = { ...all, notices: all.notices.filter((notice) => !gone.includes(notice.id)) };
-  notificationMemo.set(all, { hidden: gone.join('\n'), kept });
-  return kept;
-}
-
 /** The slices of the snapshot the panels read; components never read the snapshot itself. */
 function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string | undefined) => boolean): Term2SessionFacts {
   const branchesByTask = new Map<string, Branch>();
@@ -434,7 +439,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     queue: snapshot.queue,
     queueState: snapshot.queueState,
     queuePauseReason: snapshot.queuePauseReason ?? null,
-    notifications: currentNotifications(snapshot),
+    notifications: snapshot.notifications ?? { notices: [], deliveries: [] },
     requestCosts: snapshot.requestCosts ?? [],
     usage: snapshot.usage,
     lastUsage: snapshot.lastUsage ?? null,
@@ -454,14 +459,44 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     goal: snapshot.goal,
     goalProposal: snapshot.goalProposal ?? null,
     verification: snapshot.verification,
-    // Notices render after the transcript: a retry's line (at index retry.id) shows only while it waits.
-    notices: snapshot.notices.filter((notice, index) => notice.kind !== 'retrying' || snapshot.retry?.id === index),
+    notices: snapshot.notices,
     lastError: snapshot.lastError,
     unorderedTranscript: false,
     rolledOver: snapshot.backingSessionId !== snapshot.sessionId,
     reviewingApprovals: snapshot.reviewingApprovals ?? [],
     pendingBudgets: snapshot.pendingBudgets ?? [],
   };
+}
+
+/**
+ * Notices as the TUI shows them (projection.ts): each after the visible row at or before the row it followed, a
+ * settled draft's anchor following its accepted message. A line whose row left the history (rewound, or a
+ * predecessor's after rollover) goes with it; only one with no recorded row, or no order at all, stays loose.
+ */
+function placeNotices(
+  snapshot: WireSnapshot,
+  grouped: ReadonlyMap<string, readonly Entry[]>,
+): { readonly byTurn: Map<string, PlacedNotice[]>; readonly loose: WireNotice[] } {
+  const turnOf = new Map([...grouped].flatMap(([turnId, entries]) => entries.map((entry) => [keyOf(entry), turnId] as const)));
+  const nearest = new Map<string, string>();
+  let visible: string | undefined;
+  for (const row of snapshot.timeline ?? []) {
+    const key = `${row.kind}:${row.id}`;
+    if (turnOf.has(key)) visible = key;
+    if (visible) nearest.set(key, visible);
+  }
+  const accepted = new Map(snapshot.messages.flatMap((message) => (message.replacesDraftId ? [[message.replacesDraftId, message.id]] : [])));
+  const byTurn = new Map<string, PlacedNotice[]>();
+  const loose: WireNotice[] = [];
+  snapshot.notices.forEach((notice, index) => {
+    if (notice.after === undefined || snapshot.timeline === null) return void loose.push(notice);
+    const draft = notice.after.startsWith('message:') ? accepted.get(notice.after.slice('message:'.length)) : undefined;
+    const key = nearest.get(draft ? `message:${draft}` : notice.after);
+    if (!key) return;
+    const turnId = turnOf.get(key)!;
+    byTurn.set(turnId, [...(byTurn.get(turnId) ?? []), { key, notice, id: `notice:${index}` }]);
+  });
+  return { byTurn, loose };
 }
 
 /**
@@ -488,6 +523,7 @@ export function present(
   }
   const pendingInteraction = presentedInteraction(snapshot, interactions);
   const { turns: grouped, unordered } = groupEntries(snapshot);
+  const { byTurn: noticesByTurn, loose } = placeNotices(snapshot, grouped);
   const results = new Map((snapshot.turnResults ?? []).map((result) => [result.turnId, result]));
   const usageByTurn = new Map((snapshot.turnUsage ?? []).map((entry) => [entry.turnId, entry.usage]));
   const blocksByTurn = new Map<string, WireReasoningBlock[]>();
@@ -506,6 +542,7 @@ export function present(
     const active = snapshot.activeTurnId === turnId;
     const inputs: TurnInputs = {
       entries,
+      notices: noticesByTurn.get(turnId) ?? [],
       result: results.get(turnId),
       blocks: blocksByTurn.get(turnId) ?? [],
       usage: usageByTurn.get(turnId),
@@ -526,7 +563,7 @@ export function present(
     pendingInteraction,
     status: sessionStatus(snapshot, connection, pendingInteraction),
     lastAppliedSequence: snapshot.seq ?? 0,
-    session: { ...sessionFacts(snapshot, isSubscription), unorderedTranscript: unordered },
+    session: { ...sessionFacts(snapshot, isSubscription), notices: loose, unorderedTranscript: unordered },
   };
   memo.set(view, nextCache);
   return view;

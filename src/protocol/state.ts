@@ -2,6 +2,7 @@
 import type { DirectSessionState, DirectToolDisplay } from '../session/facade-types.js';
 import type { DirectDisplayTool, DirectPublicState } from '../session/state.js';
 import { isSubscriptionProvider } from '../model/cost/subscription-providers.js';
+import { settledNotifications } from './fold/reducer-notices.js';
 import {
   DIRECT_PROTOCOL_VERSION,
   type WireConfiguration,
@@ -66,6 +67,30 @@ function turnDetail(
     ...(previous.liveReasoning !== undefined ? { liveReasoning: previous.liveReasoning } : {}),
     ...(previous.turnUsage !== undefined ? { turnUsage: previous.turnUsage } : {}),
   };
+}
+
+/**
+ * Host notifications as the fold publishes them. The host keeps delivered notices across a rollover; the fold drops
+ * them at `session_rotated` (settledNotifications). A sync follows its replayed facts, so a notice or delivery the
+ * folded previous cut lacks is one the fold dropped, not a new one; a successor captured without the rotation event
+ * settles here instead. A pending notice the fold has not seen yet still shows.
+ */
+function publicNotifications(
+  notifications: DirectSessionState['notifications'],
+  previous: WireSnapshot | undefined,
+  rotated: boolean,
+): WireSnapshot['notifications'] {
+  const all = structuredClone(notifications);
+  if (!previous) return all;
+  if (rotated) return settledNotifications(all);
+  const folded = new Set(previous.notifications?.deliveries.map((delivery) => delivery.clientRequestId));
+  const published = new Set(previous.notifications?.notices.map((notice) => notice.id));
+  const deliveries = all.deliveries.filter((delivery) => folded.has(delivery.clientRequestId));
+  const dropped = new Set(
+    all.deliveries.flatMap((delivery) => (folded.has(delivery.clientRequestId) ? [] : delivery.notificationIds)),
+  );
+  // Only a notice the fold dropped as delivered stays out; a pending one always shows.
+  return { notices: all.notices.filter((notice) => published.has(notice.id) || !dropped.has(notice.id)), deliveries };
 }
 
 export function snapshotDirectState(
@@ -155,7 +180,7 @@ export function snapshotDirectState(
     turnResults,
     requestCosts: state.requestCosts.map(publicRequestCost),
     commands: state.commands.map(publicCommandReceipt),
-    notifications: structuredClone(state.notifications),
+    notifications: publicNotifications(state.notifications, previous, rotated),
     admissions: (state.queue ? state.queue.records.map((record) => record.admission) : state.admissions).map(
       (admission) => ({ ...admission }),
     ),

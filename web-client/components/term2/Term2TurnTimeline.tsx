@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useState } from 'react';
-import { Brain, ChevronRight } from 'lucide-react';
+import { Brain, ChevronRight, Info } from 'lucide-react';
 import type { Term2Command, Term2TurnItem, Term2TurnView } from '../../lib/term2/types';
 import { Term2Markdown } from './Term2Markdown';
 import { Term2ToolGroup } from './Term2ToolGroup';
@@ -20,7 +20,8 @@ type RenderSegment =
   | { kind: 'user'; id: string; text: string; content?: readonly unknown[] }
   | { kind: 'reasoning'; id: string; text: string; streaming?: boolean }
   | { kind: 'text'; id: string; text: string }
-  | { kind: 'tools'; key: string; commands: Term2Command[] };
+  | { kind: 'tools'; key: string; commands: Term2Command[] }
+  | { kind: 'notice'; id: string; text: string };
 
 /**
  * In concise mode, fold each run of consecutive tool calls into one segment. Reasoning is
@@ -77,6 +78,9 @@ function buildChronologicalSegments(turn: Term2TurnView): RenderSegment[] {
       } else if (entry.kind === 'text') {
         if (!entry.text) continue;
         segments.push({ kind: 'text', id: entry.id, text: entry.text });
+      } else if (entry.kind === 'notice') {
+        if (!entry.text.trim()) continue;
+        segments.push({ kind: 'notice', id: entry.id, text: entry.text });
       }
     }
     const remainingTools = turn.commands.filter((cmd) => !usedTools.has(cmd.callId));
@@ -141,6 +145,21 @@ function ReasoningBlock({ text, streaming }: { text: string; streaming: boolean 
   );
 }
 
+/** A calm runtime line (retry, compaction, history edit); amber when it reports a failure. */
+export function NoticeLine({ text }: { text: string }) {
+  const failed = /fail/iu.test(text);
+  return (
+    <p
+      className={`flex items-start gap-2 text-xs ${
+        failed ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'
+      }`}
+    >
+      <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0 break-words">{text}</span>
+    </p>
+  );
+}
+
 /** Reply text: paced and faded in while it streams, plain markdown otherwise. */
 function ReplyText({ text, streaming, replyStart }: { text: string; streaming: boolean; replyStart: boolean }) {
   const smooth = useSmoothText(text, streaming);
@@ -178,6 +197,8 @@ export const Term2TurnTimeline = memo(function Term2TurnTimeline({
             </div>
           );
         }
+
+        if (segment.kind === 'notice') return <NoticeLine key={segment.id} text={segment.text} />;
 
         if (segment.kind === 'tools') {
           return (

@@ -1,9 +1,10 @@
 'use client';
 
-import { Info, Target } from 'lucide-react';
+import { Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
+import { NoticeLine } from '../Term2TurnTimeline';
 import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 
 const STARTER_PROMPTS = [
@@ -12,7 +13,7 @@ const STARTER_PROMPTS = [
   'Find any TODOs or potential issues here',
 ];
 
-/** Calm inline runtime notices (compaction outcomes, automatic memory, session notices). */
+/** Runtime notices with no transcript position; anchored ones render inside their turn (present.ts placeNotices). */
 export function SessionNotices() {
   const notices = useSessionView((v) => v.session?.notices);
   const hasStreamingTurn = useChatFacts((f) => f.hasStreamingTurn);
@@ -25,20 +26,9 @@ export function SessionNotices() {
   if (visible.length === 0) return null;
   return (
     <div role="status" aria-label="Session notices" className="space-y-1.5">
-      {visible.map((notice, index) => {
-        const failed = /fail/iu.test(notice.message);
-        return (
-          <p
-            key={`${notice.kind}:${index}:${notice.message}`}
-            className={`flex items-start gap-2 text-xs ${
-              failed ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'
-            }`}
-          >
-            <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-            <span className="min-w-0 break-words">{notice.message}</span>
-          </p>
-        );
-      })}
+      {visible.map((notice, index) => (
+        <NoticeLine key={`${notice.kind}:${index}:${notice.message}`} text={notice.message} />
+      ))}
     </div>
   );
 }

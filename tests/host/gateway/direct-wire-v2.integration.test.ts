@@ -382,7 +382,10 @@ it('a client that connects mid-turn folds the opening snapshot and every later f
   expect(first.usage).toEqual({ inputTokens: 100, outputTokens: 20, totalTokens: 120 });
   expect(first.status).toBe('completed');
   expect(second.userText).toBe('second prompt');
-  expect(second.items.map(describe)).toEqual(['tool exec-2']);
+  // The orphan result is a notice line where it arrived (after exec-2, as the TUI shows it), never a tool card.
+  expect(second.items.map(describe)).toEqual(['tool exec-2', 'notice notice:0']);
+  expect(second.items.at(-1)).toMatchObject({ kind: 'notice', text: 'Tool result orphan-exec: retained output' });
+  expect(presented.session?.notices).toEqual([]);
   expect(client.unmatchedToolResults?.map((result) => result.executionId)).toEqual(['orphan-exec']);
   expect(second.commands.map((command: { callId: string }) => command.callId)).toEqual(['exec-2']);
   expect(second.commands).toMatchObject([{ callId: 'exec-2', status: 'failed', error: 'exit 1' }]);

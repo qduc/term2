@@ -74,16 +74,17 @@ export function nestedPresentation(
   };
 }
 
-/** A lifecycle change keeps a task's live tool tracking and streamed output; a (re)start begins
- * them afresh. Lifecycle events do not carry the streamed output (see `lifecycleTask`), so it is
- * kept here from the task_progress chunks this reducer already applied.
+/** A lifecycle change keeps live tracking and progress from earlier events; a (re)start begins
+ * them afresh. Active lifecycle changes can omit text that was already folded. A finish takes
+ * its own text (including an empty result), never the provisional text of the previous task.
  */
 export function withToolTracking(state: WireSnapshot, change: string, next: WireTask): WireTask {
   const previous = change === 'task_started' ? undefined : state.tasks.find((task) => task.id === next.id);
-  const { lastTool, lastToolName, toolCounts, progress } = previous ?? {};
+  const { lastTool, lastToolName, toolCounts, progress, text } = previous ?? {};
   return {
     ...next,
     ...(progress !== undefined && next.progress === undefined ? { progress } : {}),
+    ...(change !== 'task_finished' && text !== undefined && next.text === undefined ? { text } : {}),
     ...(lastTool ? { lastTool } : {}),
     ...(lastToolName ? { lastToolName } : {}),
     ...(toolCounts ? { toolCounts } : {}),

@@ -558,6 +558,9 @@ const SUBAGENT_SCRIPT: typeof SCRIPT = [
       chunk,
     },
   })),
+  {
+    live: { type: 'task_progress', taskId: 'task-1' as DirectTaskId, at: 4, kind: 'text', chunk: 'Looking around…' },
+  },
   { fact: fact({ type: 'task_backgrounded', taskId: 'task-1', at: 4 }) },
   {
     fact: fact({
@@ -621,14 +624,37 @@ it("a background subagent's branch is the same by fold and by snapshot, with the
     expect(Buffer.byteLength(JSON.stringify(frame.data))).toBeLessThan(2_048);
   }
   // The branch's tool finish also contributes its output before the two large live chunks.
-  const output = 'a.txt' + TASK_OUTPUT_CHUNKS.join('');
+  const output = 'a.txt' + TASK_OUTPUT_CHUNKS.join('') + 'Looking around…';
+  const activeText = 'Found a.txt.Looking around…';
   const backgrounded = fold(frames.slice(0, -2)).tasks[0];
   expect(backgrounded?.mode).toBe('background');
+  expect(backgrounded?.text).toBe(activeText);
   expect(backgrounded?.progress === output, 'backgrounding preserves exact progress').toBe(true);
+  // Future compact publishers can omit active text. Leave the actual HTTP frames untouched
+  // so this stage also proves that existing consumers still receive the old payload.
+  const compactFrames = frames.map((frame) =>
+    frame !== taskFrames[0]
+      ? frame
+      : {
+          ...frame,
+          data: {
+            ...frame.data,
+            events: frame.data.events.map((event) => {
+              if (event.type !== 'task_changed') return event;
+              expect(event.payload.task.text).toBe(activeText);
+              const { text: _text, ...task } = event.payload.task;
+              return { ...event, payload: { ...event.payload, task } };
+            }),
+          },
+        },
+  );
+  expect(fold(compactFrames.slice(0, -2)).tasks[0]?.text).toBe(activeText);
+  expect(json(fold(compactFrames))).toEqual(json(client));
   expect(client.tasks[0]?.progress === output, 'settlement preserves exact progress').toBe(true);
   expect(client.tasks[0]).toMatchObject({
     status: 'completed',
     completedAt: 5,
+    text: 'Found a.txt.',
     result: { kind: 'completed', output: 'Found a.txt.' },
   });
   const [branch] = client.branches!;

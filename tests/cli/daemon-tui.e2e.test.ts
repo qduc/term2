@@ -463,12 +463,12 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await peerLoop.catch(() => undefined);
 
       // Invoke workspace-scoped `/skills` resolved server-side by the daemon.
-      await submitLine(tui, fixture.idlePath, '/skills alpha-skill');
+      await sendLine(tui, fixture.idlePath, '/skills alpha-skill');
       await tui.waitForOutput('Skill "alpha-skill" activated.', 30_000);
-      await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
-      await submitLine(tui, fixture.idlePath, 'inspect workspace');
+      // sendLine returns once the turn has finished. Waiting for the idle generation here raced: `/skills` had
+      // already moved it past the old baseline, so `/restart` could arrive mid-turn and be refused.
+      await sendLine(tui, fixture.idlePath, 'inspect workspace');
       await tui.waitForOutput('reply-skill', 30_000);
-      idleGen = await waitForHarnessIdleGeneration(fixture.idlePath, { after: idleGen, timeoutMs: 30_000 });
       expect(provider.requests()).toHaveLength(2);
       const skillReqText = JSON.stringify(provider.requests()[1]!.messages);
       expect(skillReqText).toContain('SKILL_BODY_MARKER_14D');

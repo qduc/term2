@@ -16,17 +16,9 @@ import type { DirectQueueState } from '../session/queue-types.js';
 import { publicCommandReceipt } from './command-receipts.js';
 import { publicRequestCost } from './costs.js';
 import { publicBudgetRequest } from './budget.js';
-import { publicTurnResults } from './turn-results.js';
 import { publicQueue } from './queue.js';
-import { publicTask, publicTaskInteraction } from './tasks.js';
-import {
-  contentText,
-  publicContent,
-  publicInteraction,
-  publicJson,
-  publicToolContent,
-  publicTerminal,
-} from './public.js';
+import { publicTaskInteraction, withInterruptedTasks } from './tasks.js';
+import { contentText, publicContent, publicInteraction, publicJson, publicToolContent } from './public.js';
 
 /** The concrete Session read model can report a poisoned writer without an accepted
  * turn_ended. Read its real additive field; never synthesize a durable fact/cursor.
@@ -61,37 +53,18 @@ function firstById<T>(items: readonly T[], key: (item: T) => string): Map<string
 }
 
 /**
- * Per-turn detail Session does not keep, carried from the previous snapshot: reasoning summaries while Session's
- * timeline still has them (a rewind or compaction drops the rest), each turn's usage while the turn is still
- * known, and live reasoning. A rotation starts all three afresh.
+ * Per-turn detail the fold already holds, including reasoning on turns without
+ * a user row (retry). A rotation starts all three afresh.
  */
 function turnDetail(
-  state: DirectSessionState,
   previous: WireSnapshot | undefined,
   rotated: boolean,
-  turnResults: readonly { readonly turnId: string }[],
 ): Pick<WireSnapshot, 'reasoningBlocks' | 'liveReasoning' | 'turnUsage'> {
   if (!previous || rotated) return {};
-  const reasoningIds = new Set(state.timeline.filter((entry) => entry.kind === 'reasoning').map((entry) => entry.id));
-  const turnIds = new Set([
-    ...turnResults.map((result) => result.turnId),
-    ...state.timeline.flatMap((entry) => (entry.turnId ? [entry.turnId] : [])),
-  ]);
-  // Session's timeline keeps reasoning entries through a rewind, so a block also needs its turn's messages.
-  const turnsWithMessages = new Set(
-    state.messages.flatMap((message) => {
-      const turnId = (message as { readonly turnId?: string }).turnId;
-      return turnId ? [turnId] : [];
-    }),
-  );
-  const reasoningBlocks = previous.reasoningBlocks?.filter(
-    (block) => reasoningIds.has(block.messageId) && block.turnId !== null && turnsWithMessages.has(block.turnId),
-  );
-  const turnUsage = previous.turnUsage?.filter((entry) => turnIds.has(entry.turnId));
   return {
-    ...(reasoningBlocks?.length ? { reasoningBlocks } : {}),
+    ...(previous.reasoningBlocks !== undefined ? { reasoningBlocks: previous.reasoningBlocks } : {}),
     ...(previous.liveReasoning !== undefined ? { liveReasoning: previous.liveReasoning } : {}),
-    ...(turnUsage?.length ? { turnUsage } : {}),
+    ...(previous.turnUsage !== undefined ? { turnUsage: previous.turnUsage } : {}),
   };
 }
 
@@ -106,7 +79,6 @@ export function snapshotDirectState(
   // Lookups are by id once per snapshot; a find per item made every snapshot quadratic in history.
   const previousMessages = firstById(previous?.messages ?? [], (message) => message.id);
   const previousTools = firstById(previous?.tools ?? [], (tool) => tool.executionId);
-  const previousTasks = firstById(previous?.tasks ?? [], (task) => task.id);
   const drafts = firstById(state.drafts, (draft) => draft.id);
   const messages = state.messages.map((item) => {
     const content = publicContent(item.content);
@@ -129,11 +101,14 @@ export function snapshotDirectState(
       text: contentText(content),
     };
   });
-  const turnResults = publicTurnResults(state, messages);
   // A captured successor state can arrive without the live reset event (for example
   // on reconnect). Its physical header changed, so foreground-only leftovers from
   // the predecessor must not survive either.
   const rotated = previous !== undefined && previous.backingSessionId !== state.backingSessionId;
+  const turnResults = rotated ? [] : previous?.turnResults ?? [];
+  const terminal = rotated ? null : previous?.terminal ?? null;
+  const tasks = withInterruptedTasks(previous?.tasks ?? [], state.tasks);
+  const taskById = firstById(tasks, (task) => task.id);
   return {
     protocolVersion: DIRECT_PROTOCOL_VERSION,
     sessionId: state.id,
@@ -168,9 +143,10 @@ export function snapshotDirectState(
       ...new Map(
         [
           ...state.pendingInteractions.map(publicInteraction),
-          ...(state.tasks ?? []).flatMap((task) =>
-            task.pendingInteractions.map((request) => publicTaskInteraction(request, publicTask(task))),
-          ),
+          ...(state.tasks ?? []).flatMap((task) => {
+            const owner = taskById.get(task.taskId);
+            return owner ? task.pendingInteractions.map((request) => publicTaskInteraction(request, owner)) : [];
+          }),
         ].map((request) => [request.requestId, request]),
       ).values(),
     ],
@@ -190,7 +166,7 @@ export function snapshotDirectState(
     ...(state.codexFiveHourQuota ? { codexFiveHourQuota: { ...state.codexFiveHourQuota } } : {}),
     reasoning: state.reasoning,
     reasoningIdentity: !rotated && previous?.reasoning === state.reasoning ? previous.reasoningIdentity ?? null : null,
-    ...turnDetail(state, previous, rotated, turnResults),
+    ...turnDetail(previous, rotated),
     retryEligibility: rotated
       ? { turn: false, tool: false }
       : previous?.retryEligibility ?? { turn: false, tool: false },
@@ -202,13 +178,7 @@ export function snapshotDirectState(
           queuePauseReason: previous?.queuePauseReason ?? null,
           submissions: previous?.submissions ?? [],
         }),
-    tasks:
-      state.tasks?.map((task) => ({
-        ...previousTasks.get(task.taskId),
-        ...publicTask(task),
-      })) ??
-      previous?.tasks ??
-      [],
+    tasks,
     cost: previous?.cost ?? null,
     ...(state.context
       ? publicContext(state.context)
@@ -220,14 +190,8 @@ export function snapshotDirectState(
     goalProposal: previous?.goalProposal ?? null,
     notices: previous?.notices ?? [],
     ...(previous?.retry ? { retry: previous.retry } : {}),
-    lastError: runtimeDirectError(state) ?? state.terminal?.error ?? null,
-    terminal: state.terminal
-      ? {
-          turnId: state.terminal.turnId,
-          ...publicTerminal(state.terminal),
-          finalText: turnResults.find((result) => result.turnId === state.terminal!.turnId)?.finalText ?? null,
-        }
-      : null,
+    lastError: runtimeDirectError(state) ?? terminal?.error ?? null,
+    terminal,
     timeline: state.timeline
       .filter(
         (entry): entry is typeof entry & { readonly kind: 'message' | 'tool' } =>

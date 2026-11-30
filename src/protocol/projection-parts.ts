@@ -11,6 +11,23 @@ import type {
 } from './wire.js';
 import { publicJson, publicMessage, publicToolContent } from './public.js';
 
+/** Carry only public identities across a provider history edit, never the provider history itself. */
+export function publicHistoryEdit(
+  fact: Extract<Fact, { type: 'history_replaced' }>,
+  state: WireSnapshot,
+): WireEventPayloads['history_replaced'] {
+  const retry = fact.reason === 'retry_turn' || fact.reason === 'retry_tool';
+  const known = fact.retainTranscript ? null : new Set(state.messages.map((message) => message.id));
+  return {
+    reason: fact.reason,
+    ...(known ? { retainedMessageIds: fact.history.filter((item) => known.has(item.id)).map((item) => item.id) } : {}),
+    ...(fact.retainTranscript ? { retainTranscript: true as const } : {}),
+    ...(fact.compactionId !== undefined ? { compactionId: fact.compactionId } : {}),
+    // Old logs had no explicit supersession; preserve their historical selection rule at the adapter.
+    ...(retry ? { supersededTurnId: fact.supersededTurnId ?? state.turnResults?.at(-1)?.turnId ?? null } : {}),
+  };
+}
+
 type EventFactory = <K extends WireEventType>(
   type: K,
   payload: WireEventPayloads[K],

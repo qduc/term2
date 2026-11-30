@@ -202,12 +202,18 @@ function exactChange(event: WireEvent, branch?: AgentWireV2Branch): AgentWireV2C
       );
     case 'history_replaced': {
       const turnId = scopedTurnIfPresent(event, branch);
-      if (event.payload.compactionId !== undefined && turnId === undefined)
+      const { reason, retainTranscript, compactionId } = event.payload;
+      if (compactionId !== undefined && turnId === undefined)
         return unavailable('compaction history replacement requires its accepted turn identity');
       return change(
         {
           type: 'history_replaced',
-          payload: { ...(turnId ? { turnId } : {}), ...event.payload },
+          payload: {
+            reason,
+            ...(turnId ? { turnId } : {}),
+            ...(retainTranscript ? { retainTranscript } : {}),
+            ...(compactionId !== undefined ? { compactionId } : {}),
+          },
         },
         branch,
       );

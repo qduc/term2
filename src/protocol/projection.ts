@@ -1,5 +1,5 @@
 import { approvalReviewEvent, reviewedInteraction } from './review-projection.js';
-import { rotationConfiguration, projectItem, projectTextDelta } from './projection-parts.js';
+import { rotationConfiguration, projectItem, projectTextDelta, publicHistoryEdit } from './projection-parts.js';
 /** One translation from accepted direct Session updates to wire events.
  * Session alone commits/answers; this class only maintains the public read model.
  */
@@ -14,7 +14,7 @@ import { commandFactEvent } from './command-receipts.js';
 import { publicRequestCost } from './costs.js';
 import { budgetFactEvent } from './budget.js';
 import { publicCompactionCompleted, publicCompactionFailed, publicCompactionStarted } from './compaction.js';
-import { completedFinalText } from './turn-results.js';
+import { completedFinalText } from './fold/final-text.js';
 import { publicQueue, publicQueueChange } from './queue.js';
 import { taskFactEvents } from './tasks.js';
 import type { Fact } from '../session/facts.js';
@@ -278,18 +278,7 @@ export class DirectProjection {
       case 'budget_observed':
         return [budgetFactEvent(fact, this.#state.sessionId, seq)];
       case 'history_replaced':
-        return [
-          this.#event(
-            'history_replaced',
-            {
-              reason: fact.reason,
-              ...(fact.retainTranscript ? { retainTranscript: true as const } : {}),
-              ...(fact.compactionId !== undefined ? { compactionId: fact.compactionId } : {}),
-            },
-            seq,
-            turnId,
-          ),
-        ];
+        return [this.#event('history_replaced', publicHistoryEdit(fact, this.#state), seq, turnId)];
       case 'model_response_completed':
         return [
           this.#event(

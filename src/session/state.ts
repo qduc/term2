@@ -190,9 +190,8 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
         messages,
         drafts: state.drafts.filter((draft) => retained.has(draft.id)),
         timeline: state.timeline.filter((entry) => entry.kind !== 'message' || messageIds.has(entry.id)),
-        // A retry continues from the most recently ended turn, so that turn's failure or stop is no longer the outcome.
         ...(fact.reason === 'retry_turn' || fact.reason === 'retry_tool'
-          ? { turnResults: markLastRetried(state.turnResults) }
+          ? { turnResults: markRetried(state.turnResults, fact.supersededTurnId ?? state.turnResults.at(-1)?.turnId) }
           : {}),
       };
     }
@@ -446,9 +445,11 @@ export function interruptedDirectState(state: DirectPublicState): DirectPublicSt
   };
 }
 
-function markLastRetried(results: DirectPublicState['turnResults']): DirectPublicState['turnResults'] {
-  const last = results.at(-1);
-  return last && !last.retried ? [...results.slice(0, -1), { ...last, retried: true }] : results;
+function markRetried(
+  results: DirectPublicState['turnResults'],
+  turnId: string | undefined,
+): DirectPublicState['turnResults'] {
+  return results.map((result) => (result.turnId === turnId && !result.retried ? { ...result, retried: true } : result));
 }
 
 function messageFor(item: {

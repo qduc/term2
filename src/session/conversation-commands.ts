@@ -377,7 +377,7 @@ export class ConversationCommands {
         const retryNotice = target && text ? { messageId: target.id, text } : undefined;
         if (
           !this.journal.commit([
-            plan.fact,
+            { ...plan.fact, supersededTurnId: source.turnId },
             {
               type: 'turn_started',
               turnId,

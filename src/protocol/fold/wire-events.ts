@@ -209,6 +209,10 @@ export type WireEventPayloads = {
   history_replaced: {
     readonly retainTranscript?: true;
     readonly reason: 'compaction' | 'retry_turn' | 'retry_tool' | 'rewind';
+    /** Ordered public message identities surviving a destructive history edit. */
+    readonly retainedMessageIds?: readonly string[];
+    /** Null means a retry with no accepted source outcome, not a guess from list order. */
+    readonly supersededTurnId?: string | null;
     readonly compactionId?: string;
   };
   request_cost_recorded: WireRequestCost;

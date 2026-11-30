@@ -23,7 +23,8 @@ import { present } from '../../web-client/lib/term2/present.ts';
  * snapshot, which the TUI relies on too) does not change accepted state that the fold already produced. At every
  * cut, a projection that folded updates 1..k is synchronized with the Session state built from the same facts;
  * the accepted part of its snapshot must not move. Fields that only rebuild from Session state are really
- * checked; fields carried over from the previous snapshot compare with themselves.
+ * checked. For fold-owned settlement, use the independent native facts/read model as the oracle, and
+ * deliberately pass a stale capture to verify it cannot replace the fold's results.
  *
  * web.present-reuse: the browser's present() (web-client/lib/term2/present.ts) is deterministic, never mutates
  * the snapshot, and after one more publication changes the identity of at most the turns it touched, so one
@@ -69,7 +70,9 @@ const command = fc.oneof(
   },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant('silent'), text }) },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant('rewind') }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('retry') }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('branch') }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('continue_task') }) },
   {
     weight: 4,
     arbitrary: fc.record({
@@ -95,7 +98,7 @@ export function sessionUpdates(commands) {
   let turn = null; // { id, step, drafting, tools: [{ executionId, callId, toolName, started, finished }] }
   const branches = [];
   // Provider history items of each root turn, in order, for a rewind to keep.
-  const history = [];
+  let history = [];
   const fact = (value) =>
     updates.push({
       type: 'fact',
@@ -213,12 +216,13 @@ export function sessionUpdates(commands) {
   const ensureTurn = () => {
     if (!turn || turn.ended) startTurn('continue');
   };
-  const startBranch = () => {
+  const startBranch = (previous) => {
     ensureTurn();
     const n = branches.length + 1;
     const branch = {
       branchId: `branch-${n}`,
-      taskId: `task-${n}`,
+      taskId: previous?.taskId ?? `task-${n}`,
+      epoch: previous ? previous.epoch + 1 : 1,
       id: `branch-turn-${n}`,
       step: 1,
       drafting: false,
@@ -232,6 +236,7 @@ export function sessionUpdates(commands) {
       mode: 'background',
       task: {
         taskId: branch.taskId,
+        epoch: branch.epoch,
         sessionId: SESSION,
         kind: 'subagent',
         label: 'subtask',
@@ -258,20 +263,35 @@ export function sessionUpdates(commands) {
       startTurn(c.text);
       continue;
     }
-    if (c.kind === 'branch') {
-      startBranch();
+    if (c.kind === 'branch' || c.kind === 'continue_task') {
+      const currentRuns = new Map(branches.map((branch) => [branch.taskId, branch]));
+      const previous = c.kind === 'continue_task' && [...currentRuns.values()].find((branch) => branch.ended);
+      startBranch(previous || undefined);
       continue;
     }
-    if (c.kind === 'rewind') {
+    if (c.kind === 'rewind' || c.kind === 'retry') {
       // Back to before the latest turn: its messages leave the transcript, earlier turns stay.
       if (!turn) continue;
       if (!turn.ended) step(turn, 'end', { outcome: 'completed' }, rootFact, turn.id);
       const dropped = turn.id;
+      const input = history.findLastIndex((entry) => entry.turnId === dropped && entry.item.type === 'user_message');
+      if (input < 0) continue;
+      history = history.slice(0, c.kind === 'rewind' ? input : input + 1);
       fact({
         type: 'history_replaced',
-        reason: 'rewind',
-        history: history.filter((entry) => entry.turnId !== dropped).map((entry) => entry.item),
+        reason: c.kind === 'retry' ? 'retry_turn' : 'rewind',
+        ...(c.kind === 'retry' ? { supersededTurnId: dropped } : {}),
+        history: history.map((entry) => entry.item),
       });
+      if (c.kind === 'retry') {
+        turn = { id: `turn-${++turnCount}`, step: 1, drafting: false, tools: [], ended: false };
+        fact({
+          type: 'turn_started',
+          turnId: turn.id,
+          input: [],
+          retryContext: { sourceTurnId: dropped, throughItemId: history.at(-1).item.id },
+        });
+      }
       // Session publishes its state right after a history-replacing command; clients take that snapshot.
       updates.push({ type: 'state', position: ++position, state: sessionStateAfter(updates) });
       continue;
@@ -448,6 +468,61 @@ function sessionStateAfter(updates) {
 /** JSON is what crosses the wire; compare the server's snapshot as the browser would receive it. */
 const asSent = (value) => JSON.parse(JSON.stringify(value));
 
+function assertAcceptedSettlement(visible, native, updates) {
+  const acceptedItems = new Set(
+    updates.flatMap((update) =>
+      update.type === 'fact' && update.fact.type === 'item' && update.fact.item.type === 'assistant_message'
+        ? [update.fact.item.id]
+        : [],
+    ),
+  );
+  assert.deepEqual(
+    asSent(
+      visible.turnResults.map(({ messages, finalText, ...terminal }) => ({
+        terminal,
+        ids: messages.map((message) => message.id),
+        finalText,
+      })),
+    ),
+    asSent(
+      native.turnResults.map(({ messages, ...terminal }) => ({
+        terminal,
+        ids: messages.map((message) => message.id),
+        finalText:
+          terminal.outcome === 'completed'
+            ? messages
+                .findLast(
+                  (message) =>
+                    message.role === 'assistant' && acceptedItems.has(message.id) && !message.presentation?.withdrawn,
+                )
+                ?.content.map((part) => part.text)
+                .join('') ?? null
+            : null,
+      })),
+    ),
+  );
+  assert.equal(visible.terminal?.turnId, native.terminal?.turnId);
+  const tasks = visible.tasks.filter((task) => task.result);
+  assert.deepEqual(
+    visible.tasks.map((task) => task.id),
+    native.tasks.map((task) => task.taskId),
+  );
+  assert.deepEqual(
+    asSent(tasks.map(({ id, status, completedAt, result, text }) => ({ id, status, completedAt, result, text }))),
+    asSent(
+      native.tasks
+        .filter((task) => task.result)
+        .map((task) => ({
+          id: task.taskId,
+          status: task.status,
+          completedAt: task.completedAt,
+          result: { kind: task.result.kind, output: task.result.value },
+          text: task.result.value,
+        })),
+    ),
+  );
+}
+
 export const wireProperties = [
   {
     name: 'wire.frames-round-trip',
@@ -504,6 +579,17 @@ export const wireProperties = [
               : []),
           ].filter(Boolean),
         );
+        for (const event of events) {
+          if (event.type !== 'history_replaced') continue;
+          if (event.payload.supersededTurnId) touched.add(event.payload.supersededTurnId);
+          if (!event.payload.retainedMessageIds) continue;
+          const retained = new Set(event.payload.retainedMessageIds);
+          const retainedTurns = new Set();
+          for (const message of previousSnapshot.messages)
+            if (message.turnId) (retained.has(message.id) ? retainedTurns : touched).add(message.turnId);
+          for (const block of previousSnapshot.reasoningBlocks ?? [])
+            if (block.turnId && !retainedTurns.has(block.turnId)) touched.add(block.turnId);
+        }
         // Rule 8: a step's accepted reasoning follows earlier steps' text and precedes its own.
         for (const turn of view.turns)
           for (const [at, item] of turn.items.entries()) {
@@ -537,25 +623,20 @@ export const wireProperties = [
       const updates = sessionUpdates(commands);
       for (let cut = 1; cut <= updates.length; cut += 1) {
         const projection = DirectProjection.forReplay(initialDirectState(SESSION, WORKSPACE, MODEL));
-        for (const update of updates.slice(0, cut)) projection.update(update);
-        const folded = acceptedPart(projection.snapshot);
-        projection.synchronize(sessionStateAfter(updates.slice(0, cut)));
-        const synced = projection.snapshot;
-        // After a rewind the fold is stale by design until Session's snapshot; check the snapshot's own rule there.
-        // Stale only between a rewind and the state publication that follows it.
         const prefix = updates.slice(0, cut);
-        const lastState = prefix.map((update) => update.type).lastIndexOf('state');
-        const rewound = prefix
-          .slice(lastState + 1)
-          .some((update) => update.type === 'fact' && update.fact.type === 'history_replaced');
-        if (!rewound)
-          assert.deepEqual(acceptedPart(synced), folded, `synchronizing at cut ${cut} changed accepted state`);
-        const turnsWithMessages = new Set(synced.messages.map((message) => message.turnId).filter(Boolean));
-        for (const block of synced.reasoningBlocks ?? [])
-          assert.ok(
-            turnsWithMessages.has(block.turnId),
-            `reasoning ${block.messageId} outlived its rewound turn (cut ${cut})`,
-          );
+        for (const update of prefix) projection.update(update);
+        const native = sessionStateAfter(prefix);
+        const folded = acceptedPart(projection.snapshot);
+        assertAcceptedSettlement(projection.snapshot, native, prefix);
+        projection.synchronize({ ...native, turnResults: [], terminal: null, tasks: [] });
+        const synced = projection.snapshot;
+        assertAcceptedSettlement(synced, native, prefix);
+        assert.deepEqual(acceptedPart(synced), folded, `synchronizing at cut ${cut} changed accepted state`);
+        if (prefix.at(-1).type === 'fact' && prefix.at(-1).fact.type === 'history_replaced') {
+          const turnsWithMessages = new Set(synced.messages.map((message) => message.turnId).filter(Boolean));
+          for (const block of synced.reasoningBlocks ?? [])
+            assert.ok(turnsWithMessages.has(block.turnId), `reasoning ${block.messageId} outlived its rewound turn`);
+        }
       }
     }),
   },

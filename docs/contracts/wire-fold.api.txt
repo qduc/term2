@@ -202,7 +202,7 @@ WireEventPayloads.cost: { readonly totalUsd: number; readonly currency: "USD"; }
 WireEventPayloads.error: { readonly error: WireError; }
 WireEventPayloads.goal: { readonly goal: WireGoal | null; readonly generation?: number | undefined; readonly source?: "user" | "launcher" | "proposal" | "goal_check" | undefined; }
 WireEventPayloads.goal_proposed: { readonly goal: WireGoal; }
-WireEventPayloads.history_replaced: { readonly retainTranscript?: true | undefined; readonly reason: "rewind" | "compaction" | "retry_turn" | "retry_tool"; readonly compactionId?: string | undefined; }
+WireEventPayloads.history_replaced: { readonly retainTranscript?: true | undefined; readonly reason: "rewind" | "compaction" | "retry_turn" | "retry_tool"; readonly retainedMessageIds?: ReadonlyArray<string> | undefined; readonly supersededTurnId?: string | null | undefined; readonly compactionId?: string | undefined; }
 WireEventPayloads.interaction_opened: { readonly interaction: WireInteraction; }
 WireEventPayloads.interaction_resolved: { readonly taskId?: string | undefined; readonly taskOwner?: WireTaskOwner | undefined; readonly requestId: string; readonly resolution: WireDecision | { readonly kind: "interrupted" | "cancelled"; }; readonly provenance?: WireAnswerProvenance | undefined; }
 WireEventPayloads.message: { readonly message: WireMessage; readonly replacesDraftId?: string | undefined; }
@@ -352,7 +352,7 @@ WireEvent[type=goal_proposed].readonly sessionId: string
 WireEvent[type=goal_proposed].readonly turnId: string | null
 WireEvent[type=goal_proposed].readonly type: "goal_proposed"
 WireEvent[type=history_replaced].readonly occurredAt?: string | null | undefined
-WireEvent[type=history_replaced].readonly payload: { readonly retainTranscript?: true | undefined; readonly reason: "rewind" | "compaction" | "retry_turn" | "retry_tool"; readonly compactionId?: string | undefined; }
+WireEvent[type=history_replaced].readonly payload: { readonly retainTranscript?: true | undefined; readonly reason: "rewind" | "compaction" | "retry_turn" | "retry_tool"; readonly retainedMessageIds?: ReadonlyArray<string> | undefined; readonly supersededTurnId?: string | null | undefined; readonly compactionId?: string | undefined; }
 WireEvent[type=history_replaced].readonly seq: number | null
 WireEvent[type=history_replaced].readonly sessionId: string
 WireEvent[type=history_replaced].readonly turnId: string | null

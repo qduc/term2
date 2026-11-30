@@ -341,6 +341,8 @@ export function createReplayFold(): ReplayFold {
         break;
       }
       case 'history_replaced': {
+        if (fact.supersededTurnId !== undefined && fact.supersededTurnId !== lastRootTurnId)
+          throw new Error('replay: retry supersession does not name the prior root turn');
         if (fact.compactionId !== undefined) {
           if (fact.reason !== 'compaction' || fact.turnId === undefined)
             throw new Error('replay: compaction replacement has no owning compaction turn');

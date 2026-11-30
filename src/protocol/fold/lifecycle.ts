@@ -1,0 +1,68 @@
+import { completedFinalText } from './final-text.js';
+import type { WireEvent, WireSnapshot } from './wire-types.js';
+
+/** Public selection from the accepted edit, not a second read of provider history. */
+export function historyObservation(
+  state: WireSnapshot,
+  {
+    reason,
+    retainTranscript,
+    retainedMessageIds,
+    supersededTurnId,
+  }: Extract<WireEvent, { type: 'history_replaced' }>['payload'],
+): WireSnapshot {
+  if (retainTranscript) return state;
+  const known = retainedMessageIds && new Map(state.messages.map((message) => [message.id, message]));
+  const messages = known && retainedMessageIds.flatMap((id) => known.get(id) ?? []);
+  const retained = messages && new Set(messages.map((message) => message.id));
+  const turnsWithMessages = messages && new Set(messages.map((message) => message.turnId));
+  // Only older wire producers omit this field on retries.
+  const source =
+    supersededTurnId === undefined && (reason === 'retry_turn' || reason === 'retry_tool')
+      ? state.turnResults?.at(-1)?.turnId
+      : supersededTurnId;
+  return {
+    ...state,
+    lastUsage: undefined,
+    lastSpeed: undefined,
+    ...(source
+      ? {
+          turnResults: state.turnResults?.map((result) =>
+            result.turnId === source && !result.retried ? { ...result, retried: true } : result,
+          ),
+        }
+      : {}),
+    ...(messages && retained && turnsWithMessages
+      ? {
+          messages,
+          timeline: state.timeline?.filter((entry) => entry.kind !== 'message' || retained.has(entry.id)),
+          ...(state.reasoningBlocks
+            ? {
+                reasoningBlocks: state.reasoningBlocks.filter(
+                  (block) => block.turnId !== null && turnsWithMessages.has(block.turnId),
+                ),
+              }
+            : {}),
+        }
+      : {}),
+  };
+}
+
+/** One immutable accepted result per terminal. Large audit windows belong on the event, not every snapshot. */
+export function settledTurn(
+  state: WireSnapshot,
+  { turnId, payload }: Extract<WireEvent, { type: 'turn_ended' }>,
+): Pick<WireSnapshot, 'turnResults' | 'terminal'> {
+  if (!turnId) return { turnResults: state.turnResults, terminal: state.terminal };
+  const { finalWindow: _eventOnly, ...outcome } = payload;
+  const messages = state.messages.filter((message) => message.turnId === turnId);
+  const terminal = {
+    turnId,
+    ...outcome,
+    finalText: outcome.finalText === undefined ? completedFinalText(outcome.outcome, messages) : outcome.finalText,
+  };
+  return {
+    terminal,
+    turnResults: [...(state.turnResults ?? []).filter((result) => result.turnId !== turnId), { ...terminal, messages }],
+  };
+}

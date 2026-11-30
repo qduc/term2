@@ -191,6 +191,8 @@ export type DirectHistoryFact = {
   readonly retainTranscript?: true;
   readonly turnId?: TurnId;
   readonly reason: 'compaction' | 'retry_turn' | 'retry_tool' | 'rewind';
+  /** The prior root turn whose outcome this retry supersedes. Absent on historical edits. */
+  readonly supersededTurnId?: TurnId;
   /** Exact engine attempt whose replacement was accepted; old/other edits may omit it. */
   readonly compactionId?: string;
   readonly history: readonly Item[];

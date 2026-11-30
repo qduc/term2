@@ -69,7 +69,7 @@ function publicTaskResult(result: DirectTaskResult): WireTaskResult {
   };
 }
 /** Only actual descriptor fields are copied; workspace paths and nested items remain private. */
-export function publicTask(task: DirectTaskState): WireTask {
+function publicTask(task: DirectTaskState): WireTask {
   const result = task.result ? publicTaskResult(task.result) : undefined;
   return {
     id: task.taskId,
@@ -113,6 +113,26 @@ function publicTaskOwner(task: WireTask): WireTaskOwner {
 /** The request keeps its real child turn; its owner retains the accepted parent/role. */
 export function publicTaskInteraction(request: DirectTaskInteraction, task: WireTask) {
   return { ...publicInteraction(request), taskOwner: publicTaskOwner(task) };
+}
+/** Reopen/poisoned writer cannot observe an unfinished task's outcome. Never overwrite an accepted result. */
+export function withInterruptedTasks(
+  tasks: readonly WireTask[],
+  captured: readonly DirectTaskState[] | undefined,
+): readonly WireTask[] {
+  const interrupted = captured?.filter((task) => task.status === 'interrupted' && task.result?.kind === 'interrupted');
+  if (!interrupted?.length) return tasks;
+  const ids = new Set<string>(interrupted.map((task) => task.taskId));
+  return tasks.map((task) =>
+    ids.has(task.id) && !task.result
+      ? {
+          ...task,
+          status: 'interrupted',
+          pendingQuestion: undefined,
+          result: { kind: 'interrupted', reason: 'outcome_unobserved' },
+          text: undefined,
+        }
+      : task,
+  );
 }
 /** An accepted task fact's events; a request the session's review approved or refused is never published as open. */
 export function taskFactEvents(fact: DirectBackgroundFact, state: WireSnapshot, seq: number): readonly WireEvent[] {

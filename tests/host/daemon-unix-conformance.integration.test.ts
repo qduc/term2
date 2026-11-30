@@ -576,6 +576,10 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     ]);
     CLIENT_API_SCHEMAS.sessionAcceptedEvent.parse(endedA.payload);
     CLIENT_API_SCHEMAS.sessionAcceptedEvent.parse(endedB.payload);
+    const outcome = { outcome: 'completed', finalText: 'hello from singleton daemon' };
+    expect(endedA.payload['events']).toContainEqual(
+      expect.objectContaining({ type: 'turn_ended', payload: expect.objectContaining(outcome) }),
+    );
 
     // Client B disconnects abruptly (EOF); session stays alive and Client A can still query & replay it!
     clientB.close();
@@ -591,7 +595,16 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     const replayInfo = CLIENT_API_SCHEMAS.unixSessionAttachResult.parse(replayAttach.result);
     expect(replayInfo.mode).toBe('replay');
     expect(replayInfo.streamId).not.toBe(streamA);
-    await clientA.waitForEvent((e) => e.streamId === replayInfo.streamId && hasTurnEnded(e), 5_000);
+    const replayEnded = await clientA.waitForEvent((e) => e.streamId === replayInfo.streamId && hasTurnEnded(e), 5_000);
+    expect(replayEnded.payload['events']).toEqual(endedA.payload['events']);
+
+    const lateStream = streamIdOf(await clientA.request('session.attach', { sessionId }));
+    const late = await clientA.waitForEvent((e) => e.streamId === lateStream && e.event === 'session.snapshot');
+    expect(late.payload['snapshot']).toMatchObject({
+      terminal: outcome,
+      turnResults: [{ ...outcome, messages: [{ text: 'Say hello' }, { text: outcome.finalText }] }],
+    });
+    expect(await clientA.request('session.detach', { streamId: lateStream })).toMatchObject({ ok: true });
 
     // Detach returns {} and stops future events.
     const detached = await clientA.request('session.detach', { streamId: replayInfo.streamId });

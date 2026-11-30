@@ -251,6 +251,9 @@ export const nativeSchemas: Record<string, FactSchema> = {
   history_replaced: (fact, check, where) => {
     if ('retainTranscript' in fact && fact['retainTranscript'] !== true) check.fail('retainTranscript');
     check.optionalText(fact, 'turnId');
+    check.optionalText(fact, 'supersededTurnId');
+    if ('supersededTurnId' in fact && fact['reason'] !== 'retry_turn' && fact['reason'] !== 'retry_tool')
+      check.fail('supersededTurnId');
     if ('compactionId' in fact) {
       check.text(fact['compactionId'], 'compactionId');
       check.text(fact['turnId'], 'turnId');

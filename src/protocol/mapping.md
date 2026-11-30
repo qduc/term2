@@ -74,7 +74,7 @@ timeline with call/start-only slots. No new event, sequence or journal is needed
 | usage | usage (root accepted token delta, not fabricated cost; `reasoningTokens` only when the provider reported it) |
 | turn_ended | turn_ended, preserving supplied outcome/error/cause/notice and nullable correlated finalText; retained turnResults |
 | budget_opened / budget_closed / budget_observed | one matching typed budget frame per accepted fact; no tool interaction or settled cost invented |
-| history_replaced | public reason only, no private provider history |
+| history_replaced | public reason, ordered retained public message IDs for destructive edits, and named retry supersession; no private provider history |
 | model_response_completed | actual response modelStep/stopReason and optional supplied costUsd, not aggregate pricing |
 | request_cost_recorded | one request_cost_recorded event with actual turn/root/parent ownership and full settled ModelRequestCost record |
 | branch_started / branch_event | one subagent wrapper with real task/branch identity and a scoped child event; child seq null, outer seq authoritative |
@@ -82,6 +82,24 @@ timeline with call/start-only slots. No new event, sequence or journal is needed
 | transient tool_progress | tool_progress |
 | transient tool_call_streaming_delta | live-only actual turn/step/count/source scope; branch wrapper uses native ancestry, all seq null |
 | live state | snapshot; real runtimeError additionally settles event-driven clients with null seq |
+
+The accepted wire fold owns `turnResults`, the current `terminal`, and task
+settlement. A state synchronization carries those fields forward and uses the
+fold's turn results for submission reads. It does not reinterpret native
+historical results or infer a task outcome from a descriptor. Cold attach and
+cursor replay build the accepted prefix before applying the same synchronization.
+An unfinished task can be shown as interrupted on reopen or writer fault; that
+overlay never overwrites an accepted task result. A writer fault and live quota
+remain distinct from accepted terminal facts. Other fields, including transcript
+detail, still use native reconciliation; a destructive edit still publishes a
+synchronizing snapshot for those fields.
+
+Accepted retries name the prior root turn in `supersededTurnId`. A retry of an
+interrupted turn without an accepted terminal must not mark an earlier failure
+as retried. Old logs without the field keep their historical last-result rule
+at the native adapter. The pinned external agent-wire v2 history event retains
+its existing shape; the identity and retained message selection travel on native
+Term2 streams, including `direct-wire-v2`.
 
 Stop-after-resolution is forwarded unchanged to the exact Session answer. It is
 NOT cancel: selected allow still settles its approved body/result, selected deny
@@ -491,9 +509,10 @@ accumulated native delta text, not a transcript-derived prefix. The original wir
 turn/branch envelope retains ownership; consumers must select the correct scope
 before using these unscoped legacy DTOs. No event, cursor or identity is allocated.
 
-`WireTerminal.finalWindow` now carries the exact accepted root
-`DirectFinalWindow` (version `public-turn-v1`) for a terminal. `WireTurnResult`
-retains it in the snapshot, and `json.ts#legacyFinalResponse` projects its
+The `turn_ended` event carries the exact accepted root `DirectFinalWindow`
+(version `public-turn-v1`). The fold retains the correlated messages and outcome
+in `WireTurnResult`, not the large audit window, so snapshots do not resend audit
+payloads. `json.ts#legacyFinalResponse` projects the event window's
 `final` record into the old DTO, filtering only command-message IDs the consumer
 actually emitted live. It preserves actual per-turn usage, ordered public result
 items, accepted source command DTOs, root-tree cost records and terminal cause.

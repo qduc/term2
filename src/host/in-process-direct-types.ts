@@ -102,7 +102,7 @@ export type DirectHostDeps = {
   ): DirectSessionState['workspace'] | Promise<DirectSessionState['workspace']>;
   /** Actual M3/M4 operations, if installed. Missing operations fail unavailable. */
   capabilities?(session: DirectSession): DirectCommandCapabilities;
-  /** Automatically drain idle background notices when no client drives them (term2 serve, the daemon); a function decides per session. */
+  /** Launch policy: enable Session-owned delivery for this runtime, once, after admission. */
   readonly autoDrainBackgroundNotifications?: boolean | ((sessionId: string) => boolean);
   /** Optional lifecycle observer feeding a host-owned SessionIndex without reading logs. */
   readonly onSessionLifecycle?: (event: DirectHostLifecycleEvent) => void;

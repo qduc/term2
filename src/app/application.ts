@@ -48,7 +48,7 @@ export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly forwardedHooks?: DirectHookRuntime;
   /** Live default for new sessions; serve reads global settings, other modes the launch selection. */
   readonly resolveDefaultModel?: () => ModelRef | Promise<ModelRef>;
-  /** Automatically drain idle background notices on the host (term2 serve, the daemon); a function decides per session when it attaches. */
+  /** Enable Session-owned automatic background notice delivery for interactive launches. */
   readonly autoDrainBackgroundNotifications?: boolean | ((sessionId: string) => boolean);
   /** Optional lifecycle observer feeding a host-owned SessionIndex without reading logs. */
   readonly onSessionLifecycle?: import('../host/in-process-direct-types.js').DirectHostDeps['onSessionLifecycle'];

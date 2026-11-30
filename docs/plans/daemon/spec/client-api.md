@@ -255,7 +255,7 @@ Supported `command.type` values (Client API `1.0` command set, extending `src/pr
 ### 7.1 Headless / Unattended Approval Policy & Background Auto-Drain
 - `SessionApprovalPolicy = { mode: "interactive" } | { mode: "headless", autoApprove: boolean }`.
 - Headless approval policy is configured at `session.create` (owner-only; never silently escalated by an observer attaching to an interactive session) and evaluated entirely inside Host/Runtime with full access to session history and Host security ceilings.
-- Host-side background notification auto-drain is authoritative in daemon mode; clients MUST NOT send duplicate drain commands.
+- Session owns automatic background notification delivery for interactive daemon launches; clients MUST NOT send duplicate drain commands. Headless runs keep explicit delivery so they can include the follow-up result in their run summary.
 
 ---
 

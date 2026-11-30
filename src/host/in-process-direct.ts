@@ -74,11 +74,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
   const inUse = new Map<string, number>();
   const attachSession = (session: DirectSession, knownWorkspace?: ReturnType<typeof sessionWorkspace>) => {
     const workspace = knownWorkspace ?? sessionWorkspace(session);
-    return new DirectAttachment(session, {
-      autoDrainBackgroundNotifications:
-        typeof deps.autoDrainBackgroundNotifications === 'function'
-          ? deps.autoDrainBackgroundNotifications(session.id)
-          : deps.autoDrainBackgroundNotifications,
+    const attachment = new DirectAttachment(session, {
       ...(deps.onSessionLifecycle || deps.closeUnattached
         ? {
             onProjectionUpdate: (snapshot, batch) => {
@@ -95,6 +91,10 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
           }
         : {}),
     });
+    const autoDrain = deps.autoDrainBackgroundNotifications;
+    if (typeof autoDrain === 'function' ? autoDrain(session.id) : autoDrain)
+      session.enableBackgroundNotificationDelivery();
+    return attachment;
   };
 
   /**

@@ -19,6 +19,8 @@ import { connectRemoteDirectHost } from '../../src/app/daemon/connect-daemon-hos
 import { LOCAL_PRINCIPAL, localGrant } from '../../src/app/application-workspaces.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { reattachDaemonTuiSession } from '../../src/app/daemon/launches/tui-launch-params.js';
+import { runDirectHeadless } from '../../src/clients/headless/index.js';
+import type { WireCommand, WireCommandResult } from '../../src/protocol/wire.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import {
   HEADLESS_AUTO_APPROVE_REFUSAL,
@@ -414,6 +416,194 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
       }),
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
+
+  it('lets the daemon headless client explicitly drain and follow a background completion', async () => {
+    const { stateDir, runtimeDir, socketPath, workspace, settingsDir } = makeSandboxRoot();
+    const conversationsDir = path.join(stateDir, 'conversations');
+    const childText = 'Exact synthetic child content: violet otter 731.';
+    const finalText = 'Visible final: violet otter 731 acknowledged.';
+    let releaseChild!: () => void;
+    const childGate = new Promise<void>((resolve) => {
+      releaseChild = resolve;
+    });
+    let rootRequests = 0;
+    let childRequests = 0;
+    const rootBodies: unknown[] = [];
+    const server = http.createServer((req, res) => {
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ object: 'list', data: [{ id: 'remote-host-model' }] }));
+        return;
+      }
+      let raw = '';
+      req.on('data', (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      req.on('end', () => {
+        const body = JSON.parse(raw) as { tools?: { function: { name: string } }[] };
+        const root = body.tools?.some((tool) => tool.function.name === 'run_subagent') ?? false;
+        const send = (delta: object, finish: string) => {
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.end(
+            `data: ${JSON.stringify({ id: 'fixture', choices: [{ delta }] })}\n\ndata: ${JSON.stringify({
+              id: 'fixture',
+              choices: [{ delta: {}, finish_reason: finish }],
+            })}\n\ndata: [DONE]\n\n`,
+          );
+        };
+        if (!root) {
+          childRequests++;
+          void childGate.then(() => send({ role: 'assistant', content: childText }, 'stop'));
+          return;
+        }
+        rootBodies.push(body);
+        rootRequests++;
+        if (rootRequests === 1) {
+          send(
+            {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'fixture-child',
+                  type: 'function',
+                  function: {
+                    name: 'run_subagent',
+                    arguments: JSON.stringify({
+                      execution: 'background',
+                      name: 'daemon-fixture',
+                      agent_spec: {
+                        goal: 'Return the synthetic fixture result',
+                        tools: [],
+                        model: { provider: 'mock-daemon', model: 'remote-host-model' },
+                      },
+                    }),
+                  },
+                },
+              ],
+            },
+            'tool_calls',
+          );
+        } else {
+          send({ role: 'assistant', content: rootRequests === 2 ? 'Foreground complete.' : finalText }, 'stop');
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No loopback provider address');
+    fs.writeFileSync(
+      path.join(settingsDir, 'settings.json'),
+      JSON.stringify({
+        app: { activeProfileId: 'builtin:standard' },
+        agent: { retryAttempts: 0, modelSelection: { provider: 'mock-daemon', model: 'remote-host-model' } },
+        providers: [
+          {
+            name: 'mock-daemon',
+            type: 'openai-compatible',
+            baseUrl: `http://127.0.0.1:${address.port}/v1`,
+            apiKey: 'test-key',
+          },
+        ],
+        sandbox: { enabled: false },
+      }),
+    );
+    const env = {
+      ...process.env,
+      TERM2_DAEMON_DIR: runtimeDir,
+      TERM2_DAEMON_SOCKET: socketPath,
+      TERM2_CONVERSATIONS_DIR: conversationsDir,
+      TERM2_SETTINGS_DIR: settingsDir,
+    };
+    const daemon = await startTerm2Daemon({ stateDir, conversationsDir, socketPath, env });
+    if (daemon.kind !== 'started') throw new Error('Expected isolated daemon');
+    cleanups.push(() => daemon.shutdown({ mode: 'immediate' }));
+    const { host } = await connectRemoteDirectHost({
+      clientKind: 'headless',
+      socketPath,
+      stateDir,
+      conversationsDir,
+      allowAutoStart: false,
+      defaultApprovalPolicy: { mode: 'headless', autoApprove: true },
+      env,
+    });
+    cleanups.push(() => host.dispose());
+    cleanups.push(() => releaseChild());
+    const launched = await host.launchSession({
+      cwd: workspace,
+      selection: { kind: 'new' },
+      approvalPolicy: { mode: 'headless', autoApprove: true },
+      clientMode: 'headless',
+      profileId: 'builtin:standard',
+      profileExplicit: true,
+    });
+    const connection = await host.connect(LOCAL_PRINCIPAL, launched.session.id);
+    const drains: { command: WireCommand; result: WireCommandResult }[] = [];
+    const events: WireEvent[] = [];
+    let stdout = '';
+    let stderr = '';
+    const result = await runDirectHeadless(
+      {
+        ...connection,
+        send: async (command) => {
+          const response = await connection.send(command);
+          if (command.type === 'drain_background_notifications') drains.push({ command, result: response });
+          return response;
+        },
+      },
+      {
+        prompt: 'Run the fixture',
+        output: 'json',
+        autoApprove: true,
+        sessionHandlesHeadlessApprovals: true,
+        backgroundWaitTimeoutMs: 10_000,
+        io: {
+          stdout: {
+            write: (text) => {
+              stdout += text;
+            },
+          },
+          stderr: {
+            write: (text) => {
+              stderr += text;
+            },
+          },
+        },
+        onEvent: (event) => {
+          events.push(event);
+          if (event.type === 'turn_ended') releaseChild();
+        },
+      },
+    );
+    expect(result, stderr).toMatchObject({ exitCode: 0, outcome: 'completed', finalText });
+    expect(childRequests).toBe(1);
+    expect(rootRequests).toBe(3);
+    expect(JSON.stringify(rootBodies[2])).toContain(childText);
+    expect(drains).toHaveLength(1);
+    expect(drains[0]!.result).toMatchObject({ ok: true, kind: 'background_drain', result: { kind: 'started' } });
+    const drainResult = drains[0]!.result;
+    if (!drainResult.ok || drainResult.kind !== 'background_drain' || drainResult.result.kind !== 'started')
+      throw new Error('Drain did not start');
+    const turnId = drainResult.result.turnId;
+    const drainCommand = drains[0]!.command;
+    if (drainCommand.type !== 'drain_background_notifications') throw new Error('Unexpected command');
+    const deliveries = events.filter((event) => event.type === 'background_notices_delivered');
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]!.payload).toMatchObject({ clientRequestId: drainCommand.requestId, turnId });
+    expect(result.turnId).toBe(turnId);
+    expect(events.filter((event) => event.type === 'turn_started' && event.turnId === turnId)).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'turn_ended' && event.turnId === turnId)).toHaveLength(1);
+    const records = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { type: string; finalText?: string; outcome?: string });
+    expect(records.filter((record) => record.type === 'final').map((record) => record.finalText)).toEqual([
+      'Foreground complete.',
+      finalText,
+    ]);
+    expect(records.filter((record) => record.type === 'run_summary')).toMatchObject([{ outcome: 'completed' }]);
+    expect(records.filter((record) => record.type === 'completed')).toMatchObject([{ finalText }]);
+  }, 20_000);
 
   it('runs a real built-CLI headless turn through TERM2_DAEMON_MODE=1 with auto-started daemon and clean stop', async () => {
     const { root, stateDir, runtimeDir, socketPath, workspace } = makeSandboxRoot();

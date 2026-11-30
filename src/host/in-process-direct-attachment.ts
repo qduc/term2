@@ -1,13 +1,10 @@
 /** One atomic Session attachment and one projection, shared by all host connections. */
-import { randomUUID } from 'node:crypto';
 import type { DirectSession, DirectSessionUpdate } from '../session/facade-types.js';
 import { DirectProjection } from '../protocol/projection.js';
 import { DirectProtocolError } from '../protocol/errors.js';
 import { DirectEventQueue, directBatch, type WireEventBatch } from './in-process-direct-queue.js';
 
 export type DirectAttachmentOptions = {
-  /** Automatically drain idle background check-in/completion notices even when no client is connected. */
-  readonly autoDrainBackgroundNotifications?: boolean;
   /** Invoked synchronously after initial projection cut (`batch === null`) and every non-transient update. */
   readonly onProjectionUpdate?: (snapshot: DirectProjection['snapshot'], batch: WireEventBatch | null) => void;
 };
@@ -17,18 +14,14 @@ export class DirectAttachment {
   readonly #queues = new Set<DirectEventQueue>();
   readonly #unsubscribe: () => void;
   readonly #projection: DirectProjection;
-  readonly #autoDrain: boolean;
   readonly #onProjectionUpdate?: (snapshot: DirectProjection['snapshot'], batch: WireEventBatch | null) => void;
   #position: number;
   /** Publications applied to the projection so far; a batch carries the ordinal it was published at. */
   #ordinal = 0;
   #failure: Error | null = null;
   #closed = false;
-  #draining = false;
-
   constructor(session: DirectSession, options?: DirectAttachmentOptions) {
     this.session = session;
-    this.#autoDrain = options?.autoDrainBackgroundNotifications === true;
     this.#onProjectionUpdate = options?.onProjectionUpdate;
     // Capture can enqueue callbacks while constructing. Never lose the atomic-cut tail.
     const pending: DirectSessionUpdate[] = [];
@@ -53,7 +46,6 @@ export class DirectAttachment {
     ready = true;
     for (const update of pending) this.#update(update);
     this.#notifyProjection(null);
-    this.#maybeDrainBackgroundNotifications();
   }
   get snapshot(): DirectProjection['snapshot'] {
     return this.#projection.snapshot;
@@ -86,26 +78,6 @@ export class DirectAttachment {
       // Index observation must never break Session projection or durable acceptance.
     }
   }
-  #maybeDrainBackgroundNotifications(): void {
-    if (!this.#autoDrain || this.#closed || this.#failure || this.#draining) return;
-    const snap = this.#projection.snapshot;
-    if (snap.status !== 'idle' || snap.activeTurnId || snap.queueState !== 'idle' || snap.queue.length > 0) return;
-    const notices = snap.notifications?.notices;
-    if (!notices?.length) return;
-    const delivered = new Set(snap.notifications?.deliveries.flatMap((item) => item.notificationIds) ?? []);
-    if (!notices.some((item) => !delivered.has(item.id))) return;
-    this.#draining = true;
-    // Defer via microtask so we never re-enter Session synchronously inside its own publication callback.
-    void Promise.resolve()
-      .then(() => {
-        if (this.#closed || this.#failure) return;
-        return this.session.drainBackgroundNotifications(`drain_${randomUUID()}`);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        this.#draining = false;
-      });
-  }
   #update(update: DirectSessionUpdate): void {
     if (this.#closed || this.#failure) return;
     try {
@@ -115,7 +87,6 @@ export class DirectAttachment {
       const batch = directBatch(update, this.#projection.update(update), ++this.#ordinal);
       for (const queue of this.#queues) queue.push(batch);
       if (update.type !== 'transient') this.#notifyProjection(batch);
-      this.#maybeDrainBackgroundNotifications();
     } catch {
       // Presentation failures must not propagate into Session's durable acceptance path.
       this.#failure = new DirectProtocolError('internal_error', 'Session projection failed.');

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StreamingSpeedTracker } from './presentation/utils/streaming/streaming-speed-tracker.js';
 import { Box, Text } from 'ink';
 import { useTheme } from './presentation/components/theme.js';
@@ -8,6 +8,8 @@ import type { Message, ToolView, TuiState } from './state.js';
 import { ToolCall } from './tool-view.js';
 import CommandMessage from './presentation/components/message/CommandMessage.js';
 import { groupTools, shownOrder, ToolGroupRow } from './tool-groups.js';
+
+type TimelineEntry = NonNullable<TuiState['timeline']>[number];
 
 /** Render mixed history only in the authoritative wire order; separate items with unknown order. */
 export function Transcript({
@@ -91,40 +93,67 @@ export function Transcript({
         </Text>
       </Box>
     );
-  const ordered =
-    (state.timeline && shownOrder(state.timeline, state.toolShownAt))?.flatMap<React.ReactNode>((item) => {
-      if (item.kind === 'message') {
-        const message = messageById.get(item.id);
-        if (!message || usedMessages.has(item.id)) return [];
-        usedMessages.add(item.id);
-        return [renderMessage(message)];
-      }
-      const tool = toolById.get(item.id);
-      if (!tool || usedTools.has(item.id)) return [];
-      usedTools.add(item.id);
-      if (undecided(state, tool)) return [];
-      const group = groups.get(tool.id);
-      if (group === null) return [];
-      if (group !== undefined)
-        return [
-          <Box key={`tool:${tool.id}`} marginTop={1} paddingLeft={2}>
-            <ToolGroupRow group={group} />
-          </Box>,
-        ];
+  const reasoningRows = live
+    ? Object.entries(state.reasoning).map(([id, text]) => (
+        <Box key={`reasoning:${id}`} marginTop={1} paddingLeft={2}>
+          <AssistantFrame kind="reasoning">
+            <MarkdownRenderer defaultColor={theme.reasoning} maxWidth={width}>
+              {text}
+            </MarkdownRenderer>
+          </AssistantFrame>
+        </Box>
+      ))
+    : [];
+  const renderItem = (item: TimelineEntry): React.ReactNode[] => {
+    if (item.kind === 'message') {
+      const message = messageById.get(item.id);
+      if (!message || usedMessages.has(item.id)) return [];
+      usedMessages.add(item.id);
+      return [renderMessage(message)];
+    }
+    const tool = toolById.get(item.id);
+    if (!tool || usedTools.has(item.id)) return [];
+    usedTools.add(item.id);
+    if (undecided(state, tool)) return [];
+    const group = groups.get(tool.id);
+    if (group === null) return [];
+    if (group !== undefined)
       return [
         <Box key={`tool:${tool.id}`} marginTop={1} paddingLeft={2}>
-          <ToolCall
-            tool={tool}
-            expanded={expanded}
-            awaitingDecision={live && state.interactions.length > 0}
-            startedAt={
-              state.tasks.find((task) => task.wire?.parentExecutionId === tool.id && task.wire.kind === 'shell')?.wire
-                ?.startedAt
-            }
-          />
+          <ToolGroupRow group={group} />
         </Box>,
       ];
-    }) ?? [];
+    return [
+      <Box key={`tool:${tool.id}`} marginTop={1} paddingLeft={2}>
+        <ToolCall
+          tool={tool}
+          expanded={expanded}
+          awaitingDecision={live && state.interactions.length > 0}
+          startedAt={
+            state.tasks.find((task) => task.wire?.parentExecutionId === tool.id && task.wire.kind === 'shell')?.wire
+              ?.startedAt
+          }
+        />
+      </Box>,
+    ];
+  };
+  // Streaming reasoning sits at the bottom, where the model is producing it. Once the step's summary is accepted,
+  // it stays above the reply it preceded: that reply replaces its draft before the turn ends and the reasoning
+  // leaves, and drawing it below the reply in between moved the whole block for a frame (#516).
+  const reasoningAfter = state.timeline && reasoningRows.length ? state.acceptedReasoning?.after : undefined;
+  let reasoningPlaced = reasoningAfter === undefined;
+  const placeReasoning = (item: TimelineEntry, nodes: React.ReactNode[]) => {
+    if (reasoningPlaced || !reasoningAfter || reasoningAfter.kind !== item.kind || reasoningAfter.id !== item.id)
+      return nodes;
+    reasoningPlaced = true;
+    return [...nodes, ...reasoningRows];
+  };
+  const shown =
+    (state.timeline && shownOrder(state.timeline, state.toolShownAt))?.flatMap<React.ReactNode>((item) =>
+      placeReasoning(item, renderItem(item)),
+    ) ?? [];
+  // The entry it followed is already in scrollback (or there is none): the reasoning heads the live rows.
+  const ordered = reasoningPlaced ? shown : [...reasoningRows, ...shown];
   const remainingMessages = messages.filter((message) => !usedMessages.has(message.id));
   const remainingTools = live ? state.tools.filter((tool) => !usedTools.has(tool.id) && !undecided(state, tool)) : [];
   return (
@@ -134,16 +163,7 @@ export function Transcript({
         <Text color={theme.textSubtle}>Additional items (order unavailable)</Text>
       ) : null}
       {remainingMessages.map(renderMessage)}
-      {live &&
-        Object.entries(state.reasoning).map(([id, text]) => (
-          <Box key={`reasoning:${id}`} marginTop={1} paddingLeft={2}>
-            <AssistantFrame kind="reasoning">
-              <MarkdownRenderer defaultColor={theme.reasoning} maxWidth={width}>
-                {text}
-              </MarkdownRenderer>
-            </AssistantFrame>
-          </Box>
-        ))}
+      {reasoningAfter === undefined ? reasoningRows : null}
       {live &&
         Object.entries(state.drafts).map(([id, text]) => (
           <Box key={`draft:${id}`} marginTop={1} paddingLeft={2}>
@@ -182,7 +202,16 @@ export function useLiveStreamingSpeed(state: TuiState): number | null {
   const previous = useRef('');
   const turn = useRef<string | null>(null);
   const liveRate = useRef<number | null>(null);
-  const text = [...Object.values(state.reasoning), ...Object.values(state.drafts)].join('');
+  // The active turn's settled replies count too, so a draft replaced by its final message is not a restarted stream.
+  const replies = useMemo(
+    () =>
+      state.messages
+        .filter((message) => message.role === 'assistant' && message.turnId === state.activeTurnId)
+        .map((message) => message.text)
+        .join(''),
+    [state.messages, state.activeTurnId],
+  );
+  const text = [...Object.values(state.reasoning), replies, ...Object.values(state.drafts)].join('');
   const toolRunning = state.tools.some((tool) => tool.status === 'running' || tool.status === 'pending');
   if (turn.current !== state.activeTurnId || toolRunning || !text.startsWith(previous.current)) {
     turn.current = state.activeTurnId;
@@ -225,7 +254,8 @@ function StreamingStatus({
       : 0;
   const hasDraft = Object.values(state.drafts).some((text) => text.length > 0);
   const hasReasoning = Object.values(state.reasoning).some((text) => text.length > 0);
-  const thinking = !toolRunning && !hasDraft && (Boolean(state.thinking) || hasReasoning);
+  // An accepted summary means the step's response finished: until the turn ends the step is not thinking again.
+  const thinking = !toolRunning && !hasDraft && (Boolean(state.thinking) || (hasReasoning && !state.acceptedReasoning));
   const phase =
     retry && retrySeconds > 0
       ? 'retrying'

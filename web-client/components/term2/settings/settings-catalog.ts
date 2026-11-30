@@ -7,6 +7,7 @@ import {
   PERMISSION_ITEMS,
   TOOL_ITEMS,
 } from './settings-catalog-parity';
+import { settingGroupLabel, type SettingGroupId } from './settings-groups';
 
 /** The settings page's sections, in menu order. The id is the `?settings=` URL value. */
 export const SETTINGS_SECTIONS = [
@@ -49,7 +50,7 @@ export interface SettingOption {
 export interface SettingItem {
   id: string;
   section: SettingsSectionId;
-  group?: string;
+  groupId?: SettingGroupId;
   source: 'server' | 'local' | 'credential' | 'info';
   kind:
     | 'boolean'
@@ -358,7 +359,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'agent.maxTurns',
     integer: true,
     section: 'advanced',
-    group: 'Per turn',
+    groupId: 'per-turn',
     source: 'server',
     kind: 'number',
     label: 'Steps per turn',
@@ -371,7 +372,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'agent.maxParallelToolCalls',
     integer: true,
     section: 'advanced',
-    group: 'Per turn',
+    groupId: 'per-turn',
     source: 'server',
     kind: 'number',
     label: 'Parallel tool calls',
@@ -384,7 +385,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'agent.retryAttempts',
     integer: true,
     section: 'advanced',
-    group: 'Per turn',
+    groupId: 'per-turn',
     source: 'server',
     kind: 'number',
     label: 'Retries after network errors',
@@ -397,7 +398,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'shell.timeout',
     integer: true,
     section: 'advanced',
-    group: 'Shell and tools',
+    groupId: 'shell-and-tools',
     source: 'server',
     kind: 'number',
     label: 'Shell command timeout',
@@ -411,7 +412,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'shell.maxOutputLines',
     integer: true,
     section: 'advanced',
-    group: 'Shell and tools',
+    groupId: 'shell-and-tools',
     source: 'server',
     kind: 'number',
     label: 'Shell output',
@@ -424,7 +425,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'tools.maxOutputChars',
     integer: true,
     section: 'advanced',
-    group: 'Shell and tools',
+    groupId: 'shell-and-tools',
     source: 'server',
     kind: 'number',
     label: 'Tool output sent to the model',
@@ -437,7 +438,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'agent.maxOutputTokens',
     integer: true,
     section: 'advanced',
-    group: 'Model',
+    groupId: 'model',
     source: 'server',
     kind: 'number',
     label: 'Reply length',
@@ -450,7 +451,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'agent.maxStreamOutputChars',
     integer: true,
     section: 'advanced',
-    group: 'Model',
+    groupId: 'model',
     source: 'server',
     kind: 'number',
     label: 'Streamed reply length',
@@ -463,7 +464,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     id: 'agent.maxModelRequestDurationMs',
     integer: true,
     section: 'advanced',
-    group: 'Model',
+    groupId: 'model',
     source: 'server',
     kind: 'duration-limit',
     label: 'Model request time limit',
@@ -478,7 +479,7 @@ export const SETTING_ITEMS: SettingItem[] = [
   {
     id: 'logging.logLevel',
     section: 'advanced',
-    group: 'Diagnostics',
+    groupId: 'diagnostics',
     source: 'server',
     kind: 'select',
     label: 'Log level',
@@ -564,7 +565,7 @@ export function matchesQuery(item: SettingItem, needle: string): boolean {
       item.label,
       item.description,
       sectionLabel(item.section),
-      item.group ?? '',
+      settingGroupLabel(item.groupId) ?? '',
       item.unit ?? '',
       ...(item.keywords ?? []),
       ...(item.options ?? []).flatMap((option) => [option.label, option.hint ?? '']),
@@ -577,7 +578,6 @@ export function matchesQuery(item: SettingItem, needle: string): boolean {
 export function toDisplay(value: number, factor = 1): number {
   return Number((value * factor).toPrecision(12));
 }
-
 export function fromDisplay(value: number, factor = 1): number {
   return Number((value / factor).toPrecision(12));
 }

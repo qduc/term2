@@ -77,6 +77,10 @@ Tiny internal helpers do not need separate boilerplate
 documents. TypeScript exports establish the exact signatures; the map explains
 who may use them and what they own.
 
+The settings catalogs assign semantic `groupId`s to rows; `settings-groups.ts`
+defines those IDs and their display copy. Settings and Models render grouped rows
+in first-appearance order, using the IDs rather than heading text as identity.
+
 ### Entry points and caller responsibilities
 
 | Surface | Public contract / ownership |

@@ -122,7 +122,11 @@ protocol maps that source-backed contract. Combined execution remains unverified
   native task_changed producer's descriptor type excludes accumulated `progress`
   even when it spreads a projected task. The fold retains `progress` across
   lifecycle changes. This restriction is not a size limit on other task fields
-  (such as provisional `text` or a settled result). Task kind, ID,
+  (such as provisional `text` or a settled result). The native fold also retains
+  already folded text on active lifecycle changes that omit `text`; explicit text
+  still wins, and start/finish never inherit provisional text. Publishers still
+  send the existing payload to old native and external agent-wire-v2 clients.
+  Task kind, ID,
   parent turn/execution, origin, source call ID, mode and actual timestamps survive.
   Cancelling is not completed; child turn_ended is not task_finished.
   Known shell output / nested assistant text is public; arbitrary result objects

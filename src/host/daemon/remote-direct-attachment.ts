@@ -98,6 +98,8 @@ export async function attachRemoteDirectSession(
         }
       } else if (frame.event === 'session.resync_required') {
         retired = true;
+        closeReason = 'transport_lost';
+        // Bounds are advisory; queued publications, not the server's log head, determine the reader's cursor.
         const error = new DirectProtocolError('replay_unavailable', 'Daemon stream requires resync.');
         resolveSnapshot?.(error);
         queue.fail(error);

@@ -420,6 +420,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       if (!state.queue.active) active?.turn.cancel();
       advance();
     },
+    acceptedSequence: () => seq,
     capture,
     captureFrom(fromSeq, listener) {
       if (!Number.isSafeInteger(fromSeq) || fromSeq < 0 || fromSeq > seq)

@@ -221,6 +221,8 @@ export type DirectSessionReplayCapture = DirectSessionCapture & {
 export type DirectCancelTarget = { readonly kind: 'foreground' } | { readonly kind: 'task'; readonly id: string };
 export interface DirectSession {
   readonly id: string;
+  /** Current durable log head, even if an observer has failed to project it. */
+  acceptedSequence(): number;
   snapshotInputPreview(
     request: import('./preview.js').DirectPreviewRequest,
   ): import('./preview.js').DirectPreviewSnapshot;

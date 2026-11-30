@@ -6,6 +6,7 @@
  * The first `snapshot` frame is the page load; it is the only way a cut is installed. Accepted frames at or
  * before the installed seq are ignored; live frames never move the checkpoint. A frame that cannot be parsed or
  * folded, an unavailable replay, or HTTP 410 ends in "Reload required", with no automatic retry.
+ * A terminal resync is not a publication: retry from the last folded cursor, never the advertised log head.
  */
 import { term2Client, Term2ApiError } from '../api/term2';
 import { isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';
@@ -276,20 +277,25 @@ export class Term2SessionStore {
         if (!reader) throw new Error('The session stream has no body.');
         const decoder = new TextDecoder();
         let carry = '';
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done || signal.aborted) break;
-          const decoded = decodeSseText(decoder.decode(value, { stream: true }), carry);
-          carry = decoded.carry;
-          for (const sse of decoded.frames) {
-            try {
-              this.apply(parseFrame(sse.data, this.sessionId));
-            } catch (error) {
-              // A frame the fold refuses (another session, a broken envelope) is not a connection problem.
-              throw error instanceof FrameError ? error : new FrameError('A session frame could not be folded.');
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done || signal.aborted) break;
+            const decoded = decodeSseText(decoder.decode(value, { stream: true }), carry);
+            carry = decoded.carry;
+            for (const sse of decoded.frames) {
+              if (sse.event === 'session.resync_required') throw new Error('Session observation interrupted.');
+              try {
+                this.apply(parseFrame(sse.data, this.sessionId));
+              } catch (error) {
+                // A frame the fold refuses (another session, a broken envelope) is not a connection problem.
+                throw error instanceof FrameError ? error : new FrameError('A session frame could not be folded.');
+              }
+              delay = BACKOFF_BASE;
             }
-            delay = BACKOFF_BASE;
           }
+        } finally {
+          await reader.cancel().catch(() => undefined);
         }
         if (signal.aborted) return;
         // The stream ended: reconnect from the checkpoint.

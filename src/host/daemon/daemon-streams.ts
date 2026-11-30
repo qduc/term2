@@ -2,12 +2,12 @@
  * Long-lived stream subscriptions and cursor-replay pumping for the Client API v1.0:
  * `session.list.subscribe`, `session.attach` (snapshot & replay), and `settings.subscribe`.
  */
-import type { WireSnapshot } from '../../protocol/wire.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
 import { CLIENT_API_SCHEMAS } from '../../protocol/client-api/client-api-schema.js';
 import { isClientApiVersionAtLeast } from '../../protocol/client-api/version-negotiation.js';
 import type { DirectConnection, DirectHost, DirectReplayConnection, Principal } from '../in-process-direct-types.js';
 import type { ServerConfiguration } from '../server-contracts.js';
+import { sessionReplayBounds, sessionResyncPayload } from './session-resync.js';
 import type { GlobalMutationCoordinator } from './global-mutations.js';
 import type { SessionIndex, SessionListStreamEvent } from './session-index.js';
 import { asRecord, ClientApiRpcError, parseStrict } from './daemon-errors.js';
@@ -22,6 +22,7 @@ export type StreamEventFrame = {
 export type StreamRegistration = {
   readonly result: Record<string, unknown>;
   readonly initialEvent?: StreamEventFrame;
+  readonly slowConsumer?: () => StreamEventFrame;
   start(emit: (frame: StreamEventFrame) => void): () => void;
 };
 
@@ -45,27 +46,28 @@ export type DaemonStreamDeps = {
   ) => Promise<DirectConnection | DirectReplayConnection>;
 };
 
-function earliestReplayableOf(snapshot: WireSnapshot | null): number {
-  const raw = (snapshot as { earliestReplayableSequence?: unknown } | null)?.earliestReplayableSequence;
-  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 1 ? raw : 1;
-}
-
-function pumpSessionConnection(
-  sessionId: string,
+function sessionPublicationStream(
   connection: DirectConnection | DirectReplayConnection,
-  emit: (frame: StreamEventFrame) => void,
   shutdownReason: () => 'closed' | 'daemon_shutdown',
+  initialSeq: number,
   dropThroughOrdinal = -1,
-): () => void {
-  let closed = false;
-  const pump = async () => {
+) {
+  const sessionId = connection.sessionId;
+  let observedSeq = initialSeq;
+  const resync = (cause: 'observation_failed' | 'slow_consumer'): StreamEventFrame => ({
+    event: 'session.resync_required',
+    terminal: true,
+    payload: sessionResyncPayload(connection, observedSeq, cause),
+  });
+  async function pump(emit: (frame: StreamEventFrame) => void, isClosed: () => boolean) {
     try {
       if (connection.batches) {
         for await (const batch of connection.batches()) {
-          if (closed) break;
+          if (isClosed()) return;
           if (batch.ordinal <= dropThroughOrdinal) continue;
           if (batch.kind === 'accepted') {
             if (batch.seq === null || batch.occurredAt === null) throw new Error('Invalid accepted batch.');
+            observedSeq = batch.seq;
             emit({
               event: 'session.accepted',
               payload: {
@@ -89,8 +91,9 @@ function pumpSessionConnection(
         }
       } else {
         for await (const event of connection.events) {
-          if (closed) break;
+          if (isClosed()) return;
           if (event.seq !== null) {
+            observedSeq = event.seq;
             emit({
               event: 'session.accepted',
               payload: {
@@ -109,20 +112,24 @@ function pumpSessionConnection(
           }
         }
       }
-      if (!closed) {
-        emit({ event: 'session.closed', terminal: true, payload: { sessionId, reason: shutdownReason() } });
-      }
     } catch {
-      if (!closed) {
-        emit({ event: 'session.closed', terminal: true, payload: { sessionId, reason: shutdownReason() } });
-      }
+      if (!isClosed()) emit(resync('observation_failed'));
+      return;
     }
-  };
-  void pump();
-  return () => {
-    if (closed) return;
-    closed = true;
-    connection.close();
+    if (!isClosed()) {
+      emit({ event: 'session.closed', terminal: true, payload: { sessionId, reason: shutdownReason() } });
+    }
+  }
+  return {
+    slowConsumer: () => resync('slow_consumer'),
+    start(emit: (frame: StreamEventFrame) => void) {
+      let closed = false;
+      void pump(emit, () => closed);
+      return () => {
+        closed = true;
+        connection.close();
+      };
+    },
   };
 }
 
@@ -164,9 +171,10 @@ async function attachSessionStream(
       }
       throw error;
     }
+    const { earliestReplayableSequence } = sessionReplayBounds(replayConn, params.fromSeq);
     return {
-      result: { mode: 'replay', sessionEpoch: expectedEpoch, earliestReplayableSequence: 1 },
-      start: (emit) => pumpSessionConnection(params.sessionId, replayConn, emit, deps.shutdownReason),
+      result: { mode: 'replay', sessionEpoch: expectedEpoch, earliestReplayableSequence },
+      ...sessionPublicationStream(replayConn, deps.shutdownReason, params.fromSeq),
     };
   }
 
@@ -176,7 +184,7 @@ async function attachSessionStream(
   const cut = connection.cut?.();
   const snapshot = cut?.snapshot ?? connection.snapshot;
   const cutOrdinal = cut?.ordinal ?? -1;
-  const earliestReplayableSequence = earliestReplayableOf(snapshot);
+  const { earliestReplayableSequence } = sessionReplayBounds(connection, snapshot.seq ?? 0);
   const initialEvent: StreamEventFrame = {
     event: 'session.snapshot',
     payload: {
@@ -190,7 +198,7 @@ async function attachSessionStream(
   return {
     result: { mode: 'snapshot', sessionEpoch: expectedEpoch, earliestReplayableSequence },
     initialEvent,
-    start: (emit) => pumpSessionConnection(params.sessionId, connection, emit, deps.shutdownReason, cutOrdinal),
+    ...sessionPublicationStream(connection, deps.shutdownReason, snapshot.seq ?? 0, cutOrdinal),
   };
 }
 
@@ -352,14 +360,15 @@ export const STREAM_CLOSE_OPEN_MAP = new Map<string, string>([
   ['settings.unsubscribe', 'settings.subscribe'],
 ]);
 
+/** Returns the overflow marker, if any, for immediate delivery instead of the unread queue. */
 export function enqueueStreamFrame(
   queue: StreamEventFrame[],
   maxQueue: number,
-  method: string,
-  sessionId: string | undefined,
   frame: StreamEventFrame,
+  slowConsumer?: () => StreamEventFrame,
 ): StreamEventFrame | null {
-  if (queue.length < maxQueue) {
+  // One reserved control slot, so a terminal frame cannot displace the accepted prefix it terminates.
+  if (frame.terminal || queue.length < maxQueue) {
     queue.push(frame);
     return null;
   }
@@ -370,22 +379,11 @@ export function enqueueStreamFrame(
     queue.push(frame);
     return null;
   }
-  queue.length = 0;
-  return buildSlowConsumerFrame(method, sessionId);
-}
-
-function buildSlowConsumerFrame(method: string, sessionId?: string): StreamEventFrame {
-  if (method === 'session.attach') {
-    return {
-      event: 'session.resync_required',
+  return (
+    slowConsumer?.() ?? {
+      event: 'session.list.resync_required',
       terminal: true,
-      payload: {
-        sessionId: sessionId ?? '',
-        reason: 'slow_consumer',
-        earliestReplayableSequence: 1,
-        latestSequence: 0,
-      },
-    };
-  }
-  return { event: 'session.list.resync_required', terminal: true, payload: { reason: 'slow_consumer' } };
+      payload: { reason: 'slow_consumer' },
+    }
+  );
 }

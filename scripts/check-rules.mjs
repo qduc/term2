@@ -340,7 +340,8 @@ for (const [file, sites] of submitsByFile) {
 }
 for (const [file, ceiling] of submitCeilings) {
   const now = submitsByFile.get(file)?.length ?? 0;
-  if (!tierFiles.includes(file)) submits(`rule-baseline.json rawSubmits names ${file}, not a slow-tier test; remove it`);
+  if (!tierFiles.includes(file))
+    submits(`rule-baseline.json rawSubmits names ${file}, not a slow-tier test; remove it`);
   else if (now < ceiling)
     submits(`rule-baseline.json rawSubmits ${file}: ${now} raw submits now, ${ceiling} recorded; lower the count`);
 }

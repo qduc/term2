@@ -110,6 +110,7 @@ All frames are UTF-8 JSON objects terminated by a single newline (`\n`, `0x0A`).
 
 ### 4.2 Two-Tier Bounded Backpressure
 1. **Per-stream queue (`MAX_BUFFERED_EVENTS = 256`):** When a `session.attach` stream approaches capacity, Host SHOULD shed/coalesce transient `session.live` frames first while preserving `session.accepted`. If accepted frames still overflow, Host emits terminal `session.resync_required { reason: "slow_consumer", ... }` (or `session.list.resync_required { reason: "slow_consumer" }` for list streams) and retires only that `streamId`.
+   An observation failure is not overflow: the Host queues `session.resync_required` with `cause: "observation_failed"` after the already queued prefix, even when the per-stream queue is full. The usual connection-wide socket limits still apply.
 2. **Connection-level outbound cap:** Host MUST enforce a bounded per-connection outbound byte buffer (e.g., `8 MiB`) and write drain timeout (`DRAIN_TIMEOUT_MS = 10_000 ms`). If a stalled client stops reading from the socket past the cap/timeout, Host MUST close that client's entire socket and clean up all its subscriptions so it cannot OOM the daemon or starve other clients.
 
 ### 4.3 Race-Safe Auto-Start (Client Bootstrap Contract)

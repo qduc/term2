@@ -27,6 +27,10 @@ These host modules moved from `engine/` in #224 with their behavior unchanged.
 `@qduc/agent-core`. Session may depend on engine, model, tools and pure
 shared/config modules; it does not import delegation or app.
 
+`DirectSession.acceptedSequence()` reports the current durable log head without
+consulting a projection. Observation transports use it for advisory replay bounds;
+the reader's last applied sequence, not this head, is its reconnect cursor.
+
 Cache creation counters survive accepted Usage facts, compaction request records,
 replay aggregation and final/legacy JSON projection. Usage facts count all input
 (including reads and writes); normalized cost/final records split creation into

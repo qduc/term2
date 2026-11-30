@@ -1082,6 +1082,10 @@
           "type": "string",
           "enum": ["slow_consumer", "session_rotated"]
         },
+        "cause": {
+          "type": "string",
+          "const": "observation_failed"
+        },
         "earliestReplayableSequence": {
           "type": "integer",
           "minimum": 1,

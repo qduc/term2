@@ -128,9 +128,12 @@ All existing `/private/agent/v1/*` routes are retained for backward compatibilit
 | `session.snapshot` | `snapshot` | `<seq>` (when `> 0`) | Full `WireSnapshot` + `interactions` DTO |
 | `session.accepted` | `accepted` | `<seq>` | Atomic `WireEventBatch` (`seq: PositiveInt`) |
 | `session.live` | `live` | *(omitted)* | Transient `WireEventBatch` (`seq: null` in batch payload) |
-| `session.resync_required` | `session.resync_required` | *(omitted)* | Terminal; closes SSE response |
-| `session.closed` | `session.closed` | *(omitted)* | Terminal; closes SSE response |
-| `daemon.draining` | `daemon.draining` | *(omitted)* | Advisory before EOF |
+| `session.resync_required` | `session.resync_required` | *(omitted)* | Observation failed; follows the accepted prefix and ends the response |
+
+Resume after `session.resync_required` from the last applied cursor, not the
+`latestSequence` in its JSON payload. Normal end of the observation is EOF.
+The `direct` and `agent-wire-v2` compatibility formats still signal iterator
+failure by interrupting the response instead of sending this control frame.
 
 ---
 

@@ -201,6 +201,8 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       },
       ...('replay' in view ? { replay: view.replay } : {}),
       ...('cut' in view ? { cut: view.cut } : {}),
+      // Native logs are not truncated. Read the head from the session, not the potentially failed projection.
+      replayBounds: () => ({ earliestReplayableSequence: 1, latestSequence: attached.session.acceptedSequence() }),
       events: view.events,
       batches: () => view.events.batches(),
       acks: view.events.acks,

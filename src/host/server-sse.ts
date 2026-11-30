@@ -9,6 +9,7 @@ import { snapshotEvent } from '../protocol/state.js';
 import type { WireBudgetRequest, WireEvent, WireInteraction, WireSnapshot } from '../protocol/wire.js';
 import type { AgentWireV2Envelope } from './server-wire-v2.js';
 import type { ServerResult } from './server-contracts.js';
+import { sessionResyncPayload } from './daemon/session-resync.js';
 
 const SERVER_EVENT_HEARTBEAT_INTERVAL_MS = 15_000;
 // Containment for a subscriber that stops reading. These limits detach only the network
@@ -153,6 +154,7 @@ function eventStream<U>(
         const buffered: U[] = [];
         let bufferedSize = 0;
         let contained: ((unit: U) => boolean) | undefined;
+        let observedSeq = replay?.fromSeq ?? 0;
         const close = () => {
           if (closed) return;
           closed = true;
@@ -186,6 +188,7 @@ function eventStream<U>(
           if (!frame) return true;
           const eventLine = frame.event ? `event: ${frame.event}\n` : '';
           const idLine = (resumable || encoding.acceptedIds) && frame.id !== null ? `id: ${frame.id}\n` : '';
+          if (frame.id !== null) observedSeq = frame.id;
           return response.write(`${eventLine}${idLine}data: ${JSON.stringify(frame.data)}\n\n`);
         };
         const waitForDrain = (timeoutMs = DRAIN_TIMEOUT_MS) =>
@@ -231,9 +234,17 @@ function eventStream<U>(
               break;
             }
           }
-        })().catch(() => {
-          disconnect();
-        });
+        })().then(
+          () => 'eof' as const,
+          () => 'failed' as const,
+        );
+        const observationFailed = () => {
+          if (closed || response.destroyed || response.writableEnded) return;
+          if (encoding.format !== DIRECT_WIRE_V2) return disconnect();
+          // Control frame, not a new checkpoint. End flushes it after the accepted prefix.
+          const data = sessionResyncPayload(connection, observedSeq, 'observation_failed');
+          response.write(`event: session.resync_required\ndata: ${JSON.stringify(data)}\n\n`);
+        };
         try {
           if (encoding.snapshot && !replay) {
             const opening = encoding.open();
@@ -254,7 +265,9 @@ function eventStream<U>(
             if (!closed && !response.write(`: heartbeat ${new Date().toISOString()}\n\n`)) void waitForDrain();
           }, SERVER_EVENT_HEARTBEAT_INTERVAL_MS);
           heartbeat.unref?.();
-          await Promise.race([pump, whenClosed]);
+          if ((await Promise.race([pump, whenClosed])) === 'failed') observationFailed();
+        } catch {
+          observationFailed();
         } finally {
           close();
           if (!response.destroyed && !response.writableEnded) response.end();

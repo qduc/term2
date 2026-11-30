@@ -1,6 +1,8 @@
 name: CI
 
 # Quality runs independently of behavioral tests, including on docs-only PRs.
+# A push to main skips quality and every lane when a pull request run already passed them on the
+# identical tree (already-tested); any other push runs everything.
 # Each behavioral job owns exactly one test tier and shards heavy tiers in parallel;
 # port is the aggregate gate over quality and all behavioral lanes. Behavioral tiers
 # may skip only inert PR changes.
@@ -46,8 +48,8 @@ jobs:
   # the CLI puts them in its prompt and provider cases run it from the
   # checkout. Doc file names still reach that
   # prompt's depth-2 project tree; no case asserts on the tree, and main runs
-  # everything after merge. Fail open: if this job fails, its empty output runs
-  # every job below.
+  # everything after an inert PR merges (it records no tested tree). Fail open:
+  # if this job fails, its empty output runs every job below.
   changes:
     if: github.event_name == 'pull_request' && !inputs.ref
     runs-on: ubuntu-latest
@@ -86,7 +88,43 @@ jobs:
             echo "Every changed file is inert for tests; running repository policy checks only."
           fi
 
+  # A squash merge usually lands exactly the tree its pull request's merge ref was tested on: a
+  # passing pull request run records that tree as an artifact (see port). The ruleset does not
+  # require branches to be up to date, so when main moved first, the landed tree differs and this
+  # finds nothing. Only same-repository pull request runs that did not fail count.
+  # Fail open: if this job fails, its empty output runs every job below.
+  already-tested:
+    if: github.event_name == 'push' && !inputs.ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.lookup.outputs.tested }}
+    steps:
+      - name: Look for a passing pull request run on this tree
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+        run: |
+          [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "No tree id on this push; running CI."; exit 0; }
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-tested-tree-$TREE&per_page=20" \
+            --jq '.artifacts[] | select(.expired | not)
+              | select(.workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id')"
+          for run in $runs; do
+            # port uploads the marker only after every lane passed; auto-merge can land the change
+            # before that run is marked completed, so an unfinished run counts too.
+            conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.event + " " + (.conclusion // "pending")')"
+            if [[ "$conclusion" == "pull_request success" || "$conclusion" == "pull_request pending" ]]; then
+              echo "Tree $TREE passed in run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run; skipping."
+              echo "tested=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No passing pull request run on tree $TREE; running CI."
+
   quality:
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -161,7 +199,7 @@ jobs:
   # Explicit status handling also covers push/workflow_call's skipped changes job.
   # An unexpected skipped, failed or cancelled lane must never make this pass.
   port:
-    needs: [changes, quality, integration, bench, e2e, provider-black-box, web-browser]
+    needs: [changes, already-tested, quality, integration, bench, e2e, provider-black-box, web-browser]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -172,8 +210,9 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           const needs = JSON.parse(process.env.NEEDS);
-          const inert = needs.changes.result === 'success' && needs.changes.outputs.run === 'false';
-          const expected = { quality: 'success',
+          const tested = needs['already-tested'].result === 'success' && needs['already-tested'].outputs.tested === 'true';
+          const inert = tested || (needs.changes.result === 'success' && needs.changes.outputs.run === 'false');
+          const expected = { quality: tested ? 'skipped' : 'success',
             integration: inert ? 'skipped' : 'success',
             bench: inert ? 'skipped' : 'success',
             e2e: inert ? 'skipped' : 'success',
@@ -197,10 +236,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-ci-runtime.mjs
+      # Record the tested merge tree for already-tested on main. Inert runs skipped the lanes, so they
+      # record nothing and main runs everything after they merge.
+      - name: Record the tested tree
+        id: tree
+        if: ${{ success() && github.event_name == 'pull_request' && !inputs.ref && needs.changes.outputs.run != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)"
+          mkdir -p "$RUNNER_TEMP/tested-tree" && echo "$GITHUB_SHA $tree" > "$RUNNER_TEMP/tested-tree/tree.txt"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - name: Upload the tested-tree marker
+        if: ${{ steps.tree.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree/tree.txt
+          retention-days: 7
+          overwrite: true
 
   integration:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    needs: [changes, already-tested]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -233,8 +291,8 @@ jobs:
   # The benches and packed-tarball smoke check read only a fresh build, not test output.
   # Running the tarball smoke check here reuses this runner's build and keeps e2e under 2m.
   bench:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    needs: [changes, already-tested]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -281,8 +339,8 @@ jobs:
           pnpm release:smoke --tgz "$RUNNER_TEMP"/term2-pack/*.tgz
 
   e2e:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    needs: [changes, already-tested]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -309,8 +367,8 @@ jobs:
         run: node parity/run.mjs check --cli dist/cli.js
 
   provider-black-box:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    needs: [changes, already-tested]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -331,8 +389,8 @@ jobs:
   # against a loopback model double and requires the same transcript before and after a page reload
   # (tests/web-client/browser). It builds what `pnpm pack` ships, so a stale `.next` cannot pass.
   web-browser:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    needs: [changes, already-tested]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:

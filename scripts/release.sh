@@ -30,7 +30,7 @@ print_usage() {
     echo "  --patch           Select the next patch release"
     echo "  --minor           Select the next minor release"
     echo "  --major           Select the next major release"
-    echo "  --push            Push the release commit and tag without prompting"
+    echo "  --push            Land the release commit through a PR and push the tag without prompting"
     echo "  --no-push         Prepare the release locally without pushing"
     echo "  --non-interactive Do not prompt; requires --push or --no-push"
     echo "  --publish-local   Publish locally with pnpm instead of delegating to CI"
@@ -38,9 +38,15 @@ print_usage() {
     echo ""
     echo "Examples:"
     echo "  $0 --minor --push --non-interactive"
-    echo "                     # Bump, changelog, commit, tag, and push"
+    echo "                     # Bump, changelog, commit, land via PR, tag, and push the tag"
     echo "  $0 1.2.3 --push --non-interactive"
     echo "                     # Continue/finish release 1.2.3 and push it"
+    echo ""
+    echo "main takes changes only through pull requests, so --push pushes the release"
+    echo "commit to release/vX.Y.Z, opens (or reuses) its PR, waits for auto-merge"
+    echo "(RELEASE_MERGE_TIMEOUT_SECS, default 3600), moves local main onto the merged"
+    echo "commit and tags that. Write the release notes under a leading"
+    echo "'## [Unreleased]' heading in CHANGELOG.md; the script names them for the version."
     echo ""
     echo "By default npm publishing is delegated to the GitHub Actions Trusted"
     echo "Publishing workflow after the tag is pushed. Use --publish-local only"
@@ -48,12 +54,14 @@ print_usage() {
     echo ""
     echo "Safety checks (the script refuses and exits non-zero otherwise):"
     echo "  - you are on main, 'git fetch' of the remote's main succeeds, and HEAD is"
-    echo "    the remote's main or one unpushed release commit directly on top of it"
+    echo "    the remote's main, one unpushed release commit directly on top of it, or"
+    echo "    a landed release commit (resume)"
     echo "  - the tag goes only on the release commit: HEAD's subject is"
     echo "    'chore(release): vX.Y.Z' (optionally followed by ' (#123)') and"
     echo "    HEAD's package.json version is X.Y.Z"
-    echo "  - the tag is pushed only after main was pushed and the remote's main is"
-    echo "    confirmed to be HEAD; a failed main push never pushes the tag"
+    echo "  - the merged PR must carry the same change (patch-id) as the local release"
+    echo "    commit; the tag is pushed only once that commit is on the remote's main"
+    echo "  - a tag that was never pushed may move to the merged commit; a pushed tag never moves"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -270,30 +278,116 @@ release_remote() {
     git remote 2>/dev/null | head -1
 }
 
+# Point the local release tag at HEAD. A tag that only exists locally may move: after a release PR is
+# squash-merged, the landed commit replaces the local release commit the tag was made on. A pushed tag never moves.
+point_tag_at_head() {
+    local version=$1 head tagged
+    head=$(git rev-parse HEAD)
+    if tag_exists "$version"; then
+        tagged=$(git rev-parse "v$version^{commit}")
+        [[ "$tagged" == "$head" ]] && return 0
+        if is_tag_on_remote "$version"; then
+            echo -e "${RED}Error: tag v$version is already on the remote at $tagged, not HEAD ($head).${NC}"
+            return 1
+        fi
+        echo -e "${YELLOW}Moving the unpushed tag v$version from $tagged to HEAD ($head).${NC}"
+        git tag -f "v$version" HEAD >/dev/null
+    else
+        git tag "v$version"
+    fi
+}
+
+# main only takes changes through pull requests (required status checks), so the release commit lands like any
+# other change: push it to release/v<version>, open or reuse its PR, wait for auto-merge, then move local main onto
+# the squash-merged commit. Idempotent: a rerun reuses the branch and PR, or picks up an already merged PR.
+# The wait is bounded by RELEASE_MERGE_TIMEOUT_SECS (default one hour); a rerun keeps waiting.
+land_release_commit() {
+    local version=$1 remote branch pr state merged failing deadline patch
+    remote=$(release_remote)
+    branch="release/v$version"
+    if ! command -v gh >/dev/null 2>&1; then
+        echo -e "${RED}Landing the release needs the GitHub CLI (gh), authenticated for this repository.${NC}"
+        return 1
+    fi
+    patch=$(git show HEAD | git patch-id --stable | cut -d' ' -f1)
+    if ! retry 3 2 -- git push "$remote" "HEAD:refs/heads/$branch"; then
+        echo -e "${RED}Pushing the release commit to $branch failed.${NC}"
+        return 1
+    fi
+    pr=$(gh pr list --head "$branch" --base main --state all --json number,state \
+        -q '[.[] | select(.state != "CLOSED")][0].number // empty') || return 1
+    if [[ -z "$pr" ]]; then
+        gh pr create --base main --head "$branch" --title "chore(release): v$version" \
+            --body "Release v$version: version bump and changelog. Opened by scripts/release.sh, which pushes the v$version tag once this merges." \
+            >/dev/null || return 1
+        pr=$(gh pr list --head "$branch" --base main --state open --json number -q '.[0].number // empty') || return 1
+    fi
+    if [[ -z "$pr" ]]; then
+        echo -e "${RED}Could not find the release pull request for $branch.${NC}"
+        return 1
+    fi
+    echo -e "${BLUE}Waiting for release PR #$pr to pass its checks and auto-merge...${NC}"
+    deadline=$((SECONDS + ${RELEASE_MERGE_TIMEOUT_SECS:-3600}))
+    until [[ "$(gh pr view "$pr" --json state -q .state)" == "MERGED" ]]; do
+        state=$(gh pr view "$pr" --json state -q .state) || return 1
+        if [[ "$state" == "CLOSED" ]]; then
+            echo -e "${RED}Release PR #$pr was closed without merging.${NC}"
+            return 1
+        fi
+        failing=$(gh pr view "$pr" --json statusCheckRollup -q '[.statusCheckRollup[]
+            | select(.conclusion == "FAILURE" or .conclusion == "CANCELLED" or .conclusion == "TIMED_OUT")
+            | .name] | unique | join(", ")') || return 1
+        if [[ -n "$failing" ]]; then
+            echo -e "${RED}Release PR #$pr has failed checks: $failing. Fix or rerun them, then re-run this script.${NC}"
+            return 1
+        fi
+        if (( SECONDS >= deadline )); then
+            echo -e "${RED}Release PR #$pr did not merge in time. Re-run this script to keep waiting.${NC}"
+            return 1
+        fi
+        sleep "${RELEASE_MERGE_POLL_SECS:-30}"
+    done
+    merged=$(gh pr view "$pr" --json mergeCommit -q '.mergeCommit.oid // empty') || return 1
+    if ! git fetch --quiet "$remote" "+refs/heads/main:refs/remotes/$remote/main" ||
+       ! git merge-base --is-ancestor "$merged" "refs/remotes/$remote/main"; then
+        echo -e "${RED}PR #$pr merged as ${merged:-?}, which is not on $remote/main after a fetch.${NC}"
+        return 1
+    fi
+    # Other pull requests may land first, so the merged tree can differ; the change itself must not.
+    if [[ "$(git show "$merged" | git patch-id --stable | cut -d' ' -f1)" != "$patch" ]]; then
+        echo -e "${RED}PR #$pr merged a different change ($merged) than the local release commit.${NC}"
+        return 1
+    fi
+    git reset --keep "$merged" || return 1
+    assert_release_commit "$version" || return 1
+    echo -e "${GREEN}Release PR #$pr merged as $(git rev-parse --short HEAD); local main follows it.${NC}"
+}
+
 # Called as `if push_release_refs`, so `set -e` is off inside: every step
 # checks its own status. The tag publishes (publish.yml runs on v* tags), so it
-# is pushed only once the remote's main is confirmed to be this release commit.
+# is pushed only once the release commit is on the remote's main.
 push_release_refs() {
     local version=$1
-    local remote head remote_main
+    local remote head
     remote=$(release_remote)
     if [[ -z "$remote" ]]; then
         echo -e "${RED}No git remote is configured; cannot push release refs.${NC}"
         return 1
     fi
+    if ! git fetch --quiet "$remote" "+refs/heads/main:refs/remotes/$remote/main"; then
+        echo -e "${RED}git fetch of $remote main failed; not pushing tag v$version.${NC}"
+        return 1
+    fi
+    if ! git merge-base --is-ancestor HEAD "refs/remotes/$remote/main"; then
+        land_release_commit "$version" || return 1
+    fi
     head=$(git rev-parse HEAD) || return 1
-
-    # Push only main and this release tag. The old `git push --tags` form could
-    # publish unrelated local tags along with the release.
-    if ! retry 3 2 -- git push "$remote" "HEAD:refs/heads/main"; then
-        echo -e "${RED}Pushing main to $remote failed; not pushing tag v$version.${NC}"
+    if ! git merge-base --is-ancestor "$head" "$(git ls-remote "$remote" refs/heads/main | cut -f1)" 2>/dev/null; then
+        echo -e "${RED}The release commit $head is not on $remote main; not pushing tag v$version.${NC}"
         return 1
     fi
-    remote_main=$(git ls-remote "$remote" refs/heads/main | cut -f1)
-    if [[ "$remote_main" != "$head" ]]; then
-        echo -e "${RED}$remote main is ${remote_main:-missing}, not the release commit $head; not pushing tag v$version.${NC}"
-        return 1
-    fi
+    point_tag_at_head "$version" || return 1
+    # Push only this release tag. The old `git push --tags` form could publish unrelated local tags.
     if ! retry 3 2 -- git push "$remote" "refs/tags/v$version"; then
         echo -e "${RED}Pushing tag v$version to $remote failed.${NC}"
         return 1
@@ -329,7 +423,11 @@ assert_release_base() {
     if [[ "$parents" == "$remote_main" ]] && git log -1 --format=%s HEAD | grep -q '^chore(release): v'; then
         return 0
     fi
-    echo -e "${RED}Error: local main ($head) is not $remote/main ($remote_main) or one release commit on top of it.${NC}"
+    # Resume after the release PR merged and other changes landed on top of it.
+    if git merge-base --is-ancestor "$head" "$remote_main" && git log -1 --format=%s HEAD | grep -q '^chore(release): v'; then
+        return 0
+    fi
+    echo -e "${RED}Error: local main ($head) is not $remote/main ($remote_main), one release commit on top of it, or a landed release commit.${NC}"
     echo -e "${RED}Pull or reconcile main before releasing.${NC}"
     return 1
 }
@@ -558,7 +656,7 @@ if file_is_dirty package.json; then
     fi
 fi
 if file_is_dirty CHANGELOG.md; then
-    if ! changelog_has_version "$NEW_VERSION"; then
+    if ! changelog_has_version "$NEW_VERSION" && ! unreleased_has_notes; then
         echo -e "${RED}Error: CHANGELOG.md is dirty but has no ## [$NEW_VERSION] entry.${NC}"
         exit 1
     fi
@@ -729,18 +827,13 @@ assert_release_commit "$NEW_VERSION" || exit 1
 assert_release_base || exit 1
 
 TAG_DONE=false
-if tag_exists "$NEW_VERSION"; then
-    if [[ "$(git rev-parse "v$NEW_VERSION^{commit}")" != "$(git rev-parse HEAD)" ]]; then
-        echo -e "${RED}Error: tag v$NEW_VERSION already exists on a different commit than HEAD.${NC}"
-        exit 1
-    fi
+if tag_exists "$NEW_VERSION" && [[ "$(git rev-parse "v$NEW_VERSION^{commit}")" == "$(git rev-parse HEAD)" ]]; then
     echo -e "${YELLOW}Skipping tag creation (v$NEW_VERSION already exists)${NC}"
-    TAG_DONE=true
 else
     echo -e "${BLUE}Tagging version v$NEW_VERSION...${NC}"
-    git tag "v$NEW_VERSION"
-    TAG_DONE=true
 fi
+point_tag_at_head "$NEW_VERSION" || exit 1
+TAG_DONE=true
 
 # ---------------------------------------------------------------------------
 # Push (before publish — git is easier to recover than npm)
@@ -772,7 +865,7 @@ else
     esac
 
     if [[ "$WANT_PUSH" == "true" ]]; then
-        echo -e "${BLUE}Pushing release commit and v$NEW_VERSION tag...${NC}"
+        echo -e "${BLUE}Landing the release commit and pushing the v$NEW_VERSION tag...${NC}"
         if push_release_refs "$NEW_VERSION"; then
             if is_tag_on_remote "$NEW_VERSION"; then
                 PUSH_OK=true

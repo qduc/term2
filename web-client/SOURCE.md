@@ -100,10 +100,13 @@ in first-appearance order, using the IDs rather than heading text as identity.
 The transcript renders recorded background completion notices before the turn that received them,
 or at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
 available, its result in expandable details; the notices survive reload independently of the task panel.
-`present.ts` drops a notice delivered to a turn the backing session no longer has (a predecessor's turn
-after rollover, or a rewound turn), so it cannot join the tail and bury the latest reply. A retry notice
-shows only while its retry still waits for output: session notices render after the transcript, so a
-finished retry's line would read as the latest event.
+After a rollover the snapshot carries only undelivered notices, so a predecessor's never reach the end.
+
+Runtime notices (retry, compaction, history edits) render inside their turn, after the row each followed
+(`present.ts` `placeNotices`, the TUI's rule): a retry line stays where the retry happened instead of
+reading as the latest event. A notice whose row left the history is not shown; only one with no recorded
+row renders after the turns (`SessionNotices`). While a turn runs, its "Compacting context..." line is
+left to the turn's status note.
 
 Message submission is disabled until the selected session is connected, running or interrupted;
 a hydration or stream error must remain visible rather than being replaced by a

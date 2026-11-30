@@ -8,6 +8,7 @@ import type {
   WireUsage,
 } from '../../protocol/wire.js';
 import { historyReplacedMessage } from '../../protocol/fold/reducer-nested.js';
+import { settledNoticeAnchor } from '../../protocol/fold/reducer-notices.js';
 import { formatReferenceCost, formatSessionCost, summarizeCost } from '../../shared/cost/model-cost.js';
 import { subscriptionReferenceCost } from '../../protocol/costs.js';
 import { type InteractionView, type Message, type TaskView, type ToolView, type TuiState } from './state.js';
@@ -156,15 +157,6 @@ const noticeText = (notice: { readonly kind: string; readonly message: string })
     ? notice.message
     : `${notice.kind}: ${notice.message}`;
 
-/** An anchor as a timeline key, following a streaming draft replaced by its accepted message. */
-function settledAnchor(after: string, messages: readonly WireMessage[]): string {
-  const prefix = 'message:';
-  if (!after.startsWith(prefix)) return after;
-  const draft = after.slice(prefix.length);
-  const accepted = messages.find((message) => message.replacesDraftId === draft);
-  return accepted ? `${prefix}${accepted.id}` : after;
-}
-
 /** The renderable notices as transcript system rows, spliced in after the accepted row each followed. */
 function projectNotices(
   snapshot: WireSnapshot,
@@ -182,7 +174,7 @@ function projectNotices(
     const id = `notice:${index}`;
     if (next) {
       if (notice.after !== undefined) {
-        const anchor = settledAnchor(notice.after, snapshot.messages);
+        const anchor = settledNoticeAnchor(notice.after, snapshot.messages);
         const found = next.findIndex((item) => `${item.kind}:${item.id}` === anchor);
         // A line whose anchor left the history (rewound or retried away) goes with it, as legacy truncates its
         // system lines; only a notice with no recorded anchor is appended at the end.

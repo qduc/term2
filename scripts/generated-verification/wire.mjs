@@ -27,8 +27,8 @@ import { present } from '../../web-client/lib/term2/present.ts';
  * deliberately pass a stale capture to verify it cannot replace the fold's results.
  *
  * web.present-reuse: the browser's present() (web-client/lib/term2/present.ts) is deterministic, never mutates
- * the snapshot, and after one more publication changes the identity of at most the turns it touched, so one
- * streaming delta re-renders one turn.
+ * the snapshot, and after one more publication changes the identity of at most the turns it touched (including the
+ * turn holding a notice it added or changed), so one streaming delta re-renders one turn.
  *
  * Bounds: at most 30 commands per case, no model, network or filesystem.
  */
@@ -590,6 +590,13 @@ export const wireProperties = [
           for (const block of previousSnapshot.reasoningBlocks ?? [])
             if (block.turnId && !retainedTurns.has(block.turnId)) touched.add(block.turnId);
         }
+        // A notice renders inside the turn of the row it followed: a turn holding a notice this update added or
+        // changed (by snapshot index, before and after) is touched too.
+        const holding = (turns, id) => turns.find((turn) => turn.items.some((item) => item.id === id))?.turnId;
+        snapshot.notices.forEach((notice, at) => {
+          if (JSON.stringify(notice) === JSON.stringify(previousSnapshot.notices[at])) return;
+          for (const turns of [view.turns, previousView.turns]) touched.add(holding(turns, `notice:${at}`));
+        });
         // Rule 8: a step's accepted reasoning follows earlier steps' text and precedes its own.
         for (const turn of view.turns)
           for (const [at, item] of turn.items.entries()) {

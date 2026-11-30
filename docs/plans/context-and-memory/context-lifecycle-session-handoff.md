@@ -14,7 +14,8 @@ and 7 analyzer tests passed in the predecessor session. Decision remains
 optional phase-boundary rollover, no new default threshold or automatic schedule.
 
 Rollover retains runtime/client/execution owners and uses mutable SessionIdentity
-for the fresh root. Tool handles and background notifications survive; root
+for the fresh root. Tool handles and background notifications survive (the public snapshot
+keeps only undelivered ones; delivered ones leave with the predecessor's turns); root
 transcript, provider chain, compaction and authorization caches reset. Pending
 interactions and queued-work guards remain. Final parent acceptance additionally
 fixed reset-then-rollover identity sharing (`68462c5e`) and resolved concrete

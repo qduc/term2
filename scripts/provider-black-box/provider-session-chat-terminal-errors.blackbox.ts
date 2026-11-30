@@ -29,7 +29,12 @@ const CHAT_ROWS = [
   { id: 'runtime-llama-cpp-chat', providerId: 'runtime-llama-cpp', type: 'llama.cpp', model: 'fixture-llama-cpp' },
 ] as const satisfies readonly ChatRow[];
 
-type Mode = 'native-error' | 'incomplete' | 'completed';
+type Mode =
+  | 'native-error'
+  | 'incomplete'
+  | 'completed'
+  | 'recover-incomplete'
+  | 'provider-rejection-with-matching-text';
 
 const PROMPT = 'fixture terminal-error prompt';
 const NATIVE_ERROR_MESSAGE = 'Injected native provider failure';
@@ -52,6 +57,19 @@ afterEach(async () => {
 // Scenario ids appear literally in the titles (`<row>.<scenario>`): provider-capability-matrix.test.ts
 // matches the ledger against the collected titles. `it.each` with `$id` would quote or mangle them.
 describe('Chat Completions runtime types: terminal errors through the shipped CLI', () => {
+  it('retries actual missing terminal evidence, not a provider rejection with the same text', async () => {
+    const row = CHAT_ROWS[0];
+    const interrupted = await runOneShot(row, 'recover-incomplete', { json: false, retryAttempts: 1 });
+    expect(interrupted.result.exitCode, interrupted.result.stderr).toBe(0);
+    expect(interrupted.result.stdout.trim()).toBe(ANSWER);
+    expect(interrupted.server.requests).toHaveLength(2);
+
+    const rejected = await runOneShot(row, 'provider-rejection-with-matching-text', { json: false, retryAttempts: 1 });
+    expect(rejected.result.exitCode, rejected.result.stderr).toBe(1);
+    expect(rejected.result.stderr).toContain(INCOMPLETE_STREAM_MESSAGE);
+    expect(rejected.server.requests).toHaveLength(1);
+  });
+
   for (const row of CHAT_ROWS) {
     it(`${row.id}.native-error exits 1 with the provider message and persists a failed turn without a response`, async () => {
       const plain = await runOneShot(row, 'native-error', { json: false });
@@ -151,7 +169,7 @@ describe('Chat Completions runtime types: terminal errors through the shipped CL
   }
 });
 
-async function runOneShot(row: ChatRow, mode: Mode, options: { json: boolean }) {
+async function runOneShot(row: ChatRow, mode: Mode, options: { json: boolean; retryAttempts?: number }) {
   const server = await startServer(mode);
   servers.push(server);
   const workspace = await createIsolatedWorkspaceLease({
@@ -164,7 +182,7 @@ async function runOneShot(row: ChatRow, mode: Mode, options: { json: boolean }) 
           agent: {
             modelSelection: { model: row.model, provider: row.providerId },
             transport: 'http',
-            retryAttempts: 0,
+            retryAttempts: options.retryAttempts ?? 0,
             maxTurns: 4,
             reasoningEffort: 'medium',
           },
@@ -281,6 +299,11 @@ async function startServer(mode: Mode): Promise<FixtureServer> {
       response.end(JSON.stringify({ error: { type: 'fixture_error', message: NATIVE_ERROR_MESSAGE } }));
       return;
     }
+    if (mode === 'provider-rejection-with-matching-text' && requests.length === 1) {
+      response.writeHead(400, { 'content-type': 'application/json', connection: 'close' });
+      response.end(JSON.stringify({ error: { type: 'fixture_error', message: INCOMPLETE_STREAM_MESSAGE } }));
+      return;
+    }
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'close' });
     const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
       `data: ${JSON.stringify({
@@ -291,6 +314,10 @@ async function startServer(mode: Mode): Promise<FixtureServer> {
       // Text, then the connection ends cleanly: no finish_reason chunk and no [DONE].
       response.write(chunk({ role: 'assistant', content: PARTIAL }, null));
       response.end();
+      return;
+    }
+    if (mode === 'recover-incomplete' && requests.length === 1) {
+      response.end(chunk({ role: 'assistant' }, null));
       return;
     }
     response.write(chunk({ role: 'assistant', content: ANSWER }, 'stop'));

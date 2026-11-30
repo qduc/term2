@@ -8,6 +8,8 @@ import {
 import { classifyUpstreamRetryableError, getRetryAfterMs } from './upstream-retry-policy.js';
 import type { ILoggingService } from '../../shared/service-interfaces.js';
 import { AmbiguousModelOutcomeError } from './retry-errors.js';
+import { IncompleteStreamTerminalError } from './incomplete-stream-terminal-error.js';
+import { findWebSocketClosedEarly, WebSocketClosedEarlyError } from '../providers/websocket-close-evidence.js';
 
 export type RetryableTransportDecision = {
   retryable: boolean;
@@ -158,6 +160,7 @@ function handleWebSocketCloseClassification(
   }
   seen.add(error);
 
+  if (error instanceof WebSocketClosedEarlyError) return retryableIncompleteClose(error, logger);
   const message = getMessage(error);
   const lowerMessage = message.toLowerCase();
   if (lowerMessage.includes('websocket connection closed') || lowerMessage.includes('websocket closed')) {
@@ -368,18 +371,10 @@ const isRetryableAbnormalCloseError = (error: unknown, logger?: Pick<ILoggingSer
  * without a terminal marker (`finish_reason`, AI-SDK finish event, Responses
  * `response.completed`, …). That is the right refusal — the body was cut
  * short — but the cut itself is usually a flaky upstream close, so the run
- * should retry rather than terminate.
- *
- * Matched phrases:
- * - "streamed response ended without" (HTTP/SSE incomplete body)
- * - "closed before a terminal response event" (Codex/OpenAI WebSocket close
- *   before response.completed / failed / incomplete)
+ * should retry rather than terminate. External error text cannot establish it.
  */
 export function isIncompleteStreamTerminalError(error: unknown): boolean {
-  const message = getMessage(error).toLowerCase();
-  return (
-    message.includes('streamed response ended without') || message.includes('closed before a terminal response event')
-  );
+  return error instanceof IncompleteStreamTerminalError;
 }
 
 /**
@@ -396,14 +391,19 @@ export function isIncompleteStreamTerminalError(error: unknown): boolean {
  * pointing at a deliberate rejection, so recovery is allowed.
  */
 export const isRecoverableIncompleteStreamClose = (error: unknown, logger?: Pick<ILoggingService, 'info'>): boolean => {
-  if (!isIncompleteStreamTerminalError(error)) return false;
-  const closeCode = extractWebSocketCloseCode(getMessage(error));
-  if (closeCode) {
-    logWebSocketCloseCode(logger, error, closeCode);
-    return RETRYABLE_WEBSOCKET_CLOSE_CODES.has(closeCode);
-  }
-  return true;
+  const evidence = error instanceof IncompleteStreamTerminalError ? error : findWebSocketClosedEarly(error);
+  return evidence !== undefined && retryableIncompleteClose(evidence, logger);
 };
+
+function retryableIncompleteClose(
+  error: IncompleteStreamTerminalError,
+  logger?: Pick<ILoggingService, 'info'>,
+): boolean {
+  if (error.closeCode === undefined) return true;
+  const closeCode = String(error.closeCode);
+  logWebSocketCloseCode(logger, error, closeCode);
+  return RETRYABLE_WEBSOCKET_CLOSE_CODES.has(closeCode);
+}
 
 export const isRetryableTransportError = (
   error: unknown,
@@ -455,11 +455,7 @@ export const isTransientRetryableError = (error: unknown, logger?: Pick<ILogging
     return wsResult;
   }
 
-  // Incomplete stream terminals (finish_reason / finish event missing) are
-  // recoverable mid-stream cuts — same policy as isRetryableTransportError.
-  if (isIncompleteStreamTerminalError(error)) {
-    return true;
-  }
+  if (isIncompleteStreamTerminalError(error)) return true;
 
   const upstream = classifyUpstreamRetryableError(error);
   if (upstream.reason === 'long-retry-delay') {

@@ -10,6 +10,7 @@ import type {
   StreamedModelProviderOptions,
   ContextCompactionSessionState,
 } from '../streamed-model-turn.js';
+import { missingStreamTerminal } from '../failure/incomplete-stream-terminal-error.js';
 import type { ProviderRequestCapture } from './provider-request-capture.js';
 import { OPENAI_RESPONSES_OPAQUE_TAG, isForeignProviderOpaque } from './provider-opaque-compatibility.js';
 import { ResponsesWS } from 'openai/resources/responses/ws';
@@ -816,7 +817,7 @@ export class OpenAIResponsesModelWithPromptCacheKey implements StreamedModelTurn
         }
         if (normalized) yield normalized;
       }
-      if (!terminal) throw new Error('Streamed response ended without a completion.');
+      if (!terminal) throw missingStreamTerminal('response_completion');
     } catch (error) {
       markContextCompactionFailure(
         error,

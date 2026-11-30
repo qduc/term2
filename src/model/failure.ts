@@ -16,7 +16,6 @@ import { classifyUpstreamRetryableError } from './failure/upstream-retry-policy.
 import { decideRecoverableModelRetry } from './failure/conversation-retry-policy.js';
 import { findReauthenticationRequiredError } from './providers/common/provider-errors.js';
 import { UnsentWebSocketRequestError } from './providers/websocket-request-dispatch.js';
-import { findWebSocketClosedEarly } from './providers/websocket-close-evidence.js';
 import { AmbiguousModelOutcomeError } from './failure/retry-errors.js';
 import { isRetryRecoveryBudgetExhaustedError } from './failure/retry-recovery-budget.js';
 
@@ -108,12 +107,7 @@ function recoveryEvidence(
     isOrphanedChainedToolOutputError(error)
   )
     return 'provider_state_rejected';
-  const closed = findWebSocketClosedEarly(error);
-  if (
-    isRecoverableIncompleteStreamClose(error) ||
-    (closed && (closed.closeCode === undefined || [1000, 1001, 1006, 1011, 1012, 1013].includes(closed.closeCode)))
-  )
-    return 'connection_interrupted';
+  if (isRecoverableIncompleteStreamClose(error)) return 'connection_interrupted';
   if (typed instanceof AmbiguousModelOutcomeError) return 'ambiguous_outcome';
   if (decideRecoverableModelRetry(error, 0).kind === 'retry') return 'model_behavior';
   if (scope?.capabilities.standardServiceTier && scope.flex && status === 503) return 'service_tier_rejected';

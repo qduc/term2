@@ -18,7 +18,7 @@ On terminals that speak the OSC 7501 program-status protocol (Ghostty/libghostty
 
 ## Mid-Turn Prompt Queueing & Steering
 
-- **Steering (`Enter`)**: Press `Enter` to send an instruction with the next model request in the current turn.
+- **Steering (`Enter`)**: Press `Enter` to send an instruction with the next model request in the current turn. If the turn ends on its own before the instruction is delivered, term2 sends it as a new prompt instead; after you cancel the turn with `Escape` or `Ctrl+C`, it returns to the composer.
 - **Queueing Follow-Up Prompts (`Alt+Enter` / `Esc+Enter`)**: Press `Alt+Enter` (or `Esc` followed by `Enter`) to queue instructions to run after the active turn finishes.
 - **Queue Editing**: When prompts are queued:
   - Press `Up` arrow while the input is empty to navigate queued items.

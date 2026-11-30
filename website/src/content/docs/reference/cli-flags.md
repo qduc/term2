@@ -33,8 +33,25 @@ Usage:
 | `--discord-input` | — | Boolean | `false` | Opt the interactive session into Discord input; requires a local control socket. See the [Discord bridge](/term2/remote/discord/). |
 | `--control-socket[=<name>]` | — | Boolean / String | `false` | Enable a local control socket for the interactive TUI. |
 | `--fork` | — | Boolean | `false` | Fork the resumed conversation into a new session branch (requires `--resume`). |
+| `--in-process` | — | Boolean | `false` | Host the session in this process instead of the [term2 daemon](#daemon-term2-daemon). Any command accepts it. |
 | `--help` | `-h` | Boolean | `false` | Show help message and exit. |
 | `--version` | `-v` | Boolean | `false` | Show version number and exit. |
+
+---
+
+## Daemon (`term2 daemon`)
+
+Local sessions run in one background daemon per user. The first launch starts it, and the terminal UI, prompts, `term2 serve` (and the web UI) and `term2 acp` connect to it, so one session can be open in the terminal and the browser at once. An auto-started daemon exits after ten minutes with no attached client, session, turn or background task. An idle daemon from another term2 version is replaced by the next launch.
+
+| Form | Description |
+| :--- | :--- |
+| `term2 daemon status` | Print JSON with the daemon and protocol versions, PID, and counts of attached clients, sessions, turns and background tasks. |
+| `term2 daemon stop [--force]` | Ask the running daemon to shut down gracefully, letting active work finish; `--force` stops it immediately. |
+| `term2 daemon [start]` | Run the daemon in the foreground, for diagnosis. It stays up until stopped unless you pass `--idle-exit-ms <ms>`. |
+
+`--in-process`, `TERM2_IN_PROCESS=1` or `TERM2_DAEMON_MODE=0` runs a launch without the daemon. SSH sessions, `term2 serve` with a custom `--issuer` or `--audience`, ACP v1 clients and Windows run in-process automatically.
+
+The daemon keeps the environment of the client that started it. A launch whose provider credentials, endpoints, proxy or TLS settings, or settings directory differ from the daemon's is refused; see [troubleshooting](/term2/troubleshooting/#7-the-daemon-refuses-a-launch). The [daemon reference](https://github.com/qduc/term2/blob/main/docs/reference/local-daemon.md) covers socket locations, separate conversation stores and which variables reach the daemon.
 
 ---
 

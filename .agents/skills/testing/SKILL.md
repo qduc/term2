@@ -181,7 +181,9 @@ and wait "after" it. Use `sendLine(session, idlePath, text)` (`tests/helpers/har
 TUI counted the line as handled while the session was quiet, and returns the idle generation published with it.
 It does not cover screen paint, so still wait for the text you check. A line whose effects wait on the person,
 replace the process or are acted on mid-turn keeps its raw submit with `// submit-ok: <why>`; the `raw-submits`
-rule in `scripts/check-rules.mjs` enforces this.
+rule in `scripts/check-rules.mjs` enforces this. So does a slash command whose menu accepts without running a
+command (`/skills <name>` arms a skill and clears the composer): nothing ends the line, and `sendLine` times out
+at `handled` unchanged. Wait for its notice and an empty composer instead.
 
 ## Daemon latency/jitter injection (test-only)
 

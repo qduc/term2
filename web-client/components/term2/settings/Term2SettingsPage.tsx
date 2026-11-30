@@ -42,7 +42,7 @@ import {
   type SettingItem,
   type SettingsSectionId,
 } from './settings-catalog';
-import { groupSettingItems } from './settings-groups';
+import { groupSettingItems, settingGroupLabel } from './settings-groups';
 
 type DisplayMode = 'concise' | 'standard';
 type Change = { key: string; value: unknown };
@@ -740,7 +740,10 @@ export function Term2SettingsPage({
             ),
           )}
           {searchResults.map((item) =>
-            renderItem(item, [sectionLabel(item.section), item.group, item.label].filter(Boolean).join(' › ')),
+            renderItem(
+              item,
+              [sectionLabel(item.section), settingGroupLabel(item.groupId), item.label].filter(Boolean).join(' › '),
+            ),
           )}
         </div>
       </div>
@@ -783,10 +786,10 @@ export function Term2SettingsPage({
     body = (
       <div>
         {groups.map((group, index) => (
-          <Fragment key={group.name ?? index}>
-            {group.name && (
+          <Fragment key={group.key}>
+            {group.copy && (
               <h3 className={cn('text-xs font-medium uppercase tracking-wide text-muted-foreground', index > 0 ? 'mt-8' : 'mt-6')}>
-                {group.name}
+                {group.copy.label}
               </h3>
             )}
             <div className="divide-y">{group.items.map((item) => renderItem(item))}</div>

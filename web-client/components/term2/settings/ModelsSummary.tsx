@@ -9,11 +9,6 @@ import type { RowStatus } from './SettingRow';
 import { itemKeys, type SettingItem } from './settings-catalog';
 import { groupSettingItems } from './settings-groups';
 
-/** One line under a group heading, said once instead of under every row. */
-const GROUP_NOTES: Record<string, string> = {
-  'Helper models': 'Used for side tasks, so the chat’s model stays on your work.',
-};
-
 type PoolEntry = { provider?: string; model?: string };
 
 const shortModel = (id: string) => id.slice(id.lastIndexOf('/') + 1);
@@ -190,11 +185,11 @@ export function ModelsSummary({
   return (
     <div className="mt-2">
       {groups.map((group, index) => (
-        <section key={group.name ?? index} className={index > 0 ? 'mt-7' : 'mt-5'}>
-          {group.name && (
+        <section key={group.key} className={index > 0 ? 'mt-7' : 'mt-5'}>
+          {group.copy && (
             <h3 className="mb-1.5 px-2.5 text-xs text-muted-foreground">
-              <span className="font-medium uppercase tracking-wide">{group.name}</span>
-              {GROUP_NOTES[group.name] && <span> · {GROUP_NOTES[group.name]}</span>}
+              <span className="font-medium uppercase tracking-wide">{group.copy.label}</span>
+              {group.copy.note && <span> · {group.copy.note}</span>}
             </h3>
           )}
           {group.items.map(row)}

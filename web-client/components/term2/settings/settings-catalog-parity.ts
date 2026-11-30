@@ -24,7 +24,7 @@ export const PERMISSION_ITEMS: SettingItem[] = [
   {
     id: 'sandbox.enabled',
     section: 'safety',
-    group: 'Sandbox',
+    groupId: 'sandbox',
     source: 'server',
     kind: 'boolean',
     label: 'Sandbox',
@@ -35,7 +35,7 @@ export const PERMISSION_ITEMS: SettingItem[] = [
   {
     id: 'sandbox.readPolicy',
     section: 'safety',
-    group: 'Sandbox',
+    groupId: 'sandbox',
     source: 'server',
     kind: 'select',
     label: 'What sandboxed commands can read',
@@ -50,7 +50,7 @@ export const PERMISSION_ITEMS: SettingItem[] = [
   {
     id: 'sandbox.allowNetworking',
     section: 'safety',
-    group: 'Sandbox',
+    groupId: 'sandbox',
     source: 'server',
     kind: 'boolean',
     label: 'Network access from the sandbox',
@@ -61,7 +61,7 @@ export const PERMISSION_ITEMS: SettingItem[] = [
   {
     id: 'shell.unattendedEscapeReview',
     section: 'safety',
-    group: 'Sandbox',
+    groupId: 'sandbox',
     source: 'server',
     kind: 'boolean',
     label: 'Leaving the sandbox in Unattended mode',
@@ -72,7 +72,7 @@ export const PERMISSION_ITEMS: SettingItem[] = [
   {
     id: 'sandbox.dockerHostControlProjects',
     section: 'safety',
-    group: 'Sandbox',
+    groupId: 'sandbox',
     source: 'server',
     kind: 'revoke-list',
     label: 'Docker access',
@@ -86,7 +86,7 @@ export const CONTEXT_ITEMS: SettingItem[] = [
   {
     id: 'agent.contextCompaction.mode',
     section: 'conversation',
-    group: 'Context',
+    groupId: 'context',
     source: 'server',
     kind: 'select',
     label: 'How compaction summarizes',
@@ -102,7 +102,7 @@ export const CONTEXT_ITEMS: SettingItem[] = [
   {
     id: 'agent.sessionRollover.enabled',
     section: 'conversation',
-    group: 'Context',
+    groupId: 'context',
     source: 'server',
     kind: 'boolean',
     label: 'Session rollover reminders',
@@ -113,7 +113,7 @@ export const CONTEXT_ITEMS: SettingItem[] = [
   {
     id: 'agent.sessionRollover.autoBrief',
     section: 'conversation',
-    group: 'Context',
+    groupId: 'context',
     source: 'server',
     kind: 'boolean',
     label: 'Carry the handoff brief over',
@@ -125,7 +125,7 @@ export const CONTEXT_ITEMS: SettingItem[] = [
   {
     id: 'memory.directory',
     section: 'conversation',
-    group: 'Context',
+    groupId: 'context',
     source: 'server',
     kind: 'text',
     label: 'Memory folder',
@@ -139,7 +139,7 @@ export const CONTEXT_ITEMS: SettingItem[] = [
 const tool = (id: string, label: string, description: string, keywords: string[]): SettingItem => ({
   id,
   section: 'tools',
-  group: 'Tools the agent can use',
+  groupId: 'agent-tools',
   source: 'server',
   kind: 'boolean',
   label,
@@ -171,7 +171,7 @@ export const TOOL_ITEMS: SettingItem[] = [
   {
     id: 'agent.completionVerification',
     section: 'tools',
-    group: 'Agent behavior',
+    groupId: 'agent-behavior',
     source: 'server',
     kind: 'boolean',
     label: 'Check goals before marking them done',
@@ -181,7 +181,7 @@ export const TOOL_ITEMS: SettingItem[] = [
   {
     id: 'agent.backgroundCheckIn.enabled',
     section: 'tools',
-    group: 'Agent behavior',
+    groupId: 'agent-behavior',
     source: 'server',
     kind: 'boolean',
     label: 'Check in on background work',
@@ -191,7 +191,7 @@ export const TOOL_ITEMS: SettingItem[] = [
   {
     id: 'agent.backgroundCheckIn.intervalMs',
     section: 'tools',
-    group: 'Agent behavior',
+    groupId: 'agent-behavior',
     source: 'server',
     kind: 'number',
     label: 'Check-in interval',
@@ -205,7 +205,7 @@ export const TOOL_ITEMS: SettingItem[] = [
   {
     id: 'enable_agent_workflow',
     section: 'tools',
-    group: 'Agent behavior',
+    groupId: 'agent-behavior',
     source: 'server',
     kind: 'boolean',
     label: 'Agent workflows',
@@ -218,7 +218,7 @@ export const TOOL_ITEMS: SettingItem[] = [
 const tier = (key: string, label: string, description: string, effortKey?: string): SettingItem => ({
   id: `agent.${key}Model`,
   section: 'models',
-  group: 'Helper models',
+  groupId: 'helper-models',
   source: 'server',
   kind: 'model-tier',
   label,
@@ -244,7 +244,7 @@ export const MODEL_ITEMS: SettingItem[] = [
   {
     id: 'agent.mentorPool',
     section: 'models',
-    group: 'Second opinions',
+    groupId: 'second-opinions',
     source: 'server',
     kind: 'model-pool',
     label: 'Mentor',
@@ -256,7 +256,7 @@ export const MODEL_ITEMS: SettingItem[] = [
   {
     id: 'verifier.model',
     section: 'models',
-    group: 'Second opinions',
+    groupId: 'second-opinions',
     source: 'server',
     kind: 'text',
     label: 'Verifier',
@@ -267,7 +267,7 @@ export const MODEL_ITEMS: SettingItem[] = [
   {
     id: 'agent.favoriteModels',
     section: 'models',
-    group: 'Model picker',
+    groupId: 'model-picker',
     source: 'server',
     kind: 'favorites',
     label: 'Favorites',
@@ -277,7 +277,7 @@ export const MODEL_ITEMS: SettingItem[] = [
   {
     id: 'agent.modelNicknames',
     section: 'models',
-    group: 'Model picker',
+    groupId: 'model-picker',
     source: 'server',
     kind: 'nicknames',
     label: 'Nicknames',
@@ -287,7 +287,7 @@ export const MODEL_ITEMS: SettingItem[] = [
   {
     id: 'agent.useFlexServiceTier',
     section: 'models',
-    group: 'OpenAI',
+    groupId: 'openai',
     source: 'server',
     kind: 'boolean',
     label: 'Flex tier',
@@ -302,7 +302,7 @@ export const LIMIT_ITEMS: SettingItem[] = [
     id: 'agent.runBudget.maxUsdMicros',
     integer: true,
     section: 'advanced',
-    group: 'Run budget',
+    groupId: 'run-budget',
     source: 'server',
     kind: 'number',
     label: 'Run spend limit',
@@ -316,7 +316,7 @@ export const LIMIT_ITEMS: SettingItem[] = [
     id: 'agent.runBudget.maxActiveTimeMs',
     integer: true,
     section: 'advanced',
-    group: 'Run budget',
+    groupId: 'run-budget',
     source: 'server',
     kind: 'number',
     label: 'Run active time limit',
@@ -330,7 +330,7 @@ export const LIMIT_ITEMS: SettingItem[] = [
     id: 'agent.runBudget.maxUnpricedTokens',
     integer: true,
     section: 'advanced',
-    group: 'Run budget',
+    groupId: 'run-budget',
     source: 'server',
     kind: 'number',
     label: 'Unpriced token limit',
@@ -342,7 +342,7 @@ export const LIMIT_ITEMS: SettingItem[] = [
   {
     id: 'agent.runBudget.escalation',
     section: 'advanced',
-    group: 'Run budget',
+    groupId: 'run-budget',
     source: 'server',
     kind: 'select',
     label: 'When a run hits its budget',
@@ -359,7 +359,7 @@ export const LIMIT_ITEMS: SettingItem[] = [
     id: 'shell.backgroundTimeout',
     integer: true,
     section: 'advanced',
-    group: 'Shell and tools',
+    groupId: 'shell-and-tools',
     source: 'server',
     kind: 'number',
     label: 'Background shell timeout',

@@ -13,6 +13,27 @@ const section = (page: Page, label: string) =>
     .getByRole('button', { name: new RegExp(`^${label}`) })
     .click();
 
+test('settings groups span catalog sources and keep consistent search labels', async ({ page, launch }) => {
+  const app = await launch({ scripts: {} });
+  await page.goto(`${app.origin}/?settings=advanced`);
+
+  const heading = page.getByRole('heading', { name: 'Shell and tools', exact: true });
+  await expect(heading).toHaveCount(1);
+  const rows = heading.locator('xpath=following-sibling::*[1]');
+  await expect(rows.getByText('Background shell timeout', { exact: true })).toBeVisible();
+  await expect(rows.getByText('Tool output sent to the model', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Per turn', exact: true })).toBeVisible();
+
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('background timeout tools', { timeout: 5_000 });
+  await expect(page.getByText('Advanced › Shell and tools › Background shell timeout', { exact: true })).toBeVisible();
+  await search.clear();
+
+  await section(page, 'Models');
+  await expect(page.getByText('Helper models', { exact: true })).toHaveCount(1);
+  await expect(page.getByText(/Used for side tasks, so the chat’s model stays on your work/)).toHaveCount(1);
+});
+
 test('two settings changed one after the other on the settings page are both saved', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
   await openDraftChat(page, app);

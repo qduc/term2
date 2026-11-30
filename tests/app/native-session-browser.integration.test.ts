@@ -32,7 +32,7 @@ function observation(index: number, sourceMessage: TranscriptJson, role: 'system
   };
 }
 
-async function publish(facts: readonly Fact[]) {
+async function publish(facts: readonly Fact[], binding?: { client: string; id: string }) {
   root = await mkdtemp(join(tmpdir(), 'term2-native-browser-'));
   const directory = join(root, 'conversations');
   const scope = { target: 'local', root };
@@ -44,6 +44,7 @@ async function publish(facts: readonly Fact[]) {
     model: { provider: 'openai', model: 'fixture-model' },
     profile: { id: 'builtin:bare', version: '2.0.0', digest: 'fixture-profile' },
     appVersion: 'browser-fixture',
+    ...(binding ? { binding } : {}),
   };
   importDirectSession({ directory, id, entries: [header, ...facts].map((fact) => ({ at, fact })) });
   const log = join(directory, `${id}.jsonl`);
@@ -52,6 +53,35 @@ async function publish(facts: readonly Fact[]) {
   browser = new SessionBrowser(() => ({ projectPath: root! }), { backend: 'canonical', store });
   return { directory, scope, log, bytes, store };
 }
+
+it('finds web-bound sessions from the local terminal without widening bound-client or workspace access', async () => {
+  const binding = { client: 'local-owner', id: 'web-workspace' };
+  const fixture = await publish(
+    [observation(0, { id: 'u', sender: 'user', text: 'I want to release, are we ready' })],
+    binding,
+  );
+  expect(await browser!.search({ query: 'release', kinds: ['user'] })).toMatchObject({
+    results: [{ sessionId: bareId, kind: 'user' }],
+  });
+  expect(await browser!.read({ id: bareId })).toMatchObject({ items: [{ text: 'I want to release, are we ready' }] });
+  for (const [scope, expected] of [
+    [{ ...fixture.scope, binding }, 1],
+    [{ ...fixture.scope, binding: { ...binding, id: 'other-workspace' } }, 0],
+    [{ ...fixture.scope, binding: { ...binding, client: 'other-owner' } }, 0],
+    [{ ...fixture.scope, binding, root: join(root!, 'other') }, 0],
+    [{ ...fixture.scope, root: join(root!, 'other') }, 0],
+  ] as const) {
+    const scoped = new SessionBrowser(() => ({ projectPath: scope.root }), {
+      backend: 'canonical',
+      store: nativeSessionBrowserStore(fixture.directory, scope),
+    });
+    try {
+      expect(await scoped.search({ query: 'release', kinds: ['user'] })).toMatchObject({ total: expected });
+    } finally {
+      await scoped.close();
+    }
+  }
+});
 
 it('rebuilds the real catalogue and preserves validated imported kinds through search and read', async () => {
   const saved: Record<string, TranscriptJson>[] = [

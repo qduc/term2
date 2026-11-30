@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -109,9 +110,10 @@ it(
     const send = async (value: string) => {
       session!.write(value);
       await waitForHarnessComposerValue(idlePath, value, { timeoutMs: 30_000 });
+      // submit-ok: the held /compact runs while its summary is still open; the test releases it later
       session!.write('\r');
     };
-    await send('/compact');
+    await sendLine(session, idlePath, '/compact');
     await session.waitForOutput('Nothing to compact: at least one complete cold turn is required.', 30_000);
     const failureFrame = session.getVisibleOutput().slice(session.getVisibleOutput().lastIndexOf('▌ term²'));
     expect(failureFrame).toContain('Nothing to compact: at least one complete cold turn is required.');
@@ -121,18 +123,18 @@ it(
     idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
     await new Promise((resolve) => setTimeout(resolve, 2100));
-    await send('first');
+    await sendLine(session, idlePath, 'first');
     await session.waitForOutput('SEED_ONE_END', 60_000);
     idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-    await send('second');
+    await sendLine(session, idlePath, 'second');
     await session.waitForOutput('NORMAL_REPLY_2', 60_000);
     idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
     const beforeShortCompact = session.getVisibleOutput().length;
-    await send('/compact');
+    await sendLine(session, idlePath, '/compact');
     await session.waitForOutput('Nothing to compact: at least one complete cold turn is required.', 30_000);
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
     await new Promise((resolve) => setTimeout(resolve, 2100));
-    await send('third');
+    await sendLine(session, idlePath, 'third');
     await session.waitForOutput('NORMAL_REPLY_3', 60_000);
     idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
     expect(session.getVisibleOutput().slice(beforeShortCompact)).not.toContain('no_complete_cold_turn');
@@ -149,7 +151,7 @@ it(
     expect(session.getVisibleOutput()).toMatch(/Context compacted locally \(\d+ → \d+ estimated tokens\)\./);
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
     const beforeLater = session.getVisibleOutput().length;
-    await send('after compaction');
+    await sendLine(session, idlePath, 'after compaction');
     await session.waitForOutput('NORMAL_REPLY_4', 60_000);
     await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
     const after = session.getVisibleOutput().slice(beforeLater);

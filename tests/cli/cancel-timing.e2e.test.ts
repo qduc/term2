@@ -127,11 +127,13 @@ async function exercise(mode: 'ctrl-c' | 'pending-steer-ctrl-c') {
   await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   session.write('Generate a long reply');
   await waitForHarnessComposerValue(idlePath, 'Generate a long reply', { timeoutMs: 30_000 });
+  // submit-ok: Ctrl+C below cancels this streaming turn, so the turn never reaches quiet
   session.write('\r');
   await session.waitForOutput('P4BTOKEN0005', 30_000);
   if (mode.startsWith('pending-steer-')) {
     session.write('keep it short');
     await waitForHarnessComposerValue(idlePath, 'keep it short', { timeoutMs: 30_000 });
+    // submit-ok: the steer is typed while the long reply still streams, so the turn never goes quiet first
     session.write('\r');
     await session.waitForOutput('steer · mid-turn', 30_000);
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });

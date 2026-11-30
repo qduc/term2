@@ -140,7 +140,6 @@ export function TuiSession({
   const { InputFrame, PromptMarker, LiveDivider } = useSkin();
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
-  const [harnessSubmissions, setHarnessSubmissions] = useState(0);
   const handoffPrompting = handoff?.state?.stage === 'confirm_model';
   const composerActive = !panelOpen && !confirmation.pending && !handoffPrompting && !connError && !interactionActive;
   const historyUp = () => {
@@ -163,7 +162,11 @@ export function TuiSession({
     actions: {
       runCommand,
       notice: setNotice,
-      command: (text) => handoffRef.current.command(text, () => integration.command(connection, text)),
+      // A menu applying a typed value (`/effort high`) runs it here, not through `submit`: that also ends the line.
+      command: (text) =>
+        handoffRef.current
+          .command(text, () => integration.command(connection, text))
+          .finally(noteHarnessSubmissionFinished),
       rewind: (item, how) => void executeRewind(item.targetId, how),
     },
   });
@@ -261,10 +264,7 @@ export function TuiSession({
   const harnessActive = composerActive && !menuStack.owns && !busy;
   // Not under an Esc-closed menu's placeholder: the input that takes the next keys mounts a render later.
   const harnessMounted = (menuStack.open || !rewindHidden) && !menuStack.closedEmpty;
-  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, {
-    ...client,
-    submissions: harnessSubmissions,
-  });
+  useHarnessInput(harnessActive, Boolean(state.activeTurnId), menuStack.value, harnessMounted, client);
   const runSubmit = async (
     input: string,
     submittedImages: ImageRef[] = images,
@@ -418,16 +418,7 @@ export function TuiSession({
     }
   };
   // Every way out of a submission (sent, run, refused, held, restored) is one finished input for the harness.
-  const submit = async (...args: Parameters<typeof runSubmit>): Promise<void> => {
-    try {
-      await runSubmit(...args);
-    } finally {
-      if (process.env['TERM2_HARNESS_IDLE_PATH']) {
-        noteHarnessSubmissionFinished();
-        setHarnessSubmissions((count) => count + 1);
-      }
-    }
-  };
+  const submit = (...args: Parameters<typeof runSubmit>) => runSubmit(...args).finally(noteHarnessSubmissionFinished);
   submitRef.current = (text) => void submit(text, [], undefined, false, true);
   return (
     <TranscriptFrame viewport={viewport}>

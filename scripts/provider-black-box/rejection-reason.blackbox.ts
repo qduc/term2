@@ -78,12 +78,14 @@ it('sends a rejection reason without running the denied tool', async () => {
     );
   try {
     const idle = await child.waitForIdleInput();
+    // submit-ok: the turn opens the 'Allow this action?' prompt that the test answers with key 2
     await writePtyTextAndSubmit(child, 'MIXED_APPROVALS');
     await child.waitForState(() => requests.length === 1);
     complete(0, [call('denied-call', 'denied.txt')]);
     await child.waitForVisibleOutput('Allow this action?');
     await child.write('2');
     await child.waitForVisibleOutput('(or Esc to cancel)');
+    // submit-ok: types the denial reason into the approval prompt the turn just opened
     await writePtyTextAndSubmit(child, 'REJECTION_REASON_MARKER');
     await child.waitForState(() => requests.length === 2);
     expect(outputs(1, 'denied-call')).toHaveLength(1);
@@ -94,6 +96,7 @@ it('sends a rejection reason without running the denied tool', async () => {
     complete(1, [message('MIXED_DONE')]);
     await child.waitForVisibleOutput('MIXED_DONE');
     const nextIdle = await child.waitForIdleInput({ after: idle });
+    // submit-ok: the fixture holds this turn's response open; complete(2) finishes it after the submit
     await writePtyTextAndSubmit(child, 'AFTER_REJECTION');
     await child.waitForState(() => requests.length === 3);
     expect(JSON.stringify(requests[2]!.input)).toContain('AFTER_REJECTION');

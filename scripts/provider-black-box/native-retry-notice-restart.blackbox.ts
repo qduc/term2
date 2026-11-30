@@ -126,6 +126,7 @@ it.skipIf(process.platform !== 'linux')(
         rows: 40,
       });
       const resumedIdle = await child.waitForIdleInput();
+      // submit-ok: /retry-turn starts a scripted turn that complete(1) answers after this line
       await writePtyTextAndSubmit(child, '/retry-turn');
       await child.waitForState(() => requests.length === 2);
       expect(requests[1]!.input).toEqual(requests[0]!.input);
@@ -133,6 +134,7 @@ it.skipIf(process.platform !== 'linux')(
       complete(1);
       await child.waitForVisibleOutput('NOTICE_DONE_1');
       const retryIdle = await child.waitForIdleInput({ after: resumedIdle });
+      // submit-ok: scripted turn answered by complete(2) after this line; sendLine would wait for quiet first
       await writePtyTextAndSubmit(child, 'AFTER_RESTART_INPUT');
       await child.waitForState(() => requests.length === 3);
       expect(JSON.stringify(requests[2]!.input)).toContain('AFTER_RESTART_INPUT');

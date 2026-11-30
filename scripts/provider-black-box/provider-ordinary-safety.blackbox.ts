@@ -3,12 +3,8 @@ import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { startFakeProviderHttpServer, type FakeProviderHttpServer } from './fake-provider-http-server.js';
-import {
-  createIsolatedWorkspaceLease,
-  type IsolatedWorkspaceLease,
-  writePtyTextAndSubmit,
-  exitInteractive,
-} from './provider-test-harness.js';
+import { createIsolatedWorkspaceLease, type IsolatedWorkspaceLease, exitInteractive } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 /**
  * The store names a headless session `conv_<uuid>` and resumes by the bare UUID.
@@ -147,7 +143,7 @@ it('parks an unattended critical budget under explicit contain without auto-gran
   const resumed = await lease.start({ cwd: process.cwd(), args: ['--resume', sessionId, '--fork'] });
   await resumed.waitForVisibleOutput('Resumed conversation:');
   const idle = await resumed.waitForIdleInput();
-  await writePtyTextAndSubmit(resumed, 'Verify retained tool evidence and finish safely.');
+  await sendLine(resumed, lease.paths.idlePath, 'Verify retained tool evidence and finish safely.');
   await resumed.waitForVisibleOutput('hello');
   await resumed.waitForIdleInput({ after: idle });
   await exitInteractive(resumed);

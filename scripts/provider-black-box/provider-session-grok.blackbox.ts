@@ -248,6 +248,7 @@ function reply(mode: Mode, request: GrokCapturedRequest, response: import('node:
 const UNREACHED = 'Connection error.';
 
 async function submitPrompt(text: string): Promise<void> {
+  // submit-ok: error-path turns (native error, truncated stream, rejection) the test asserts after they end
   await writePtyTextAndSubmit(child!, text);
 }
 

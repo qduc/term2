@@ -107,6 +107,7 @@ it.skipIf(process.platform !== 'linux')(
       await child.waitForComposerValue('', { afterRevision: submittedDraftRevision });
       const nextIdle = await child.waitForIdleInput({ after: idle });
       phase = 'first retry';
+      // submit-ok: the fixture holds the retry response open; complete(1) finishes it after the submit
       await writePtyTextAndSubmit(child, '/retry-turn');
       await child.waitForState(() => requests.length === 2);
       const retried = JSON.stringify(requests[1]!.input);
@@ -118,6 +119,7 @@ it.skipIf(process.platform !== 'linux')(
       await child.waitForVisibleOutput('NOTICE_DONE_1');
       const retryIdle = await child.waitForIdleInput({ after: nextIdle });
       phase = 'second retry';
+      // submit-ok: the fixture holds the second retry response open; complete(2) finishes it after the submit
       await writePtyTextAndSubmit(child, '/retry-turn');
       await child.waitForState(() => requests.length === 3);
       expect(requests[2]!.input).toEqual(requests[0]!.input);
@@ -126,6 +128,7 @@ it.skipIf(process.platform !== 'linux')(
       await child.waitForVisibleOutput('NOTICE_DONE_2');
       const secondRetryIdle = await child.waitForIdleInput({ after: retryIdle });
       phase = 'following turn';
+      // submit-ok: the fixture holds this turn's response open; complete(3) finishes it after the submit
       await writePtyTextAndSubmit(child, 'SECOND_NOTICE_INPUT');
       await child.waitForState(() => requests.length === 4);
       expect(JSON.stringify(requests[3]!.input)).toContain('SECOND_NOTICE_INPUT');

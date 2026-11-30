@@ -84,6 +84,7 @@ it.skip('answers a multi-question interaction without dispatching partial answer
     );
   try {
     const idle = await child.waitForIdleInput();
+    // submit-ok: complete(0) answers with a question prompt the test answers next; sendLine would wait for quiet first
     await writePtyTextAndSubmit(child, 'ASK_TWO_QUESTIONS');
     await child.waitForState(() => requests.length === 1);
     complete(0, [question('multi-question', 'PICK_COLOR')]);

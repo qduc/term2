@@ -192,6 +192,7 @@ it.each([
     await waitForHarnessIdleGeneration(idle, { timeoutMs: 30_000 });
     terminal.write('Write the marker');
     await waitForHarnessComposerValue(idle, 'Write the marker', { timeoutMs: 30_000 });
+    // submit-ok: the write opens the manual approval prompt the test answers next
     terminal.write('\r');
     await terminal.waitForOutput('Manual approval required.', 30_000);
     await expect.poll(() => readHarnessApprovalReady(idle), { timeout: 30_000, interval: 20 }).not.toBeNull();
@@ -204,6 +205,7 @@ it.each([
     expect(provider.reviews()).toHaveLength(1);
     expect(JSON.stringify(provider.requests().at(-1)?.messages.at(-1))).not.toContain('outside-sandbox grant');
     expect(fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : null).toBe('approved\n');
+    // submit-ok: /quit ends the process; the test then waits for its exit
     terminal.write('/quit\r');
     expect((await terminal.waitForExit(20_000)).exitCode).toBe(0);
   },

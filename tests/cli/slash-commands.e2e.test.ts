@@ -14,6 +14,7 @@ import {
 } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -262,12 +263,14 @@ async function runCommand(
     expect(session.getVisibleOutput()).toContain('Start a new conversation');
     session.write('mod');
     await waitForHarnessComposerValue(idlePath, '/mod', { timeoutMs: 60_000 });
+    // submit-ok: Enter opens the /model picker, which the test dismisses with Esc
     session.write('\r');
     await session.waitForOutput('Select model', 30_000);
     session.write('\x1b');
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 60_000 });
     session.write('/resu');
     await waitForHarnessComposerValue(idlePath, '/resu', { timeoutMs: 60_000 });
+    // submit-ok: Enter opens the /resume picker the test asserts on; the turn never goes quiet
     session.write('\r');
     await session.waitForOutput('Resume Conversation', 30_000);
     return;
@@ -277,15 +280,14 @@ async function runCommand(
     await waitForHarnessComposerValue(idlePath, '/us', { timeoutMs: 60_000 });
     session.write('\x1b[B');
     session.write('\x1b[A');
+    // submit-ok: Enter picks the highlighted row of the slash picker, a menu the test navigates first
     session.write('\r');
     await session.waitForOutput('Token usage', 30_000);
     return;
   }
   if (exerciseMenu === 'prefix-enter') {
     const beforeClear = session.getOutput().length;
-    session.write('/cl');
-    await waitForHarnessComposerValue(idlePath, '/cl', { timeoutMs: 60_000 });
-    session.write('\r');
+    await sendLine(session, idlePath, '/cl', { timeoutMs: 60_000 });
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 60_000 });
     await vi.waitFor(() => expect(session!.getOutput().slice(beforeClear)).toContain('New conversation'), {
       timeout: 30_000,
@@ -299,6 +301,7 @@ async function runCommand(
     await session.waitForOutput('Show commands and keyboard shortcuts', 30_000);
     session.write('\t');
     await waitForHarnessComposerValue(idlePath, '/help ', { timeoutMs: 60_000 });
+    // submit-ok: Tab already put '/help ' in the composer; sendLine would type it a second time
     session.write('\r');
     await session.waitForOutput('/help —', 30_000);
   }

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnTerminal, testCliPath, createTestChildEnv } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -103,9 +104,7 @@ for (const [cols, rows] of [
       expect(retryMenu()).not.toMatch(/\/retry-(?:tool|turn)/);
       terminal.write('\x1b');
       await waitForHarnessComposerValue(idle, '', { timeoutMs: 60_000 });
-      terminal.write('/help');
-      await waitForHarnessComposerValue(idle, '/help', { timeoutMs: 60_000 });
-      terminal.write('\r');
+      await sendLine(terminal, idle, '/help', { timeoutMs: 60_000 });
       // Help must be emitted in full without keyboard paging, even on a short terminal.
       await terminal.waitForOutput('@: complete paths · !: shell', 30_000);
       const helpOutput = terminal.getVisibleOutput();
@@ -154,9 +153,7 @@ for (const [cols, rows] of [
           ['/retr last', 'Ambiguous command /retr'],
         ] as const) {
           const offset = terminal.getVisibleOutput().length;
-          terminal.write(command);
-          await waitForHarnessComposerValue(idle, command, { timeoutMs: 60_000 });
-          terminal.write('\r');
+          await sendLine(terminal, idle, command, { timeoutMs: 60_000 });
           await terminal.waitFor(
             () => terminal.getVisibleOutput().slice(offset).includes(notice),
             `the ${command} notice: ${notice}`,

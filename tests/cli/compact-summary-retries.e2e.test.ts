@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -126,9 +127,7 @@ async function compactWithFailingSummary(summaryBehaviours: SummaryBehaviour[], 
   session = spawnTerminal('node', [builtCli], { cwd: workspace, env, cols: 160, rows: 50 });
   let idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   const send = async (value: string) => {
-    session!.write(value);
-    await waitForHarnessComposerValue(idlePath, value, { timeoutMs: 30_000 });
-    session!.write('\r');
+    await sendLine(session!, idlePath, value);
   };
   // Three complete turns give /compact a cold turn to summarise (see compact-receipts.e2e.test.ts).
   await send('first');

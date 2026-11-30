@@ -109,6 +109,7 @@ it('keeps live usage after the finalized response when its draft is replaced', {
   const submit = async (text: string) => {
     session!.write(text);
     await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+    // submit-ok: the held response keeps the turn streaming; /usage is typed while it is still open
     session!.write('\r');
   };
   await submit('first question');
@@ -144,6 +145,7 @@ it('wraps settled transcript rows at terminal width', { timeout: TIMEOUT_MS }, a
   const prompt = `PROMPT-START ${'alpha beta gamma delta epsilon zeta '.repeat(8)}PROMPT-END`;
   session!.write(prompt);
   await waitForHarnessComposerValue(idlePath, prompt, { timeoutMs: 60_000 });
+  // submit-ok: the response is held open and streamed after this line; sendLine would wait for the held turn
   session!.write('\r');
   await session!.waitForOutput('STREAM-ANCHOR-SENTINEL', 30_000);
   heldResponse!.write(
@@ -183,6 +185,7 @@ it(
     const { idlePath } = await start();
     session!.write('long streaming question');
     await waitForHarnessComposerValue(idlePath, 'long streaming question', { timeoutMs: 60_000 });
+    // submit-ok: the test streams into a held response for this turn and checks scrollback during it
     session!.write('\r');
     await session!.waitForOutput('STREAM-ANCHOR-SENTINEL', 30_000);
     const before = session!.getOutput().length;
@@ -253,6 +256,7 @@ it('keeps paged help available during a still-streaming response', { timeout: TI
   const submit = async (text: string) => {
     session!.write(text);
     await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+    // submit-ok: /help is typed while the first response is still streaming, which the test asserts
     session!.write('\r');
   };
   await submit('first question');

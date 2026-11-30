@@ -132,6 +132,7 @@ it(
     const send = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+      // submit-ok: the turn streams and the test cancels it with Ctrl+C mid-turn
       session!.write('\r');
     };
     const startCli = (args: string[]) => spawnTerminal('node', [builtCli, ...args], { cwd: workspace, env });
@@ -234,6 +235,7 @@ it('Esc stops a streaming answer without a turn-id cleanup notice', { timeout: T
   const send = async (text: string) => {
     session!.write(text);
     await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+    // submit-ok: the first turn streams and the test presses Esc mid-turn to interrupt it
     session!.write('\r');
   };
   const startCli = (args: string[]) => spawnTerminal('node', [builtCli, ...args], { cwd: workspace, env });
@@ -314,6 +316,7 @@ it.each(['esc', 'ctrl-c', 'editing', 'only-steers'] as const)(
     const send = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 30_000 });
+      // submit-ok: the turn streams and the test queues steers mid-turn, so it never goes quiet first
       session!.write('\r');
       sent += 1;
       await waitForAcked(sent);
@@ -323,6 +326,7 @@ it.each(['esc', 'ctrl-c', 'editing', 'only-steers'] as const)(
     if (mode !== 'only-steers') {
       session.write('UNIQUE-FOLLOWUP');
       await waitForHarnessComposerValue(idlePath, 'UNIQUE-FOLLOWUP', { timeoutMs: 30_000 });
+      // submit-ok: Alt+Enter queues a follow-up while the streaming turn runs, so quiet never comes first
       session.write('\x1b\r'); // Alt+Enter: queue a follow-up, not a steer.
       sent += 1;
       await waitForAcked(sent);
@@ -475,6 +479,7 @@ it.skipIf(process.platform !== 'linux')(
     const send = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+      // submit-ok: the turn streams and the test kills the PTY mid-turn, so it never goes quiet
       session!.write('\r');
     };
     const startCli = (args: string[]) => spawnTerminal('node', [builtCli, ...args], { cwd: workspace, env });
@@ -561,6 +566,7 @@ it.skipIf(process.platform !== 'linux')(
     const send = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+      // submit-ok: the first turn streams and the test cancels it with Ctrl+C mid-turn
       session!.write('\r');
     };
     const startCli = (args: string[]) => spawnTerminal('node', [builtCli, ...args], { cwd: workspace, env });

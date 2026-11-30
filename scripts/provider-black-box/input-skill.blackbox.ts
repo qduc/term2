@@ -79,6 +79,7 @@ it('attaches a selected skill to one user request and retains the plain next tur
     await child.waitForVisibleOutput('evidence-skill');
     await child.write('\r');
     await child.waitForVisibleOutput('Skill "evidence-skill" activated');
+    // submit-ok: the fixture holds this turn's response open; complete(0) finishes it after the submit
     await writePtyTextAndSubmit(child, 'FIRST_SKILL_INPUT');
     await child.waitForState(() => requests.length === 1);
     expect(JSON.stringify(requests[0]!.input)).toContain('SKILL_BODY_MARKER');
@@ -87,6 +88,7 @@ it('attaches a selected skill to one user request and retains the plain next tur
     complete(0);
     await child.waitForVisibleOutput('NOTICE_DONE_0');
     const nextIdle = await child.waitForIdleInput({ after: idle });
+    // submit-ok: the fixture holds the retry response open; complete(1) finishes it after the submit
     await writePtyTextAndSubmit(child, '/retry-turn');
     await child.waitForState(() => requests.length === 2);
     expect(JSON.stringify(requests[1]!.input)).toContain('SKILL_BODY_MARKER');
@@ -96,6 +98,7 @@ it('attaches a selected skill to one user request and retains the plain next tur
     complete(1);
     await child.waitForVisibleOutput('NOTICE_DONE_1');
     const retryIdle = await child.waitForIdleInput({ after: nextIdle });
+    // submit-ok: the fixture holds this turn's response open; complete(2) finishes it after the submit
     await writePtyTextAndSubmit(child, 'SECOND_SKILL_INPUT');
     await child.waitForState(() => requests.length === 3);
     expect(JSON.stringify(requests[2]!.input)).toContain('SECOND_SKILL_INPUT');

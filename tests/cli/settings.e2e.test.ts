@@ -110,6 +110,7 @@ it('browses settings by section and searches across sections', { timeout: TIMEOU
   const { idlePath } = await start();
   session!.write('/settings');
   await waitForHarnessComposerValue(idlePath, '/settings', { timeoutMs: 60_000 });
+  // submit-ok: /settings opens the settings menu the test navigates; the turn never reaches quiet
   session!.write('\r');
   // Legacy's action puts the trigger in the composer, which opens the menu.
   await waitForHarnessComposerValue(idlePath, '/settings ', { timeoutMs: 60_000 });
@@ -173,6 +174,7 @@ it.each([
     session!.write('standard');
     await waitForHarnessComposerValue(idlePath, '/settings ui.displayMode standard', { timeoutMs: 60_000 });
     // Applying closes the editor back to the list, which shows the new value.
+    // submit-ok: Enter applies the value in the open settings editor; the test then reads the list it returns to
     await screen(() => session!.write('\r'), /Display mode\s+(?:● )?standard/);
     await waitForHarnessComposerValue(idlePath, '/settings ui.displayMode', { timeoutMs: 60_000 });
 

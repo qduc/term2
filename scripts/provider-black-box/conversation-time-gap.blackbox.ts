@@ -3,7 +3,8 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
-import { createIsolatedWorkspaceLease, writePtyTextAndSubmit, type PtyChildDriver } from './provider-test-harness.js';
+import { createIsolatedWorkspaceLease, type PtyChildDriver } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 it('adds separate timing context after long human gaps, including a persisted CLI restart, without short-turn or replay duplication', async () => {
   const requests: Record<string, unknown>[] = [];
@@ -73,11 +74,9 @@ globalThis.Date = class extends RealDate {
     child = await workspace.start({ cwd: process.cwd(), args, env, cols: 120, rows: 40 });
     await child.waitForIdleInput();
     const send = async (text: string) => {
-      const idle = child!.readIdleGeneration();
       const expected = requests.length + 1;
-      await writePtyTextAndSubmit(child!, text);
+      await sendLine(child!, workspace.paths.idlePath, text);
       await child!.waitForVisibleOutput(`timing-response-${expected}`);
-      await child!.waitForIdleInput({ after: idle });
     };
     await send('first human message');
     await writeFile(clock, String(-2 * 60 * 60 * 1000));

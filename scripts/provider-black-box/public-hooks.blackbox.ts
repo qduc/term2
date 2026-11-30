@@ -1,4 +1,5 @@
 import { testCliPath } from '../../tests/helpers/terminal-e2e.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,9 +108,10 @@ describe('public hooks through the packaged CLI', () => {
         rows: 40,
       });
       const idle = await child.waitForIdleInput();
-      await writePtyTextAndSubmit(child, 'fixture prompt');
+      await sendLine(child, workspace.paths.idlePath, 'fixture prompt');
       await child.waitForVisibleOutput('hello');
       await child.waitForIdleInput({ after: idle });
+      // submit-ok: /quit replaces the process; the test waits for its exit on the next line
       await writePtyTextAndSubmit(child, '/quit');
       await child.waitForExit();
 

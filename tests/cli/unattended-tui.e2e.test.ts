@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -157,12 +158,7 @@ async function startTui(
     workspace,
     idlePath,
     submit: async (text: string) => {
-      session!.write(text);
-      await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
-      session!.write('\r');
-      // The approval picker shows “Unattended” before applying it. Wait for Enter
-      // to clear the composer before sending the next input, not for that label.
-      await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 10_000 });
+      await sendLine(session!, idlePath, text);
     },
   };
 }

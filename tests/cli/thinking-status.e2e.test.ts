@@ -145,6 +145,7 @@ it('shows Thinking status when a Responses model starts reasoning without summar
   const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   session.write('hi');
   await waitForHarnessComposerValue(idlePath, 'hi', { timeoutMs: 60_000 });
+  // submit-ok: the test reads the Thinking status while this turn is still running
   session.write('\r');
 
   await session.waitForOutput('Thinking ·', 30_000);

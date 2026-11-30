@@ -5,11 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } from '../helpers/terminal-e2e.js';
-import {
-  HARNESS_IDLE_ENV,
-  waitForHarnessComposerValue,
-  waitForHarnessIdleGeneration,
-} from '../helpers/harness-waits.js';
+import { HARNESS_IDLE_ENV, sendLine, waitForHarnessIdleGeneration } from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 // Runs the built terminal UI (`pnpm build` output, as CI does before test:e2e) in a real pty against
@@ -129,9 +125,7 @@ it('the terminal UI shows a later turn tool call that reuses an earlier call id'
 
   // Submit only once the composer holds the text; Enter in the same write is taken as pasted input.
   const submit = async (text: string) => {
-    session!.write(text);
-    await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
-    session!.write('\r');
+    await sendLine(session!, idlePath, text, { timeoutMs: 60_000 });
   };
 
   await submit('tidy the workspace');

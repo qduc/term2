@@ -10,6 +10,7 @@ import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } 
 import {
   HARNESS_IDLE_ENV,
   readHarnessIdleGeneration,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -214,6 +215,7 @@ it(
     const submit = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 60_000 });
+      // submit-ok: the test reads the live streamed frame (tok/s, liveFrame) mid-turn; sendLine would wait past it
       session!.write('\r');
     };
 
@@ -395,9 +397,7 @@ it('collapses failed shell probes, and Ctrl+O opens the model menu as in legacy'
   );
   session = spawnTerminal('node', [builtCli], { cwd: workspace, env, cols: 160, rows: 50 });
   await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
-  session.write('run probes');
-  await waitForHarnessComposerValue(idlePath, 'run probes', { timeoutMs: 60_000 });
-  session.write('\r');
+  await sendLine(session, idlePath, 'run probes', { timeoutMs: 60_000 });
   await session.waitForOutput('PROBES-FINISHED', 60_000);
   await session.waitForOutput('✗ Ran 2 shell commands', 30_000);
   // Legacy's Ctrl+O opens the model menu; the failed run stays one collapsed row.
@@ -453,6 +453,7 @@ it.each([undefined, 'concise', 'standard'] as const)(
     const submit = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text, { timeoutMs: 30_000 });
+      // submit-ok: the fixture holds the answer until the test releases its reasoning; sendLine would never see quiet
       session!.write('\r');
       await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
     };
@@ -489,10 +490,12 @@ it.each([undefined, 'concise', 'standard'] as const)(
     await session.waitForOutput('Search settings:', 30_000);
     session.write('ui.displayMode');
     await waitForHarnessComposerValue(idlePath, '/settings ui.displayMode', { timeoutMs: 30_000 });
+    // submit-ok: Enter on the settings search result opens the value picker the test drives next
     session.write('\r');
     await waitForHarnessComposerValue(idlePath, '/settings ui.displayMode ', { timeoutMs: 30_000 });
     session.write(nextMode);
     await waitForHarnessComposerValue(idlePath, `/settings ui.displayMode ${nextMode}`, { timeoutMs: 30_000 });
+    // submit-ok: Enter applies the value inside the open settings picker; the test then dismisses it with Esc
     session.write('\r');
     await waitForHarnessComposerValue(idlePath, '/settings ui.displayMode', { timeoutMs: 30_000 });
     session.write('\x1b');

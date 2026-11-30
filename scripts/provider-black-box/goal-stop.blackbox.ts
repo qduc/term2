@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 it('bounds missing goal checks and keeps blocked and deferred goals active', async () => {
   const requests: Record<string, unknown>[] = [];
@@ -78,8 +79,9 @@ it('bounds missing goal checks and keeps blocked and deferred goals active', asy
     );
   try {
     const idle = await child.waitForIdleInput();
-    await writePtyTextAndSubmit(child, '/goal set COMPLETE_FIXTURE --criteria CRITERION_FIXTURE');
+    await sendLine(child, lease.paths.idlePath, '/goal set COMPLETE_FIXTURE --criteria CRITERION_FIXTURE');
     await child.waitForVisibleOutput('Goal (active): COMPLETE_FIXTURE');
+    // submit-ok: the fixture holds this turn's response open; the test completes it turn by turn after the submit
     await writePtyTextAndSubmit(child, 'WORK_ON_GOAL');
     await child.waitForState(() => requests.length === 1);
     complete(0, [message('FORGOT_CHECK_0')]);
@@ -96,6 +98,7 @@ it('bounds missing goal checks and keeps blocked and deferred goals active', asy
     await child.waitForVisibleOutput('Goal stop check unresolved');
     const afterUnresolved = await child.waitForIdleInput({ after: idle });
     expect(requests).toHaveLength(3);
+    // submit-ok: the fixture holds this turn open; the test completes the blocked self-check after the submit
     await writePtyTextAndSubmit(child, 'REPORT_BLOCKER');
     await child.waitForState(() => requests.length === 4);
     complete(3, [check('blocked-check', 'blocked')]);
@@ -109,6 +112,7 @@ it('bounds missing goal checks and keeps blocked and deferred goals active', asy
     await child.waitForVisibleOutput('BLOCKED_DONE');
     const afterBlocked = await child.waitForIdleInput({ after: afterUnresolved });
     expect(requests).toHaveLength(5);
+    // submit-ok: the fixture holds this turn open; the test completes the deferred self-check after the submit
     await writePtyTextAndSubmit(child, 'DEFER_GOAL');
     await child.waitForState(() => requests.length === 6);
     complete(5, [check('deferred-check', 'deferred')]);
@@ -123,7 +127,7 @@ it('bounds missing goal checks and keeps blocked and deferred goals active', asy
     await child.waitForIdleInput({ after: afterBlocked });
     expect(requests).toHaveLength(7);
     const statusMarker = child.getOutput().length;
-    await writePtyTextAndSubmit(child, '/goal show');
+    await sendLine(child, lease.paths.idlePath, '/goal show');
     await child.waitForState((state) => state.output.slice(statusMarker).includes('Goal (active): COMPLETE_FIXTURE'));
     const files = (await readdir(lease.paths.conversationsDir)).filter((file) => file.endsWith('.jsonl'));
     const history = (

@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 it('rejects missing criteria evidence and leaves an unverifiable goal active', async () => {
   const requests: Record<string, unknown>[] = [];
@@ -82,8 +83,9 @@ it('rejects missing criteria evidence and leaves an unverifiable goal active', a
     );
   try {
     const idle = await child.waitForIdleInput();
-    await writePtyTextAndSubmit(child, '/goal set VERIFY_FIXTURE --criteria CRITERION_FIXTURE');
+    await sendLine(child, lease.paths.idlePath, '/goal set VERIFY_FIXTURE --criteria CRITERION_FIXTURE');
     await child.waitForVisibleOutput('Goal (active): VERIFY_FIXTURE');
+    // submit-ok: scripted turn answered by complete(0) after this line; sendLine would wait for quiet first
     await writePtyTextAndSubmit(child, 'TRY_WITHOUT_CRITERIA');
     await child.waitForState(() => requests.length === 1);
     complete(0, [check('missing-criteria', 'achieved')]);
@@ -98,6 +100,7 @@ it('rejects missing criteria evidence and leaves an unverifiable goal active', a
     complete(2, [message('BLOCKED_SETTLED')]);
     await child.waitForVisibleOutput('BLOCKED_SETTLED');
     const afterBlocked = await child.waitForIdleInput({ after: idle });
+    // submit-ok: scripted turn answered by complete(3) after this line; sendLine would wait for quiet first
     await writePtyTextAndSubmit(child, 'TRY_VERIFIED_GOAL');
     await child.waitForState(() => requests.length === 4);
     complete(3, [check('achieved', 'achieved', 'Criterion fixture evidence')]);

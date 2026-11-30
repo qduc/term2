@@ -101,6 +101,7 @@ it(
     const before = storedEffort();
     session!.write('/effort');
     await waitForHarnessComposerValue(idlePath, '/effort', { timeoutMs: 30_000 });
+    // submit-ok: Enter opens the /effort value menu the test asserts on next
     session!.write('\r');
     // Legacy's action puts `/effort ` in the composer, which opens the value menu.
     await waitForHarnessComposerValue(idlePath, '/effort ', { timeoutMs: 30_000 });

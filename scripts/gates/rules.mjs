@@ -246,6 +246,30 @@ export const RULES = {
       note: 'the count is a per-file ceiling that only goes down; prefer a sleep-ok comment',
     },
   },
+  'raw-submits': {
+    title: 'Slow-tier tests submit a line with sendLine',
+    why:
+      'A test that types a line, presses Enter and then acts again races the TUI: its next read or keystroke can ' +
+      'land before the line was handled, or in the moment between a background notice being delivered and its ' +
+      'turn starting. Reading a counter or the screen right after submitting, then waiting "after" that value, is ' +
+      'the usual shape, and it held most of the e2e flakes fixed in late November 2026. Flagged: a call to ' +
+      "writePtyTextAndSubmit, and a `.write(...)` of some text ending in '\\r'. A bare '\\r' key press is not flagged.",
+    fix:
+      'Use `sendLine(session, workspace.paths.idlePath, text)` from tests/helpers/harness-waits.ts. It returns once ' +
+      'the TUI counted the line as handled while the session was quiet (no turn, no queued work, no undelivered ' +
+      'background notice), and returns the idle generation published with it. Screen paints are not part of ' +
+      'that: still wait for the text you check. A line sendLine cannot cover (it waits on the person, replaces ' +
+      'the process, is typed mid-turn on purpose, or the test is about raw Enter handling) stays with a comment ' +
+      'directly above it: `// submit-ok: <why sendLine does not fit>`.',
+    avoid:
+      'Do not split the text and the Enter into separate writes to dodge the checker, and do not write a ' +
+      'submit-ok reason that only says the raw submit is needed.',
+    exceptions: {
+      file: 'scripts/rule-baseline.json',
+      entry: 'rawSubmits: { "file": "<test file>", "count": N, "reason": "..." }',
+      note: 'the count is a per-file ceiling that only goes down; prefer sendLine or a submit-ok comment',
+    },
+  },
   'inferred-absence': {
     title: 'Tests do not infer an absence from one read after a wait for something else',
     why:

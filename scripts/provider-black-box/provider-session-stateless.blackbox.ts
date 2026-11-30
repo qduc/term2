@@ -194,6 +194,7 @@ async function sendApprovalTurn(
 }
 
 async function writeAndSubmitText(child: PtyChildDriver, text: string): Promise<void> {
+  // submit-ok: shared by prompts that can open approval prompts and by the rejection reason typed into one
   await writePtyTextAndSubmit(child, text);
 }
 

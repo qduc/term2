@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WireSnapshot } from '../../protocol/wire.js';
 import { ackedCommandCount } from './commands.js';
 
@@ -16,15 +16,20 @@ let submissionPending = false;
 let submissionsFinished = 0;
 /** Finished submissions as of the last published idle generation: line 2's `handled`. */
 let submissionsHandled = 0;
+/** The mounted `useHarnessInput`, rerun when a submission finishes even if nothing it reads changed. */
+const submissionListeners = new Set<() => void>();
 
 /**
- * The composer's submit handler finished with one input (sent, run, refused or restored). The next idle generation
+ * The composer finished with one typed line: its submit handler (sent, run, refused or restored), or a menu that
+ * applied a value from it (`/auto-approve unattended`, `/effort high`). The next idle generation
  * is then published even without a render edge: a fast command's busy state can be batched away by React, and a
  * harness that typed a line must still see exactly one generation that comes after it.
  */
 export function noteHarnessSubmissionFinished(): void {
+  if (!process.env['TERM2_HARNESS_IDLE_PATH']) return;
   submissionsFinished += 1;
   submissionPending = true;
+  for (const listener of submissionListeners) listener();
 }
 
 /**
@@ -47,15 +52,20 @@ export function useHarnessInput(
     readonly seq: number;
     readonly settled: boolean;
     readonly quiet?: boolean;
-    /** Changes whenever `noteHarnessSubmissionFinished` was called, so this effect reruns. */
-    readonly submissions?: number;
   } = {
     turnsSettled: 0,
     seq: 0,
     settled: false,
   },
 ): void {
-  const { turnsSettled, quiet = true, submissions = 0 } = client;
+  const { turnsSettled, quiet = true } = client;
+  // Changes whenever `noteHarnessSubmissionFinished` was called, so the effect below reruns.
+  const [submissions, setSubmissions] = useState(0);
+  useEffect(() => {
+    const listener = () => setSubmissions((count) => count + 1);
+    submissionListeners.add(listener);
+    return () => void submissionListeners.delete(listener);
+  }, []);
   const applied = { seq: client.seq, settled: client.settled, acked: ackedCommandCount() };
   const seenSettled = useRef(turnsSettled);
   useEffect(() => {

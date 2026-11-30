@@ -3,11 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { testCliPath, spawnTerminal, type TerminalSession } from '../helpers/terminal-e2e.js';
-import {
-  HARNESS_IDLE_ENV,
-  waitForHarnessComposerValue,
-  waitForHarnessIdleGeneration,
-} from '../helpers/harness-waits.js';
+import { HARNESS_IDLE_ENV, sendLine, waitForHarnessIdleGeneration } from '../helpers/harness-waits.js';
 import {
   createWorld,
   processAlive,
@@ -94,9 +90,7 @@ async function runBackgroundJob(options: {
     rows: 30,
   });
   await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
-  session.write('start the job');
-  await waitForHarnessComposerValue(idlePath, 'start the job');
-  session.write('\r');
+  await sendLine(session, idlePath, 'start the job');
   // Request 3 is the model's turn on the completion notification.
   await expect.poll(() => provider!.requests().length, { timeout: 40_000 }).toBeGreaterThanOrEqual(3);
   const notice = JSON.stringify(provider.requests()[2]?.messages.at(-1)?.content);

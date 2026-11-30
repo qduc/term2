@@ -157,6 +157,7 @@ it.skipIf(!enabled)(
           await waitForHarnessIdleGeneration(idlePath);
           terminal.write('Fetch the fixture');
           await waitForHarnessComposerValue(idlePath, 'Fetch the fixture');
+          // submit-ok: the fetch opens an approval prompt the test answers next
           terminal.write('\r');
           if (approve) {
             await terminal.waitForOutput('❯ 1. Allow once');

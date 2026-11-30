@@ -245,6 +245,7 @@ it(
     const submit = async (text: string) => {
       session!.write(text);
       await waitForHarnessComposerValue(idlePath, text);
+      // submit-ok: each shell line opens an Allow once prompt the test answers next
       session!.write('\r');
     };
 

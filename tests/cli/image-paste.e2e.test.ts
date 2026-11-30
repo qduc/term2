@@ -150,6 +150,7 @@ it('sends clean text and pasted PNG attachments without exposing editor markers'
   await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 60_000 });
   session.write('\x1b[A');
   await waitForHarnessComposerValue(idlePath, 'IMAGE-CHECK  after', { timeoutMs: 60_000 });
+  // submit-ok: Enter resends the prompt recalled with Up from history; sendLine would type it a second time
   session.write('\r');
   await session.waitForOutput('HISTORY-REPLY', 30_000);
   const replay = requests.filter((entry) => entry.includes('IMAGE-CHECK')).at(-1)!;

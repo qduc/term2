@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 // Runs on both CLIs: legacy is the oracle for these flows.
 it('native retries a failed turn, aborts the live transport, and continues cleanly', async () => {
@@ -71,9 +72,10 @@ it('native retries a failed turn, aborts the live transport, and continues clean
   };
   try {
     const idle = await child.waitForIdleInput();
-    await writePtyTextAndSubmit(child, '/retry-turn');
+    await sendLine(child, lease.paths.idlePath, '/retry-turn');
     await child.waitForVisibleOutput('Retry did not produce a new response.');
     expect(requests).toHaveLength(0);
+    // submit-ok: the fixture holds this turn's response open; the test writes its failure frames after the submit
     await writePtyTextAndSubmit(child, 'FAILED_ORIGINAL');
     await child.waitForState(() => requests.length === 1);
     pending[0]!.write(
@@ -95,6 +97,7 @@ it('native retries a failed turn, aborts the live transport, and continues clean
     await child.waitForVisibleOutput('FIXTURE_FAILURE');
     expect(child.getVisibleOutput()).not.toContain('NOTICE_DONE_0');
     const failedIdle = await child.waitForIdleInput({ after: idle });
+    // submit-ok: the fixture holds the retry response open; the test completes it after this submit
     await writePtyTextAndSubmit(child, '/retry-turn');
     await child.waitForState(() => requests.length === 2);
     expect(JSON.stringify(requests[1]!.input).match(/FAILED_ORIGINAL/g)).toHaveLength(1);
@@ -103,6 +106,7 @@ it('native retries a failed turn, aborts the live transport, and continues clean
     complete(1);
     await child.waitForVisibleOutput('NOTICE_DONE_1');
     const retryIdle = await child.waitForIdleInput({ after: failedIdle });
+    // submit-ok: the test streams partial output and then presses Ctrl+C to cancel this turn mid-stream
     await writePtyTextAndSubmit(child, 'CANCEL_LIVE');
     await child.waitForState(() => requests.length === 3);
     pending[2]!.write(
@@ -124,6 +128,7 @@ it('native retries a failed turn, aborts the live transport, and continues clean
         `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'LATE_CANCELLED_TEXT' })}\n\n`,
       ),
     ).toBe(false);
+    // submit-ok: the fixture holds this turn's response open; complete(3) finishes it after the submit
     await writePtyTextAndSubmit(child, 'AFTER_CANCEL');
     await child.waitForState(() => requests.length === 4);
     expect(requests[3]!.previous_response_id).toBeUndefined();

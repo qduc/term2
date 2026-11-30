@@ -8,6 +8,7 @@ import { testCliPath, spawnTerminal, createTestChildEnv, type TerminalSession } 
 import {
   HARNESS_IDLE_ENV,
   readHarnessComposerState,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -116,16 +117,17 @@ it('queues a message sent during /compact and sends it after the compaction', { 
   const send = async (value: string) => {
     session!.write(value);
     await waitForHarnessComposerValue(idlePath, value, { timeoutMs: 30_000 });
+    // submit-ok: /compact and the queued line are sent while the summary request is held open
     session!.write('\r');
   };
   // Three settled turns leave a complete cold turn for compaction to replace.
-  await send('first');
+  await sendLine(session, idlePath, 'first');
   await session.waitForOutput('SEED_ONE_END', 60_000);
   idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-  await send('second');
+  await sendLine(session, idlePath, 'second');
   await session.waitForOutput('NORMAL_REPLY_2', 60_000);
   idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-  await send('third');
+  await sendLine(session, idlePath, 'third');
   await session.waitForOutput('NORMAL_REPLY_3', 60_000);
   idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
 

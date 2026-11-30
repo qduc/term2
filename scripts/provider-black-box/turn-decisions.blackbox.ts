@@ -98,6 +98,7 @@ it.skip('resumes repeated questions once per decision and settles cancellation b
   try {
     await child.waitForIdleInput();
     const firstIdle = child.readIdleGeneration();
+    // submit-ok: opens the question prompt the test answers with key 2 next
     await writePtyTextAndSubmit(child, 'ANSWER_A_QUESTION');
     await child.waitForState(() => requests.length === 1);
     const offset0 = readHarnessApprovalReady(lease.paths.idlePath)?.revision ?? 0;
@@ -124,6 +125,7 @@ it.skip('resumes repeated questions once per decision and settles cancellation b
     await child.waitForIdleInput({ after: firstIdle });
 
     const beforeCancel = child.readIdleGeneration();
+    // submit-ok: opens the question prompt the test then cancels with Esc
     await writePtyTextAndSubmit(child, 'CANCEL_A_QUESTION');
     await child.waitForState(() => requests.length === 4);
     const offset3 = readHarnessApprovalReady(lease.paths.idlePath)?.revision ?? 0;
@@ -134,6 +136,7 @@ it.skip('resumes repeated questions once per decision and settles cancellation b
     await child.waitForIdleInput({ after: beforeCancel });
     expect(requests).toHaveLength(4);
 
+    // submit-ok: the fixture holds this turn's response open; complete(4) finishes it after the submit
     await writePtyTextAndSubmit(child, 'AFTER_CANCELLED_QUESTION');
     await child.waitForState(() => requests.length === 5);
     expect(JSON.stringify(requests[4]!.input)).toContain('AFTER_CANCELLED_QUESTION');

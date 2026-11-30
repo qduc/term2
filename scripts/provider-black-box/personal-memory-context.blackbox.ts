@@ -7,7 +7,8 @@ import { startFakeProviderHttpServer } from './fake-provider-http-server.js';
 import { startFakeCodexServer } from '../fake-codex-server-lib.js';
 import { FileMemoryStore } from '../../src/tools/memory/memory-store.js';
 import { projectScopeKey } from '../../src/shared/utils/project-scope.js';
-import { createIsolatedWorkspaceLease, writePtyTextAndSubmit, type PtyChildDriver } from './provider-test-harness.js';
+import { createIsolatedWorkspaceLease, type PtyChildDriver } from './provider-test-harness.js';
+import { sendLine } from '../../tests/helpers/harness-waits.js';
 
 // Actual built CLI + persisted sessions + exact provider frames. No backend cache simulation.
 it.each([
@@ -82,10 +83,8 @@ it.each([
       const frames: Record<string, unknown>[] = [];
       let instructions: unknown;
       const send = async (text: string, newNotice: boolean, expected?: string) => {
-        const idle = child!.readIdleGeneration();
         const before = server.receivedRequests.length;
-        await writePtyTextAndSubmit(child!, text);
-        await child!.waitForIdleInput({ after: idle });
+        await sendLine(child!, workspace.paths.idlePath, text);
         expect(server.receivedRequests.length).toBe(before + 1);
         const body = server.receivedRequests.at(-1)!;
         const input = body.input as { type: string; role?: string; content?: { text?: string }[] }[];

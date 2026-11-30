@@ -29,8 +29,10 @@ in `run_code`, with legacy's definitions. `app/native-session-browser.ts` binds 
 workspace and optional client binding, and runs legacy's `SessionBrowser` (canonical backend) in a worker over
 `app/native-session-browser-store.ts`. The store lists the scope with `list(scope)` and turns each lineage into the
 saved-message shape legacy pages and scores, one conversation per rollover part named by its log (the id a rollover
-briefing gives), each later part naming the one it rolled over from, as legacy saves rolled-over sessions. The
-adapter restores recognized `presentation.sourceMessage` shapes on imported transcript observations before
+briefing gives), each later part naming the one it rolled over from, as legacy saves rolled-over sessions.
+An unbound local terminal can browse bound sessions in its workspace, like the local resume list; a bound client
+remains restricted to its own binding. Neither may search another workspace or target.
+The adapter restores recognized `presentation.sourceMessage` shapes on imported transcript observations before
 ordinary native role conversion. Migrated commands have no invented tool executions, and migrated reasoning and
 subagents have system observation roles; their saved kinds and text must remain searchable and readable.
 Absent or malformed source metadata falls back to the native projection and never grants execution authority.

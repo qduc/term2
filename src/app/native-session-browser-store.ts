@@ -161,7 +161,10 @@ export function nativeSessionBrowserStore(directory: string, scope: NativeCatalo
   const converted = new Map<string, Converted>();
   const entries = (all = false) =>
     withNativeCatalogue(directory, (catalogue) =>
-      catalogue.list(all ? { target: scope.target, root: null } : scope, all ? { includeBound: true } : undefined),
+      catalogue.list(
+        all ? { target: scope.target, root: null } : scope,
+        all || (scope.target === 'local' && !scope.binding) ? { includeBound: true } : undefined,
+      ),
     );
   const load = (entry: NativeCatalogueEntry) => {
     const current = version(entry);

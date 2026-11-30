@@ -242,6 +242,21 @@ function toolShownAt(snapshot: WireSnapshot, noticeRows: readonly ToolView[]): R
   return memory.at;
 }
 
+/**
+ * The step's accepted summary arrives when its response completes, before the reply replaces its draft and before
+ * the turn ends. Its block records the entry the reasoning followed, so the live frame can keep it above that reply.
+ */
+function acceptedReasoning(snapshot: WireSnapshot): TuiState['acceptedReasoning'] {
+  if (!snapshot.activeTurnId || !snapshot.reasoning || snapshot.liveReasoning !== undefined) return undefined;
+  const blocks = snapshot.reasoningBlocks ?? [];
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const block = blocks[index]!;
+    if (block.turnId !== snapshot.activeTurnId) continue;
+    return block.text === snapshot.reasoning ? { after: block.after } : undefined;
+  }
+  return undefined;
+}
+
 export function projectSnapshot(snapshot: WireSnapshot): TuiState {
   const drafts: Record<string, string> = {};
   const messages: Message[] = [];
@@ -295,6 +310,7 @@ export function projectSnapshot(snapshot: WireSnapshot): TuiState {
     /(?:^|\n\n)Workspace snapshot before this turn: refs\/snapshots\/[\s\S]*$/,
     '',
   );
+  const accepted = acceptedReasoning(snapshot);
   return {
     sessionId: snapshot.sessionId,
     status: snapshot.status,
@@ -306,6 +322,7 @@ export function projectSnapshot(snapshot: WireSnapshot): TuiState {
     drafts,
     // Reasoning is live turn activity, not a settled transcript message.
     reasoning: snapshot.activeTurnId && snapshot.reasoning ? { [snapshot.activeTurnId]: snapshot.reasoning } : {},
+    ...(accepted ? { acceptedReasoning: accepted } : {}),
     thinking: Boolean(snapshot.activeTurnId && snapshot.thinking),
     tools: stableTools,
     toolShownAt: toolShownAt(snapshot, notices.tools),

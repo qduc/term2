@@ -385,6 +385,18 @@ and `68ef50ff` (local-only evidence), not a result file to resume appending.
   outside both workspace and child scratch, and retain intentional scratch-write
   controls. A unique directory is not a distinct permission root. See
   `AGENTS.md`, “Shell safety for agents”.
+- **Negative screen assertions after idle (#516):** `getVisibleOutput()` is the
+  cumulative stream with control codes stripped, so `not.toContain` on it fails if a
+  transient frame was ever painted, and polling cannot help. The harness idle file and
+  the PTY are separate channels: the idle write runs in a `useEffect` after React
+  commits, while Ink's throttled trailing paint can land up to ~34 ms later. A test
+  that reads the screen right after idle can still see the previous frame. In
+  `tool-output.e2e` this exposed a real one-frame reorder (answer above stale
+  reasoning, `Thinking · 0s`) between the final `message` and `turn_ended` events.
+  Base reproduced it in 7 of 60 runs at `TERM2_TEST_DAEMON_JITTER_MS=150`, and 1 of
+  those 60 hit the exact CI failure. Treat such a failure as a product race first:
+  log the wire event order, reproduce under jitter, and fix the frame rather than
+  loosening the assertion to "eventually".
 - **PTY waits:** `turn-decisions.blackbox.ts` has recorded 40,000ms repeated-question
   waits with Amber/Violet or `SELECT_A_SECOND_COLOR` visible; restart e2e has a
   5,000ms composer acknowledgement wait “after revision 2; got revision 3”.

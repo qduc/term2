@@ -104,6 +104,11 @@ export type TuiState = {
   /** Draft identity must include model step, so separate responses cannot merge. */
   readonly drafts: Readonly<Record<string, string>>;
   readonly reasoning: Readonly<Record<string, string>>;
+  /**
+   * Present once the live reasoning is its step's accepted summary (the response finished), with the timeline
+   * entry that reasoning followed (null: none). Absent while reasoning still streams or its origin is unknown.
+   */
+  readonly acceptedReasoning?: { readonly after: NonNullable<WireSnapshot['timeline']>[number] | null };
   readonly thinking?: boolean;
   readonly tools: readonly ToolView[];
   /**

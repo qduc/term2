@@ -288,9 +288,12 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     // cleanup own the foreground until their own boundaries have settled.
     queueMicrotask(() => {
       deliveryScheduled = false;
-      if (active || closing || fault || state.status !== 'idle' || state.activeTurnId) return;
-      const { active: running, pause, pending } = state.queue;
-      if (running || pause || pending.length || !pendingDirectNotifications(state.notifications).length) return;
+      if (active || closing || fault) return;
+      // A recovered session can be interrupted even with no active root in the log.
+      const current = publicState();
+      if (current.status !== 'idle' || current.activeTurnId) return;
+      const { active: running, pause, pending } = current.queue;
+      if (running || pause || pending.length || !pendingDirectNotifications(current.notifications).length) return;
       try {
         drainBackgroundNotifications(`drain_${randomUUID()}`);
       } catch (error) {

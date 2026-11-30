@@ -237,8 +237,9 @@ export const helpText = (): string => `
     Sessions run in one background daemon per user, shared by the terminal UI, prompts, term2 serve,
     the web UI and term2 acp; an idle daemon from another term2 version is replaced automatically.
     --in-process (or TERM2_IN_PROCESS=1, or TERM2_DAEMON_MODE=0) hosts the session in this process
-    instead. SSH, configured hooks, program-status terminals, a custom serve --issuer/--audience and
-    ACP v1 clients run in-process automatically (TERM2_DAEMON_MODE=1 sends ACP v1 to the daemon).
+    instead. SSH, a custom serve --issuer/--audience and ACP v1 clients run in-process automatically
+    (TERM2_DAEMON_MODE=1 sends ACP v1 to the daemon). A launch whose provider credentials, endpoints,
+    proxy settings or settings directory differ from the running daemon's is refused; stop it first.
 
   Sandbox network approvals for the current project
     $ term2 sandbox-network allow <host> <port>

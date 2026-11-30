@@ -10,11 +10,14 @@ until you stop it (or pass `--idle-exit-ms <ms>`).
 
 To run a launch in-process instead, pass `--in-process` or set
 `TERM2_IN_PROCESS=1` (`TERM2_DAEMON_MODE=0` does the same). Some launches run
-in-process on their own and say why: SSH, configured hooks (or a hook check that
-failed), a terminal that takes program-status reports, a socket path longer than
-a Unix socket allows, Windows, `term2 serve` with a custom `--issuer` or
-`--audience`, and ACP v1 clients. When the daemon cannot be reached, the error
-names `--in-process` as the way out.
+in-process on their own and say why: SSH, a socket path longer than a Unix
+socket allows, Windows, `term2 serve` with a custom `--issuer` or `--audience`,
+ACP v1 clients, and a terminal or headless launch with configured hooks (or a
+hook check that failed) when the running daemon is an older one without hook
+support (`requireDaemonHookSupport`). Configured hooks and terminal program
+status otherwise work over the daemon: the launching CLI runs the hooks (see
+[public hooks](public-hooks.md)) and writes status to its own terminal. When the
+daemon cannot be reached, the error names `--in-process` as the way out.
 
 | Client | Behaviour |
 | --- | --- |
@@ -45,7 +48,10 @@ The default daemon socket is `$XDG_RUNTIME_DIR/term2-daemon/daemon.sock` when
 `XDG_RUNTIME_DIR` is set. Otherwise it is `run/daemon.sock` under
 `$XDG_STATE_HOME/term2`, with `~/.local/state/term2` as the state directory when
 `XDG_STATE_HOME` is unset. `TERM2_DAEMON_DIR` changes the runtime directory and
-`TERM2_DAEMON_SOCKET` selects an explicit socket path.
+`TERM2_DAEMON_SOCKET` selects an explicit socket path. When neither is set, a
+client also reads the socket path the running daemon recorded in its state
+directory (`daemon.socket-path`), so clients whose `XDG_RUNTIME_DIR` differs
+still reach the same daemon, including while it is starting.
 
 `TERM2_CONVERSATIONS_DIR` selects a separate native conversation store. A store
 other than the default gets its own state directory,
@@ -58,12 +64,32 @@ isolate the store when neither `TERM2_DAEMON_SOCKET` nor
 
 The client that starts the daemon passes it the variables term2 reads (provider
 credentials and endpoints, proxies, `TERM2_*`); a client that connects later does
-not change them. A running daemon keeps the environment it started with: a later
-client's `PATH` and proxy variables, a new API key or a changed base URL do not
-reach tools or providers until the daemon restarts or idle-exits after ten
-minutes. To pick them up now, run that launch with `--in-process`, or check for
-active work and run `term2 daemon stop`, then let a new client start the daemon
-with the new environment (worth-revisiting items 9 and 26). A daemon started by
+not change them. A running daemon keeps the environment it started with.
+
+Before it attaches, each local terminal, headless, `term2 serve` and `term2 acp`
+client checks that its settings directory, provider credentials and endpoints
+(any `*_API_KEY`, `OPENAI_*`, `ANTHROPIC_*`, `GOOGLE_*` or `GEMINI_*` variable,
+credential homes such as `CODEX_HOME`, base URLs such as `OPENROUTER_BASE_URL`)
+and proxy, TLS and `NODE_OPTIONS` settings match the daemon's
+(`createLaunchEnvironmentProof` in `launch-environment.ts`). Relative credential
+paths are resolved in each process's working directory first. If they differ,
+the launch stops with "the running term2 daemon cannot verify this launch
+environment; stop it with `term2 daemon stop` and retry", without replacing the
+daemon or starting a turn; a daemon from a build that predates this check fails
+the same way. Stopping the daemon (or running that launch with `--in-process`)
+is left to you rather than done automatically, because a running daemon may hold
+another shell's active work and serving two accounts from one store was ruled
+out (worth-revisiting item 26). Other variables, such as `PATH`, `GITHUB_TOKEN`
+or `VIRTUAL_ENV`, are not compared: the daemon's tools keep the values from the
+client that started it until the daemon restarts or idle-exits after ten minutes
+(worth-revisiting item 9).
+
+The daemon rereads `settings.json` when its contents change, at the next session
+launch or model listing; a custom provider removed from the file is unregistered
+then. A session that is already open keeps its runtime, and an active turn is not
+interrupted.
+
+A daemon started by
 another term2 version is replaced by the next client when it is idle, and keeps
 serving, with a notice on stderr, while it is in use (an active turn or another
 attached client). Replacement compares version strings only, so a development
@@ -80,9 +106,9 @@ into the daemon's environment, where the daemon's tool processes can read it.
 `TERM2_SETTINGS_DIR` is honoured only by the daemon (it is read when the daemon
 starts; an in-process host ignores it and uses `TERM2_CONFIG_DIR` or the home
 directory) and is not part of the daemon's identity: the socket follows the
-conversation store, so a client with another `TERM2_SETTINGS_DIR` and the same
-store reaches the daemon that started with the first one's settings directory.
-Give such clients a different `TERM2_CONVERSATIONS_DIR`, or `--in-process`.
+conversation store. A client with another `TERM2_SETTINGS_DIR` and the same
+store reaches that daemon and is refused by the environment check above. Give
+such clients a different `TERM2_CONVERSATIONS_DIR`, or `--in-process`.
 
 The path rules live in `resolveDaemonPaths` and startup is handled by
 `connectOrStartDaemon` in [`src/app/daemon/`](../../src/app/daemon/).

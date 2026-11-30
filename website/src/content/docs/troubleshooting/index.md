@@ -70,6 +70,16 @@ New installations enable local context compaction in auto mode, but upgrades ret
 
 Non-interactive context pauses exit with code 2 and a resume hint. Review the limit before resuming; do not blindly repeat a command that may already have changed files.
 
+### 7. The Daemon Refuses a Launch
+
+**Symptom**: term2 exits with "the running term2 daemon cannot verify this launch environment; stop it with `term2 daemon stop` and retry".
+
+**Explanation**: Local sessions run in a shared background daemon that keeps the environment of the client that started it. A launch whose API keys, provider endpoints or credential homes (such as `CODEX_HOME`), proxy or TLS variables, `NODE_OPTIONS` or settings directory differ from the daemon's is refused rather than run with the daemon's values. A daemon from an earlier development build fails the same way.
+
+**Fix**: Launch from a shell with the same environment, or check for active work with `term2 daemon status`, then run `term2 daemon stop` and launch again so the daemon restarts with your environment. To skip the daemon for one launch, pass `--in-process`.
+
+Other variables, such as `PATH`, are not compared: the daemon's tools use the values it started with until it restarts. Edits to `settings.json` need no restart; the daemon rereads the file at the next session launch.
+
 ## File & Directory Locations
 
 ### Configuration (`settings.json`)

@@ -51,8 +51,8 @@ The role sets the subagent’s default model and tool permissions.
 - **Default Model Tier**: `agent.cheapModel`.
 
 ### 5. Reviewer
-- **Purpose**: Review a change, plan, or design. The reviewer can ask explorers to inspect the code.
-- **Permissions**: Delegation is limited to bounded read-only explorers; the reviewer does not edit the workspace.
+- **Purpose**: Review a change, plan, or design. The reviewer reads and searches the code it judges itself, and can ask explorers for broad evidence sweeps.
+- **Permissions**: Read-only workspace tools, no shell or web access, and delegation limited to bounded read-only explorers; the reviewer does not edit the workspace.
 - **Default Model Tier**: `agent.smartModel`.
 
 ## Model Capability Tiers

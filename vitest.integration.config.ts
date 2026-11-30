@@ -11,9 +11,14 @@
 // Standalone runs need no prior build: global setup compiles one private CLI.
 // CI explicitly selects its fresh production build for the CLI, gateway and
 // ACP launchers, avoiding a second compilation of the same application.
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: {
+    // Browser-consumer integration runs the actual fold entry without requiring a Next build.
+    alias: { './generated/wire-fold.js': fileURLToPath(new URL('./src/protocol/fold-browser.ts', import.meta.url)) },
+  },
   test: {
     include: ['tests/**/*.integration.{test,spec}.{ts,tsx}', 'scripts/**/*.integration.{test,spec}.{ts,tsx}'],
     environment: 'node',

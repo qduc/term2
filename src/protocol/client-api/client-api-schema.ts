@@ -260,6 +260,7 @@ const SessionLiveEventSchema = z.looseObject({
 const SessionResyncRequiredEventSchema = z.looseObject({
   sessionId: ControlFreeString,
   reason: z.enum(['slow_consumer', 'session_rotated']),
+  cause: z.literal('observation_failed').optional(),
   earliestReplayableSequence: PositiveInt,
   latestSequence: NonNegativeInt,
 });
@@ -396,6 +397,7 @@ export type SessionListSnapshotEvent = z.infer<typeof SessionListSnapshotEventSc
 export type SessionListUpsertEvent = z.infer<typeof SessionListUpsertEventSchema>;
 export type SessionListRemoveEvent = z.infer<typeof SessionListRemoveEventSchema>;
 export type SessionListResyncRequiredEvent = z.infer<typeof SessionListResyncRequiredEventSchema>;
+export type SessionResyncRequiredEvent = z.infer<typeof SessionResyncRequiredEventSchema>;
 export type SessionApprovalPolicy = z.infer<typeof SessionApprovalPolicySchema>;
 export type UnixRequestFrame = z.infer<typeof UnixRequestFrameSchema>;
 export type UnixResponseFrame = z.infer<typeof UnixResponseFrameSchema>;

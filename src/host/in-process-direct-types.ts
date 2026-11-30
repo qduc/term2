@@ -18,6 +18,8 @@ export interface DirectConnection {
   readonly batches?: () => AsyncIterable<WireEventBatch>;
   /** The current snapshot and the last publication it contains, read together. Omitted where `batches` is. */
   readonly cut?: () => { readonly snapshot: WireSnapshot; readonly ordinal: number };
+  /** Durable replay bounds, independent of this connection's observation progress. */
+  readonly replayBounds?: () => { readonly earliestReplayableSequence: number; readonly latestSequence: number };
   /**
    * Accepted/settled primitives over this connection's applied state (`awaitAccepted`, `awaitSeq`,
    * `awaitSettled`; D018). Present on every host connection; optional for test doubles.

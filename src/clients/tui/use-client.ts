@@ -74,38 +74,56 @@ export function useClient(
     let awaitingReplacement = false;
     setCurrent({ connection, wire, error: null, historyRevision, turnsSettled, noticeTurnPending: false });
     callback.current?.(wire);
+    const publish = () => {
+      setCurrent({
+        connection,
+        wire,
+        error: null,
+        historyRevision,
+        turnsSettled,
+        noticeTurnPending: noticeTurn !== null,
+      });
+      callback.current?.(wire);
+    };
+    const apply = (event: WireEvent) => {
+      // Snapshots and replay at/before the attached cut are not new work.
+      const live = event.type !== 'snapshot' && event.seq !== null && event.seq > (wire.seq ?? -1);
+      if (event.type === 'history_replaced' && !event.payload.retainTranscript) awaitingReplacement = true;
+      const turnWasActive = Boolean(wire.activeTurnId);
+      // A delivery into the running turn names that turn; any other delivery starts its own.
+      if (event.type === 'background_notices_delivered' && event.payload.turnId !== wire.activeTurnId)
+        noticeTurn = event.payload.turnId;
+      wire = reduceWireEvent(wire, event);
+      if (turnWasActive && !wire.activeTurnId) turnsSettled++;
+      if (
+        noticeTurn &&
+        (wire.activeTurnId === noticeTurn || wire.turnResults?.some((result) => result.turnId === noticeTurn))
+      )
+        noticeTurn = null;
+      if (event.type === 'snapshot' && awaitingReplacement) {
+        historyRevision++;
+        awaitingReplacement = false;
+      }
+      publish();
+      if (live) liveCallback.current?.(event);
+    };
     void (async () => {
       try {
-        for await (const event of connection.events) {
-          if (!active) return;
-          // Snapshots and replay at/before the attached cut are not new work.
-          const live = event.type !== 'snapshot' && event.seq !== null && event.seq > (wire.seq ?? -1);
-          if (event.type === 'history_replaced' && !event.payload.retainTranscript) awaitingReplacement = true;
-          const turnWasActive = Boolean(wire.activeTurnId);
-          // A delivery into the running turn names that turn; any other delivery starts its own.
-          if (event.type === 'background_notices_delivered' && event.payload.turnId !== wire.activeTurnId)
-            noticeTurn = event.payload.turnId;
-          wire = reduceWireEvent(wire, event);
-          if (turnWasActive && !wire.activeTurnId) turnsSettled++;
-          if (
-            noticeTurn &&
-            (wire.activeTurnId === noticeTurn || wire.turnResults?.some((result) => result.turnId === noticeTurn))
-          )
-            noticeTurn = null;
-          if (event.type === 'snapshot' && awaitingReplacement) {
-            historyRevision++;
-            awaitingReplacement = false;
+        if (connection.batches) {
+          for await (const batch of connection.batches()) {
+            if (!active) return;
+            for (const event of batch.events) apply(event);
+            // Some durable facts project no events. Still retain their cursor for replay.
+            if (batch.kind === 'accepted' && batch.seq !== null && batch.seq > (wire.seq ?? -1)) {
+              wire = { ...wire, seq: batch.seq };
+              publish();
+            }
           }
-          setCurrent({
-            connection,
-            wire,
-            error: null,
-            historyRevision,
-            turnsSettled,
-            noticeTurnPending: noticeTurn !== null,
-          });
-          callback.current?.(wire);
-          if (live) liveCallback.current?.(event);
+        } else {
+          for await (const event of connection.events) {
+            if (!active) return;
+            apply(event);
+          }
         }
         if (active) {
           const reason = connection.closeReason?.() ?? null;

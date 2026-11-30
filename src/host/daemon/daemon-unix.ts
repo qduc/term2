@@ -54,7 +54,7 @@ const MAX_STREAM_QUEUE = 256;
 type ActiveStream = {
   readonly streamId: string;
   readonly method: string;
-  readonly sessionId?: string;
+  readonly slowConsumer?: () => StreamEventFrame;
   readonly queue: StreamEventFrame[];
   closed: boolean;
   unsubscribe: () => void;
@@ -425,7 +425,7 @@ export class DaemonUnixServer {
     const stream: ActiveStream = {
       streamId,
       method,
-      ...(typeof params?.['sessionId'] === 'string' ? { sessionId: params['sessionId'] } : {}),
+      slowConsumer: registration.slowConsumer,
       queue: [],
       closed: false,
       unsubscribe: () => undefined,
@@ -435,13 +435,10 @@ export class DaemonUnixServer {
     if (registration.initialEvent) {
       this.#enqueueStreamEvent(client, stream, registration.initialEvent);
     }
-    if (client.closed || stream.closed) {
-      registration.start(() => undefined)();
-      return;
-    }
     stream.unsubscribe = registration.start((frame) => {
       this.#enqueueStreamEvent(client, stream, frame);
     });
+    if (stream.closed || client.closed) stream.unsubscribe();
   }
 
   #handleStreamClose(
@@ -465,7 +462,7 @@ export class DaemonUnixServer {
       this.#sendEvent(client, stream, frame);
       return;
     }
-    const slow = enqueueStreamFrame(stream.queue, this.#maxStreamQueue, stream.method, stream.sessionId, frame);
+    const slow = enqueueStreamFrame(stream.queue, this.#maxStreamQueue, frame, stream.slowConsumer);
     if (slow) this.#sendEvent(client, stream, slow);
   }
 

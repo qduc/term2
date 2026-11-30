@@ -95,7 +95,12 @@ the explicit native snapshot/live transport; it is not a browser fallback.
 with the shared fold (`src/protocol/fold/`). The current web transcript uses this stream
 (`openDirectEvents` in [term2.ts](../../web-client/lib/api/term2.ts)).
 `directWireV2EventStream` in [server-sse.ts](../../src/host/server-sse.ts)
-defines its envelope and ordering.
+defines its envelope and ordering. In this format, an observation failure sends
+the [Client API `session.resync_required` payload](../plans/daemon/spec/client-api.md#62-session-stream-frames)
+as a terminal SSE event after the already accepted prefix, with no SSE ID.
+The browser reconnects from its last fully folded batch, not the log head
+advertised by the control event. Older browser consumers stop with a reload
+prompt rather than interpreting the control event as a transcript publication.
 Unqualified events are refused, rather than automatically upgraded to v2.
 Older gated server builds refuse explicit v2 requests with `503 agent_wire_v2_unavailable`; use matching server and browser builds.
 

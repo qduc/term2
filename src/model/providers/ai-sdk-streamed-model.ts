@@ -22,6 +22,7 @@ import type {
   StreamedModelTurnOutput,
   StreamedModelProviderOptions,
 } from '../streamed-model-turn.js';
+import { missingStreamTerminal } from '../failure/incomplete-stream-terminal-error.js';
 
 const MAX_TRIVIAL_WHITESPACE_LENGTH = 4;
 
@@ -221,9 +222,8 @@ export function createAiSdkStreamedModel(
           continue;
         }
         if (part.type === 'finish') {
-          if (part.finishReason.unified === 'other' && part.finishReason.raw == null) {
-            throw new Error('AI SDK streamed response ended without an authoritative native finish reason');
-          }
+          if (part.finishReason.unified === 'other' && part.finishReason.raw == null)
+            throw missingStreamTerminal('sdk_native_finish_reason');
           completionMetadata = part.providerMetadata;
           const id = responseId;
           if (!id) throw new Error('AI SDK streamed response did not include a response id');
@@ -261,7 +261,7 @@ export function createAiSdkStreamedModel(
         }
       }
       pendingTrivialWhitespace = '';
-      throw new Error('AI SDK streamed response ended without a finish event');
+      throw missingStreamTerminal('sdk_finish_event');
     },
   };
 }

@@ -1,33 +1,25 @@
 import { UnsentWebSocketRequestError, type WebSocketDispatchState } from './websocket-request-dispatch.js';
+import { IncompleteStreamTerminalError } from '../failure/incomplete-stream-terminal-error.js';
 
 /**
  * A Responses WebSocket that closed before any terminal response event.
  *
  * The close frame's code and reason are the only evidence that separates a
  * flaky network drop (retry) from a deliberate server rejection (do not), so
- * they are carried on the error and repeated in its message: the retry
- * classifier reads the code out of the message text, and both the app log and
- * the provider traffic log record only the message.
+ * they are carried on the error for recovery and repeated for text-only logs.
  */
-export class WebSocketClosedEarlyError extends Error {
-  readonly closeCode?: number;
+export class WebSocketClosedEarlyError extends IncompleteStreamTerminalError {
   readonly closeReason?: string;
   readonly unsentCount: number;
 
   constructor(evidence: { code?: number; reason?: string; unsentCount?: number }) {
-    super(describeWebSocketClose(evidence));
+    super(describeWebSocketClose(evidence), evidence.code);
     this.name = 'WebSocketClosedEarlyError';
-    if (evidence.code !== undefined) this.closeCode = evidence.code;
     if (evidence.reason !== undefined) this.closeReason = evidence.reason;
     this.unsentCount = evidence.unsentCount ?? 0;
   }
 }
 
-/**
- * Keeps the `closed before a terminal response event` phrase that
- * `isIncompleteStreamTerminalError` matches on, and adds `code=NNNN` in the
- * shape `extractWebSocketCloseCode` parses.
- */
 const describeWebSocketClose = (evidence: { code?: number; reason?: string; unsentCount?: number }): string => {
   const details = [
     `code=${evidence.code ?? 'unknown'}`,

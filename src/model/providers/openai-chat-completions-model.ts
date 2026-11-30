@@ -10,6 +10,7 @@ import type {
   StreamedModelTurnRequest,
   StreamedModelUsage,
 } from '../streamed-model-turn.js';
+import { missingStreamTerminal } from '../failure/incomplete-stream-terminal-error.js';
 
 const MAX_TRIVIAL_WHITESPACE_LENGTH = 4;
 
@@ -272,7 +273,7 @@ export class OpenAIChatCompletionsModel implements StreamedModelTurn {
         errorFinishPayload = (chunk as any).error ?? choice?.error;
       }
     }
-    if (!sawFinishReason) throw new Error('Streamed response ended without a finish reason');
+    if (!sawFinishReason) throw missingStreamTerminal('chat_finish_reason');
     if (sawErrorFinish) {
       pendingTrivialWhitespace = '';
       throw normalizeChatCompletionError(errorFinishPayload);

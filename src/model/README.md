@@ -144,6 +144,11 @@ counts establish retry ownership, not billable token savings or model task quali
 Actual OpenAI SDK HTTP 408/409 errors remain retryable in the shared classifier;
 generic vendor status objects keep their existing policy. Server SDK retry hints
 do not bypass Term2's authentication, invalid-request or long-delay refusal.
+Missing stream terminals are live adapter evidence: shared readers report the
+missing protocol marker, and Responses WebSocket readers retain the close code
+separately from log copy. Provider rejection text does not establish an observed
+missing terminal. Recovery still distinguishes interrupted delivery from a
+provably unsent or ambiguous request; the persisted error remains portable.
 
 ## Anthropic prompt caching
 

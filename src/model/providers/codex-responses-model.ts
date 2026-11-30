@@ -11,6 +11,7 @@ import type {
   StreamedModelTurnInput,
   StreamedModelTurnRequest,
 } from '../streamed-model-turn.js';
+import { missingStreamTerminal } from '../failure/incomplete-stream-terminal-error.js';
 import { toCodexResponsesInput } from './codex-turn-converter.js';
 import { sanitizeHeaders } from '../../shared/utils/header-sanitizer.js';
 import type {
@@ -585,7 +586,7 @@ async function* convertCodexRawStream(source: AsyncIterable<any>): AsyncIterable
       throw new Error(`Codex provider response ${status}: ${message}`);
     }
   }
-  if (!sawCompletedResponse) throw new Error('Codex streamed response ended without a completed response event.');
+  if (!sawCompletedResponse) throw missingStreamTerminal('codex_completed_response');
   if (!responseId) throw new Error('Codex completed response did not include an id.');
   yield {
     type: 'completion',
@@ -2323,9 +2324,7 @@ async function fetchAndReconstructUnaryResponse(
       finalResponse = event.response;
     }
   }
-  if (!finalResponse) {
-    throw new Error('Codex connection closed before a terminal response event.');
-  }
+  if (!finalResponse) throw missingStreamTerminal('codex_unary_terminal');
   return finalResponse;
 }
 

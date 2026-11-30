@@ -128,10 +128,12 @@ const sameInputs = (a: TurnInputs, b: TurnInputs) =>
   a.active === b.active &&
   a.interruptedLast === b.interruptedLast &&
   sameList(a.blocks, b.blocks) &&
-  sameList(
-    a.notices.map((placed) => placed.notice),
-    b.notices.map((placed) => placed.notice),
-  ) &&
+  // Ids are snapshot indices: a removed earlier notice shifts them without changing this turn's notice objects.
+  a.notices.length === b.notices.length &&
+  a.notices.every(({ notice, id, key }, index) => {
+    const other = b.notices[index]!;
+    return other.notice === notice && other.id === id && other.key === key;
+  }) &&
   sameList(a.live, b.live) &&
   a.entries.length === b.entries.length &&
   a.entries.every((entry, index) => {

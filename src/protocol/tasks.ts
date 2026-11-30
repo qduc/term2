@@ -12,6 +12,14 @@ import type { WireEvent, WireSnapshot, WireTask, WireTaskOwner, WireTaskResult, 
 import { parseWireOrigin } from './parse.js';
 import { publicInteraction } from './public.js';
 
+type LifecycleTask = Omit<WireTask, 'progress'> & { readonly progress?: never };
+type TaskChanged = Extract<WireEvent, { type: 'task_changed' }>;
+type TaskFactEvent =
+  | Extract<WireEvent, { type: 'interaction_opened' | 'interaction_resolved' }>
+  | (Omit<TaskChanged, 'payload'> & {
+      readonly payload: Omit<TaskChanged['payload'], 'task'> & { readonly task: LifecycleTask };
+    });
+
 /** Known public output only. Never expose a nested provider transcript or arbitrary result value. */
 function output(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
@@ -69,7 +77,7 @@ function publicTaskResult(result: DirectTaskResult): WireTaskResult {
   };
 }
 /** Only actual descriptor fields are copied; workspace paths and nested items remain private. */
-function publicTask(task: DirectTaskState): WireTask {
+function publicTask(task: DirectTaskState): LifecycleTask {
   const result = task.result ? publicTaskResult(task.result) : undefined;
   return {
     id: task.taskId,
@@ -135,7 +143,7 @@ export function withInterruptedTasks(
   );
 }
 /** An accepted task fact's events; a request the session's review approved or refused is never published as open. */
-export function taskFactEvents(fact: DirectBackgroundFact, state: WireSnapshot, seq: number): readonly WireEvent[] {
+export function taskFactEvents(fact: DirectBackgroundFact, state: WireSnapshot, seq: number): readonly TaskFactEvent[] {
   return fact.type === 'task_interaction_opened' && (fact.review?.approved || fact.review?.refused)
     ? []
     : [taskFactEvent(fact, state, seq)];
@@ -147,12 +155,12 @@ export function taskFactEvents(fact: DirectBackgroundFact, state: WireSnapshot, 
  * of KB per event for a subagent reading large files). Subscribers already received it as
  * task_progress chunks, and reducers keep it across lifecycle changes (`withToolTracking`).
  */
-function lifecycleTask(task: WireTask): WireTask {
+function lifecycleTask(task: WireTask): LifecycleTask {
   const { progress: _progress, ...rest } = task;
   return rest;
 }
 /** One accepted task fact maps to one cursor-addressable event, never a root answer. */
-function taskFactEvent(fact: DirectBackgroundFact, state: WireSnapshot, seq: number): WireEvent {
+function taskFactEvent(fact: DirectBackgroundFact, state: WireSnapshot, seq: number): TaskFactEvent {
   const base = { sessionId: state.sessionId, seq };
   if (fact.type === 'task_started') {
     return {
@@ -205,7 +213,7 @@ function taskFactEvent(fact: DirectBackgroundFact, state: WireSnapshot, seq: num
     };
   }
   if (fact.type === 'task_question_opened' || fact.type === 'task_question_closed') {
-    const next: WireTask = {
+    const next: LifecycleTask = {
       ...lifecycleTask(task),
       lastActivityAt: fact.at,
       pendingQuestion: fact.type === 'task_question_opened' ? fact.question : undefined,
@@ -224,7 +232,7 @@ function taskFactEvent(fact: DirectBackgroundFact, state: WireSnapshot, seq: num
       payload: { change: fact.type, at: fact.at, task: next },
     };
   }
-  let next: WireTask;
+  let next: LifecycleTask;
   switch (fact.type) {
     case 'task_backgrounded':
       next = { ...lifecycleTask(task), mode: 'background' };

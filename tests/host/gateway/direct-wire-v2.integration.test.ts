@@ -12,6 +12,7 @@ import { directWireV2EventStream } from '../../../src/host/server-sse.js';
 import { DirectServerTransport } from '../../../src/host/server-transport.js';
 import { reduceWireEvent } from '../../../src/protocol/reducer.js';
 import type { WireEvent, WireSnapshot } from '../../../src/protocol/wire.js';
+import type { DirectTaskId } from '../../../src/session/background-types.js';
 import type { DirectSession, DirectSessionUpdate } from '../../../src/session/facade-types.js';
 import type { Fact } from '../../../src/session/facts.js';
 import type { ExecutionId } from '../../../src/tools/index.js';
@@ -450,12 +451,13 @@ it('a reconnect with a cursor gets the accepted tail, then the replay snapshot, 
 });
 
 /** Spec section 3's second example: a background subagent, which the running-tasks panel shows. */
+const TASK_OUTPUT_CHUNKS = ['a'.repeat(96 * 1024), 'b'.repeat(96 * 1024)];
 const SUBAGENT_SCRIPT: typeof SCRIPT = [
   { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'delegate it')] }) },
   {
     fact: fact({
       type: 'task_started',
-      mode: 'background',
+      mode: 'foreground',
       task: {
         taskId: 'task-1',
         sessionId: SESSION,
@@ -547,11 +549,29 @@ const SUBAGENT_SCRIPT: typeof SCRIPT = [
       },
     }),
   },
+  ...TASK_OUTPUT_CHUNKS.map((chunk, index) => ({
+    live: {
+      type: 'task_progress' as const,
+      taskId: 'task-1' as DirectTaskId,
+      at: index + 2,
+      kind: 'tool_progress' as const,
+      chunk,
+    },
+  })),
+  { fact: fact({ type: 'task_backgrounded', taskId: 'task-1', at: 4 }) },
   {
     fact: fact({
       type: 'branch_event',
       branchId: 'branch-1',
       fact: { type: 'turn_ended', turnId: 'child-1', outcome: 'completed' },
+    }),
+  },
+  {
+    fact: fact({
+      type: 'task_finished',
+      taskId: 'task-1',
+      at: 5,
+      result: { kind: 'completed', value: 'Found a.txt.' },
     }),
   },
 ];
@@ -590,8 +610,29 @@ it("a background subagent's branch is the same by fold and by snapshot, with the
   const frames = await until(1 + SUBAGENT_SCRIPT.length);
   const client = fold(frames);
   expect(json(client)).toEqual(json(view.snapshot));
+  const taskFrames = [frames.at(-3)!, frames.at(-1)!];
+  expect(taskFrames.map((frame) => frame.data.kind)).toEqual(['accepted', 'accepted']);
+  for (const [index, frame] of taskFrames.entries()) {
+    const [event] = frame.data.events;
+    expect(event?.type).toBe('task_changed');
+    if (event?.type !== 'task_changed') throw new Error('expected accepted task lifecycle event');
+    expect(event.payload.change).toBe(index === 0 ? 'task_backgrounded' : 'task_finished');
+    expect(Object.hasOwn(event.payload.task, 'progress')).toBe(false);
+    expect(Buffer.byteLength(JSON.stringify(frame.data))).toBeLessThan(2_048);
+  }
+  // The branch's tool finish also contributes its output before the two large live chunks.
+  const output = 'a.txt' + TASK_OUTPUT_CHUNKS.join('');
+  const backgrounded = fold(frames.slice(0, -2)).tasks[0];
+  expect(backgrounded?.mode).toBe('background');
+  expect(backgrounded?.progress === output, 'backgrounding preserves exact progress').toBe(true);
+  expect(client.tasks[0]?.progress === output, 'settlement preserves exact progress').toBe(true);
+  expect(client.tasks[0]).toMatchObject({
+    status: 'completed',
+    completedAt: 5,
+    result: { kind: 'completed', output: 'Found a.txt.' },
+  });
   const [branch] = client.branches!;
-  expect(branch).toMatchObject({ acceptedSeq: 9, usage: { inputTokens: 40, outputTokens: 7, cachedInputTokens: 0 } });
+  expect(branch).toMatchObject({ acceptedSeq: 10, usage: { inputTokens: 40, outputTokens: 7, cachedInputTokens: 0 } });
   expect(branch!.messages.map((message) => [message.role, message.text])).toEqual([
     ['user', 'look around'],
     ['assistant', 'Found a.txt.'],

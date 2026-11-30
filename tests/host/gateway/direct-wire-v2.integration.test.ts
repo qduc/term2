@@ -223,10 +223,10 @@ afterEach(async () => {
 });
 
 /** Serves one connection's direct-wire-v2 stream over a Unix socket and reads its frames as they arrive. */
-async function serve(connection: DirectConnection | DirectReplayConnection) {
+async function serve(connection: DirectConnection | DirectReplayConnection, compactTaskText = false) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'direct-wire-v2-'));
   const socketPath = path.join(directory, 'gateway.sock');
-  const result = directWireV2EventStream(connection, new ServerInteractions());
+  const result = directWireV2EventStream(connection, new ServerInteractions(), compactTaskText);
   if (!result) throw new Error('direct-wire-v2 is unavailable for this connection');
   const transport = new DirectServerTransport({
     socketPath,
@@ -452,6 +452,7 @@ it('a reconnect with a cursor gets the accepted tail, then the replay snapshot, 
 
 /** Spec section 3's second example: a background subagent, which the running-tasks panel shows. */
 const TASK_OUTPUT_CHUNKS = ['a'.repeat(96 * 1024), 'b'.repeat(96 * 1024)];
+const TASK_LIVE_TEXT = 'Looking around…'.repeat(8 * 1024);
 const SUBAGENT_SCRIPT: typeof SCRIPT = [
   { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'delegate it')] }) },
   {
@@ -559,7 +560,7 @@ const SUBAGENT_SCRIPT: typeof SCRIPT = [
     },
   })),
   {
-    live: { type: 'task_progress', taskId: 'task-1' as DirectTaskId, at: 4, kind: 'text', chunk: 'Looking around…' },
+    live: { type: 'task_progress', taskId: 'task-1' as DirectTaskId, at: 4, kind: 'text', chunk: TASK_LIVE_TEXT },
   },
   { fact: fact({ type: 'task_backgrounded', taskId: 'task-1', at: 4 }) },
   {
@@ -579,23 +580,26 @@ const SUBAGENT_SCRIPT: typeof SCRIPT = [
   },
 ];
 
-it("a background subagent's branch is the same by fold and by snapshot, with the panel's steps", async () => {
+it.each([false, true])('a background subagent folds and settles (compact task text: %s)', async (compactTaskText) => {
   const { session, publish } = scriptedSession(SUBAGENT_SCRIPT);
   const attachment = new DirectAttachment(session);
   cleanup.push(async () => attachment.close());
-  const view = attachment.connect();
-  const connection: DirectConnection = {
-    sessionId: SESSION,
-    get snapshot() {
-      return view.snapshot;
-    },
-    events: view.events,
-    batches: () => view.events.batches(),
-    cut: view.cut,
-    send: async () => ({ ok: false, code: 'closed', message: 'not used' }),
-    close: () => view.events.close(),
-  };
-  const { until } = await serve(connection);
+  function connect(): DirectConnection {
+    const view = attachment.connect();
+    return {
+      sessionId: SESSION,
+      get snapshot() {
+        return view.snapshot;
+      },
+      events: view.events,
+      batches: () => view.events.batches(),
+      cut: view.cut,
+      send: async () => ({ ok: false, code: 'closed', message: 'not used' }),
+      close: () => view.events.close(),
+    };
+  }
+  const connection = connect();
+  const { until } = await serve(connection, compactTaskText);
   await until(1);
   // Up to the tool's finish: the branch has run a tool but reported no usage, which is unknown, not zero.
   publish(6);
@@ -609,10 +613,19 @@ it("a background subagent's branch is the same by fold and by snapshot, with the
     usage: null,
     terminal: null,
   });
-  publish(SUBAGENT_SCRIPT.length - 6);
+  // Open a fresh client at the backgrounded cut: compacting deltas must not compact its snapshot.
+  publish(SUBAGENT_SCRIPT.length - 6 - 2);
+  const late = await serve(connect(), compactTaskText);
+  const activeText = 'Found a.txt.' + TASK_LIVE_TEXT;
+  const lateOpening = await late.until(1);
+  expect(lateOpening[0]?.event).toBe('snapshot');
+  expect(fold(lateOpening).tasks[0]?.text === activeText, 'opening snapshot retains full active text').toBe(true);
+
+  publish(2);
   const frames = await until(1 + SUBAGENT_SCRIPT.length);
   const client = fold(frames);
-  expect(json(client)).toEqual(json(view.snapshot));
+  expect(json(client)).toEqual(json(connection.snapshot));
+  expect(json(fold(await late.until(3)))).toEqual(json(client));
   const taskFrames = [frames.at(-3)!, frames.at(-1)!];
   expect(taskFrames.map((frame) => frame.data.kind)).toEqual(['accepted', 'accepted']);
   for (const [index, frame] of taskFrames.entries()) {
@@ -621,35 +634,19 @@ it("a background subagent's branch is the same by fold and by snapshot, with the
     if (event?.type !== 'task_changed') throw new Error('expected accepted task lifecycle event');
     expect(event.payload.change).toBe(index === 0 ? 'task_backgrounded' : 'task_finished');
     expect(Object.hasOwn(event.payload.task, 'progress')).toBe(false);
-    expect(Buffer.byteLength(JSON.stringify(frame.data))).toBeLessThan(2_048);
+    if (index === 0 && !compactTaskText) {
+      expect(event.payload.task.text === activeText, 'legacy frame keeps exact active text').toBe(true);
+      expect(Buffer.byteLength(JSON.stringify(frame.data))).toBeGreaterThan(96 * 1024);
+    } else {
+      if (index === 0) expect(Object.hasOwn(event.payload.task, 'text')).toBe(false);
+      expect(Buffer.byteLength(JSON.stringify(frame.data))).toBeLessThan(2_048);
+    }
   }
-  // The branch's tool finish also contributes its output before the two large live chunks.
-  const output = 'a.txt' + TASK_OUTPUT_CHUNKS.join('') + 'Looking around…';
-  const activeText = 'Found a.txt.Looking around…';
+  const output = 'a.txt' + TASK_OUTPUT_CHUNKS.join('') + TASK_LIVE_TEXT;
   const backgrounded = fold(frames.slice(0, -2)).tasks[0];
   expect(backgrounded?.mode).toBe('background');
-  expect(backgrounded?.text).toBe(activeText);
+  expect(backgrounded?.text === activeText, 'backgrounding preserves exact text').toBe(true);
   expect(backgrounded?.progress === output, 'backgrounding preserves exact progress').toBe(true);
-  // Future compact publishers can omit active text. Leave the actual HTTP frames untouched
-  // so this stage also proves that existing consumers still receive the old payload.
-  const compactFrames = frames.map((frame) =>
-    frame !== taskFrames[0]
-      ? frame
-      : {
-          ...frame,
-          data: {
-            ...frame.data,
-            events: frame.data.events.map((event) => {
-              if (event.type !== 'task_changed') return event;
-              expect(event.payload.task.text).toBe(activeText);
-              const { text: _text, ...task } = event.payload.task;
-              return { ...event, payload: { ...event.payload, task } };
-            }),
-          },
-        },
-  );
-  expect(fold(compactFrames.slice(0, -2)).tasks[0]?.text).toBe(activeText);
-  expect(json(fold(compactFrames))).toEqual(json(client));
   expect(client.tasks[0]?.progress === output, 'settlement preserves exact progress').toBe(true);
   expect(client.tasks[0]).toMatchObject({
     status: 'completed',

@@ -23,6 +23,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
     const url = new URL(request.url);
     const format = url.searchParams.get('format');
     if (format === null || !EVENT_FORMATS.has(format)) throw new LocalValidationError('Event format negotiation required');
+    const taskText = url.searchParams.get('taskText');
+    if (taskText !== null && (format !== 'direct-wire-v2' || taskText !== 'delta')) throw new LocalValidationError('Invalid task text mode');
     const headerFormat = request.headers.get('x-term2-event-format');
     if (headerFormat !== null && headerFormat !== format) throw new LocalValidationError('Conflicting event format');
     const queryCursor = url.searchParams.get('after');
@@ -31,7 +33,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
     let after = queryCursor ?? headerCursor;
     after = validateEventCursor(after);
     if (after !== null && (!Number.isSafeInteger(Number(after)) || Number(after) <= 0)) throw new LocalValidationError('Invalid accepted cursor');
-    const query = `?format=${format}${after ? `&after=${after}` : ''}`;
+    const query = `?format=${format}${after ? `&after=${after}` : ''}${taskText === 'delta' ? '&taskText=delta' : ''}`;
 
     const upstreamPromise = term2GatewayClient.stream({
       userId: LOCAL_OWNER_USER_ID,

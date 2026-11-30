@@ -6,6 +6,13 @@ agent-wire-v2 unchanged for the external consumer, so the v2 sections below desc
 about browser modules that consumed it (`parseSessionHydration`, `consumeSseResponse`, `applyTerm2Event`) are
 historical: those modules were removed.
 
+The bundled browser requests `format=direct-wire-v2&taskText=delta`. The BFF
+forwards the opt-in on initial and resumed streams. The Unix HTTP gateway omits
+repeated `task_changed.task.text` on active lifecycle updates only: the browser
+has already folded that text. Opening/replay snapshots, live deltas, task starts
+and terminal results stay intact. Without the opt-in, native frames retain their
+existing payload; agent-wire-v2 and direct-wire-v1 do not use this option.
+
 This is an **implementation target, not activated or verified support**. M6's
 combined migration gates remain closed. This checkout still pins the historical
 0.1.0 artifact; named v2 imports require the packaging owner's local 0.2.0

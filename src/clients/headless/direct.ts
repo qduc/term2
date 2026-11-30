@@ -92,11 +92,7 @@ export async function runDirectHeadless(
 
   const presentation = createHeadlessOutput(options, sessionId);
   const { errorText } = presentation;
-  const result = (
-    outcome: DirectHeadlessOutcome,
-    exitCode: number,
-    final = presentation.finalText,
-  ): DirectHeadlessResult => {
+  const result = (outcome: DirectHeadlessOutcome, exitCode: number, final = ''): DirectHeadlessResult => {
     // A successful run already wrote it before `completed`; any other end writes it last.
     presentation.runSummary(outcome);
     return { exitCode, outcome, finalText: final, sessionId, turnId: lastTurnId ?? targetTurnId };
@@ -477,7 +473,7 @@ export async function runDirectHeadless(
         }
         if (outcome !== 'cancelled' && terminalCause !== undefined && BLOCKED_TERMINAL_CAUSES.has(terminalCause)) {
           presentation.blockedNotice(event.payload.notice, terminalCause);
-          return await settledResult(result('blocked', 2));
+          return await settledResult(result('blocked', 2, presentation.terminalText));
         }
         if (outcome === 'completed') {
           // Both formats use accepted terminal text for completion; already

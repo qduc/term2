@@ -61,6 +61,10 @@ imports Session, Engine or adopted code, and never opens conversation storage.
 - Plain stdout streams answer deltas and writes only the suffix a completed
   message did not stream. A completed turn ends stdout with one newline; a
   failed or cancelled turn leaves partial output unterminated.
+- The programmatic `runDirectHeadless` result takes `finalText` from the accepted
+  terminal answer, not a streamed or intermediate message. A failure or missing
+  accepted answer returns an empty string. Legacy JSON completion records still
+  use their accepted-prefix audit window, not the programmatic result.
 - Plain stderr matches the old headless wording where the wire carries it:
   `[tool] name: preview` on a root planned call (before approval or
   dispatch), `[approval required] tool`,

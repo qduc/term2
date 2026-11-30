@@ -52,10 +52,9 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
   };
   const pendingUsageUpdates: ReturnType<typeof legacyUsageUpdate>[] = [];
   const pendingLegacyToolStarts = new Map<string, Extract<WireEvent, { readonly type: 'tool_called' }>>();
-  let finalText = '';
-  let streamedText = '';
   let completedText = '';
-  let terminalText: string | undefined;
+  let legacyCompletedText = '';
+  let terminalText = '';
   /** Per-message streamed length, so a completed message writes only its missing suffix. */
   const streamedByMessage = new Map<string, number>();
   /** Exact text observed from this message's first delta in the current target turn. */
@@ -116,8 +115,8 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
   };
   const policyOpenedInteractions = new Set<string>();
   return {
-    get finalText() {
-      return finalText;
+    get terminalText() {
+      return terminalText;
     },
     errorText,
     reportBudgetPause,
@@ -149,9 +148,7 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
       if (output === 'json') json(legacyRunBudget(evidence));
     },
     resetTurn(): void {
-      finalText = '';
-      streamedText = '';
-      terminalText = undefined;
+      terminalText = '';
       streamedByMessage.clear();
       streamedTextByMessage.clear();
     },
@@ -160,13 +157,13 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
       if (notice !== undefined && output === 'plain' && !quiet) io.stderr.write(`${notice}\n`);
       // Progress already written to stdout is not the accepted answer. In
       // particular, an empty retry must not fall back to its withdrawn attempt.
-      if (output !== 'json') completedText = terminalText ?? (finalText || streamedText || completedText);
+      completedText = terminalText;
     },
     finish(): string {
       if (output === 'plain') io.stdout.write('\n');
       else {
         runSummary('completed');
-        json({ type: 'completed', finalText: completedText });
+        json({ type: 'completed', finalText: legacyCompletedText });
       }
       return completedText;
     },
@@ -193,7 +190,6 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
             event.payload.messageId,
             (streamedByMessage.get(event.payload.messageId) ?? 0) + event.payload.delta.length,
           );
-          streamedText += event.payload.delta;
           {
             const fullText = (streamedTextByMessage.get(event.payload.messageId) ?? '') + event.payload.delta;
             streamedTextByMessage.set(event.payload.messageId, fullText);
@@ -244,7 +240,6 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
           if (!forTurn) break;
           const message = event.payload.message;
           if (message.role !== 'assistant' || message.draft === true || message.presentation?.withdrawn === true) break;
-          finalText = message.text;
           const key = event.payload.replacesDraftId ?? message.id;
           const streamed = streamedByMessage.get(key) ?? 0;
           if (output === 'plain' && message.text.length > streamed) {
@@ -347,9 +342,7 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
       else io.stderr.write(`${notice}\n`);
     },
     endTurn(event: Extract<WireEvent, { type: 'turn_ended' }>): boolean {
-      terminalText =
-        event.payload.finalWindow?.record.finalText ??
-        (event.payload.finalText !== undefined ? event.payload.finalText ?? '' : undefined);
+      terminalText = event.payload.outcome === 'completed' ? event.payload.finalText ?? '' : '';
       if (output === 'json') {
         for (const pending of pendingLegacyToolStarts.values()) {
           const record = legacyToolStarted(pending);
@@ -374,7 +367,7 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
           legacyRequestId,
         );
         json(finalRecord);
-        if (event.payload.outcome === 'completed') completedText = finalRecord.finalText;
+        if (event.payload.outcome === 'completed') legacyCompletedText = finalRecord.finalText;
       }
       return true;
     },

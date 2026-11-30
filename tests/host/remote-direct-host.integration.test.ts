@@ -437,11 +437,15 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
-  it('lets the daemon headless client explicitly drain and follow a background completion', async () => {
+  it.each(['completed', 'failed'] as const)('drains headless background work into a %s turn', runDrainScenario, 20_000);
+
+  async function runDrainScenario(outcome: 'completed' | 'failed') {
     const { stateDir, runtimeDir, socketPath, workspace, settingsDir } = makeSandboxRoot();
     const conversationsDir = path.join(stateDir, 'conversations');
     const childText = 'Exact synthetic child content: violet otter 731.';
     const finalText = 'Visible final: violet otter 731 acknowledged.';
+    const intermediate = 'Accepted intermediate text, not a final answer.';
+    fs.writeFileSync(path.join(workspace, 'fixture.txt'), 'local fixture');
     let releaseChild!: () => void;
     const childGate = new Promise<void>((resolve) => {
       releaseChild = resolve;
@@ -503,6 +507,25 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
             },
             'tool_calls',
           );
+        } else if (outcome === 'failed' && rootRequests === 3) {
+          send(
+            {
+              role: 'assistant',
+              content: intermediate,
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'fixture-read',
+                  type: 'function',
+                  function: { name: 'read_file', arguments: JSON.stringify({ path: 'fixture.txt' }) },
+                },
+              ],
+            },
+            'tool_calls',
+          );
+        } else if (outcome === 'failed' && rootRequests === 4) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'Fixture rejects the final model step' } }));
         } else {
           send({ role: 'assistant', content: rootRequests === 2 ? 'Foreground complete.' : finalText }, 'stop');
         }
@@ -595,9 +618,9 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
         },
       },
     );
-    expect(result, stderr).toMatchObject({ exitCode: 0, outcome: 'completed', finalText });
+    const completed = outcome === 'completed';
     expect(childRequests).toBe(1);
-    expect(rootRequests).toBe(3);
+    expect(rootRequests).toBe(completed ? 3 : 4);
     expect(JSON.stringify(rootBodies[2])).toContain(childText);
     expect(drains).toHaveLength(1);
     expect(drains[0]!.result).toMatchObject({ ok: true, kind: 'background_drain', result: { kind: 'started' } });
@@ -613,17 +636,33 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
     expect(result.turnId).toBe(turnId);
     expect(events.filter((event) => event.type === 'turn_started' && event.turnId === turnId)).toHaveLength(1);
     expect(events.filter((event) => event.type === 'turn_ended' && event.turnId === turnId)).toHaveLength(1);
+    if (!completed) {
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'message',
+          turnId,
+          payload: expect.objectContaining({
+            message: expect.objectContaining({ role: 'assistant', text: intermediate }),
+          }),
+        }),
+      );
+    }
+    expect(result, stderr).toMatchObject({
+      exitCode: completed ? 0 : 1,
+      outcome,
+      finalText: completed ? finalText : '',
+    });
     const records = stdout
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as { type: string; finalText?: string; outcome?: string });
     expect(records.filter((record) => record.type === 'final').map((record) => record.finalText)).toEqual([
       'Foreground complete.',
-      finalText,
+      completed ? finalText : '',
     ]);
-    expect(records.filter((record) => record.type === 'run_summary')).toMatchObject([{ outcome: 'completed' }]);
-    expect(records.filter((record) => record.type === 'completed')).toMatchObject([{ finalText }]);
-  }, 20_000);
+    expect(records.filter((record) => record.type === 'run_summary')).toMatchObject([{ outcome }]);
+    expect(records.filter((record) => record.type === 'completed')).toMatchObject(completed ? [{ finalText }] : []);
+  }
 
   it('runs a real built-CLI headless turn through TERM2_DAEMON_MODE=1 with auto-started daemon and clean stop', async () => {
     const { root, stateDir, runtimeDir, socketPath, workspace } = makeSandboxRoot();

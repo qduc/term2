@@ -14,9 +14,12 @@ function deferredSignal() {
   return { promise, resolve };
 }
 
-it.each([false, true])(
-  'delivers a background completion without a host projection (paused queue=%s)',
-  async (pausedQueue) => {
+it.each(['unobserved', 'paused queue', 'foreground cleanup'] as const)(
+  'delivers a background completion without a host projection (%s)',
+  async (scenario) => {
+    const pausedQueue = scenario === 'paused queue';
+    const heldCleanup = scenario === 'foreground cleanup';
+    const cleanupInput = 'Hold finalization after the accepted terminal';
     const directory = await mkdtemp(path.join(os.tmpdir(), 'term2-notification-owner-'));
     const workspace = { root: directory, target: 'local' as const, access: 'read_write' as const };
     const child = deferredSignal();
@@ -24,6 +27,8 @@ it.each([false, true])(
     const finishQueued = deferredSignal();
     const queuedInModel = deferredSignal();
     const deliveredToModel = deferredSignal();
+    const inCleanup = deferredSignal();
+    const finishCleanup = deferredSignal();
     const childModel = { provider: 'fixture', model: 'child' };
     let rootRequests = 0;
     const launch: Tool = {
@@ -85,7 +90,7 @@ it.each([false, true])(
               : pausedQueue && rootRequests === 4
               ? 'Queued input is done'
               : 'Observed the completed child';
-          if (rootRequests === (pausedQueue ? 5 : 3)) deliveredToModel.resolve();
+          if (rootRequests === (pausedQueue ? 5 : heldCleanup ? 4 : 3)) deliveredToModel.resolve();
           yield {
             type: 'item',
             item: {
@@ -109,6 +114,15 @@ it.each([false, true])(
           models: { resolve: () => model, list: () => [model.ref, childModel] },
           tools: { get: (name) => (name === launch.spec.name ? launch : undefined), available: () => [launch] },
           toolContext: { workspace, settings: { get: () => undefined, watch: () => () => {} } },
+          context: () => ({
+            automaticMemory: async ({ text }) => {
+              if (text === cleanupInput) {
+                inCleanup.resolve();
+                await finishCleanup.promise;
+              }
+              return undefined;
+            },
+          }),
           authorizeNested: (request) => ({
             request,
             workspace,
@@ -137,6 +151,7 @@ it.each([false, true])(
       expect(rootRequests).toBe(2);
 
       let queuedMessageId: string | undefined;
+      let cleaningTurnId: string | undefined;
       if (pausedQueue) {
         const failed = deferredSignal();
         const notice = deferredSignal();
@@ -180,6 +195,34 @@ it.each([false, true])(
         expect(running.state.queue.active?.messageId).toBe(queuedMessageId);
         expect(running.replay.some(({ fact }) => fact.type === 'background_notices_delivered')).toBe(false);
         finishQueued.resolve();
+      } else if (heldCleanup) {
+        const notice = deferredSignal();
+        const observer = session.capture((update) => {
+          if (update.type === 'fact' && update.fact.type === 'background_notice_enqueued') notice.resolve();
+        });
+        try {
+          const foreground = await session.submit({
+            clientRequestId: 'held-cleanup',
+            content: [{ type: 'text', text: cleanupInput }],
+          });
+          if (foreground.kind !== 'started') throw new Error('Fixture did not start foreground');
+          cleaningTurnId = foreground.turnId;
+          // This real capability is awaited after the durable terminal, before
+          // Conversation releases the iterator and Session settles the queue.
+          await inCleanup.promise;
+          child.resolve();
+          await notice.promise;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          const held = session.captureFrom(0, () => {});
+          held.unsubscribe();
+          expect(held.state.terminal).toMatchObject({ turnId: cleaningTurnId, outcome: 'completed' });
+          expect(held.state.queue.active?.turnId).toBe(cleaningTurnId);
+          expect(held.replay.some(({ fact }) => fact.type === 'background_notices_delivered')).toBe(false);
+          expect(rootRequests).toBe(3);
+        } finally {
+          observer.unsubscribe();
+          finishCleanup.resolve();
+        }
       } else {
         // With no observer at all, the provider tells us when the silent turn runs.
         child.resolve();
@@ -198,6 +241,14 @@ it.each([false, true])(
       const wake = facts.find((fact) => fact.type === 'turn_started' && fact.turnId === deliveries[0]?.turnId);
       expect(wake).toMatchObject({ type: 'turn_started', silent: true });
       expect(wake?.type === 'turn_started' && JSON.stringify(wake.input)).toContain('Exact child evidence');
+      if (cleaningTurnId) {
+        const terminal = facts.findIndex((fact) => fact.type === 'turn_ended' && fact.turnId === cleaningTurnId);
+        const settled = facts.findIndex((fact) => fact.type === 'queue_settled' && fact.turnId === cleaningTurnId);
+        expect(terminal).toBeGreaterThanOrEqual(0);
+        expect(facts.indexOf(notices[0]!)).toBeGreaterThan(terminal);
+        expect(settled).toBeGreaterThan(facts.indexOf(notices[0]!));
+        expect(facts.indexOf(wake!)).toBeGreaterThan(settled);
+      }
       if (queuedMessageId) {
         const queuedStart = facts.find((fact) => fact.type === 'queue_started' && fact.messageId === queuedMessageId);
         if (queuedStart?.type !== 'queue_started') throw new Error('Queued input did not start');
@@ -219,6 +270,7 @@ it.each([false, true])(
       child.resolve();
       failForeground.resolve();
       finishQueued.resolve();
+      finishCleanup.resolve();
       await session.close();
       await rm(directory, { recursive: true, force: true });
     }

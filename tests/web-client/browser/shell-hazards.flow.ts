@@ -339,7 +339,14 @@ test('the running tasks panel opens and closes only when the user says so, acros
   });
   const closePanel = page.getByRole('button', { name: 'Close running tasks' });
   await openDraftChat(page, app);
+  const stream = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/events') && url.searchParams.get('format') === 'direct-wire-v2';
+  });
   await send(page, prompt);
+  const connected = await stream;
+  expect(new URL(connected.url()).searchParams.get('taskText')).toBe('delta');
+  expect(connected.headers()['x-term2-event-format']).toBe('direct-wire-v2');
   await app.model.held('helper');
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   const pill = page.getByRole('button', { name: /1 running/ });

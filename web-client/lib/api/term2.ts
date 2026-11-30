@@ -1243,7 +1243,7 @@ export const term2Client = {
     try {
       const cursor = after !== null && after > 0 ? String(after) : null;
       return await httpClient.get<Response>(
-        `/agent/sessions/${encodeURIComponent(id(sessionId))}/events?format=direct-wire-v2${cursor ? `&after=${cursor}` : ''}`,
+        `/agent/sessions/${encodeURIComponent(id(sessionId))}/events?format=direct-wire-v2&taskText=delta${cursor ? `&after=${cursor}` : ''}`,
         {
           signal,
           skipAuth: true,

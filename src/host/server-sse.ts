@@ -95,6 +95,7 @@ export function agentWireV2EventStream(
 export function directWireV2EventStream(
   connection: DirectConnection | DirectReplayConnection,
   interactions: ServerInteractions,
+  compactTaskText = false,
 ): ServerResult | null {
   const batches = connection.batches;
   const cut = 'cut' in connection ? connection.cut : undefined;
@@ -112,7 +113,7 @@ export function directWireV2EventStream(
     // An empty accepted frame still costs a frame; count it as one.
     size: (batch) => Math.max(1, batch.events.length),
     encode(batch) {
-      const envelope = directWireV2Frame(connection.sessionId, batch, interactions);
+      const envelope = directWireV2Frame(connection.sessionId, batch, interactions, compactTaskText);
       return { id: envelope.kind === 'live' ? null : envelope.seq, event: envelope.kind, data: envelope };
     },
   });
@@ -264,7 +265,8 @@ function eventStream<U>(
 }
 
 /**
- * The direct-wire-v2 event format: native WireEvents, unchanged, in one frame per Session publication.
+ * The direct-wire-v2 event format: native WireEvents in one frame per Session publication.
+ * An opt-in can omit already-folded active task text from accepted events only.
  *
  *   { format, kind: 'accepted', sessionId, seq, occurredAt, events, interactions? }   one accepted fact
  *   { format, kind: 'live',     sessionId,                   events }                 one live transient
@@ -374,6 +376,7 @@ function directWireV2Frame(
   sessionId: string,
   batch: Pick<WireEventBatch, 'kind' | 'seq' | 'occurredAt' | 'events'>,
   interactions: ServerInteractions,
+  compactTaskText: boolean,
 ): DirectWireV2Envelope {
   for (const event of batch.events)
     if (event.sessionId !== sessionId) throw new Error('A direct-wire-v2 batch holds another session');
@@ -399,9 +402,22 @@ function directWireV2Frame(
     sessionId,
     seq: batch.seq,
     occurredAt: batch.occurredAt,
-    events: batch.events,
+    events: compactTaskText ? batch.events.map(omitRepeatedTaskText) : batch.events,
     ...(Object.keys(opened).length ? { interactions: opened } : {}),
   };
+}
+
+/** Active text is already in the client's fold. Snapshots and settlement still carry their own text. */
+function omitRepeatedTaskText(event: WireEvent): WireEvent {
+  if (
+    event.type !== 'task_changed' ||
+    event.payload.change === 'task_started' ||
+    event.payload.change === 'task_finished' ||
+    event.payload.task.text === undefined
+  )
+    return event;
+  const { text: _text, ...task } = event.payload.task;
+  return { ...event, payload: { ...event.payload, task } };
 }
 
 /** The first frame of a connection with no cursor: the current snapshot, as a snapshot frame. */

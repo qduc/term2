@@ -262,6 +262,7 @@ async function withSession(
   interactions: ServerInteractions,
 ): Promise<ServerResult> {
   let fromSeq: number | undefined;
+  let compactTaskText = false;
   if (route.purpose === 'events_connect') {
     // Durable task/compaction evidence, cursors/timestamps and direct rotation now exist.
     // Canonical still needs faithful consumer mappings plus supported aggregate queue,
@@ -269,6 +270,10 @@ async function withSession(
     const format = input.url.searchParams.get('format');
     if (format !== null && format !== 'direct' && format !== 'agent-wire-v2' && format !== DIRECT_WIRE_V2)
       return publicError(400, 'validation_error', 'event format is invalid');
+    const taskText = input.url.searchParams.get('taskText');
+    if (taskText !== null && (format !== DIRECT_WIRE_V2 || taskText !== 'delta'))
+      return publicError(400, 'validation_error', 'task text mode is invalid for this event format');
+    compactTaskText = taskText === 'delta';
     const rawFormat = input.request.headers['x-term2-event-format'];
     if (rawFormat !== undefined && typeof rawFormat !== 'string')
       return publicError(400, 'validation_error', 'event format header is invalid');
@@ -319,7 +324,8 @@ async function withSession(
         requested === 'agent-wire-v2'
           ? agentWireV2EventStream(connection, (event) => encodeAgentWireV2(event, interactions))
           : requested === DIRECT_WIRE_V2
-          ? directWireV2EventStream(connection, interactions) ?? unavailable('direct-wire-v2 publication batches')
+          ? directWireV2EventStream(connection, interactions, compactTaskText) ??
+            unavailable('direct-wire-v2 publication batches')
           : directEventStream(connection);
       transferred = true;
       return result;

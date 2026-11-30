@@ -681,7 +681,7 @@ export class Term2GatewayClient {
       assertOpaqueId(sessionId, 'session ID');
       if (
         typeof query !== 'string' ||
-        !/^(?:|\?after=\d{1,16}|\?format=(?:agent-wire-v2|direct-wire-v2)(?:&after=\d{1,16})?)$/u.test(query)
+        !/^(?:|\?after=\d{1,16}|\?format=agent-wire-v2(?:&after=\d{1,16})?|\?format=direct-wire-v2(?:&after=\d{1,16})?(?:&taskText=delta)?)$/u.test(query)
       )
         throw new Term2GatewayError('validation_error', 'Invalid gateway operation', {
           statusCode: 400,

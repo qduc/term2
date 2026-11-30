@@ -61,8 +61,10 @@ or obtain human agreement to defer them. Independently verify high-risk fixes.
   `direct-wire-v2` stream, parses its SSE text and folds every frame with the
   browser's bundle of the shared fold (`node scripts/build-web-fold.mjs` first); the
   browser state must equal the server snapshot after every frame. The second
-  synchronizes the projection with Session state built from the same facts at every
-  cut; accepted state must not move. See
+  synchronizes the projection at every cut, including destructive history edits;
+  accepted state must not move. It checks settled turns and tasks against the
+  native facts/read model and then removes those fields from the captured native
+  state to prove that synchronization cannot replace accepted settlement. See
   `docs/plans/web-client/web-transcript-single-source-spec.md`, section 4.
 - `approval.decision-table` and `approval.arbiter-settle` (`--target approvals`)
   include `unattended`: nothing but a question waits for a person, hard gates,

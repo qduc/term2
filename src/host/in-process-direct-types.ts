@@ -43,7 +43,7 @@ export interface DirectHost {
   connect(principal: Principal, sessionId: string, fromSeq: number): Promise<DirectReplayConnection>;
   /** Dispatch a command directly against a session without allocating an event subscriber queue. */
   sendCommand?(principal: Principal, sessionId: string, command: WireCommand): Promise<WireCommandResult>;
-  /** Explicitly drain/release a live Session and its subscriptions; retained logs remain reopenable. */
+  /** Releases a live Session; trusted local streams receive their accepted backlog before EOF. Retained logs remain reopenable. */
   closeSession?(principal: Principal, sessionId: string): Promise<void>;
   /**
    * Closes a live Session only when nothing uses it: no connection (live or replay) is open on it,

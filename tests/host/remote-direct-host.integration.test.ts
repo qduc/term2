@@ -329,13 +329,33 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
     // Disposing Client B never shuts down the daemon; Client A stays healthy and can close the session cleanly,
     // and set_goal on a dormant/closed session re-attaches via host so a subsequent closeSession releases it.
     const closeObserver = await clientB.host.connect(LOCAL_PRINCIPAL, connA.sessionId);
-    const drainClosed = (async () => {
-      const seen: WireEvent[] = [];
-      for await (const event of closeObserver.events) seen.push(event);
-      return seen;
-    })();
+    const closeReplay = await clientB.host.connect(LOCAL_PRINCIPAL, connA.sessionId, closeObserver.snapshot.seq!);
+    const last = await connA.send({ type: 'submit', requestId: 'req-before-close', text: 'one more accepted turn' });
+    if (!last.ok || last.kind !== 'admitted' || last.admission.kind !== 'started') {
+      throw new Error(`Expected an admitted turn: ${JSON.stringify(last)}`);
+    }
+    const lastTurnId = last.admission.turnId;
+    const closingConnections = [closeObserver, closeReplay];
+    await Promise.all(
+      closingConnections.map(({ acks }) => acks!.awaitSettled({ turnId: lastTurnId, timeoutMs: 3_000 })),
+    );
     await clientA.host.closeSession!(LOCAL_PRINCIPAL, connA.sessionId);
-    await expect(drainClosed).resolves.toBeInstanceOf(Array);
+    for (const observer of closingConnections) {
+      const beforeEof: WireEvent[] = [];
+      for await (const event of observer.events) beforeEof.push(event);
+      expect(beforeEof).toContainEqual(
+        expect.objectContaining({
+          type: 'turn_ended',
+          turnId: lastTurnId,
+          payload: expect.objectContaining({
+            outcome: 'completed',
+            finalText: 'remote reply #2',
+          }),
+        }),
+      );
+      expect(beforeEof.at(-1)).toMatchObject({ type: 'snapshot', payload: { snapshot: { status: 'closed' } } });
+      expect(observer.closeReason?.()).toBe('closed');
+    }
     await clientA.host.rpc.request('session.command', {
       sessionId: connA.sessionId,
       command: { type: 'set_goal', action: 'set', expectedGeneration: 2, goal: { text: 'Dormant goal' } },

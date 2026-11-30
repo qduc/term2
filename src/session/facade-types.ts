@@ -158,11 +158,18 @@ export type DirectSessionState = {
     readonly retried?: true;
   }[];
 };
-/** Position is a private live publication ordinal, never a durable fact sequence. */
-/** Live argument bytes retain real branch ancestry and never acquire an execution ID. */
+type DirectBranchArgumentOwner = {
+  readonly kind: 'branch';
+  readonly turnId: TurnId;
+  readonly branchId: string;
+  readonly taskId: import('./background-types.js').DirectTaskId;
+  readonly parentTurnId: TurnId;
+  readonly rootTurnId: TurnId;
+};
+/** Every live argument observation names its publishing turn. It has no execution ID. */
 export type DirectArgumentStream = {
   readonly type: 'tool_call_streaming_delta';
-  readonly turnId: TurnId;
+  readonly owner: { readonly kind: 'root'; readonly turnId: TurnId } | DirectBranchArgumentOwner;
   readonly modelStep: number;
   readonly argumentCharCount: number;
   readonly toolName?: string;
@@ -171,11 +178,9 @@ export type DirectArgumentStream = {
   readonly callIndex?: number;
 };
 export type DirectBranchTransient = DirectArgumentStream & {
-  readonly branchId: string;
-  readonly taskId: import('./background-types.js').DirectTaskId;
-  readonly parentTurnId: TurnId;
-  readonly rootTurnId: TurnId;
+  readonly owner: DirectBranchArgumentOwner;
 };
+/** Position is a private live publication ordinal, never a durable fact sequence. */
 export type DirectSessionUpdate =
   | { readonly type: 'fact'; readonly position: number; readonly seq: number; readonly at: string; readonly fact: Fact }
   | {
@@ -189,7 +194,6 @@ export type DirectSessionUpdate =
         | DirectBackgroundProgress
         | import('./approval/approval-arbiter.js').DirectApprovalReviewTransient
         | DirectArgumentStream
-        | DirectBranchTransient
         | {
             readonly type: 'codex_quota';
             readonly quota: import('../model/index.js').CodexWeeklyQuota | null;

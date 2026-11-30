@@ -23,6 +23,7 @@ import { pendingDirectNotifications } from './notifications.js';
 import { initialDirectState, interruptedDirectState, reduceDirectFact, type DirectPublicState } from './state.js';
 
 type DirectDurableUpdate = Extract<DirectSessionUpdate, { readonly type: 'fact' }>;
+type DirectTransient = Extract<DirectSessionUpdate, { type: 'transient' }>['event'];
 export type DirectLiveCapture = Omit<DirectSessionCapture, 'state'> & {
   readonly state: DirectPublicState;
   /** Real accepted-log cursor at the same cut as state, not publication position. */
@@ -50,10 +51,7 @@ export type DirectSessionOptions = {
   readonly entries: readonly FactLine[];
   readonly request: Omit<TurnRequest, 'input' | 'model' | 'submission'>;
   /** Constructs the real direct conversation with this observing log, never another writer. */
-  readonly attach: (
-    log: ConversationLog,
-    publish: (event: Extract<DirectSessionUpdate, { type: 'transient' }>['event']) => void,
-  ) => Conversation;
+  readonly attach: (log: ConversationLog, publish: (event: DirectTransient) => void) => Conversation;
   readonly dispose?: () => void | Promise<void>;
   readonly released?: () => void;
 };
@@ -141,6 +139,8 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     });
   };
   const publishState = (): void => publish({ type: 'state', position: ++position, state: publicState() });
+  const publishTransient = (event: DirectTransient): void =>
+    publish({ type: 'transient', position: ++position, event });
   const observedLog: ConversationLog = {
     get path() {
       return options.log.path;
@@ -184,9 +184,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     },
     close: () => options.log.close(),
   };
-  const conversation = options.attach(observedLog, (event) =>
-    publish({ type: 'transient', position: ++position, event }),
-  );
+  const conversation = options.attach(observedLog, publishTransient);
   const requestSettings = () => conversation.currentRequest({ ...options.request, model: options.model });
 
   const recordFault = (error: unknown): void => {
@@ -194,7 +192,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     state = { ...interruptedDirectState(state), status: 'interrupted', runtimeError: fault };
     publishState();
   };
-  const drain = async (turn: Turn, admittedTurnId: TurnId | null): Promise<void> => {
+  const drain = async (turn: Turn, admittedTurnId: TurnId): Promise<void> => {
     try {
       let terminal = false;
       for await (const event of turn.events) {
@@ -206,29 +204,28 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
               codexQuota: quota.quota ?? undefined,
               ...(quota.fiveHourQuota !== undefined ? { codexFiveHourQuota: quota.fiveHourQuota ?? undefined } : {}),
             };
-            publish({ type: 'transient', position: ++position, event: quota });
+            publishTransient(quota);
           }
         }
         if (event.type === 'retrying') {
           const toolName = event.retryType === 'upstream' ? 'turn' : 'conversation';
           // Keep the DTO's former key order: toolName before retryType.
           const { retryType, ...rest } = event;
-          publish({ type: 'transient', position: ++position, event: { ...rest, toolName, retryType } });
+          publishTransient({ ...rest, toolName, retryType });
         }
-        if (
-          event.type === 'reasoning_delta' ||
-          event.type === 'tool_progress' ||
-          event.type === 'tool_call_streaming_delta'
-        ) {
+        if (event.type === 'tool_call_streaming_delta') {
+          const { turnId: _engineTurnId, ...progress } = event;
+          publishTransient({ ...progress, owner: { kind: 'root', turnId: admittedTurnId } });
+        } else if (event.type === 'reasoning_delta' || event.type === 'tool_progress') {
           if (event.type === 'reasoning_delta') state = { ...state, reasoning: state.reasoning + event.delta };
-          publish({ type: 'transient', position: ++position, event });
+          publishTransient(event);
         }
         if (event.type === 'turn_ended') {
           terminal = true;
           // A poisoned writer's failed terminal is semantic only, never a fake fact.
           if (
             event.result.kind === 'failed' &&
-            (!admittedTurnId || state.terminal?.turnId !== admittedTurnId || state.terminal.outcome !== 'failed')
+            (state.terminal?.turnId !== admittedTurnId || state.terminal.outcome !== 'failed')
           ) {
             recordFault(event.result.error.message);
           }
@@ -236,14 +233,13 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       }
       if (!terminal) throw new Error(`conversation ${options.id} ended without a terminal event`);
       active = null; // actual iterator completion is the Session completion barrier
-      if (admittedTurnId && !closing && !fault) {
+      if (!closing && !fault) {
         const outcome = state.terminal?.turnId === admittedTurnId ? state.terminal.outcome : 'interrupted';
         conversation.queue({ kind: 'settled', turnId: admittedTurnId, outcome });
       }
       // A tool's accepted request is consumed only after its SAME physical
       // iterator and queue settlement, before another queued root can dispatch.
-      const rollover =
-        admittedTurnId && !closing && !fault ? conversation.rolloverAtBoundary(admittedTurnId) : undefined;
+      const rollover = !closing && !fault ? conversation.rolloverAtBoundary(admittedTurnId) : undefined;
       if (rollover) await executeCommand(rollover);
       publishState();
       if (!closing && !fault) advance();
@@ -254,7 +250,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       throw error;
     }
   };
-  const startDrain = (turn: Turn, admittedTurnId: TurnId | null): void => {
+  const startDrain = (turn: Turn, admittedTurnId: TurnId): void => {
     const done = Promise.resolve().then(() => drain(turn, admittedTurnId));
     active = { turn, done };
     // close() still observes this rejection. Avoid an unhandled rejection while

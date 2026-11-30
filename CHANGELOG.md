@@ -1,3 +1,39 @@
+## [2.3.0] - 2026-11-30
+
+### Features
+
+- Run every client through a shared per-user daemon by default. The terminal UI, headless runs, `term2 serve`, ACP and the control socket attach to a daemon that starts on demand and exits after 10 idle minutes; `--in-process` or `TERM2_IN_PROCESS=1` keeps the old in-process runtime.
+- Keep public hooks and terminal status (OSC 7501) working in daemon mode: callbacks run in the launching CLI, and headless JSON output stays free of terminal control sequences.
+- Work in a free-roaming "This machine (~)" workspace or a per-chat SSH workspace in the web interface, picking hosts from `~/.ssh/config`.
+- Set, complete, abandon and accept suggested durable goals from the web interface.
+- Watch an AI approval review live in the web interface and take the decision over yourself; see run-budget pauses and change run-budget settings there too.
+- Browse and search past sessions and roll over a long conversation's context from the web interface.
+- Add follow-through guidance for GPT-6.2 and later, so those models take authorized next steps instead of stopping to ask; the reviewer subagent now reads code itself.
+
+### Improvements
+
+- Reveal streaming web replies at a steady pace with a soft fade (off with reduced motion), and acknowledge Enter in a new web chat immediately.
+- Keep the web chat page from jumping: new exchanges are anchored, long output is followed until you scroll away, and loading, reply start and dialogs no longer shift the page.
+- Show running background tasks at the end of the web transcript with an always-available sidebar toggle, show completed background tasks in the transcript, and wake idle web chats for background check-ins.
+- Render compaction, memory and session notices inline in the web transcript, and show the latest tool call on its own steady line.
+- Tell models to wait on slow work in the background and end the turn instead of sleeping or polling in the foreground.
+- Send Responses API instructions as a leading developer message, so GPT-6.2 caches the system prompt instead of re-billing it every turn.
+- Move the terminal's passive "PgUp earlier" hint into the footer, and commit finished tool rows as soon as the session is idle.
+- Start faster and list sessions faster: defer daemon history indexing until first use and cache compact session listings.
+
+### Bug Fixes
+
+- Resend a steer that arrives just as the turn ends as a follow-up, instead of bouncing it back into the input.
+- Refuse to attach a terminal to a running daemon whose settings location, provider credentials, endpoints or proxy settings differ from the launching client's.
+- Pick up `settings.json` edits in a running daemon even when size and modification time are unchanged, and drop removed custom providers without a restart.
+- Find a running daemon across runtime directories on cold start.
+- Keep delayed terminal probe replies from appearing as text in the terminal composer.
+- Fix Codex over HTTP transport: send `store: false` and stop chaining `previous_response_id`, which only works over WebSocket.
+- Stop Google and Anthropic models from rejecting conversations that contain mid-conversation system notices.
+- Include web conversations when a local terminal searches its workspace's sessions.
+- Keep the web composer focused after starting a chat, merge same-named settings groups instead of duplicating them, use the current default model for new chats, and open external directory symlinks in the workspace picker.
+- Never let the session log writer overwrite bytes it did not write.
+
 ## [2.2.0] - 2026-11-26
 
 ### Features

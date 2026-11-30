@@ -72,6 +72,7 @@ const command = fc.oneof(
   { weight: 1, arbitrary: fc.record({ kind: fc.constant('rewind') }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('retry') }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('branch') }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('continue_task') }) },
   {
     weight: 4,
     arbitrary: fc.record({
@@ -215,12 +216,13 @@ export function sessionUpdates(commands) {
   const ensureTurn = () => {
     if (!turn || turn.ended) startTurn('continue');
   };
-  const startBranch = () => {
+  const startBranch = (previous) => {
     ensureTurn();
     const n = branches.length + 1;
     const branch = {
       branchId: `branch-${n}`,
-      taskId: `task-${n}`,
+      taskId: previous?.taskId ?? `task-${n}`,
+      epoch: previous ? previous.epoch + 1 : 1,
       id: `branch-turn-${n}`,
       step: 1,
       drafting: false,
@@ -234,6 +236,7 @@ export function sessionUpdates(commands) {
       mode: 'background',
       task: {
         taskId: branch.taskId,
+        epoch: branch.epoch,
         sessionId: SESSION,
         kind: 'subagent',
         label: 'subtask',
@@ -260,8 +263,10 @@ export function sessionUpdates(commands) {
       startTurn(c.text);
       continue;
     }
-    if (c.kind === 'branch') {
-      startBranch();
+    if (c.kind === 'branch' || c.kind === 'continue_task') {
+      const currentRuns = new Map(branches.map((branch) => [branch.taskId, branch]));
+      const previous = c.kind === 'continue_task' && [...currentRuns.values()].find((branch) => branch.ended);
+      startBranch(previous || undefined);
       continue;
     }
     if (c.kind === 'rewind' || c.kind === 'retry') {
@@ -498,6 +503,10 @@ function assertAcceptedSettlement(visible, native, updates) {
   );
   assert.equal(visible.terminal?.turnId, native.terminal?.turnId);
   const tasks = visible.tasks.filter((task) => task.result);
+  assert.deepEqual(
+    visible.tasks.map((task) => task.id),
+    native.tasks.map((task) => task.taskId),
+  );
   assert.deepEqual(
     asSent(tasks.map(({ id, status, completedAt, result, text }) => ({ id, status, completedAt, result, text }))),
     asSent(

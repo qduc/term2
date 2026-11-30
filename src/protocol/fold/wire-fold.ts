@@ -372,7 +372,11 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
       const task = withToolTracking(state, event.payload.change, event.payload.task);
       return {
         ...state,
-        tasks: replace(state.tasks, task),
+        // A continued task has a new run at the end of admission order, not the old run's slot.
+        tasks:
+          event.payload.change === 'task_started'
+            ? [...state.tasks.filter((item) => item.id !== task.id), task]
+            : replace(state.tasks, task),
         ...(event.payload.task.result
           ? { pendingInteractions: state.pendingInteractions.filter((item) => item.taskId !== event.payload.task.id) }
           : {}),

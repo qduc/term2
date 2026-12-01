@@ -17,7 +17,7 @@ import { isCtrlG, isCtrlO, isCtrlT, isShiftTab } from './shift-tab.js';
 import { resolveTypedCommand } from './typed-command.js';
 import { REWIND_COMMAND, rewindItems, runRewindCommand } from './menus/rewind-command.js';
 import { cleanImageMarkers, wireAttachments } from './draft.js';
-import { useSessionComposer } from './session-composer.js';
+import { useInitialPrompt, useSessionComposer } from './session-composer.js';
 import { useTerminalSize } from './terminal.js';
 import { useCommandTranscriptViewport } from './command-transcript.js';
 import { TranscriptFrame } from './viewport.js';
@@ -52,6 +52,7 @@ export function TuiSession({
   onSnapshot,
   onLiveEvent,
   onExit,
+  takeInitialPrompt,
   interrupt,
   switchSession,
   transitionNotice,
@@ -60,6 +61,7 @@ export function TuiSession({
   newConversation,
   handoff,
 }: TuiProps & {
+  readonly takeInitialPrompt: () => string | undefined;
   readonly interrupt: React.RefObject<() => void>;
   readonly switchSession?: (
     sessionId: string,
@@ -176,6 +178,7 @@ export function TuiSession({
     active: composerActive && !menuStack.open && !editing,
     draft: editor.value,
     replaceInput,
+    submitCommand: runCommand,
     notice: setNotice,
   });
   // Menus, panels, the transcript reader and the queue take Escape before the composer's double Escape.
@@ -420,6 +423,13 @@ export function TuiSession({
   // Every way out of a submission (sent, run, refused, held, restored) is one finished input for the harness.
   const submit = (...args: Parameters<typeof runSubmit>) => runSubmit(...args).finally(noteHarnessSubmissionFinished);
   submitRef.current = (text) => void submit(text, [], undefined, false, true);
+  const submitComposer = (value: string, submittedImages: ImageRef[] = []) => {
+    // Capture the submitted value before beginSubmission snapshots the draft revision.
+    if (!pending.current) changeInput(value);
+    if (!shell.submit(value, submittedImages.length > 0, (command) => submit(command, submittedImages)))
+      void submit(value, submittedImages);
+  };
+  useInitialPrompt(harnessActive && harnessMounted && !queuePaused.shown, takeInitialPrompt, submit);
   return (
     <TranscriptFrame viewport={viewport}>
       <Box {...viewport.controlsBoxProps}>
@@ -491,17 +501,7 @@ export function TuiSession({
                       key={editor.inputKey}
                       value={editor.value}
                       onChange={(value) => shell.change(value) || changeInput(value)}
-                      onSubmit={(value, submittedImages = []) => {
-                        // The child's image edit can render before its passive onChange reaches this parent.
-                        // Capture that submitted value before beginSubmission snapshots the draft revision.
-                        if (!pending.current) changeInput(value);
-                        if (
-                          !shell.submit(value, submittedImages.length > 0, (command) =>
-                            submit(command, submittedImages),
-                          )
-                        )
-                          void submit(value, submittedImages);
-                      }}
+                      onSubmit={submitComposer}
                       onBoundaryArrow={(direction) => {
                         if (shell.active) return;
                         if (direction === 'up' && !editor.value && !editing && queue.open()) return;

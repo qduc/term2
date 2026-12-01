@@ -131,6 +131,9 @@ The colour query itself goes out earlier: `launch.ts` runs `launch-tui-terminal.
 (home-directory confirmation, then the query) before the TUI's modules load, so
 the reply, or the timeout of a terminal that never answers, overlaps startup.
 Without a TTY no query is sent. `launchTui` does not open MCP for a non-TTY start.
+`-i/--interactive` keeps a positional prompt in this launch mode. The initial
+composer submits it once when ready, using the same path as Enter; without the
+flag a positional prompt still selects the headless launcher.
 A no-goal CLI terminal refusal still creates no conversation. Do not restore an
 early unconditional terminal return in `cli.ts`: it silently loses the
 user-authored goal.

@@ -1,7 +1,7 @@
 /** Per-session draft, attachment echo reconciliation and input-list ownership snapshots.
  * Installs no keyboard listener; the session retains modal/composer activation.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ImageRef } from 'ink-prompt';
 import type { WireContent } from '../../protocol/wire.js';
 import type { QueueItem, TuiState } from './state.js';
@@ -20,6 +20,21 @@ import { withSkillPrefix } from './skill-edit.js';
 import { randomUUID } from 'node:crypto';
 import type { TuiConnection } from './integration.js';
 import { useEditor } from './editor.js';
+
+/** Submit the launch input without staging a draft that could open the command picker. */
+export function useInitialPrompt(
+  ready: boolean,
+  take: () => string | undefined,
+  submit: (text: string, images: ImageRef[]) => void,
+): void {
+  const trySubmit = useEffectEvent(() => {
+    const prompt = take();
+    if (prompt) submit(prompt, []);
+  });
+  useEffect(() => {
+    if (ready) trySubmit();
+  }, [ready]);
+}
 
 export function useSessionComposer(state: TuiState, historySize: number, onNotice?: (message: string) => void) {
   const [images, setImages] = useState<ImageRef[]>([]);

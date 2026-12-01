@@ -5,7 +5,7 @@ import { stdin, stdout, stderr } from 'node:process';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { getAllProviders, getProviderIds } from '../model/providers/index.js';
-import { installationVersion } from '../model/providers/fetch/logging-middleware.js';
+import { buildVersion } from '../shared/utils/output/build-version.js';
 import { LoggingService } from '../session/logging/logging-service.js';
 import { VALID_REASONING_EFFORTS, type ModelSettingsReasoningEffort } from '../model/models/reasoning-effort.js';
 import { isDroppedProfile } from './dropped-profiles.js';
@@ -320,7 +320,7 @@ function resolveControlSocket(options: SessionOptions): { name: string; discordI
   return { name, discordInput: options.discordInput };
 }
 
-async function runInteractive(options: SessionOptions): Promise<number> {
+async function runInteractive(options: SessionOptions, prompt: string | null): Promise<number> {
   const directory = conversationsDirectory();
   await checkConversationsDirectory(directory);
 
@@ -349,6 +349,7 @@ async function runInteractive(options: SessionOptions): Promise<number> {
     profileExplicit: options.profile !== null || options.lite,
     resumeConfiguration: modelOverrides,
     lite: options.lite,
+    ...(prompt === null ? {} : { initialPrompt: prompt }),
     ...(options.resumeId === null ? {} : { resumeId: options.resumeId }),
     ...(controlSocket === undefined ? {} : { controlSocket }),
     ...(options.ssh === null ? {} : { ssh: options.ssh }),
@@ -393,7 +394,7 @@ async function main(args: readonly string[]): Promise<number> {
       stdout.write(helpText());
       return 0;
     case 'version':
-      stdout.write(`${installationVersion}\n`);
+      stdout.write(`${buildVersion}\n`);
       return 0;
     case 'sandbox-network':
       return runSandboxNetworkCommand(command.argv);
@@ -432,7 +433,7 @@ async function main(args: readonly string[]): Promise<number> {
         }
         // Preserve an admitted user goal through the native launcher before terminal refusal.
       }
-      return runInteractive(options);
+      return runInteractive(options, command.prompt);
     }
     case 'headless':
       if (command.refused) throw refused(command.refused);

@@ -29,7 +29,12 @@ public hook lifecycle; every report carries `app=term2`):
 | `waiting_for_approval` | `blocked`, `kind=permission` |
 | interactive quit | `clear` |
 | headless run ends | `done` |
+| failed turn | `error`, replaced when the next turn starts |
 | fatal error | `error` |
+
+The daemon-attached launcher derives the same turn status from the attached
+session's wire snapshot. This is an OSC integration, not Herdr's separate
+pane agent registration API.
 
 **Why exit differs by mode.** The spec makes terminals keep `done` and `error`
 after the program exits ("the user has not seen it yet"). A headless result

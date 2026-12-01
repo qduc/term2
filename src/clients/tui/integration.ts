@@ -370,6 +370,8 @@ export type ShellResult = {
 /** App-owned TUI callbacks cross the unkeyed shell into the keyed session. */
 export interface TuiProps {
   readonly connection: TuiConnection;
+  /** One-shot composer input for the initially attached session, after setup. */
+  readonly initialPrompt?: string;
   readonly header?: ReactNode;
   readonly headerHeight?: number;
   /** A change repaints the transcript, as legacy's MessageList does when the display mode changes. */

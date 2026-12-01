@@ -6,7 +6,9 @@ const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 const DA1 = /^\x1b\[\?[\d;]{0,64}c/;
 const DA1_PREFIX = /^\x1b\[\?[\d;]{0,64}$/;
-const STATUS = /^\x1b\]7501;\?(?:\x07|\x1b\\)/;
+// The short reply may advertise capabilities: ?:states=...:kinds=...
+const STATUS = /^\x1b\]7501;\?(?::[ -~]{0,256})?(?:\x07|\x1b\\)/;
+const STATUS_PREFIX = /^\x1b\]7501;\?(?::[ -~]{0,256})?\x1b?$/;
 const OSC11_REPLY = /^\x1b\]11;rgba?:[\da-f]{1,4}(?:\/[\da-f]{1,4}){2,3}(?:\x07|\x1b\\)/i;
 const OSC11_REPLY_PREFIX = /^\x1b\]11;rgba?:[\da-f]{0,4}(?:\/[\da-f]{0,4}){0,3}\x1b?$/i;
 
@@ -56,12 +58,7 @@ export function createProbeInput(stdin: NodeJS.ReadStream, background: boolean) 
           data = data.slice(reply[0].length);
           continue;
         }
-        if (
-          DA1_PREFIX.test(data) ||
-          data === `${ESC}]7501;?` ||
-          data === `${ESC}]7501;?${ESC}` ||
-          (background && OSC11_REPLY_PREFIX.test(data))
-        ) {
+        if (DA1_PREFIX.test(data) || STATUS_PREFIX.test(data) || (background && OSC11_REPLY_PREFIX.test(data))) {
           pending = data;
           break;
         }

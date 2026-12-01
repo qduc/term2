@@ -16,6 +16,7 @@ export function useQueuePaused(options: {
   readonly active: boolean;
   readonly draft: string;
   readonly replaceInput: (text: string) => void;
+  readonly submitCommand: (text: string) => void;
   readonly notice: (text: string) => void;
 }) {
   const { state, connection, replaceInput, notice } = options;
@@ -35,6 +36,11 @@ export function useQueuePaused(options: {
           onResume={() => run('resume')}
           onDiscard={() => run('discard')}
           onCommand={replaceInput}
+          onSubmitCommand={(text) => {
+            // The overlay already took Enter; don't leave a slash draft to reopen the command picker.
+            replaceInput('');
+            options.submitCommand(text);
+          }}
         />
       </Box>
     ) : null,

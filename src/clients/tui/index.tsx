@@ -18,6 +18,7 @@ export { projectSnapshot } from './projection.js';
  * Session mutations go through the direct wire and failures remain visible.
  */
 export function Tui(props: TuiProps): React.ReactElement {
+  const initialInput = useRef({ sessionId: props.connection.sessionId, prompt: props.initialPrompt });
   // Signal keys stay above the keyed session/editor and every modal input owner.
   const interrupt = useRef<() => void>(() => {});
   const exitArmedUntil = useRef(0);
@@ -68,6 +69,12 @@ export function Tui(props: TuiProps): React.ReactElement {
       <TuiSession
         key={props.connection.sessionId}
         {...props}
+        takeInitialPrompt={() => {
+          if (props.connection.sessionId !== initialInput.current.sessionId) return;
+          const prompt = initialInput.current.prompt;
+          initialInput.current.prompt = undefined;
+          return prompt;
+        }}
         interrupt={interrupt}
         switchSession={switchSession}
         beginNewConversation={beginNewConversation}

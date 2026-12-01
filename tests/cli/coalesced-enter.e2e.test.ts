@@ -107,7 +107,12 @@ async function startProvider(replies: Reply[]): Promise<string> {
   return `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1`;
 }
 
-async function start(replies: Reply[], retryAttempts = 0, withSkill = false): Promise<{ idlePath: string }> {
+async function start(
+  replies: Reply[],
+  retryAttempts = 0,
+  withSkill = false,
+  args: string[] = [],
+): Promise<{ idlePath: string }> {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-tool-rows-e2e-')));
   const home = path.join(root, 'home');
   const workspace = path.join(root, 'w');
@@ -159,7 +164,7 @@ async function start(replies: Reply[], retryAttempts = 0, withSkill = false): Pr
     }),
   );
 
-  session = spawnTerminal('node', [builtCli], { cwd: workspace, env });
+  session = spawnTerminal('node', [builtCli, ...args], { cwd: workspace, env });
   await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   return { idlePath };
 }
@@ -169,6 +174,33 @@ async function until(check: () => boolean, what: string): Promise<void> {
   // Same 15 s budget as before, polled at the harness waits' cadence: a 250 ms step added up to 250 ms per wait.
   await expect.poll(check, { timeout: 15_000, interval: 25, message: what }).toBe(true);
 }
+
+it('an interactive positional prompt starts one turn and leaves a live composer', { timeout: TIMEOUT_MS }, async () => {
+  const first = 'Initial prompt from argv';
+  const second = 'A message typed after startup';
+  const { idlePath } = await start([{ text: 'ARGUMENT-REPLY' }, { text: 'KEYBOARD-REPLY' }], 0, false, ['-i', first]);
+  await session!.waitForOutput('ARGUMENT-REPLY', 30_000);
+  expect(received).toHaveLength(1);
+  expect(received[0]).toContain(first);
+  await sendLine(session!, idlePath, second, { timeoutMs: 30_000 });
+  await session!.waitForOutput('KEYBOARD-REPLY', 30_000);
+  expect(received).toHaveLength(2);
+  expect(received[1]).toContain(second);
+  session!.write('/quit');
+  await waitForHarnessComposerValue(idlePath, '/quit', { timeoutMs: 30_000 });
+  // submit-ok: /quit exits the process before sendLine can observe its handled counter.
+  session!.write('\r');
+  expect((await session!.waitForExit(30_000)).exitCode).toBe(0);
+});
+
+it('an argv slash command leaves no draft or command picker behind', { timeout: TIMEOUT_MS }, async () => {
+  const { idlePath } = await start([{ text: 'AFTER-ARGV-COMMAND' }], 0, false, ['--interactive', '/help']);
+  await session!.waitForOutput('Keyboard shortcuts', 30_000);
+  await sendLine(session!, idlePath, 'follow the argv command', { timeoutMs: 30_000 });
+  await session!.waitForOutput('AFTER-ARGV-COMMAND', 30_000);
+  expect(received).toHaveLength(1);
+  expect(received[0]).toContain('follow the argv command');
+});
 
 it('text and Enter in one write submit while a turn is streaming', { timeout: TIMEOUT_MS }, async () => {
   const { idlePath } = await start([{ text: 'STREAMING-TEXT', hang: true }, { text: 'STEERED-REPLY' }]);
@@ -527,6 +559,35 @@ it.skipIf(process.platform !== 'linux')(
     expect(received.join('\n')).toContain('image/png');
   },
 );
+
+it('submits a bracket-pasted slash command from the failed queue prompt', { timeout: TIMEOUT_MS }, async () => {
+  const { idlePath } = await start([
+    { text: 'TURN-BEFORE-FAILURE', hang: true, tool: true },
+    { fail: true },
+    { text: 'RETRIED-WITH-QUEUE-PAUSED' },
+    { text: 'QUEUE-RESUMED-REPLY' },
+  ]);
+  session!.write('first question');
+  await waitForHarnessComposerValue(idlePath, 'first question', { timeoutMs: 30_000 });
+  // submit-ok: the provider is held open until a follow-up has queued.
+  session!.write('\r');
+  await session!.waitForOutput('TURN-BEFORE-FAILURE', 30_000);
+  session!.write('queued question');
+  await waitForHarnessComposerValue(idlePath, 'queued question', { timeoutMs: 30_000 });
+  // submit-ok: Alt+Enter queues a follow-up instead of steering the held turn.
+  session!.write('\x1b\r');
+  await session!.waitForOutput('queued · after this turn', 30_000);
+  finishHanging!();
+  await session!.waitForOutput('Last turn failed.', 30_000);
+  // submit-ok: exercise a supervisor pasting and pressing Enter in one terminal write.
+  session!.write('\x1b[200~/retry turn\x1b[201~\r');
+  await session!.waitForOutput('RETRIED-WITH-QUEUE-PAUSED', 30_000);
+  await until(() => session!.getVisibleOutput().includes('Queue paused: 1 item pending.'), 'queue stays paused');
+  expect(received).toHaveLength(3);
+  session!.write('r');
+  await session!.waitForOutput('QUEUE-RESUMED-REPLY', 30_000);
+  expect(received[3]).toContain('queued question');
+});
 
 // Bare /undo opens legacy's rewind picker, after legacy's alias notice, and Enter restores the turn for editing.
 it(

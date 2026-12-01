@@ -45,6 +45,7 @@ export type SessionOptions = {
 
 /** A parsed option the direct app does not consume yet. Its reason names the owner or milestone. */
 export type Refusal = { readonly flag: string; readonly reason: string };
+type SessionCommand = { readonly options: SessionOptions; readonly refused: Refusal | null };
 
 export type Command =
   | { readonly kind: 'help' }
@@ -54,13 +55,8 @@ export type Command =
   | { readonly kind: 'login'; readonly provider: 'grok' | 'codex' }
   | { readonly kind: 'list-models'; readonly search: string | null; readonly refresh: boolean }
   | { readonly kind: 'list-conversations'; readonly options: SessionOptions }
-  | {
-      readonly kind: 'headless';
-      readonly prompt: string;
-      readonly options: SessionOptions;
-      readonly refused: Refusal | null;
-    }
-  | { readonly kind: 'interactive'; readonly options: SessionOptions; readonly refused: Refusal | null }
+  | (SessionCommand & { readonly kind: 'headless'; readonly prompt: string })
+  | (SessionCommand & { readonly kind: 'interactive'; readonly prompt: string | null })
   | { readonly kind: 'serve'; readonly args: ServeArgs }
   | { readonly kind: 'acp'; readonly args: AcpArgs }
   | { readonly kind: 'daemon'; readonly args: DaemonCliArgs }
@@ -92,6 +88,7 @@ const opt = (names: string[], suffix: string, help: string, refusal?: string, va
 
 // Order follows the current CLI's Options section (source/cli.tsx).
 const FLAGS: readonly Flag[] = [
+  opt(['-i', '--interactive'], '', 'Open the TUI and submit the positional prompt as its first input'),
   opt(['-m', '--model'], ' <model>', 'Model pattern or ID, supports provider/id and optional :<thinking>'),
   opt(['-p', '--provider'], ' <provider>', 'Override the configured provider (e.g. openai, openrouter)'),
   opt(['-r', '--reasoning'], ' <effort>', 'Set reasoning effort (default, none, minimal, low, medium, high, xhigh)'),
@@ -192,6 +189,7 @@ export const helpText = (): string => `
   In a chat, type / to see available commands.
 
   Options
+    -i, --interactive                    Open the TUI and submit the positional prompt as its first input
     -m, --model <model>                  Model pattern or ID, supports provider/id and optional :<thinking>
     -p, --provider <provider>            Override the configured provider (e.g. openai, openrouter)
     -r, --reasoning <effort>             Set reasoning effort (default, none, minimal, low, medium, high, xhigh)
@@ -222,15 +220,15 @@ export const helpText = (): string => `
     Settings file: ${join(resolveSettingsDirectory(), 'settings.json')}
 
   Notes
-    A prompt passed on the command line runs non-interactively and never asks: whatever would wait for a
-    person is refused, and the model continues. Without flags only what needs no approval runs (work inside
+    Without --interactive, a command-line prompt runs non-interactively and never asks: whatever would wait
+    for a person is refused, and the model continues. Without flags only what needs no approval runs (work inside
     the workspace, sandboxed shell commands). --auto-approve lets the approval reviewer decide the rest
     (--approval-mode auto); --approval-mode always allows everything except hooks, Term2's settings and
     git's hooks and config.
 
     -m/--model with no value (bare --model/-m, or followed only by another flag) opens an
-    interactive picker in a TTY session with no prompt; the same picker also opens for an
-    ambiguous or unmatched pattern. Elsewhere (no TTY, --json, or a prompt on the line) it is a
+    interactive picker in a TTY session; the same picker also opens for an
+    ambiguous or unmatched pattern. Elsewhere (no TTY, --json, or a non-interactive run) it is a
     no-op. If no model is selected, term2 starts with the configured default.
 
   The term2 daemon ($ term2 daemon status | stop [--force])
@@ -465,7 +463,8 @@ export function parseCommandLine(argv: readonly string[]): Command {
     if (options.fork) throw new Error('--fork cannot be combined with --resume ls.');
     return { kind: 'list-conversations', options };
   }
-  if (prompt === null) return { kind: 'interactive', options, refused: refusalFor(raw, 'interactive') };
+  if (prompt === null || raw.has('--interactive'))
+    return { kind: 'interactive', prompt: prompt || null, options, refused: refusalFor(raw, 'interactive') };
   return { kind: 'headless', prompt, options, refused: refusalFor(raw, 'headless') };
 }
 

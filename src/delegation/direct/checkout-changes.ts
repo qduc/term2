@@ -20,8 +20,7 @@ export type CheckoutSnapshot = {
   readonly stamps: ReadonlyMap<string, string>;
 };
 
-export const isCustomisationPath = (file: string): boolean =>
-  file.split('/').some((segment) => CUSTOMISATION.has(segment));
+const isCustomisationPath = (file: string): boolean => file.split('/').some((segment) => CUSTOMISATION.has(segment));
 
 /** The checkout at `root` now; undefined outside a checkout or when git does not answer in time. */
 export async function snapshotCheckout(root: string): Promise<CheckoutSnapshot | undefined> {

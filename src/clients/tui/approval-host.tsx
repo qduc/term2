@@ -58,13 +58,17 @@ export function promptRequest(state: TuiState, answeredId: string | null): Promp
   const backgroundCount = background.length;
   if (background[0]) {
     const interaction = background[0];
-    const agentName = `${interaction.taskId} (${interaction.toolName ?? interaction.title})`;
+    const agent = interaction.presentation?.origin === 'antigravity' ? `Antigravity ${interaction.taskId}` : undefined;
+    const agentName = `${agent ?? interaction.taskId} (${interaction.toolName ?? interaction.title})`;
     return { interaction, owner: 'background', agentName, backgroundCount };
   }
   if (root) return { interaction: root, owner: 'turn', agentName: 'Agent', backgroundCount };
   if (!nested) return undefined;
   const role = taskOf(nested)?.role ?? taskOf(nested)?.wire?.role ?? 'agent';
-  return { interaction: nested, owner: 'nested', agentName: `Script child agent (${role})`, backgroundCount };
+  // An external agent's request says who is asking (presentation.origin is display-only; it grants nothing).
+  const agentName =
+    nested.presentation?.origin === 'antigravity' ? `Antigravity (${role})` : `Script child agent (${role})`;
+  return { interaction: nested, owner: 'nested', agentName, backgroundCount };
 }
 
 /** Legacy's ApprovalDescriptor, from the direct-wire request (the data-access half of the port). */

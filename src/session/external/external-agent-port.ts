@@ -140,6 +140,11 @@ export type ExternalApprovalContext = {
   readonly background: boolean;
   /** Raise a task-owned interaction exactly as a native branch does (§4.4 step 4). */
   interact(request: DirectTaskInteractionInput): Promise<InteractionDecision>;
+  /**
+   * Refuse a request by policy without asking anyone (§4.4 step 1): it is recorded as a task interaction closed by
+   * policy and counted toward the task's refusal limit; a denial with `stopAfterApprovalResolution` reached it.
+   */
+  refuse(request: DirectTaskInteractionInput, reason: string): Promise<InteractionDecision>;
 };
 export type ExternalApprover = (
   request: ExternalApproval,

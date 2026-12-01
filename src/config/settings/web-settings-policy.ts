@@ -77,6 +77,7 @@ export const WEB_SETTINGS: Readonly<Record<string, WebSettingRule>> = {
   'tools.userInteraction.enabled': {},
   'tools.codeContext.enabled': {},
   enable_agent_workflow: {},
+  'externalAgents.antigravity.enabled': CONFIRM,
   'agent.completionVerification': {},
   'agent.backgroundCheckIn.enabled': {},
   'agent.backgroundCheckIn.intervalMs': {},

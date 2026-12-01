@@ -11,7 +11,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
+import { redactGoogleTokens } from './token-redaction.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
@@ -74,15 +75,22 @@ export type AcpRunnerOptions = {
   readonly policy: (launch: ExternalAgentLaunch) => Omit<ContainmentPolicyOptions, 'profile' | 'cwd' | 'write'>;
   /** Where each run's policy and placeholder record live; stale records are swept when the runner is created. */
   readonly stateDirectory: string;
+  /** A shared-filesystem directory holding `stateDirectory` that must stay private to this user (containment-sweep.ts). */
+  readonly privateRoot?: string;
   /** Agent-specific `_meta` for the session (the system-prompt extension). */
   readonly sessionMeta?: (launch: ExternalAgentLaunch) => Readonly<Record<string, unknown>> | undefined;
   readonly env?: Readonly<Record<string, string>>;
   readonly clientVersion: string;
   readonly readyTimeoutMs?: number;
+  /**
+   * Reads an agent-specific outcome out of how a prompt ended and the text it streamed since it was sent (agy's
+   * quota message is an ordinary `end_turn`; its sign-in failure a `-32000` error). Absent: the stop as reported.
+   */
+  readonly classifyEnd?: (stop: ExternalStop, text: string) => ExternalStop;
 };
 
 export function createAcpRunner(options: AcpRunnerOptions): ExternalAgentRunner {
-  const states = new ContainedRunStates(options.stateDirectory);
+  const states = new ContainedRunStates(options.stateDirectory, undefined, options.privateRoot);
   // Runs whose launcher died with an earlier Term2 left their placeholders; no such launcher can still be alive.
   const swept = states.sweepStale().catch(() => []);
   return { start: (launch, host) => startRun(options, states, swept, launch, host) };
@@ -111,6 +119,8 @@ function startRun(
   let policyOptions: ContainmentPolicyOptions | undefined;
   let stderrTail = '';
   let latest = 0;
+  // The text streamed since the newest prompt was sent, for `classifyEnd`; bounded, since only a short reply is read.
+  let promptText = '';
   let inFlight: Promise<unknown> = Promise.resolve();
   let ended = false;
   let closing: Promise<ExternalAgentExit> | undefined;
@@ -127,13 +137,14 @@ function startRun(
     if (ended) return;
     ended = true;
     if (cancelTimer) clearTimeout(cancelTimer);
-    events.push({ type: 'prompt_ended', result });
+    events.push({ type: 'prompt_ended', result: options.classifyEnd?.(result, promptText) ?? result });
   };
   // Only the newest prompt's end is reported: a steer supersedes the prompt before it, which ends early.
   const send = (text: string): Promise<void> => {
     if (!acp) return Promise.reject(new Error('The external agent is not ready'));
     const ticket = (latest += 1);
     ended = false;
+    promptText = '';
     const session = acp;
     inFlight = session.prompt(text).then(
       (result) => {
@@ -170,7 +181,7 @@ function startRun(
   const launchProcess = async (): Promise<void> => {
     await swept;
     stillWanted();
-    await mkdir(runDirectory, { recursive: true, mode: 0o700 });
+    await states.createRun(runId);
     const argv = [...options.argv(launch)];
     const env: Record<string, string> = {};
     for (const key of ENV_ALLOWLIST) if (process.env[key] !== undefined) env[key] = process.env[key]!;
@@ -228,7 +239,7 @@ function startRun(
     launched.resolve();
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
-      stderrTail = (stderrTail + chunk).slice(-4000);
+      stderrTail = redactGoogleTokens(stderrTail + chunk).slice(-4000);
     });
     child.on('error', (error) => {
       stderrTail += `\n${error.message}`;
@@ -236,7 +247,10 @@ function startRun(
     });
     child.on('exit', (code, signal) => exited.resolve({ code, signal }));
     acp = connectAcpSession(child.stdin!, child.stdout!, launch.cwd, {
-      event: (event) => events.push(event),
+      event: (event) => {
+        if (event.type === 'text' && promptText.length < 4000) promptText += event.delta;
+        events.push(event);
+      },
       approve: (request) => host.approve(request),
       ask: (question) => host.ask(question),
     });

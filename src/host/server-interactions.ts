@@ -86,7 +86,11 @@ export class ServerInteractions {
       variant: questionKind ? 'ask_user' : 'ordinary_tool',
       revision: index + 1,
       descriptor: {
-        agentName: 'assistant',
+        // An external agent's request names it (approval-bridge.ts presentation); everything else is the assistant's.
+        agentName:
+          typeof interaction.presentation?.agentName === 'string'
+            ? safeText(interaction.presentation.agentName, 256)
+            : 'assistant',
         toolName: safeText(interaction.toolName, 256),
         argumentsText: safeText(JSON.stringify(interaction.input), 8_192),
         ...approvalAdvisory(interaction),

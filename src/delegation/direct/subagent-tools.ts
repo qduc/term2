@@ -18,6 +18,8 @@ import type { SubagentResult, SubagentDefinition, SubagentRunHandle } from '../s
 import type { NestedSubagentResult } from '../../tools/subagents/types.js';
 import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
 import { DirectSubagentSessions } from './subagent-sessions.js';
+import { createExternalExecutor, type ExternalExecutor } from '../external/external-launch.js';
+import type { NativeApproval } from '../external/approval-bridge.js';
 import { agentSpecDefinition } from './agent-spec-definition.js';
 import { SUBAGENT_RUN_NAME_PATTERN, SubagentRegistryError } from '../../tools/subagents/launch-contract.js';
 import { pinWorkerWorktree } from '../subagents/worker-worktree.js';
@@ -68,6 +70,10 @@ export type DirectSubagentToolsOptions = {
   readonly sessionBrowser?: SessionBrowser;
   /** Legacy SubagentToolPolicy's advisory model client for a worker's YELLOW shell commands. */
   readonly advisoryClient?: ISubagentClient;
+  /** External executors (Antigravity); built from settings when absent. */
+  readonly external?: ExternalExecutor;
+  /** The session tool's own approval for a call; an external agent's projected requests get it (approval-bridge.ts). */
+  readonly nativeApproval?: (name: string, input: unknown, context: ToolContext) => Promise<NativeApproval | undefined>;
 };
 
 // Named source roles grant workspace reads independently of the parent's prompt
@@ -88,6 +94,7 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
   const children = new Map<ChildRegistry, ToolApprovalPolicyRegistry>();
   let configureTaskCheckIn: DirectContextPort['configureTaskCheckIn'] | undefined;
   const pool = new SubagentRolePoolSelector(settings);
+  const external = options.external ?? createExternalExecutor({ settings, logger });
   // Tool evidence only, not a lifecycle registry: task state and results stay
   // in Session. Writes come from source wrappers; counts come from admitted
   // native Tool.execute entries, never model-requested tool_call items.
@@ -118,6 +125,7 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     params: Launch,
     mode: 'foreground' | 'background',
   ): Promise<NestedRunRequest & { readonly input: string }> => {
+    if (params.executor === 'antigravity') return prepareExternal(params, mode);
     const prior = sessions.prior(params, mode, current().app.subagents);
     const planMode = resolveActiveEnforcement(settings).denials.has('filesystem-mutation');
     let definition: SubagentDefinition;
@@ -369,12 +377,35 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     preparedSessions.set(request, { key: prior?.key, definition });
     return request;
   };
+  // An external agent runs the role in its own process (external/README.md): no Term2 tool graph, no pool draw.
+  const prepareExternal = async (params: Launch, mode: 'foreground' | 'background') => {
+    const context = current();
+    const remote = options.executionContext.isRemote();
+    const workspace = Object.freeze({ ...options.workspace, root: options.executionContext.getCwd() });
+    // The launching call's context outlives the foreground run that decides with it.
+    const native = async (name: string, input: unknown) => options.nativeApproval?.(name, input, context);
+    const { request, authority, definition } = await external.prepare({
+      launch: params,
+      mode,
+      workspace,
+      remote,
+      native,
+    });
+    current();
+    authorities.set(request, authority);
+    preparedEvidence.set(request, { filesChanged: [], toolCounts: new Map(), maxTurns: definition.maxTurns });
+    preparedSessions.set(request, { key: undefined, definition });
+    return request;
+  };
   /** A foreground run, or `running` when the user moved the same live child to the background. */
   const runOrTransfer = async (params: Launch): Promise<NestedSubagentResult> => {
     const context = current();
     const request = await prepare(params, 'foreground');
     const result = await context.runNested(request);
     const evidence = preparedEvidence.get(request)!;
+    // An external run's calls are not Term2 tool executions; its accepted starts are the run's own counts.
+    if (authorities.get(request)?.external)
+      for (const { toolName, count } of result.toolUseCounts ?? []) evidence.toolCounts.set(toolName, count);
     const runId = result.runId ?? (result.outcome.kind === 'background' ? result.outcome.runId : undefined);
     if (runId) executionEvidence.set(runId, evidence);
     const role = request.role ?? 'agent';
@@ -420,7 +451,11 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     executionEvidence,
   );
   return {
-    callbacks,
+    // Read once per surface: settings are read when a session starts, so the tool's schema stays stable.
+    callbacks: {
+      ...callbacks,
+      ...(external.offered(options.executionContext.isRemote()) ? { externalExecutors: ['antigravity'] as const } : {}),
+    },
     withInvocation,
     bindTaskCheckIn(configure: DirectContextPort['configureTaskCheckIn']) {
       configureTaskCheckIn = configure;

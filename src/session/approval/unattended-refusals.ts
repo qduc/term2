@@ -19,6 +19,8 @@ type UnattendedRefusal = {
   readonly toolName: string;
   readonly summary: string;
   readonly reason: string;
+  /** Refused by a policy that applies in every mode (an external agent's floor), not for want of a person. */
+  readonly byPolicy?: true;
 };
 
 /** Why a request was refused, from the review that ran (or the route that skipped it). */
@@ -55,9 +57,10 @@ function describeRequest(request: {
 function refusalMessage(refusal: UnattendedRefusal, limitReached: boolean): string {
   const scratch =
     refusal.toolName === 'shell' || refusal.toolName === 'bash' ? scratchDirectoryHint(refusal.summary) : undefined;
-  const head = `Refused by unattended approval (no person is available to approve): ${refusal.summary}. Reason: ${
-    refusal.reason
-  }.${scratch ? ` ${scratch}` : ''}`;
+  const by = refusal.byPolicy
+    ? "Refused by Term2's approval policy"
+    : 'Refused by unattended approval (no person is available to approve)';
+  const head = `${by}: ${refusal.summary}. Reason: ${refusal.reason}.${scratch ? ` ${scratch}` : ''}`;
   return limitReached
     ? `${head} The refusal limit for this run was reached, so the run stops here.`
     : `${head} Do not retry it or route around it. Take a different approach that needs no approval, or finish and report what you could not do.`;
@@ -84,11 +87,13 @@ export class UnattendedRefusals {
     review: ApprovalReviewResult,
     unreviewed?: string,
     listAtLimit = false,
+    byPolicy = false,
   ): { readonly denial: RefusalDenial; readonly review: ApprovalReviewResult } {
     const refusal = {
       toolName: request.toolName,
       summary: describeRequest(request),
       reason: refusalCause(review, unreviewed),
+      ...(byPolicy ? { byPolicy: true as const } : {}),
     };
     const limited = this.#record(refusal);
     const message = refusalMessage(refusal, limited);
@@ -127,10 +132,11 @@ export class UnattendedRefusals {
     if (this.#refusals.length === 0) return '';
     const lines = this.#refusals.map((r, index) => `${index + 1}. ${r.summary} — ${r.reason}`);
     const n = `${this.#refusals.length} request${this.#refusals.length === 1 ? '' : 's'}`;
+    const who = this.#refusals.every((r) => r.byPolicy) ? "Term2's approval policy" : 'Unattended approval';
     return [
       this.#limited
-        ? `Unattended approval stopped this run after refusing ${n} (limit: ${UNATTENDED_REFUSAL_LIMIT.consecutive} in a row or ${UNATTENDED_REFUSAL_LIMIT.total} in total).`
-        : `Unattended approval refused ${n} in this run.`,
+        ? `${who} stopped this run after refusing ${n} (limit: ${UNATTENDED_REFUSAL_LIMIT.consecutive} in a row or ${UNATTENDED_REFUSAL_LIMIT.total} in total).`
+        : `${who} refused ${n} in this run.`,
       ...lines,
     ].join('\n');
   }

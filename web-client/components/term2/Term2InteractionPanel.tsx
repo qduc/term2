@@ -160,6 +160,11 @@ export function Term2InteractionPanel({
     void submit('custom', JSON.stringify(labels));
   };
   const display = interaction.descriptor.display;
+  // An external agent (Antigravity) is named, as the TUI names it; a native child is its role.
+  const external = interaction.descriptor.agentName !== 'assistant' ? interaction.descriptor.agentName : undefined;
+  const asker = external
+    ? `Asked by ${external}${subagent ? ` (${subagent.role})` : ''}`
+    : subagent && `Asked by the ${subagent.role} subagent`;
   const primaryChoiceId = interaction.choices.find((choice) => !choice.destructive)?.id;
   const HeaderIcon = askUser ? MessageCircleQuestion : ShieldAlert;
   const field = 'min-w-0 flex-1 basis-full rounded-lg sm:basis-0 border border-black/[0.08] bg-white px-3 py-1.5 text-sm outline-none transition-colors placeholder:text-zinc-400 focus:border-teal-500/60 focus:ring-2 focus:ring-teal-500/15 dark:border-white/10 dark:bg-zinc-950/60';
@@ -179,10 +184,8 @@ export function Term2InteractionPanel({
           <h2 id="term2-interaction-heading" className="break-words font-medium text-zinc-900 dark:text-zinc-100">
             {approvalTitle(interaction)}
           </h2>
-          {(display?.warning || subagent) && (
-            <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
-              {display?.warning || `Asked by the ${subagent!.role} subagent`}
-            </p>
+          {(display?.warning || asker) && (
+            <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">{display?.warning || asker}</p>
           )}
           {shellSandboxNotice && interaction.descriptor.toolName === 'shell' && (
             <p

@@ -72,7 +72,10 @@ function panelRow(view: TaskView): Row {
       role: wire?.role ?? view.role ?? '',
       text: (kind === 'shell' ? wire?.label : wire?.input ?? wire?.label) ?? view.label,
       ...(wire?.name ? { name: wire.name } : {}),
-      ...(kind === 'subagent' && wire?.model ? { model: wire.model.model } : {}),
+      // An external agent's run names its executor (docs/plans/subagents/acp-external-agents.md §4.7).
+      ...(kind === 'subagent' && wire?.model
+        ? { model: wire.model.provider === 'antigravity' ? `agy · ${wire.model.model}` : wire.model.model }
+        : {}),
       ...(kind === 'subagent' && wire?.lastTool ? { lastTool: wire.lastTool } : {}),
       status,
       ...(wire?.result?.error?.message ? { error: wire.result.error.message } : {}),

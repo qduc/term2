@@ -116,14 +116,14 @@ export class DirectBackgroundInteractions {
    * Unattended: open with the review and close by policy with a refusal the task's model reads. At the
    * limit the denial stops the task's run and carries the list of the task's refusals.
    */
-  #refuse(entry: Pending, review: ApprovalReviewResult, unreviewed?: string): void {
+  #refuse(entry: Pending, review: ApprovalReviewResult, unreviewed?: string, byPolicy = false): void {
     if (this.#pending.get(entry.request.requestId) !== entry) return;
     const taskId = entry.request.taskId;
     const state = this.#refusals.get(taskId) ?? {
       counter: new UnattendedRefusals(),
       executions: new Set<ExecutionId>(),
     };
-    const refused = state.counter.refuse(entry.request, review, unreviewed, true);
+    const refused = state.counter.refuse(entry.request, review, unreviewed, true, byPolicy);
     const decision: InteractionDecision = refused.denial;
     try {
       this.#accept({ type: 'task_interaction_opened', request: entry.request, review: refused.review });
@@ -160,10 +160,19 @@ export class DirectBackgroundInteractions {
     );
   }
 
-  /** Open one exact occurrence, and wait without blocking other tasks or turns. */
-  open(request: DirectTaskInteraction, signal: AbortSignal, unattendedOnly = false): Promise<InteractionDecision> {
+  /**
+   * Open one exact occurrence, and wait without blocking other tasks or turns. With `policyRefusal` the request is
+   * refused by policy at once, without a review, and counted like an unattended refusal (§4.4 step 1 of
+   * docs/plans/subagents/acp-external-agents.md).
+   */
+  open(
+    request: DirectTaskInteraction,
+    signal: AbortSignal,
+    unattendedOnly = false,
+    policyRefusal?: string,
+  ): Promise<InteractionDecision> {
     if (signal.aborted) return Promise.reject(directTaskAbortError());
-    if (unattendedOnly && (request.kind !== 'approval' || !this.#reviews?.unattended()))
+    if (policyRefusal === undefined && unattendedOnly && (request.kind !== 'approval' || !this.#reviews?.unattended()))
       return Promise.reject(new Error('Background task cannot wait for approval.'));
     if (this.#used.has(request.requestId)) return Promise.reject(new Error('Interaction request ID already used.'));
     const acceptedRequest = structuredClone(request);
@@ -187,15 +196,22 @@ export class DirectBackgroundInteractions {
       try {
         // A reviewable or headless-policy request stays unopened until settled or a person steps in.
         const reviewing =
+          policyRefusal === undefined &&
           (acceptedRequest.kind === 'approval' || this.#reviews?.isHeadless()) &&
           this.#reviews?.begin(acceptedRequest, {
             settle: (_request, review, decision) => this.#settleReview(entry, review, decision),
             refuse: (_request, review) => this.#refuse(entry, review),
           });
         const unreviewed =
-          !reviewing && acceptedRequest.kind === 'approval' ? this.#reviews?.refusal(acceptedRequest) : undefined;
+          policyRefusal ??
+          (!reviewing && acceptedRequest.kind === 'approval' ? this.#reviews?.refusal(acceptedRequest) : undefined);
         if (unreviewed !== undefined || (!reviewing && unattendedOnly))
-          this.#refuse(entry, { kind: 'not_reviewed', approved: false }, unreviewed ?? 'the approval route declined');
+          this.#refuse(
+            entry,
+            { kind: 'not_reviewed', approved: false },
+            unreviewed ?? 'the approval route declined',
+            policyRefusal !== undefined,
+          );
         else if (!reviewing) this.#accept({ type: 'task_interaction_opened', request: acceptedRequest });
         if (this.#pending.get(request.requestId) !== entry) return;
         signal.addEventListener('abort', onAbort, { once: true });

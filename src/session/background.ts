@@ -429,7 +429,7 @@ export class DirectBackgroundTasks {
           return Promise.reject(new Error('Task cannot ask its orchestrator.'));
         return this.#questions.ask(entry.task.taskId, question);
       },
-      interact: (input, unattendedOnly) => {
+      interact: (input, ...routing) => {
         if (entry.outcome || this.#failure)
           return Promise.reject(new Error('Task is no longer accepting interactions.'));
         return this.#interactions.open(
@@ -443,7 +443,7 @@ export class DirectBackgroundTasks {
             origin: entry.task.origin,
           },
           entry.controller.signal,
-          unattendedOnly,
+          ...routing,
         );
       },
     };

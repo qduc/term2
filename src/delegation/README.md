@@ -58,8 +58,11 @@ function to skip it.
 ## External agents
 
 `external/` runs a subagent task in an external agent process (Antigravity)
-over ACP, inside containment, implementing `session/external/`'s port. In
-Phase 1 nothing in the product creates its runner yet. Interface:
+over ACP, inside containment, implementing `session/external/`'s port.
+`direct/subagent-tools.ts` hands a `run_subagent` call with `executor:
+"antigravity"` to `external/external-launch.ts`, which validates it and builds
+the external nested authority; the rest of the run (registration, evidence,
+the result) is the native foreground path. Interface:
 `external/README.md`. `DirectSubagentSessions.prior()` (`direct/subagent-sessions.ts`)
 also continues an external run this process did not launch, from the task
 port's `externalSessions()`: completed, cancelled and interrupted runs,

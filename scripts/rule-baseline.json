@@ -290,26 +290,6 @@
     {
       "export": "shared/lib/harness-input-idle.ts readHarnessAcked",
       "reason": "Consumed outside src/ only: the idle-file readers for the test helpers (tests/helpers/fail-fast.ts) and the provider black-box harness (scripts/provider-black-box/provider-test-harness.ts), like the neighbouring readHarnessIdleGeneration. The rule scans src/."
-    },
-    {
-      "export": "delegation/external/acp-runner.ts createAcpRunner",
-      "reason": "Phase 1 of the Antigravity executor (docs/plans/subagents/acp-external-agents.md §6): the runner is wired but unreachable until Phase 2's delegation/external/external-launch.ts creates it for run_subagent; tests/delegation/external and tests/session/external use it meanwhile. Remove this exception when Phase 2 lands."
-    },
-    {
-      "export": "delegation/external/antigravity.ts ANTIGRAVITY_CONTAINMENT",
-      "reason": "Phase 1 of the Antigravity executor: agy's containment profile, consumed by Phase 2's external-launch.ts (the tests compose it now). Remove when Phase 2 lands."
-    },
-    {
-      "export": "delegation/external/antigravity.ts antigravityArgv",
-      "reason": "Phase 1 of the Antigravity executor: agy's launch argv from the probes (Appendix A), consumed by Phase 2's external-launch.ts. Remove when Phase 2 lands."
-    },
-    {
-      "export": "delegation/external/antigravity.ts antigravitySessionMeta",
-      "reason": "Phase 1 of the Antigravity executor: agy's system-prompt _meta from the bridge probe, consumed by Phase 2's external-launch.ts. Remove when Phase 2 lands."
-    },
-    {
-      "export": "delegation/external/containment.ts probeContainment",
-      "reason": "Phase 1 of the Antigravity executor: the availability probe Phase 2's executor gate and Phase 3's /settings row read; the integration tests call it now. Remove when Phase 2 lands."
     }
   ],
   "jobNameExceptions": [

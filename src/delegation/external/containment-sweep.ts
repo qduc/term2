@@ -11,7 +11,7 @@
  * holder's clean exit would unlink it under the second run.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
@@ -141,8 +141,34 @@ const ADMISSION_POLL_MS = 250;
 /** The admission lock guards a few small file operations (milliseconds); one older than this was left by a crash. */
 const STALE_LOCK_MS = 10_000;
 
+/** A run directory (`runs/<id>`) is one the runner named: 16 hex digits. */
+const RUN_ID = /^[0-9a-f]{16}$/;
+
 export class ContainedRunStates {
-  constructor(readonly directory: string, readonly admissionWaitMs = ADMISSION_WAIT_MS) {}
+  /**
+   * `privateRoot`: a directory on a shared filesystem (the `/tmp/term2-<uid>` fallback) that this user must own
+   * alone; it and every directory created beneath it are checked before use (`privateDirectory`).
+   */
+  constructor(
+    readonly directory: string,
+    readonly admissionWaitMs = ADMISSION_WAIT_MS,
+    readonly privateRoot?: string,
+  ) {}
+
+  /**
+   * Create a run's private directory (`runs/<id>`) with its owner's PID, under the lock the sweep holds, so the sweep
+   * never sees a starting run's directory without its owner.
+   */
+  async createRun(id: string): Promise<string> {
+    const runs = path.join(this.directory, 'runs');
+    return this.#locked(async () => {
+      const directory = path.join(runs, id);
+      await this.#makeDirectory(runs);
+      await this.#makeDirectory(directory);
+      await writeFile(path.join(directory, 'owner'), String(process.pid), { mode: 0o600 });
+      return directory;
+    });
+  }
 
   /**
    * Record a run's state once no live run holds a placeholder that one of `denies` would share. srt reuses a path
@@ -185,7 +211,7 @@ export class ContainedRunStates {
   }
 
   async record(id: string, state: ContainedRunState): Promise<void> {
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await this.#makeDirectory(this.directory);
     // Written aside and renamed, so a reader (or a crash) never sees a torn file, which would be skipped unswept.
     const file = this.#file(id);
     await writeFile(`${file}.tmp`, JSON.stringify(state), { mode: 0o600 });
@@ -201,10 +227,14 @@ export class ContainedRunStates {
     });
   }
 
-  /** Sweep runs whose launcher is gone (a killed Term2), then forget them. */
+  /**
+   * Sweep runs whose launcher is gone (a killed Term2), then forget them, and remove the run directories (`runs/<id>`)
+   * they left: one whose state is not live, or with no state, whose recorded owner is not running.
+   */
   async sweepStale(): Promise<string[]> {
     return this.#locked(async () => {
       const states = await this.#others();
+      const recorded = new Map(states);
       const swept: string[] = [];
       for (const [id, state] of states) {
         if (live(state)) continue;
@@ -212,6 +242,13 @@ export class ContainedRunStates {
         swept.push(...(await this.#sweep(state, states)));
         await removeScratch(state);
         await rm(this.#file(id), { force: true });
+      }
+      const runs = path.join(this.directory, 'runs');
+      for (const id of await readdir(runs).catch(() => [] as string[])) {
+        if (!RUN_ID.test(id)) continue;
+        const state = recorded.get(id);
+        if (state ? live(state) : alive(await runOwner(path.join(runs, id)))) continue;
+        await rm(path.join(runs, id), { recursive: true, force: true }).catch(() => undefined);
       }
       return swept;
     });
@@ -222,7 +259,7 @@ export class ContainedRunStates {
    * process that died holding it and is broken; two breakers racing can each take it once, only after such a crash.
    */
   async #locked<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await this.#makeDirectory(this.directory);
     const lock = path.join(this.directory, 'admission.lock');
     for (;;) {
       try {
@@ -231,10 +268,15 @@ export class ContainedRunStates {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
-      const age = await stat(lock).then(
-        (found) => Date.now() - found.mtimeMs,
-        () => 0,
-      );
+      // Only a directory is a lock this module took; a file or link planted there would never go away, so the wait
+      // would never end. Refuse it with the reason instead.
+      const found = await lstat(lock).catch(() => undefined);
+      if (found && !found.isDirectory())
+        throw new Error(
+          `${lock} is a ${found.isSymbolicLink() ? 'symbolic link' : 'file'}, not the lock directory Term2 creates; ` +
+            'remove it to run contained agents again.',
+        );
+      const age = found ? Date.now() - found.mtimeMs : 0;
       if (age > STALE_LOCK_MS) await rmdir(lock).catch(() => undefined);
       else await delay(10, undefined, { signal });
     }
@@ -277,6 +319,51 @@ export class ContainedRunStates {
 
   #file(id: string): string {
     return path.join(this.directory, `${id}.json`);
+  }
+
+  async #makeDirectory(directory: string): Promise<void> {
+    if (this.privateRoot) await privateDirectory(directory, this.privateRoot);
+    else await mkdir(directory, { recursive: true, mode: 0o700 });
+  }
+}
+
+/** The PID a run directory's `owner` file names; undefined when it has none (a crash or an older build). */
+async function runOwner(directory: string): Promise<number | undefined> {
+  const pid = Number.parseInt(await readFile(path.join(directory, 'owner'), 'utf8').catch(() => ''), 10);
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+/**
+ * Create `target` and each missing directory from `root` down to it, private to this user, and refuse any that is
+ * not. On a shared filesystem (/tmp) another user could have created one first, or made it a symbolic link to a
+ * place they read. Each is created without following an existing name (a plain mkdir fails on one) and then checked
+ * with lstat: owned by this uid, mode 0700, a directory and not a link. Once the root passes, no other user can
+ * replace anything beneath it, and /tmp's sticky bit keeps them from replacing the root, so the check holds for use.
+ */
+async function privateDirectory(target: string, root: string): Promise<void> {
+  if (!isAtOrUnder(target, root)) throw new Error(`${target} is not under ${root}`);
+  const uid = process.getuid?.();
+  const parts = path.relative(root, target).split(path.sep).filter(Boolean);
+  for (const directory of [root, ...parts.map((_, index) => path.join(root, ...parts.slice(0, index + 1)))]) {
+    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    const found = lstatSync(directory);
+    const mode = found.mode & 0o777;
+    const problem = found.isSymbolicLink()
+      ? 'is a symbolic link'
+      : !found.isDirectory()
+      ? 'is not a directory'
+      : uid !== undefined && found.uid !== uid
+      ? `is owned by uid ${found.uid}, not ${uid}`
+      : mode !== 0o700
+      ? `has mode ${mode.toString(8)}, not 700`
+      : undefined;
+    if (problem)
+      throw new Error(
+        `Term2 will not keep contained-run state in ${directory}: it ${problem}, so another user could read or ` +
+          'replace it. Remove it (Term2 recreates it private), or set XDG_DATA_HOME to a shorter private path.',
+      );
   }
 }
 

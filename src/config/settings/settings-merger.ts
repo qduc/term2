@@ -105,6 +105,8 @@ export function mergeSettings(
     tools: (result.tools as SettingsData['tools']) || JSON.parse(JSON.stringify(defaults.tools)),
     debug: (result.debug as SettingsData['debug']) || JSON.parse(JSON.stringify(defaults.debug)),
     ssh: (result.ssh as SettingsData['ssh']) || JSON.parse(JSON.stringify(defaults.ssh)),
+    externalAgents:
+      (result.externalAgents as SettingsData['externalAgents']) || JSON.parse(JSON.stringify(defaults.externalAgents)),
     webSearch: (result.webSearch as SettingsData['webSearch']) || JSON.parse(JSON.stringify(defaults.webSearch)),
     memory: (result.memory as SettingsData['memory']) || JSON.parse(JSON.stringify(defaults.memory)),
     hooks: (result.hooks as SettingsData['hooks']) || JSON.parse(JSON.stringify(defaults.hooks)),
@@ -131,6 +133,8 @@ export function mergeSettings(
       tools: merged.tools,
       debug: merged.debug,
       ssh: merged.ssh,
+      // Parsed, so a partial entry gets its defaults (only enabled is usually set).
+      externalAgents: validated.data.externalAgents,
       webSearch: merged.webSearch,
       memory: merged.memory,
       hooks: merged.hooks,

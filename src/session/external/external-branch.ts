@@ -91,6 +91,14 @@ export function createExternalBranchDriver(options: {
         return approved !== undefined && stable(input) !== approved;
       };
       const callCount = { next: 0 };
+      // One execution ID per agent call ID, minted at its first sight: the call's announcement or a permission
+      // request for it, which can arrive first. The approval interaction then names the call it gates.
+      const executionIds = new Map<string, ExecutionId>();
+      const executionIdFor = (agentCallId: string): ExecutionId => {
+        let id = executionIds.get(agentCallId);
+        if (!id) executionIds.set(agentCallId, (id = `${turnId}:x${(callCount.next += 1)}` as ExecutionId));
+        return id;
+      };
 
       // One model step: thought and text, then the tool calls they lead to. Text after a call opens the next step.
       let step = 0;
@@ -162,6 +170,8 @@ export function createExternalBranchDriver(options: {
           },
         });
         context.observe({ kind: 'tool_completed', toolName: call.toolName });
+        // A finished call that was not refused ends a streak of refusals, as a native branch's does.
+        context.toolFinished(call.executionId);
       };
       const brokeBinding = (call: Call, why: string): void => {
         failure ??= {
@@ -177,10 +187,13 @@ export function createExternalBranchDriver(options: {
         approve: async (approval) => {
           if (!background) context.observe({ kind: 'approval_requested' });
           let decision: ExternalDecision;
+          const executionId = executionIdFor(approval.agentCallId);
           try {
             decision = await external.approve(approval, {
               background,
-              interact: (interaction) => context.interact({ ...interaction, turnId }, background),
+              interact: (interaction) => context.interact({ ...interaction, turnId, executionId }, background),
+              refuse: (interaction, reason) =>
+                context.interact({ ...interaction, turnId, executionId }, background, reason),
             });
           } catch (error) {
             if (!signal.aborted) {
@@ -216,6 +229,12 @@ export function createExternalBranchDriver(options: {
       const onEvent = (event: Exclude<ExternalAgentEvent, { type: 'prompt_ended' }>): void => {
         switch (event.type) {
           case 'session':
+            context.progress(
+              `${external.launch.agentId} ${event.agentVersion} session ${event.externalSessionId}${
+                event.tier ? ` (${event.tier})` : ''
+              }${external.launch.confined ? '' : ', supervised: a person decides every action'}\n`,
+              'tool_progress',
+            );
             options.accept({
               type: 'branch_external_session',
               branchId,
@@ -247,7 +266,7 @@ export function createExternalBranchDriver(options: {
             stepOpen = true;
             flushText();
             stepHasTools = true;
-            const executionId = `${turnId}:x${(callCount.next += 1)}` as ExecutionId;
+            const executionId = executionIdFor(event.agentCallId);
             const call: Call = {
               executionId,
               callId: `agent:${event.agentCallId}` as ToolCallId,

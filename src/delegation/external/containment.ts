@@ -34,6 +34,17 @@ export type ContainmentProfile = {
    * whether or not they exist, so a contained run cannot plant one that a later, uncontained run would load.
    */
   readonly workspaceRoots: readonly string[];
+  /**
+   * The agent's own login files. The agent process reads them itself, so containment leaves them readable, but no
+   * tool request may name them: the approval bridge refuses one at its floor, in every mode.
+   */
+  readonly ownCredentials?: readonly string[];
+  /**
+   * Text that marks a command as reaching the agent's login files without naming their full path: `names` (fragments
+   * of the token file names, matched anywhere, case-insensitive), and `roots` (directory names that, with a glob, an
+   * expansion or a recursive reader, could reach them). Best-effort: shell text is not fully resolvable.
+   */
+  readonly ownCredentialText?: { readonly names: readonly string[]; readonly roots: readonly string[] };
   /** Protected paths created before a run when they are missing (directories, and files with their content). */
   readonly prepare?: {
     readonly directories: readonly string[];

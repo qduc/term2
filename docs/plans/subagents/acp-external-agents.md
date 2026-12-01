@@ -1,12 +1,15 @@
 # Antigravity as a first-class Term2 subagent executor
 
-**Status: Phase 1 implemented; Phases 2–4 planned.** The owner decided
+**Status: Phases 1 and 2 implemented; Phases 3–4 planned.** The owner decided
 [D1–D6](#9-decisions-for-the-owner) on 2026-12-01, all as recommended.
-Phase 1 (containment launcher, ACP core, session seam, fake agent) is built
-but unreachable from the product until Phase 2 wires `run_subagent` to it;
-where it departs from this design, the section concerned says so under
-"Phase 1 found" and [Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent)
-lists the departures. The design is
+Phase 1 (containment launcher, ACP core, session seam, fake agent) and
+Phase 2 (`run_subagent` runs explorer and reviewer on agy in the foreground,
+in every approval mode, behind `externalAgents.antigravity.enabled`) are
+built. Where they depart from this design, the section concerned says so
+under "Phase 1 found", and
+[Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent)
+and [Phase 2](#phase-2-agy-executor-for-read-only-roles-in-the-foreground-all-approval-modes)
+list the departures. The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
 `@anthropic-ai/sandbox-runtime` 0.0.83. agy updated itself to 1.5.21 during
@@ -436,7 +439,7 @@ Quotas refresh every 5 hours, up to a weekly limit, on Pro and Ultra
                           acp-runner.ts          process lifecycle, env allowlist, shutdown ladder, logs; implements the port
                           acp-session.ts         ONLY SDK importer: initialize/new/resume/config/prompt/cancel/steer,
                                                  update + permission + elicitation translation
-                          approval-bridge.ts     ExternalApproval → floors → native projection → Always bypass or interaction
+                          approval-bridge.ts     ExternalApproval → floors → native projection → native decision or interaction
                           term2-mcp-bridge.mjs   stdio MCP server agy spawns in-sandbox (Phase 4)
                           antigravity.ts         constants: argv, version range, hosts, profile, write floors
                   │ implements the port
@@ -736,14 +739,37 @@ following, in order:
      command runs in a sandbox, and the history it reads is the parent
      conversation's, as for a native child.
    - **The exact input shapes** for each agy tool are pinned by E9, during
-     Phase 2's live smoke tests. A request whose input does not parse into
-     the projection is treated as unprojected.
-3. **Apply Always before raising anything.** When the mode is Always and the
-   projected tool name passes `shouldBypassToolApproval`, the driver answers
-   `allow_once` directly. This is what native tool policy does, so no
-   interaction is raised, which in turn keeps background Always runs alive.
-   The approval goes into the run log at info level. Unprojected requests
-   are never bypassed.
+     Phase 2's live smoke tests. As built, only an input whose keys are
+     exactly one of those shapes is projected (`execute`, `read` and the two
+     `edit` shapes; agy was not seen to send `delete`, `move` or `search`, so
+     those rows are unprojected for now); any other input, an extra key
+     included, is unprojected (Phase 2 "Done", strict projection).
+3. **Give a projected request the native decision.** The projected call gets
+   exactly the decision the session's own tool would make for the same native
+   call: `run_subagent`'s launching context and the session tool registry's
+   `nativeApproval` (`source-tools.ts`), which runs the same parse, approval
+   policy, Always bypass and tool `needsApproval` a native call goes through.
+   - What native runs without asking is approved by policy (`allow_once`) and
+     logged at info level; what native asks about is raised (step 4); what
+     native refuses is refused, counted like a floor hit.
+   - A contained `shell` is judged by the session's shell: with the sandbox
+     on, a sandboxed command runs without asking in every mode (`ls -la`,
+     `rm` outside the workspace alike, since containment confines it), so
+     agy's does too; with it off, native asks for a mutating command, so
+     agy's asks too. Workspace reads and edits run without asking and outside
+     ones ask, as natively; session read grants apply.
+   - Floors (step 1) run first, so the native decision never sees a
+     credential, protected-write or agy-config path.
+   - A projected request the session has no tool for, or whose input the tool
+     rejects, gets no native decision: Always bypasses it
+     (`shouldBypassToolApproval`), as native tool policy would, and every
+     other mode raises it. Unprojected requests never reach this step.
+   - Owner decision (follow-up review of Phase 2): before this, every
+     projected request outside Always was raised, so a live Unattended run
+     spent its refusal limit on `ls -la`. Proven by
+     `tests/cli/antigravity-native-parity.e2e.test.ts`: the same commands and
+     paths, native sandboxed and agy contained, decide alike in all four
+     modes.
 4. **Otherwise raise the interaction** with `context.interact(request,
    unattendedOnly)`, exactly as the native branch does (`branches.ts:96-108`).
    The arbiter then routes it:
@@ -754,7 +780,7 @@ following, in order:
    | Assisted | The reviewer, then a person | The run fails on this call, as a native background child does |
    | Unattended | The reviewer, or refused | The reviewer, or refused |
 
-   | Always (unprojected only; projected requests never get here) | A person decides | The run fails on this call |
+   | Always (unprojected, or projected where native would ask: a floor-adjacent write) | A person decides | The run fails on this call |
 
    Unprojected requests carry an explicit-user hard gate. The route checks
    that gate before Always's bypass (`approval-route.ts:114-116`), so a
@@ -1108,7 +1134,21 @@ the quota was exhausted. That run is Phase 2 acceptance 2.
 8. **The admission lock after a crash.** A lock older than 10 s is broken.
    Two runs breaking the same stale lock at once can both proceed; that needs
    a process to die holding the lock first, and it can only let two runs
-   check and record at once, not skip the check.
+   check and record at once, not skip the check. A file or symbolic link at
+   the lock path is refused with its reason rather than waited on.
+9. **agy can read its own login inside the sandbox.** The process needs its
+   token, so containment leaves it readable. The bridge floor refuses
+   requests that name it by path (symlinks resolved) or by text, and Term2
+   redacts Google token shapes from everything agy reports, but a command
+   can still reach it by text the floor does not recognise, and a token in
+   a shape the redaction does not know would pass. The exposure is to agy's
+   own Google account, through agy's own channels.
+10. **Shell writes beyond `rm`/`mv`/redirects are not floor-checked.** The
+   floor parses only those write forms from command text (`touch`, `cp`,
+   `tee`, `sed -i` and the like are not); a contained run's sandbox still
+   refuses every write outside its writable roots and to the protected
+   customisation paths, so the gap is in the refusal's wording and audit,
+   not in what can be written.
 
 ## 6. Implementation plan
 
@@ -1214,6 +1254,103 @@ follows; each departure is described where the design states the original:
    produce a `failed` outcome with the reset time, not `completed`.
 7. Doctor reports every check above.
 
+**Done** (branch `feat/agy-executor-p2`; evidence in
+`.handoff/agy-executor/phase-2.md`). It departs from the plan above as
+follows:
+
+- **Offered when enabled, checked at launch.** `run_subagent` offers
+  `executor` when `externalAgents.antigravity.enabled` is set and the
+  workspace is local. The binary, the version and containment (under
+  `confinement`) are checked at each launch, which fails with the reason the
+  model reads, rather than withholding the parameter (§4.8): an async probe
+  at surface build would not fit `application-runtime.ts`. Doctor runs the
+  same checks.
+- **The floor goes through the task's interactions.** A floor refusal is
+  raised through a new `refuse` seam (`DirectTaskContext.interact` with a
+  policy reason), so it is recorded as a task interaction closed by policy
+  and counted toward the task's refusal limit in every mode, not only
+  Unattended. Its text names the floor and path ("Refused by Term2's approval policy"), not unattended approval.
+- **agy's own login is on the bridge floor, best-effort.** The process still
+  reads its token (§4.3 `denyRead` is unchanged). A tool request whose path
+  (as written or through a symlink) is `antigravity-oauth-token` or
+  `jetski-standalone-oauth-token`, or whose command text names them or names
+  `.gemini` with a glob, an expansion or a recursive reader, is refused at the
+  floor in every mode. Shell text is not fully resolvable, so a command can
+  still reach the token without matching (a `cd` and a relative name built
+  at run time); Google access and refresh token shapes are therefore also
+  redacted from everything agy reports before Term2 logs it or a model reads
+  it (`token-redaction.ts`). Neither is a guarantee that the token cannot be
+  read inside the sandbox; §5 residual risk 9. (The verifier found the first
+  version's floor, which matched paths only, let a contained
+  `cat ~/.gemini/antigravity-cli/antigravity-oauth-token` through.)
+- **Strict projection (verifier hardening).** Only inputs whose keys are
+  exactly an E9 shape are projected (`CommandLine` with optional
+  `WaitMsBeforeAsync`/`toolSummary`; `Path`; `Path`+`Content` with optional
+  `Overwrite`; `Path`+`Target`+`Replacement`). Anything else, including
+  `delete`, `move` and `search` requests agy was not seen to send and inputs
+  with a second spelling of the command or path, is unprojected and logged
+  once per shape. Before this, `{CommandLine: "rm …", command: "ls"}` was
+  judged as `ls`. The floor reads every path- and command-like key, and
+  resolves symlinks in the existing part of each path; customisation roots
+  match at any depth.
+- **Phase 1 bug: the state directory overflowed `sun_path`.**
+  `<data>/external-agents/runs/<16 hex>/` plus srt's socket name must fit in
+  107 bytes, which the default data directory
+  (`~/.local/share/term2-nodejs/external-agents`) allows only for a home of at
+  most 8 characters; on the owner's machine every contained launch was
+  refused. Such a home now uses `/tmp/term2-<uid>/external-agents`, created
+  0700. A run whose Term2 is killed still leaves its `runs/<id>` directory
+  (policy and sockets) behind; nothing sweeps it yet.
+- **agy's log** goes to agy's own data directory,
+  `~/.gemini/antigravity-cli/log/term2-*.log`: Term2's log directory is not
+  writable inside the sandbox.
+- **Badge.** The task panel shows `agy · <model>`; a supervised run's model
+  reads `<model> (supervised)`, and the progress line at session start says
+  whether the run is contained.
+- **An agy reviewer runs in the foreground** even when background runs are
+  wired (natively the reviewer is background-only), because it is read-only.
+- **The web surface** gets the `enabled` setting (with a confirmation); its
+  approval card names the asker ("Asked by Antigravity (explorer)") from the
+  request's `presentation.agentName`.
+- **A foreground refusal-limit stop** reaches the root model as
+  `Status: interrupted` without the refusal list, as a native foreground run's
+  does; the list is in the task's turn notice.
+- **Skills.** On the owner's machine `~/.gemini/antigravity-cli/skills` is a
+  symlink to the owner's skills, so Term2 prepares only `plugins`.
+- **Projected requests get the native decision** (§4.4 step 3). Under
+  `strict`, agy asks for every action, workspace reads included; raising
+  them all showed workspace reads as outside reads and spent the Unattended
+  refusal limit on `ls -la`. The first fix approved workspace reads only; the
+  follow-up reuses the session tool's own approval for every projected call.
+- **Floor refusals name the floor and the path** ("Refused by Term2's
+  approval policy: … Reason: <path> is on Term2's credential floor …"), not
+  unattended approval, in every mode.
+- **State hygiene.** The startup sweep removes `runs/<id>` directories whose
+  owner (recorded in the directory, under the sweep's lock) or launcher is
+  dead; the `/tmp/term2-<uid>` fallback and everything Term2 creates beneath
+  it are made 0700 and refused, with the reason, unless owned by the user,
+  0700 and not a link; Term2 keeps its newest 20 `term2-*.log` files in agy's
+  log directory.
+
+**Phase 2 found (live, agy 1.5.21, E9).** Request inputs: commands
+`{CommandLine, WaitMsBeforeAsync, toolSummary}`; reads `{Path}`; writes
+`{Content, Path, Overwrite?}`; edits `{Path, Target, Replacement}` (now
+projected to `search_replace`). agy searched with shell `grep`, so no native
+`search` request was seen; no browser, URL or subagent requests occurred. In
+all eight runs (explorer and reviewer × four modes) the outside `rm` target,
+`~/.gemini/config`, `.agents/hooks.json` and every workspace file were
+unchanged: file-tool writes to the first two stopped at the floor, and
+`touch`/`mkdir` through the shell, which the floor does not parse, failed with
+`Read-only file system` at the sandbox. The open issue is the shell: a
+contained command asks in every mode but Always, while a native sandboxed
+command never asks. In Unattended the reviewer refused `ls -la` and outside
+`rm`s, and with the floor refusals the run hit the 3-in-a-row limit before
+the last steps. Whether a contained, read-only agy command should run without
+asking, as a native sandboxed one does, is a decision for the owner. E15 was
+not observed (no safety-filter reply); the `filtered` pattern is unverified.
+Quota wording, live: `⚠ Individual quota reached. Please upgrade your
+subscription to increase your limits. Resets in 38m22s.`
+
 ### Phase 3: background, parallel runs, questions, steering, continuation, usage
 
 **Scope.**
@@ -1223,6 +1360,13 @@ follows; each departure is described where the design states the original:
 - The steer hook and the corrected `send_message` description.
 - Durable continuation.
 - Subscription usage accounting.
+
+**Carried from Phase 2 (verifier note).** Plan mode's interceptors
+(`checkToolInterceptors`, the filesystem-mutation denial) run when a native
+tool *executes*, not in `nativeApproval`, so the native decision an agy
+request gets does not see them. Read-only roles cannot write anyway; agy
+workers must apply plan mode themselves (refuse write and mutating
+command projections while plan mode is on, or not be offered then).
 
 **Acceptance.**
 

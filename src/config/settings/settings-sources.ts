@@ -158,6 +158,15 @@ const SETTINGS_SOURCE_KEYS = {
     username: 'ssh.username',
     remoteDir: 'ssh.remoteDir',
   },
+  externalAgents: {
+    antigravity: {
+      enabled: 'externalAgents.antigravity.enabled',
+      command: 'externalAgents.antigravity.command',
+      defaultModel: 'externalAgents.antigravity.defaultModel',
+      confinement: 'externalAgents.antigravity.confinement',
+      env: 'externalAgents.antigravity.env',
+    },
+  },
   webSearch: {
     provider: 'webSearch.provider',
     tavily: 'webSearch.tavily',

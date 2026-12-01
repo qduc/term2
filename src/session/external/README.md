@@ -24,7 +24,7 @@ Types only; nothing here names a protocol, a sandbox or a vendor.
   and `prompt_ended` (the newest prompt's `ExternalStop`).
 - `ExternalNestedAuthority`, the `external` field of `DirectNestedAuthority`:
   `runner`, `launch`, `approve` (the approval seam, given the branch's
-  `interact` and whether it runs in the background), optional `ask`
+  `interact`, `refuse` and whether it runs in the background), optional `ask`
   (questions are declined without it) and optional `steerable` (receives the
   run's steer function).
 
@@ -54,7 +54,20 @@ model loop; it turns events into the native branch vocabulary:
 Binding canary: a call whose input changes after approval, or an edit,
 delete, move or execute that completes without approval, fails the run.
 Approvals are kept by agent call ID, because a permission request can reach
-the host before the event announcing its call is read.
+the host before the event announcing its call is read. For the same reason the
+call's execution ID is minted at whichever comes first, and the approval
+interaction carries it: `UnattendedRefusals` counts a refusal against that
+call, and the driver reports every settled call through `toolFinished`, so a
+call that ran ends a streak of refusals while a refused one does not.
+
+`refuse(request, reason)` is the floor's seam (design §4.4 step 1): it raises
+the request through `DirectTaskContext.interact(request, background, reason)`,
+which records it opened and closed by policy without a review and counts it as
+a refusal in every mode. Its decision carries `stopAfterApprovalResolution`
+when that refusal reached the limit.
+
+On `session` the driver also reports a progress line (agent, version, session
+ID, tier, and "supervised" when the run is not contained).
 
 Refusals: a person's reject ends the run (`completed`, with a notice). A
 policy or reviewer reject that ends the agent's turn gets one continuation
@@ -68,3 +81,5 @@ Outcome mapping is `stopOutcome()`; it follows the design's table.
 
 `tests/session/external/external-branch.integration.test.ts`: every fixture
 scenario through a real Session, reopened from its log by a fresh store.
+`tests/cli/antigravity-executor.e2e.test.ts`: the approval bridge and the
+refusal limit through the built CLI.

@@ -739,8 +739,11 @@ following, in order:
      command runs in a sandbox, and the history it reads is the parent
      conversation's, as for a native child.
    - **The exact input shapes** for each agy tool are pinned by E9, during
-     Phase 2's live smoke tests. A request whose input does not parse into
-     the projection is treated as unprojected.
+     Phase 2's live smoke tests. As built, only an input whose keys are
+     exactly one of those shapes is projected (`execute`, `read` and the two
+     `edit` shapes; agy was not seen to send `delete`, `move` or `search`, so
+     those rows are unprojected for now); any other input, an extra key
+     included, is unprojected (Phase 2 "Done", strict projection).
 3. **Give a projected request the native decision.** The projected call gets
    exactly the decision the session's own tool would make for the same native
    call: `run_subagent`'s launching context and the session tool registry's
@@ -1131,7 +1134,21 @@ the quota was exhausted. That run is Phase 2 acceptance 2.
 8. **The admission lock after a crash.** A lock older than 10 s is broken.
    Two runs breaking the same stale lock at once can both proceed; that needs
    a process to die holding the lock first, and it can only let two runs
-   check and record at once, not skip the check.
+   check and record at once, not skip the check. A file or symbolic link at
+   the lock path is refused with its reason rather than waited on.
+9. **agy can read its own login inside the sandbox.** The process needs its
+   token, so containment leaves it readable. The bridge floor refuses
+   requests that name it by path (symlinks resolved) or by text, and Term2
+   redacts Google token shapes from everything agy reports, but a command
+   can still reach it by text the floor does not recognise, and a token in
+   a shape the redaction does not know would pass. The exposure is to agy's
+   own Google account, through agy's own channels.
+10. **Shell writes beyond `rm`/`mv`/redirects are not floor-checked.** The
+   floor parses only those write forms from command text (`touch`, `cp`,
+   `tee`, `sed -i` and the like are not); a contained run's sandbox still
+   refuses every write outside its writable roots and to the protected
+   customisation paths, so the gap is in the refusal's wording and audit,
+   not in what can be written.
 
 ## 6. Implementation plan
 
@@ -1252,12 +1269,30 @@ follows:
   raised through a new `refuse` seam (`DirectTaskContext.interact` with a
   policy reason), so it is recorded as a task interaction closed by policy
   and counted toward the task's refusal limit in every mode, not only
-  Unattended. The refusal list's wording still says "Unattended approval".
-- **agy's own login is on the bridge floor.** The process still reads its
-  token (§4.3 `denyRead` is unchanged), but a tool request naming
-  `antigravity-oauth-token` or `jetski-standalone-oauth-token` is refused at
-  the floor in every mode. Before this, the e2e showed such a read reaching a
-  person in Ask mode as an ordinary outside-workspace read.
+  Unattended. Its text names the floor and path ("Refused by Term2's approval policy"), not unattended approval.
+- **agy's own login is on the bridge floor, best-effort.** The process still
+  reads its token (§4.3 `denyRead` is unchanged). A tool request whose path
+  (as written or through a symlink) is `antigravity-oauth-token` or
+  `jetski-standalone-oauth-token`, or whose command text names them or names
+  `.gemini` with a glob, an expansion or a recursive reader, is refused at the
+  floor in every mode. Shell text is not fully resolvable, so a command can
+  still reach the token without matching (a `cd` and a relative name built
+  at run time); Google access and refresh token shapes are therefore also
+  redacted from everything agy reports before Term2 logs it or a model reads
+  it (`token-redaction.ts`). Neither is a guarantee that the token cannot be
+  read inside the sandbox; §5 residual risk 9. (The verifier found the first
+  version's floor, which matched paths only, let a contained
+  `cat ~/.gemini/antigravity-cli/antigravity-oauth-token` through.)
+- **Strict projection (verifier hardening).** Only inputs whose keys are
+  exactly an E9 shape are projected (`CommandLine` with optional
+  `WaitMsBeforeAsync`/`toolSummary`; `Path`; `Path`+`Content` with optional
+  `Overwrite`; `Path`+`Target`+`Replacement`). Anything else, including
+  `delete`, `move` and `search` requests agy was not seen to send and inputs
+  with a second spelling of the command or path, is unprojected and logged
+  once per shape. Before this, `{CommandLine: "rm …", command: "ls"}` was
+  judged as `ls`. The floor reads every path- and command-like key, and
+  resolves symlinks in the existing part of each path; customisation roots
+  match at any depth.
 - **Phase 1 bug: the state directory overflowed `sun_path`.**
   `<data>/external-agents/runs/<16 hex>/` plus srt's socket name must fit in
   107 bytes, which the default data directory
@@ -1325,6 +1360,13 @@ subscription to increase your limits. Resets in 38m22s.`
 - The steer hook and the corrected `send_message` description.
 - Durable continuation.
 - Subscription usage accounting.
+
+**Carried from Phase 2 (verifier note).** Plan mode's interceptors
+(`checkToolInterceptors`, the filesystem-mutation denial) run when a native
+tool *executes*, not in `nativeApproval`, so the native decision an agy
+request gets does not see them. Read-only roles cannot write anyway; agy
+workers must apply plan mode themselves (refuse write and mutating
+command projections while plan mode is on, or not be offered then).
 
 **Acceptance.**
 

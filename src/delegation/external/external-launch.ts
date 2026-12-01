@@ -273,6 +273,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         home,
         env: process.env,
         logBypass: (data) => logger.info('Antigravity request approved by policy without asking', data),
+        logUnprojected: (data) => logger.warn('Antigravity request input is not a known shape; a person decides', data),
       });
       // Shown only: the run's model, its task and no Term2 tools (the external driver runs no model loop).
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({

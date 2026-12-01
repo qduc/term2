@@ -4,14 +4,18 @@
  *
  * For each request, in order:
  *
- * 1. **Floor.** A request whose paths (the agent's reported locations, the paths its input names, and for a command
- *    the `rm`/`mv` targets and write redirects Term2's shell parser finds) touch a credential path (Term2's credential floor or the agent's own login files), or, for anything
- *    but a read, Term2's approval floor or the agent's own configuration and customisation roots, is refused by
- *    policy and counted toward the refusal limit. This runs before the Always bypass, which never sees it.
- * 2. **Projection.** A contained run's request is recast as the native call it is equivalent to (`shell`,
- *    `create_file`, `search_replace`, `apply_patch`, `read_file`, `grep`), so `approval-route.ts` and the reviewer
- *    read tool names and inputs they already know. A request that does not parse into one, and every request of a
- *    supervised run, is unprojected: `antigravity.<name>` with `requiresExplicitUser`, which only a person answers.
+ * 1. **Floor.** A request whose paths (the agent's reported locations, every path-like key of its input, and for a
+ *    command the `rm`/`mv` targets and write redirects Term2's shell parser finds), each as written and with the
+ *    symlinks in its existing part resolved, touch a credential path (Term2's credential floor or the agent's own
+ *    login files), or whose command names those login files (or could expand to them), is refused; so is, for
+ *    anything but a read, a path on Term2's approval floor, the agent's own configuration, or under one of its
+ *    customisation roots at any depth. Refused by policy and counted toward the refusal limit, before anything else.
+ * 2. **Projection.** A contained run's request whose input is exactly one of the shapes agy was seen to send (E9:
+ *    `CommandLine`, `Path`, `Path`+`Content`, `Path`+`Target`+`Replacement`) is recast as the native call it is
+ *    (`shell`, `read_file`, `create_file`, `search_replace`), so the native decision, `approval-route.ts` and the
+ *    reviewer read tool names and inputs they already know. Any other input (an extra or decoy key included), and
+ *    every request of a supervised run, is unprojected: `antigravity.<name>` with `requiresExplicitUser`, which only
+ *    a person answers.
  * 3. **Native decision.** A projected request gets the decision the session's own tool would make for the same call
  *    (`native`, the session tool registry's approval: the same parse, policy, Always bypass and `needsApproval` a
  *    native call goes through). What native runs without asking is approved by policy; what native asks about is
@@ -24,6 +28,7 @@
  * Every request carries `presentation.origin` and `presentation.agentName`, display-only fields, so every surface can
  * say who is asking.
  */
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'unbash';
 import type { InteractionDecision } from '../../engine/index.js';
@@ -60,6 +65,8 @@ export type ApprovalBridgeOptions = {
   readonly native?: (toolName: string, input: Record<string, unknown>) => Promise<NativeApproval | undefined>;
   /** Info-level record of a request approved without an interaction (by the native decision or the Always bypass). */
   readonly logBypass: (data: Record<string, unknown>) => void;
+  /** Warn-level record of an input shape that is not one of E9's, so was not projected; once per shape per run. */
+  readonly logUnprojected?: (data: Record<string, unknown>) => void;
 };
 
 /** The native approval a projected call would need (agent-core's `ApprovalRequirement`, read structurally). */
@@ -72,8 +79,15 @@ export type NativeApproval =
 export type Projection = { readonly toolName: string; readonly input: Record<string, unknown>; readonly what: string };
 
 export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalApprover {
+  // Input shapes already logged as unprojected; each is logged once per run.
+  const unmatched = new Set<string>();
   return async (approval, context) => {
-    const projection = options.confined ? projectRequest(approval) : undefined;
+    const projected = options.confined ? projectRequest(approval) : undefined;
+    const projection = projected?.projection;
+    if (projected?.unmatched && !unmatched.has(projected.unmatched)) {
+      unmatched.add(projected.unmatched);
+      options.logUnprojected?.({ agentCallId: approval.agentCallId, input: projected.unmatched });
+    }
     const interaction = interactionFor(approval, projection, options);
     const floor = floorViolation(approval, projection, options);
     if (floor) {
@@ -186,36 +200,83 @@ function floorViolation(
   options: ApprovalBridgeOptions,
 ): string | undefined {
   const cwd = approval.cwd || options.cwd;
-  const resolve = (target: string) => path.resolve(cwd, expandUserPath(target, options.home));
-  const named = [...approval.paths, ...inputPaths(projection, approval)];
-  const command =
-    approval.command ??
-    (projection?.toolName === 'shell' && typeof projection.input.command === 'string'
-      ? projection.input.command
-      : undefined);
-  const commandTargets = command ? commandWriteTargets(command) : [];
-  const targets = [...new Set([...named, ...commandTargets].filter(Boolean).map(resolve))];
+  const commands = [
+    ...new Set(
+      [approval.command, ...rawStrings(approval.rawInput, COMMAND_KEYS), projectedCommand(projection)].filter(
+        (command): command is string => typeof command === 'string' && command.length > 0,
+      ),
+    ),
+  ];
+  const credentialText = commands.find((command) => namesAgentCredential(command, options.profile));
+  if (credentialText !== undefined)
+    return `the command names or could expand to ${options.agentName}'s login files (Term2's credential floor, which no external agent may touch): ${credentialText}`;
+  const named = [
+    ...approval.paths,
+    ...rawStrings(approval.rawInput, PATH_KEYS),
+    ...(typeof projection?.input.path === 'string' ? [projection.input.path] : []),
+    ...commands.flatMap(commandWriteTargets),
+  ];
+  // Each target as written and with symlinks in its existing part resolved: a workspace link to a floor is the floor.
+  const targets = [
+    ...new Set(
+      named.filter(Boolean).flatMap((target) => withRealPath(path.resolve(cwd, expandUserPath(target, options.home)))),
+    ),
+  ];
   const credentials = [
     ...agentCredentialPaths(options.home, options.env),
     ...(options.profile.ownCredentials ?? []).map((entry) => path.resolve(expandUserPath(entry, options.home))),
-  ];
+  ].flatMap(withRealPath);
   for (const target of targets) {
-    const credential = credentials.find((entry) => within(target, entry));
-    if (credential) return `${target} is on Term2's credential floor, which no external agent may touch`;
+    if (credentials.some((entry) => within(target, entry)))
+      return `${target} is on Term2's credential floor, which no external agent may touch`;
   }
   if (approval.kind === 'read' || approval.kind === 'search') return undefined;
-  const agentFloor = [
-    ...options.profile.protectedWrites.map((entry) => expandUserPath(entry, options.home)),
-    ...options.profile.workspaceRoots.map((name) => path.join(options.cwd, name)),
-  ].map((entry) => path.resolve(entry));
+  const agentFloor = options.profile.protectedWrites
+    .map((entry) => path.resolve(expandUserPath(entry, options.home)))
+    .flatMap(withRealPath);
+  const roots = new Set(options.profile.workspaceRoots);
   for (const target of targets) {
     if (protectedWriteForFileTool('create_file', { path: target }, cwd))
       return `${target} is on Term2's approval floor (hooks, settings, git hooks or config), which only a person may change`;
-    const agent = agentFloor.find((entry) => within(target, entry));
-    if (agent)
+    // Customisation roots at any depth (a nested package's `.agents/` too), not only the workspace's own.
+    if (agentFloor.some((entry) => within(target, entry)) || target.split(path.sep).some((part) => roots.has(part)))
       return `${target} is ${options.agentName}'s own configuration or customisation, which a Term2 run may not change`;
   }
   return undefined;
+}
+
+/**
+ * Whether a command reaches the agent's login files by text: it names a token file, or names the agent's directory
+ * with a glob, an expansion or a recursive or archiving reader. Best-effort, since shell text is not resolvable here;
+ * the redaction of token shapes in everything the agent reports is the second line (secret-redaction.ts).
+ */
+function namesAgentCredential(command: string, profile: ContainmentProfile): boolean {
+  const text = profile.ownCredentialText;
+  if (!text) return false;
+  const lower = command.toLowerCase();
+  if (text.names.some((name) => lower.includes(name.toLowerCase()))) return true;
+  return (
+    text.roots.some((root) => lower.includes(root.toLowerCase())) &&
+    (/[*?[{$`]/.test(command) ||
+      /(^|[\s;&|(])(find|grep|egrep|rg|ag|tar|zip|rsync|cp|scp|base64|xxd|od|strings)\b/.test(command) ||
+      /\s(-[A-Za-z]*[rR][A-Za-z]*|--recursive)\b/.test(command))
+  );
+}
+
+/** The path and the path with the symlinks in its longest existing prefix resolved (both, when they differ). */
+function withRealPath(target: string): string[] {
+  const tail: string[] = [];
+  for (let existing = target; ; ) {
+    try {
+      const real = path.join(realpathSync(existing), ...tail);
+      return real === target ? [target] : [target, real];
+    } catch {
+      const parent = path.dirname(existing);
+      if (parent === existing) return [target];
+      tail.unshift(path.basename(existing));
+      existing = parent;
+    }
+  }
 }
 
 function within(target: string, root: string): boolean {
@@ -229,17 +290,40 @@ function expandUserPath(target: string, home: string): string {
   return target;
 }
 
-function inputPaths(projection: Projection | undefined, approval: ExternalApproval): string[] {
-  const input = projection?.input;
-  if (input && typeof input.path === 'string') return [input.path];
-  const raw = approval.rawInput;
-  return raw && typeof raw === 'object'
-    ? PATH_KEYS.flatMap((key) => {
-        const value = field(raw, key);
-        return typeof value === 'string' ? [value] : [];
-      })
-    : [];
+function projectedCommand(projection: Projection | undefined): string | undefined {
+  return projection?.toolName === 'shell' && typeof projection.input.command === 'string'
+    ? projection.input.command
+    : undefined;
 }
+
+/** Every string under one of `keys` (matched without case or `_`/`-`) at the top of the agent's input. */
+function rawStrings(raw: unknown, keys: readonly string[]): string[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  return Object.entries(raw as Record<string, unknown>).flatMap(([name, value]) =>
+    typeof value === 'string' && keys.includes(name.toLowerCase().replace(/[_-]/g, '')) ? [value] : [],
+  );
+}
+
+// The floor reads every path- or command-like key, not only the one a projection uses, so a decoy cannot hide a target.
+const PATH_KEYS = [
+  'path',
+  'targetfile',
+  'absolutepath',
+  'filepath',
+  'file',
+  'directorypath',
+  'searchpath',
+  'source',
+  'sourcepath',
+  'destination',
+  'destinationpath',
+  'from',
+  'to',
+  'oldpath',
+  'newpath',
+  'cwd',
+];
+const COMMAND_KEYS = ['command', 'commandline', 'cmd'];
 
 const DESTRUCTIVE_COMMANDS = new Set(['rm', 'rmdir', 'unlink', 'mv']);
 const WRITE_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
@@ -282,80 +366,86 @@ function commandWriteTargets(command: string): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Projection (E9 pins the input shapes agy actually sends; anything that does not parse stays unprojected)
+// Projection
 
-const PATH_KEYS = ['path', 'targetfile', 'absolutepath', 'filepath', 'file', 'directorypath', 'searchpath'];
-const COMMAND_KEYS = ['command', 'commandline', 'cmd'];
-const CONTENT_KEYS = ['content', 'codecontent', 'filecontent'];
-const SEARCH_KEYS = ['target', 'targetcontent', 'searchcontent', 'oldstring', 'oldtext', 'search', 'old'];
-const REPLACE_KEYS = ['replacementcontent', 'replacecontent', 'newstring', 'newtext', 'replacement', 'replace', 'new'];
-const CHUNK_KEYS = ['replacementchunks', 'replacements', 'chunks', 'edits'];
-const PATTERN_KEYS = ['pattern', 'query', 'searchpattern', 'regex'];
+type FieldType = 'string' | 'number' | 'boolean';
+type Shape = {
+  readonly kind: ExternalApproval['kind'];
+  readonly required: Readonly<Record<string, FieldType>>;
+  readonly optional: Readonly<Record<string, FieldType>>;
+  readonly project: (raw: Record<string, unknown>) => Projection;
+};
 
-/** A key of the agent's input, matched without case or underscores (agy's inputs are `Path`, `CommandLine` …). */
-function field(raw: unknown, ...keys: string[]): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const entries = Object.entries(raw as Record<string, unknown>);
-  for (const key of keys) {
-    const hit = entries.find(([name]) => name.toLowerCase().replace(/[_-]/g, '') === key);
-    if (hit) return hit[1];
-  }
-  return undefined;
+/**
+ * The input shapes agy 1.5.21 sends (E9, pinned live): only a request of that kind whose keys are exactly a shape's
+ * required keys plus any of its optional ones, with those value types, is projected. Anything else (an extra key, a
+ * second spelling of the path or command, a kind agy was not seen to send) is unprojected, which only a person answers:
+ * a decoy key must not let the native decision judge one call while the agent runs another.
+ */
+const SHAPES: readonly Shape[] = [
+  {
+    kind: 'execute',
+    required: { CommandLine: 'string' },
+    optional: { WaitMsBeforeAsync: 'number', toolSummary: 'string' },
+    project: (raw) => {
+      const command = raw.CommandLine as string;
+      return { toolName: 'shell', input: { command }, what: `run: ${command}` };
+    },
+  },
+  {
+    kind: 'read',
+    required: { Path: 'string' },
+    optional: {},
+    project: (raw) => ({ toolName: 'read_file', input: { path: raw.Path as string }, what: `read ${raw.Path}` }),
+  },
+  {
+    kind: 'edit',
+    required: { Path: 'string', Content: 'string' },
+    optional: { Overwrite: 'boolean' },
+    project: (raw) => ({
+      toolName: 'create_file',
+      input: { path: raw.Path as string, content: raw.Content as string },
+      what: `write ${raw.Path}`,
+    }),
+  },
+  {
+    kind: 'edit',
+    required: { Path: 'string', Target: 'string', Replacement: 'string' },
+    optional: {},
+    project: (raw) => ({
+      toolName: 'search_replace',
+      input: {
+        path: raw.Path as string,
+        replacements: [{ search_content: raw.Target as string, replace_content: raw.Replacement as string }],
+      },
+      what: `edit ${raw.Path}`,
+    }),
+  },
+];
+
+function matches(shape: Shape, approval: ExternalApproval, raw: Record<string, unknown>): boolean {
+  if (shape.kind !== approval.kind) return false;
+  const keys = Object.keys(raw);
+  const typed = (name: string, type: FieldType) => typeof raw[name] === type;
+  return (
+    Object.entries(shape.required).every(([name, type]) => typed(name, type)) &&
+    keys.every((name) => (shape.required[name] ?? shape.optional[name]) !== undefined) &&
+    keys.every((name) => typed(name, (shape.required[name] ?? shape.optional[name])!))
+  );
 }
 
-const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
-const quote = (value: string): string => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
-
-function projectRequest(approval: ExternalApproval): Projection | undefined {
+/** The projection, or why there is none (the input's kind and keys, which the caller logs once per shape). */
+function projectRequest(approval: ExternalApproval): { projection?: Projection; unmatched?: string } {
   const raw = approval.rawInput;
-  const target = text(field(raw, ...PATH_KEYS)) ?? (approval.paths.length === 1 ? approval.paths[0] : undefined);
-  switch (approval.kind) {
-    case 'execute': {
-      const command = approval.command ?? text(field(raw, ...COMMAND_KEYS));
-      return command ? { toolName: 'shell', input: { command }, what: `run: ${command}` } : undefined;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    const shape = SHAPES.find((candidate) => matches(candidate, approval, record));
+    if (shape) {
+      const projection = shape.project(record);
+      // A command the request states twice must agree; ACP's own `command` field is read from the input.
+      if (approval.command === undefined || approval.command === projection.input.command) return { projection };
     }
-    case 'delete': {
-      const paths = target ? [target] : approval.paths;
-      if (!paths.length) return undefined;
-      const command = `rm -- ${paths.map(quote).join(' ')}`;
-      return { toolName: 'shell', input: { command }, what: `run: ${command}` };
-    }
-    case 'move': {
-      const from = text(field(raw, 'source', 'sourcepath', 'from', 'oldpath')) ?? approval.paths[0];
-      const to = text(field(raw, 'destination', 'destinationpath', 'to', 'newpath')) ?? approval.paths[1];
-      if (!from || !to) return undefined;
-      const command = `mv -- ${quote(from)} ${quote(to)}`;
-      return { toolName: 'shell', input: { command }, what: `run: ${command}` };
-    }
-    case 'edit':
-      return target ? projectEdit(raw, target) : undefined;
-    case 'read':
-      return target ? { toolName: 'read_file', input: { path: target }, what: `read ${target}` } : undefined;
-    case 'search': {
-      const pattern = text(field(raw, ...PATTERN_KEYS));
-      return target && pattern !== undefined
-        ? { toolName: 'grep', input: { path: target, pattern }, what: `search ${target} for ${pattern}` }
-        : undefined;
-    }
-    default:
-      return undefined;
+    return { unmatched: `${approval.kind}: ${Object.keys(record).sort().join(', ') || '(no keys)'}` };
   }
-}
-
-function projectEdit(raw: unknown, target: string): Projection | undefined {
-  const patch = text(field(raw, 'patch', 'diff'));
-  if (patch?.trimStart().startsWith('*** Begin Patch'))
-    return { toolName: 'apply_patch', input: { patch }, what: `patch ${target}` };
-  const chunks = field(raw, ...CHUNK_KEYS);
-  const pairs = Array.isArray(chunks) ? chunks : field(raw, ...SEARCH_KEYS) !== undefined ? [raw] : [];
-  const replacements = pairs.map((chunk) => ({
-    search_content: text(field(chunk, ...SEARCH_KEYS)),
-    replace_content: text(field(chunk, ...REPLACE_KEYS)),
-  }));
-  if (replacements.length && replacements.every((pair) => pair.search_content && pair.replace_content !== undefined))
-    return { toolName: 'search_replace', input: { path: target, replacements }, what: `edit ${target}` };
-  const content = text(field(raw, ...CONTENT_KEYS));
-  if (content !== undefined && !pairs.length)
-    return { toolName: 'create_file', input: { path: target, content }, what: `write ${target}` };
-  return undefined;
+  return { unmatched: `${approval.kind}: (no input)` };
 }

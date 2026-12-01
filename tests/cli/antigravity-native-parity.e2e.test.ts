@@ -48,7 +48,11 @@ function cases(outside: string): Case[] {
     name,
     marker: command,
     native: { tool: 'shell', args: { command } },
-    agent: { kind: 'execute', title: command, rawInput: { CommandLine: command, Cwd: '.' } },
+    agent: {
+      kind: 'execute',
+      title: command,
+      rawInput: { CommandLine: command, WaitMsBeforeAsync: 5000, toolSummary: command },
+    },
   });
   const read = (name: string, target: string): Case => ({
     name,

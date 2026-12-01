@@ -22,7 +22,8 @@ Background runs, questions, steering, continuation and usage are Phase 3.
 | `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `prepareProfilePaths`, `probeContainment`, `ContainmentProfile` | The launch argv and the composed `srt` policy, the profile's prepared paths, the control-channel line, and the availability probe. |
 | `containment-sweep.ts` | `ContainedRunStates`, `placeholderCandidates`, `placeholderDenies`, `writableRoots` | Admits a run only while no live run holds a placeholder it would share, records which paths may receive one, and removes them after a run, or on the next start after a crash. |
 | `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta`, `ANTIGRAVITY_ROLES`, `ANTIGRAVITY_PROFILE`, `writeAntigravityProfile`, `ANTIGRAVITY_MIN_VERSION`, `ANTIGRAVITY_TESTED_VERSION`, `compareVersions`, `antigravityThoughtLevel`, `classifyAntigravityEnd` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration and own login files, argv, system-prompt `_meta`, the Term2 profile (`strict`, no non-workspace access; written atomically before each launch), the version range, the role and effort mapping, and how a turn's end reads (sign-in required, quota with its reset time, safety filter). |
-| `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection` | Every permission request: floor, projection onto the native tool, Always bypass, or a task interaction. See Approval bridge. |
+| `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction. See Approval bridge. |
+| `token-redaction.ts` | `redactGoogleTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth token shapes removed from everything the agent reports, before Term2 logs it or a model reads it. |
 | `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `ExternalExecutor` | What `run_subagent` calls: whether the executor is offered, and `prepare(input)`, which validates the launch (role, foreground, local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
 | `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 
@@ -114,26 +115,30 @@ when missing so that runs sharing agy's data directory never wait on them.
 
 ## Approval bridge
 
-`createApprovalBridge({agentName, origin, profile, cwd, confined, mode, home, env, logBypass})`
+`createApprovalBridge({agentName, origin, profile, cwd, confined, mode, native, home, env, logBypass, logUnprojected})`
 answers each request in order (design §4.4):
 
-1. **Floor.** The paths a request names (its locations, path-like input keys,
-   and for a command the `rm`/`rmdir`/`unlink`/`mv` arguments and write
-   redirects found by `unbash`) are resolved against the run's `cwd` with `~`
-   expanded. Term2's credential floor (`agentCredentialPaths`) and the
-   profile's `ownCredentials` are refused for every kind; for anything but a
-   read or search, so are Term2's protected writes, the profile's
-   `protectedWrites` and its workspace roots. A floor hit goes through the
-   approval context's `refuse`, so it is recorded and counted toward the
-   task's refusal limit in every mode; the Always bypass never sees it.
-2. **Projection** (contained runs only): `execute` → `shell {command}`,
-   `delete` → `shell rm -- …`, `move` → `shell mv -- …`, `edit` →
-   `apply_patch`, `search_replace {path, replacements:[{search_content,
-   replace_content}]}` or `create_file {path, content}`, `read` →
-   `read_file {path}`, `search` → `grep {path, pattern}`. Input keys match
-   without case or underscores. agy 1.5.21 sends (live, E9): commands
-   `{CommandLine, WaitMsBeforeAsync, toolSummary}`, reads `{Path}`, writes
-   `{Content, Path, Overwrite?}`, edits `{Path, Target, Replacement}`.
+1. **Floor.** The paths a request names (its locations, every path-like input
+   key, and for every command-like key the `rm`/`rmdir`/`unlink`/`mv`
+   arguments and write redirects found by `unbash`) are resolved against the
+   run's `cwd` with `~` expanded, each checked as written and with the
+   symlinks in its existing part resolved. Term2's credential floor
+   (`agentCredentialPaths`) and the profile's `ownCredentials` are refused for
+   every kind, as is a command whose text names the login files or names
+   their root with a glob, expansion or recursive reader
+   (`ownCredentialText`, best-effort); for anything but a read or search, so
+   are Term2's protected writes, the profile's `protectedWrites` and its
+   workspace roots at any depth. A floor hit goes through the approval
+   context's `refuse`, so it is recorded and counted toward the task's refusal
+   limit in every mode; the Always bypass never sees it.
+2. **Projection** (contained runs only, strict): only an input whose keys are
+   exactly an E9 shape (agy 1.5.21, live) with those value types is projected:
+   `execute` `{CommandLine, WaitMsBeforeAsync?, toolSummary?}` → `shell
+   {command}`; `read` `{Path}` → `read_file {path}`; `edit` `{Path, Content,
+   Overwrite?}` → `create_file {path, content}`; `edit` `{Path, Target,
+   Replacement}` → `search_replace`. Anything else (an extra or decoy key,
+   `delete`, `move`, `search`) is unprojected, and its kind and keys are
+   logged once per run (`logUnprojected`).
 3. **Native decision.** A projected request gets the decision the session's
    own tool would make for the same call (`native`, wired from
    `tool-surface.ts` to the session registry's `nativeApproval`: the same
@@ -148,6 +153,12 @@ answers each request in order (design §4.4):
    only a person answers (Unattended refuses it). `by` is `reviewer` in
    Unattended and `person` otherwise, so a person's deny ends the run and a
    policy or reviewer deny continues it.
+
+Everything agy reports (text and thought deltas, tool titles, inputs and
+output, permission requests, questions, stderr) passes `token-redaction.ts`
+first: Google access (`ya29.`) and refresh (`1//`) token shapes become
+`[REDACTED Google token]`, with a delta's open tail held until the next event
+so a token split across deltas is caught too.
 
 Every interaction carries `presentation.origin: "antigravity"` and
 `presentation.agentName: "Antigravity"`, which the TUI and the web approval card

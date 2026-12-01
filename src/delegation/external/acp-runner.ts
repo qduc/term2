@@ -12,6 +12,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
+import { redactGoogleTokens } from './token-redaction.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
@@ -238,7 +239,7 @@ function startRun(
     launched.resolve();
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
-      stderrTail = (stderrTail + chunk).slice(-4000);
+      stderrTail = redactGoogleTokens(stderrTail + chunk).slice(-4000);
     });
     child.on('error', (error) => {
       stderrTail += `\n${error.message}`;

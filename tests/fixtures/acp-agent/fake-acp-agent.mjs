@@ -277,15 +277,18 @@ const SCENARIOS = {
 
 /**
  * `scenario:script <json>`: the JSON array is the agent's plan, one entry per step. A `{ say, end? }` step sends text
- * (and ends the turn with `end`); any other step is a tool call `{ kind, title, rawInput, locations? }` that asks
- * permission first. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
+ * (and ends the turn with `end`); any other step is a tool call `{ kind, title, rawInput, locations?, output? }` that
+ * asks permission first and, when allowed, completes with `output`. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
  */
+const decode = (text) => Buffer.from(text, 'base64').toString('utf8');
+
 async function runScript(io, session) {
   while (session.cursor < session.steps.length) {
     const index = session.cursor++;
     const step = session.steps[index];
     if (step.say !== undefined) {
-      await io.say(step.say);
+      // An array is sent as separate chunks, in order; `base64` keeps secret-shaped test text out of the task.
+      for (const chunk of [].concat(step.say)) await io.say(step.base64 ? decode(chunk) : chunk);
       if (step.end) return { stopReason: 'end_turn' };
       continue;
     }
@@ -297,7 +300,8 @@ async function runScript(io, session) {
       await io.finish(id, 'failed', 'Rejected.');
       return { stopReason: outcome === 'cancelled' ? 'cancelled' : 'end_turn' };
     }
-    await io.finish(id, 'completed', `step ${index} done`);
+    const output = step.output === undefined ? undefined : step.base64 ? decode(step.output) : step.output;
+    await io.finish(id, 'completed', output ?? `step ${index} done`);
   }
   await io.say('Script done.');
   return { stopReason: 'end_turn', usage };

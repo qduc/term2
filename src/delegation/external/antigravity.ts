@@ -56,6 +56,7 @@ export const ANTIGRAVITY_CONTAINMENT: ContainmentProfile = {
   ],
   workspaceRoots: ['.agents', '.agent', '_agents', '_agent'],
   ownCredentials: ['~/.gemini/antigravity-cli/antigravity-oauth-token', '~/.gemini/jetski-standalone-oauth-token'],
+  ownCredentialText: { names: ['oauth-token', 'jetski-standalone', 'antigravity-oauth'], roots: ['.gemini'] },
   // A missing protected path gets an srt placeholder that a concurrent run would share (§4.3 "Placeholders"). These
   // are created when missing so runs never share one: agy ships `builtin/plugins` and `builtin/skills` as directories,
   // so an empty one means none installed, and the profile file holds what D1 decided. The rest (`settings.json`,

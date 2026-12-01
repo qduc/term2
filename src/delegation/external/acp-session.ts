@@ -9,6 +9,7 @@
  */
 import { Readable, Writable } from 'node:stream';
 import { client, ndJsonStream, RequestError } from '@agentclientprotocol/sdk';
+import { DeltaRedactor, redactTokensDeep } from './token-redaction.js';
 import type {
   ContentBlock,
   CreateElicitationRequest,
@@ -80,13 +81,30 @@ export function connectAcpSession(
       work.then(resolve, reject).finally(() => pending.delete(cancel));
     });
 
+  // Google tokens never pass this point (token-redaction.ts); a delta's open tail waits for the next event.
+  const deltas = { text: new DeltaRedactor(), thought: new DeltaRedactor() };
+  const flush = (): void => {
+    for (const type of ['text', 'thought'] as const) {
+      const rest = deltas[type].flush();
+      if (rest) handlers.event({ type, delta: rest });
+    }
+  };
   const app = client({ name: 'term2-external-agent' })
     .onNotification('session/update', ({ params }) => {
-      for (const event of translateUpdate(params.update, seen)) handlers.event(event);
+      for (const event of translateUpdate(params.update, seen)) {
+        if (event.type === 'text' || event.type === 'thought') {
+          const delta = deltas[event.type].push(event.delta);
+          if (delta) handlers.event({ ...event, delta });
+          continue;
+        }
+        flush();
+        handlers.event(redactTokensDeep(event));
+      }
     })
     .onRequest('session/request_permission', async ({ params }): Promise<RequestPermissionResponse> => {
+      flush();
       const decision = await waitOrCancel<ExternalDecision | 'cancelled'>(
-        handlers.approve(toApproval(params, cwd)),
+        handlers.approve(redactTokensDeep(toApproval(params, cwd))),
         'cancelled',
       );
       if (decision === 'cancelled') return { outcome: { outcome: 'cancelled' } };
@@ -102,7 +120,11 @@ export function connectAcpSession(
     .onRequest('elicitation/create', async ({ params }): Promise<CreateElicitationResponse> => {
       const question = toQuestion(params);
       if (!question) return { action: 'decline' };
-      const answer = await waitOrCancel<ExternalAnswer | 'cancelled'>(handlers.ask(question.question), 'cancelled');
+      flush();
+      const answer = await waitOrCancel<ExternalAnswer | 'cancelled'>(
+        handlers.ask(redactTokensDeep(question.question)),
+        'cancelled',
+      );
       if (answer === 'cancelled') return { action: 'cancel' };
       if (answer === 'decline') return { action: 'decline' };
       return { action: 'accept', content: question.content(answer) };
@@ -163,7 +185,7 @@ export function connectAcpSession(
       if (!id) throw new AcpFailure('No external session is open');
       const response = await call(() =>
         agent.request('session/prompt', { sessionId: id, prompt: [{ type: 'text', text }] }),
-      );
+      ).finally(flush);
       return { stopReason: response.stopReason, ...(response.usage ? { usage: response.usage } : {}) };
     },
     async cancel() {

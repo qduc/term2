@@ -39,6 +39,12 @@ export type ContainmentProfile = {
    * tool request may name them: the approval bridge refuses one at its floor, in every mode.
    */
   readonly ownCredentials?: readonly string[];
+  /**
+   * Text that marks a command as reaching the agent's login files without naming their full path: `names` (fragments
+   * of the token file names, matched anywhere, case-insensitive), and `roots` (directory names that, with a glob, an
+   * expansion or a recursive reader, could reach them). Best-effort: shell text is not fully resolvable.
+   */
+  readonly ownCredentialText?: { readonly names: readonly string[]; readonly roots: readonly string[] };
   /** Protected paths created before a run when they are missing (directories, and files with their content). */
   readonly prepare?: {
     readonly directories: readonly string[];

@@ -11,7 +11,7 @@
  * holder's clean exit would unlink it under the second run.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
@@ -268,10 +268,15 @@ export class ContainedRunStates {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
-      const age = await stat(lock).then(
-        (found) => Date.now() - found.mtimeMs,
-        () => 0,
-      );
+      // Only a directory is a lock this module took; a file or link planted there would never go away, so the wait
+      // would never end. Refuse it with the reason instead.
+      const found = await lstat(lock).catch(() => undefined);
+      if (found && !found.isDirectory())
+        throw new Error(
+          `${lock} is a ${found.isSymbolicLink() ? 'symbolic link' : 'file'}, not the lock directory Term2 creates; ` +
+            'remove it to run contained agents again.',
+        );
+      const age = found ? Date.now() - found.mtimeMs : 0;
       if (age > STALE_LOCK_MS) await rmdir(lock).catch(() => undefined);
       else await delay(10, undefined, { signal });
     }

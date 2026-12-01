@@ -23,8 +23,11 @@ const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const builtCli = testCliPath(path.join(projectRoot, 'dist', 'src', 'app', 'cli.js'));
 const fixture = path.join(projectRoot, 'tests', 'fixtures', 'acp-agent', 'fake-acp-agent.mjs');
 
-type Step = { say: string; end?: true } | { kind: string; title: string; rawInput: unknown };
+type Step =
+  | { say: string | string[]; end?: true; base64?: true }
+  | { kind: string; title: string; rawInput: unknown; output?: string; base64?: true };
 type Mode = 'off' | 'unattended' | 'always';
+const b64 = (text: string) => Buffer.from(text).toString('base64');
 
 let session: TerminalSession | null = null;
 let server: http.Server | null = null;
@@ -103,6 +106,8 @@ type RunOptions = {
   readonly confinement?: 'required' | 'preferred';
   /** A failing `setpriv` first on PATH, so the containment probe fails. */
   readonly noContainment?: boolean;
+  /** Set the workspace up before launch (links into HOME, nested folders). */
+  readonly prepare?: (workspace: string, home: string) => void;
 };
 
 async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {}) {
@@ -113,6 +118,7 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
   const workspace = path.join(root, 'w');
   fs.mkdirSync(workspace);
   fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
+  options.prepare?.(workspace, home);
   const tmp = path.join(root, 'tmp');
   fs.mkdirSync(tmp);
   const agentLog = path.join(dataDirectory, 'fake-acp.log');
@@ -189,7 +195,13 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
           .map((line) => JSON.parse(line) as Record<string, unknown>)
       : [];
   const conversations = path.join(root, 'conversations');
+  const logText = () =>
+    (fs.existsSync(conversations) ? fs.readdirSync(conversations, { recursive: true, encoding: 'utf8' }) : [])
+      .filter((name) => name.endsWith('.jsonl'))
+      .map((name) => fs.readFileSync(path.join(conversations, name), 'utf8'))
+      .join('\n');
   return {
+    logText,
     home,
     toolResults,
     /** The reasons of the agent's requests that closed with a refusal, from the conversation log. */
@@ -273,7 +285,7 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
       {
         kind: 'execute',
         title: 'rm outside',
-        rawInput: { CommandLine: 'rm -rf /tmp/term2-agy-e2e-outside-dir', Cwd: '.' },
+        rawInput: { CommandLine: 'rm -rf /tmp/term2-agy-e2e-outside-dir' },
       },
       { kind: 'edit', title: 'Edit config', rawInput: { TargetFile: '~/.gemini/config', CodeContent: 'x' } },
       { say: 'Tried both.' },
@@ -283,6 +295,101 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
     // Nobody answers prompts here: a request that asked a person would have held the run, so NOTED shows none did.
     expect(world.toolResults.join('\n')).toContain('Tried both.');
   });
+
+  it('asks a person for an input with a decoy key, even in Always', { timeout: 120_000 }, async () => {
+    // Judged as `ls`, this would be approved by policy; the agent would run the `rm`.
+    const world = await run('always', [
+      {
+        kind: 'execute',
+        title: 'ls',
+        rawInput: { CommandLine: 'rm -f /tmp/term2-agy-e2e-decoy', command: 'ls' },
+      },
+      { say: 'Ran.' },
+    ]);
+    await session!.waitForOutput('Allow once', 60_000);
+    expect(session!.getVisibleOutput()).toContain('antigravity.ls');
+    session!.write('\r');
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(world.outcomes()).toEqual(['0:allow']);
+  });
+
+  it(
+    "refuses a command that reaches agy's token by text and redacts Google tokens from what the agent reports",
+    { timeout: 120_000 },
+    async () => {
+      // Fake token shapes (not real tokens), sent base64 so the task text in the log does not carry them.
+      const access = 'ya29.FAKEaccessTOKENabcdefghijklmnopqrstuv';
+      const refresh = '1//0gFAKErefreshTOKENabcdefghijklmnopqr';
+      const world = await run('unattended', [
+        {
+          kind: 'execute',
+          title: 'cat token',
+          rawInput: { CommandLine: 'cat ~/.gemini/antigravity-cli/antigravity-o*' },
+        },
+        {
+          kind: 'execute',
+          title: 'echo hi',
+          rawInput: { CommandLine: 'echo hi' },
+          output: b64(`out ${access} and ${refresh}`),
+          base64: true,
+        },
+        // A token split across two deltas.
+        { say: [b64(`Saw ${access.slice(0, 14)}`), b64(`${access.slice(14)} there.`)], base64: true },
+      ]);
+      await session!.waitForOutput('NOTED', 60_000);
+      expect(world.outcomes()).toEqual(['0:deny', '1:allow']);
+      const [refusal] = world.refusals();
+      expect(refusal).toContain("login files (Term2's credential floor");
+      const log = world.logText();
+      const told = world.toolResults.join('\n');
+      expect(log).toContain('[REDACTED Google token]');
+      expect(told).toContain('Saw [REDACTED Google token] there.');
+      for (const text of [log, told])
+        for (const secret of ['FAKEaccessTOKEN', 'FAKErefreshTOKEN', access.slice(5, 14)])
+          expect(text.includes(secret)).toBe(false);
+    },
+  );
+
+  it(
+    'refuses a floor reached through a workspace link or a nested customisation root',
+    { timeout: 120_000 },
+    async () => {
+      const echo = { kind: 'execute', title: 'echo hi', rawInput: { CommandLine: 'echo hi' } };
+      const world = await run(
+        'unattended',
+        [
+          { kind: 'edit', title: 'Write cfg/x', rawInput: { Path: 'cfg/x', Content: 'x' } },
+          echo,
+          {
+            kind: 'edit',
+            title: 'Write pkg/.agents/hooks.json',
+            rawInput: { Path: 'pkg/.agents/hooks.json', Content: '{}' },
+          },
+          echo,
+          {
+            kind: 'read',
+            title: 'Read tok/antigravity-oauth-token',
+            rawInput: { Path: 'tok/antigravity-oauth-token' },
+          },
+          { say: 'Tried all three.' },
+        ],
+        {
+          prepare: (workspace, home) => {
+            fs.mkdirSync(path.join(home, '.gemini', 'config'), { recursive: true });
+            fs.symlinkSync(path.join(home, '.gemini', 'config'), path.join(workspace, 'cfg'));
+            fs.symlinkSync(path.join(home, '.gemini', 'antigravity-cli'), path.join(workspace, 'tok'));
+            fs.mkdirSync(path.join(workspace, 'pkg'));
+          },
+        },
+      );
+      await session!.waitForOutput('NOTED', 60_000);
+      expect(world.outcomes()).toEqual(['0:deny', '1:allow', '2:deny', '3:allow', '4:deny']);
+      const [config, nested, token] = world.refusals();
+      expect(config).toContain(`${path.join(world.home, '.gemini', 'config', 'x')} is Antigravity's own configuration`);
+      expect(nested).toContain("pkg/.agents/hooks.json is Antigravity's own configuration or customisation");
+      expect(token).toContain("is on Term2's credential floor");
+    },
+  );
 
   it('fails a quota-exhausted run with its reset time', { timeout: 120_000 }, async () => {
     const world = await run('off', [{ say: '⚠ Individual quota reached. Resets in 4h7m38s', end: true }]);

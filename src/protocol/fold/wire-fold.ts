@@ -338,8 +338,12 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
             }
           : {}),
         lastError: event.payload.error ?? state.lastError,
+        // A call the turn ended before it started is as unobserved as one that started.
+        // Leaving it `called` keeps a client drawing a queued row after the turn is gone.
         tools: state.tools.map((tool) =>
-          tool.turnId === event.turnId && tool.status === 'started' ? { ...tool, status: 'unknown' } : tool,
+          tool.turnId === event.turnId && (tool.status === 'started' || tool.status === 'called')
+            ? { ...tool, status: 'unknown' }
+            : tool,
         ),
       };
     case 'retry_eligibility':

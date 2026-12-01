@@ -63,6 +63,7 @@ function panelRow(view: TaskView): Row {
     (view.status === 'failed' || view.status === 'cancelled' || view.status === 'interrupted'
       ? view.status
       : 'running');
+  const stopping = taskActivity(view, Date.now()).phase === 'cancelling';
   return {
     key: `${kind}:${view.id}`,
     placement: wire?.mode === 'background' ? 'background' : 'foreground',
@@ -77,7 +78,8 @@ function panelRow(view: TaskView): Row {
       ...(wire?.result?.error?.message ? { error: wire.result.error.message } : {}),
       ...(wire?.startedAt !== undefined ? { startedAt: wire.startedAt } : {}),
       ...(wire?.completedAt !== undefined ? { completedAt: wire.completedAt } : {}),
-      ...(wire?.mode === 'background' ? { phase: backgroundPhase(view) } : {}),
+      // A foreground row otherwise reads `Running` for the whole stop. It stays active until the result.
+      ...(wire?.mode === 'background' ? { phase: backgroundPhase(view) } : stopping ? { phase: 'Cancelling' } : {}),
     },
   };
 }

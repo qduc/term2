@@ -27,7 +27,11 @@ import type { DirectTaskId } from '../../../src/session/background-types.js';
 import type { DirectSession, DirectSessionUpdate } from '../../../src/session/facade-types.js';
 import type { Fact } from '../../../src/session/facts.js';
 import type { ExecutionId } from '../../../src/tools/index.js';
-import { initialDirectState, reduceDirectFact } from '../../../src/session/state.js';
+import { projectSnapshot } from '../../../src/clients/tui/projection.js';
+import { shownOrder } from '../../../src/clients/tui/tool-groups.js';
+import { deriveSnapshotSummary } from '../../../src/host/server-projection.js';
+import { INTERRUPTED_BEFORE_START } from '../../../src/session/replay-active-turn.js';
+import { initialDirectState, interruptedDirectState, reduceDirectFact } from '../../../src/session/state.js';
 // The browser's present(), loaded at the runtime boundary like the other web-client modules gateway tests read.
 const { present } = await import(new URL('../../../web-client/lib/term2/present.ts', import.meta.url).href);
 
@@ -221,6 +225,11 @@ function scriptedSession(script: typeof SCRIPT = SCRIPT) {
     const update = { type: 'state', position: ++position, state } as const;
     for (const listener of listeners) listener(update);
   };
+  /** What a process restart publishes before recovery facts: the turn is gone, its calls are not. */
+  const reopen = () => {
+    state = interruptedDirectState(state, 'reopen');
+    synchronize();
+  };
   /** What a poisoned writer publishes: no accepted terminal, just Session state interrupted with its error. */
   const fault = (message: string) => {
     state = {
@@ -239,6 +248,7 @@ function scriptedSession(script: typeof SCRIPT = SCRIPT) {
       beforeReplay = () => publish(count, true);
     },
     remaining: () => script.length - next,
+    reopen,
   };
 }
 
@@ -1176,4 +1186,385 @@ it('a runtime fault mid-turn reaches the page as the failure of the turn it inte
     errorMessage: 'log writer failed',
     interruptedByFault: true,
   });
+});
+
+/**
+ * One scripted session on the real Unix direct-wire-v2 stream. `reopen` is what a process
+ * restart publishes before recovery facts: the turn is gone, and its calls are whatever
+ * `interruptedDirectState` left.
+ */
+async function openScript(script: typeof SCRIPT, options?: { readonly publish?: number; readonly reopen?: boolean }) {
+  const harness = scriptedSession(script);
+  harness.publish(options?.publish ?? script.length);
+  if (options?.reopen) harness.reopen();
+  const attachment = new DirectAttachment(harness.session);
+  cleanup.push(async () => attachment.close());
+  const connect = (): DirectConnection => {
+    const view = attachment.connect();
+    return {
+      sessionId: SESSION,
+      get snapshot() {
+        return view.snapshot;
+      },
+      events: view.events,
+      batches: () => view.events.batches(),
+      cut: view.cut,
+      send: async () => ({ ok: false, code: 'closed', message: 'not used' }),
+      close: () => view.events.close(),
+    };
+  };
+  const connection = connect();
+  const served = await serve(connection);
+  return { harness, connect, connection, served };
+}
+
+function activity(snapshot: WireSnapshot) {
+  const presented = present(SESSION, snapshot, new Map(), { phase: 'live', error: null });
+  const commands = presented.turns.flatMap((turn: { commands: { callId: string; status: string }[] }) => turn.commands);
+  const tui = projectSnapshot(snapshot);
+  return {
+    commands,
+    webActive: commands
+      .filter((command: { status: string }) => command.status === 'running' || command.status === 'pending')
+      .map((command: { callId: string }) => command.callId),
+    tuiActive: tui.tools
+      .filter((tool) => tool.status === 'pending' || tool.status === 'running')
+      .map((tool) => tool.id),
+  };
+}
+
+const call = (executionId: string, command: string) =>
+  fact({
+    type: 'item',
+    turnId: 'turn-1',
+    modelStep: 1,
+    executionId,
+    item: {
+      type: 'tool_call',
+      id: `item-${executionId}`,
+      callId: `call-${executionId}`,
+      toolName: 'shell',
+      input: { command },
+    },
+  });
+
+it('a called tool stops counting as active once the turn is gone, including a cold reopen', async () => {
+  const called = [
+    { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'go')] }) },
+    { fact: call('exec-1', 'rm -f crash-reopen-marker.txt') },
+  ] as typeof SCRIPT;
+  const live = await openScript(called, { publish: called.length });
+  const opening = fold(await live.served.until(1));
+  expect(opening.activeTurnId).toBe('turn-1');
+  expect(opening.tools.map((tool) => [tool.executionId, tool.status])).toEqual([['exec-1', 'called']]);
+  expect(activity(opening).webActive).toEqual(['exec-1']);
+  expect(activity(opening).tuiActive).toEqual(['exec-1']);
+
+  const ended = [
+    ...called,
+    { fact: fact({ type: 'turn_ended', turnId: 'turn-1', outcome: 'interrupted' }) },
+  ] as typeof SCRIPT;
+  const settled = await openScript(ended, { publish: 2 });
+  settled.harness.publish(1);
+  const folded = fold(await settled.served.until(2));
+  expect(folded.activeTurnId).toBeNull();
+  expect(folded.tools.map((tool) => [tool.executionId, tool.status])).toEqual([['exec-1', 'unknown']]);
+  expect(activity(folded).webActive).toEqual([]);
+  expect(activity(folded).tuiActive).toEqual([]);
+  settled.harness.synchronize();
+  const synced = fold(await settled.served.until(3));
+  expect(synced.tools.map((tool) => tool.status)).toEqual(['unknown']);
+  expect(json(synced)).toEqual(json(settled.connection.snapshot));
+  expect(json(synced.tools)).toEqual(json(folded.tools));
+
+  const reopened = await openScript(called, { reopen: true });
+  const cold = fold(await reopened.served.until(1));
+  expect(cold.activeTurnId).toBeNull();
+  expect(cold.status).toBe('interrupted');
+  expect(cold.tools.map((tool) => [tool.executionId, tool.status])).toEqual([['exec-1', 'unknown']]);
+  expect(activity(cold).webActive).toEqual([]);
+  expect(activity(cold).tuiActive).toEqual([]);
+  expect(deriveSnapshotSummary(cold).activeBackgroundTaskCount).toBe(0);
+  const again = await serve(reopened.connect());
+  const reattached = fold(await again.until(1));
+  expect(reattached.tools.map((tool) => [tool.executionId, tool.status])).toEqual([['exec-1', 'unknown']]);
+  expect(reattached.timeline).toEqual(cold.timeline);
+});
+
+it('a cancelled call that never started still leaves no row', async () => {
+  const script = [
+    { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'go')] }) },
+    { fact: call('exec-1', 'rm -f gone.txt') },
+    {
+      fact: fact({
+        type: 'item',
+        turnId: 'turn-1',
+        executionId: 'exec-1',
+        item: {
+          type: 'tool_result',
+          id: 'result-1',
+          callId: 'call-exec-1',
+          output: INTERRUPTED_BEFORE_START,
+          isError: true,
+        },
+      }),
+    },
+    { fact: fact({ type: 'turn_ended', turnId: 'turn-1', outcome: 'cancelled' }) },
+  ] as typeof SCRIPT;
+  const { served } = await openScript(script);
+  const snapshot = fold(await served.until(1));
+  expect(snapshot.tools).toEqual([]);
+  expect(snapshot.timeline).toEqual([{ kind: 'message', id: 'user-1' }]);
+  expect(activity(snapshot).webActive).toEqual([]);
+  expect(activity(snapshot).tuiActive).toEqual([]);
+});
+
+it('parallel tool calls keep call order on the stream, on reattach, and when shown ticks differ', async () => {
+  const script = [
+    { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'both')] }) },
+    { fact: call('exec-a', 'echo A') },
+    { fact: call('exec-b', 'echo B') },
+    {
+      fact: fact({
+        type: 'tool_started',
+        turnId: 'turn-1',
+        executionId: 'exec-b',
+        callId: 'call-exec-b',
+        toolName: 'shell',
+        input: { command: 'echo B' },
+      }),
+    },
+    {
+      fact: fact({
+        type: 'tool_started',
+        turnId: 'turn-1',
+        executionId: 'exec-a',
+        callId: 'call-exec-a',
+        toolName: 'shell',
+        input: { command: 'echo A' },
+      }),
+    },
+    {
+      fact: fact({
+        type: 'tool_finished',
+        turnId: 'turn-1',
+        executionId: 'exec-b',
+        result: { output: 'B', isError: false },
+      }),
+    },
+    {
+      fact: fact({
+        type: 'tool_finished',
+        turnId: 'turn-1',
+        executionId: 'exec-a',
+        result: { output: 'A', isError: false },
+      }),
+    },
+    { fact: fact({ type: 'turn_ended', turnId: 'turn-1', outcome: 'completed' }) },
+  ] as typeof SCRIPT;
+  const { connect, served } = await openScript(script);
+  const snapshot = fold(await served.until(1));
+  const order = (snapshot.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`);
+  expect(order).toEqual(['message:user-1', 'tool:exec-a', 'tool:exec-b']);
+  expect(snapshot.tools.map((tool) => [tool.executionId, tool.status])).toEqual([
+    ['exec-a', 'completed'],
+    ['exec-b', 'completed'],
+  ]);
+  // The later call was drawn first. Sorting by that tick used to put it ahead of the earlier call.
+  expect(
+    shownOrder(
+      snapshot.timeline ?? [],
+      new Map([
+        ['exec-b', 1],
+        ['exec-a', 9],
+      ]),
+    ).map((entry) => `${entry.kind}:${entry.id}`),
+  ).toEqual(order);
+  const reattached = fold(await (await serve(connect())).until(1));
+  expect((reattached.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`)).toEqual(order);
+  expect(activity(snapshot).webActive).toEqual([]);
+  expect(activity(snapshot).tuiActive).toEqual([]);
+});
+
+it('an image attachment and a finished task keep one identity across reattach and reopen', async () => {
+  const script = [
+    {
+      fact: fact({
+        type: 'turn_started',
+        turnId: 'turn-1',
+        input: [
+          {
+            type: 'user_message',
+            id: 'user-1',
+            content: [
+              { type: 'text', text: 'see' },
+              { type: 'image', mediaType: 'image/png', data: 'aaaa' },
+            ],
+          },
+        ],
+      }),
+    },
+    {
+      fact: fact({
+        type: 'item',
+        turnId: 'turn-1',
+        modelStep: 1,
+        item: { type: 'assistant_message', id: 'asst-1', content: [{ type: 'text', text: 'seen' }] },
+      }),
+    },
+    { fact: call('exec-1', 'ls') },
+    {
+      fact: fact({
+        type: 'tool_started',
+        turnId: 'turn-1',
+        executionId: 'exec-1',
+        callId: 'call-exec-1',
+        toolName: 'shell',
+        input: { command: 'ls' },
+      }),
+    },
+    {
+      fact: fact({
+        type: 'task_started',
+        mode: 'foreground',
+        task: {
+          taskId: 'task-1',
+          sessionId: SESSION,
+          kind: 'shell',
+          label: 'ls',
+          input: 'ls',
+          parentTurnId: 'turn-1',
+          parentExecutionId: 'exec-1',
+          startedAt: 1,
+        },
+      }),
+    },
+    {
+      fact: fact({
+        type: 'tool_finished',
+        turnId: 'turn-1',
+        executionId: 'exec-1',
+        result: { output: 'a.txt', isError: false },
+      }),
+    },
+    {
+      fact: fact({
+        type: 'task_finished',
+        taskId: 'task-1',
+        at: 2,
+        result: { kind: 'completed', value: { output: 'a.txt' } },
+      }),
+    },
+  ] as typeof SCRIPT;
+  const { connect, served } = await openScript(script);
+  const snapshot = fold(await served.until(1));
+  expect(snapshot.tools.map((tool) => [tool.executionId, tool.status])).toEqual([['exec-1', 'completed']]);
+  expect(activity(snapshot).webActive).toEqual([]);
+  expect(snapshot.tasks.map((task) => [task.id, task.status])).toEqual([['task-1', 'completed']]);
+  expect(deriveSnapshotSummary(snapshot).activeBackgroundTaskCount).toBe(0);
+  expect(
+    snapshot.messages.find((message) => message.id === 'user-1')?.content.filter((part) => part.type === 'image'),
+  ).toHaveLength(1);
+  const order = (snapshot.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`);
+  const reattached = fold(await (await serve(connect())).until(1));
+  expect((reattached.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`)).toEqual(order);
+  expect(
+    reattached.messages.find((message) => message.id === 'user-1')?.content.filter((part) => part.type === 'image'),
+  ).toHaveLength(1);
+  expect(reattached.tasks.map((task) => [task.id, task.status])).toEqual([['task-1', 'completed']]);
+});
+
+it('a running task counts until it finishes, and a reopen no longer calls it running', async () => {
+  const started = [
+    { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'wait')] }) },
+    {
+      fact: fact({
+        type: 'task_started',
+        mode: 'foreground',
+        task: {
+          taskId: 'task-1',
+          sessionId: SESSION,
+          kind: 'shell',
+          label: 'sleep 30',
+          input: 'sleep 30',
+          parentTurnId: 'turn-1',
+          startedAt: 1,
+        },
+      }),
+    },
+  ] as typeof SCRIPT;
+  const stopping = [
+    ...started,
+    { fact: fact({ type: 'task_stop_requested', taskId: 'task-1', at: 3, by: 'user' }) },
+  ] as typeof SCRIPT;
+  const stoppingOpen = await openScript(stopping);
+  const cancelling = fold(await stoppingOpen.served.until(1));
+  expect(cancelling.tasks.map((task) => [task.id, task.status])).toEqual([['task-1', 'cancelling']]);
+  expect(deriveSnapshotSummary(cancelling).activeBackgroundTaskCount).toBe(1);
+  const finished = [
+    ...stopping,
+    { fact: fact({ type: 'task_finished', taskId: 'task-1', at: 4, result: { kind: 'cancelled' } }) },
+  ] as typeof SCRIPT;
+  const done = await openScript(finished);
+  const settled = fold(await done.served.until(1));
+  expect(settled.tasks.map((task) => [task.id, task.status])).toEqual([['task-1', 'cancelled']]);
+  expect(deriveSnapshotSummary(settled).activeBackgroundTaskCount).toBe(0);
+
+  const cold = await openScript(started, { reopen: true });
+  const reopened = fold(await cold.served.until(1));
+  expect(reopened.tasks.map((task) => [task.id, task.status])).toEqual([['task-1', 'interrupted']]);
+  expect(deriveSnapshotSummary(reopened).activeBackgroundTaskCount).toBe(0);
+  expect(reopened.activeTurnId).toBeNull();
+});
+
+it('a steer and a late follow-up each keep one row, in accepted order, across reattach', async () => {
+  const record = (messageId: string, text: string, delivery: 'steer' | 'follow_up', stage: string, turnId: string) => ({
+    request: {
+      clientRequestId: `req-${messageId}`,
+      delivery,
+      content: [{ type: 'text', text }],
+      origin: { kind: 'cli' },
+    },
+    messageId,
+    receivedAt: '2026-12-01T00:00:00.000Z',
+    content: [{ type: 'text', text }],
+    admission: {
+      kind: delivery === 'steer' ? 'steering' : 'queued',
+      clientRequestId: `req-${messageId}`,
+      messageId,
+      turnId,
+    },
+    stage,
+    turnId,
+  });
+  const script = [
+    { fact: fact({ type: 'queue_submitted', record: record('open-1', 'start', 'follow_up', 'queued', 'turn-1') }) },
+    { fact: fact({ type: 'queue_started', messageId: 'open-1', turnId: 'turn-1' }) },
+    { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('open-1', 'start')] }) },
+    {
+      fact: fact({
+        type: 'queue_submitted',
+        record: record('steer-1', 'steer now', 'steer', 'pending_steer', 'turn-1'),
+      }),
+    },
+    { fact: fact({ type: 'queue_steered', messageIds: ['steer-1'], turnId: 'turn-1' }) },
+    { fact: fact({ type: 'turn_ended', turnId: 'turn-1', outcome: 'completed' }) },
+    { fact: fact({ type: 'queue_settled', turnId: 'turn-1', outcome: 'completed' }) },
+    {
+      fact: fact({ type: 'queue_submitted', record: record('late-1', 'late steer', 'follow_up', 'queued', 'turn-2') }),
+    },
+    { fact: fact({ type: 'queue_started', messageId: 'late-1', turnId: 'turn-2' }) },
+    { fact: fact({ type: 'turn_started', turnId: 'turn-2', input: [user('late-1', 'late steer')] }) },
+    { fact: fact({ type: 'turn_ended', turnId: 'turn-2', outcome: 'completed' }) },
+  ] as typeof SCRIPT;
+  const { connect, served } = await openScript(script);
+  const snapshot = fold(await served.until(1));
+  const ids = snapshot.messages.map((message) => message.id);
+  expect(ids).toEqual(['open-1', 'steer-1', 'late-1']);
+  expect(new Set(ids).size).toBe(ids.length);
+  const order = (snapshot.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`);
+  expect(order).toEqual(['message:open-1', 'message:steer-1', 'message:late-1']);
+  const reattached = fold(await (await serve(connect())).until(1));
+  expect(reattached.messages.map((message) => message.id)).toEqual(ids);
+  expect((reattached.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`)).toEqual(order);
 });

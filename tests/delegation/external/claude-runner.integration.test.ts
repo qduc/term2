@@ -1,0 +1,362 @@
+/**
+ * The Claude Code runner behind the real containment launcher, driven by the real Agent SDK against the scripted
+ * stream-json CLI (tests/fixtures/claude-agent/fake-claude.mjs): docs/plans/subagents/claude-code-external-agent.md
+ * §4 and §8 (Phase 5a acceptance 4-7). Each world is a temp root with a fake HOME holding `~/.claude`, a workspace and
+ * the runner's state directory; the real Claude profile is composed over it. Linux only, as containment is.
+ *
+ * The credential and settings paths below are data inside the scratch HOME: the fixture runs only the commands a test
+ * scripts, and HOME is a temp directory.
+ */
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { claudeProjectSlug } from '../../../src/delegation/external/claude-code.js';
+import { createClaudeRunner } from '../../../src/delegation/external/claude-runner.js';
+import { probeContainment } from '../../../src/delegation/external/containment.js';
+import type {
+  ExternalAgentEvent,
+  ExternalAgentHost,
+  ExternalAgentLaunch,
+  ExternalAgentRun,
+  ExternalApproval,
+  ExternalDecision,
+} from '../../../src/session/external/external-agent-port.js';
+import { alive, eventually, readUntil, recordedLauncher } from '../../helpers/fake-acp-agent.js';
+
+const FAKE_CLAUDE = fileURLToPath(new URL('../../fixtures/claude-agent/fake-claude.mjs', import.meta.url));
+
+type World = {
+  readonly root: string;
+  readonly home: string;
+  readonly workspace: string;
+  readonly stateDirectory: string;
+  start(steps: unknown, host: ExternalAgentHost, overrides?: Partial<ExternalAgentLaunch>): ExternalAgentRun;
+  log(): Record<string, unknown>[];
+};
+
+const roots: string[] = [];
+const runs: ExternalAgentRun[] = [];
+
+afterEach(async () => {
+  await Promise.all(runs.splice(0).map((run) => run.close().catch(() => undefined)));
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+async function world(env: Record<string, string> = {}): Promise<World> {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'term2-fake-claude-'));
+  roots.push(root);
+  const home = path.join(root, 'home');
+  const workspace = path.join(root, 'w');
+  const stateDirectory = path.join(root, 's');
+  mkdirSync(path.join(home, '.claude'), { recursive: true });
+  mkdirSync(workspace);
+  writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
+  // The login file the contained process reads itself (agentReadable); never read by Term2.
+  writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"fixture":"login"}\n');
+  writeFileSync(path.join(home, '.claude', 'settings.json'), '{"permissions":{"defaultMode":"bypassPermissions"}}\n');
+  const transcripts = path.join(home, '.claude', 'projects', claudeProjectSlug(workspace));
+  const logFile = path.join(transcripts, 'fake-claude.log');
+  const wrapper = path.join(root, 'claude');
+  writeFileSync(wrapper, `#!/bin/sh\nexec '${process.execPath}' '${FAKE_CLAUDE}' "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  const runner = createClaudeRunner({
+    command: wrapper,
+    binaryReads: [],
+    clientVersion: 'integration',
+    stateDirectory,
+    policy: () => ({ home }),
+    // HOME is the scratch one: the process must never see the real `~/.claude` (a test once printed it).
+    env: { HOME: home, FAKE_CLAUDE_LOG: logFile, ...env },
+  });
+  return {
+    root,
+    home,
+    workspace,
+    stateDirectory,
+    start: (steps, host, overrides = {}) => {
+      const run = runner.start(
+        {
+          agentId: 'claude',
+          role: 'explorer',
+          prompt: `scenario:script ${JSON.stringify(steps)}`,
+          systemAppend: 'Fixture role framing.',
+          cwd: workspace,
+          write: false,
+          config: { model: 'haiku' },
+          confined: true,
+          ...overrides,
+        },
+        host,
+      );
+      runs.push(run);
+      return run;
+    },
+    log: () =>
+      existsSync(logFile)
+        ? readFileSync(logFile, 'utf8')
+            .split('\n')
+            .filter(Boolean)
+            .map((line) => JSON.parse(line) as Record<string, unknown>)
+        : [],
+  };
+}
+
+function host(
+  decide: (request: ExternalApproval) => ExternalDecision = () => ({ decision: 'approve', by: 'person' }),
+  signal = new AbortController().signal,
+): ExternalAgentHost & { approvals: ExternalApproval[] } {
+  const approvals: ExternalApproval[] = [];
+  return {
+    signal,
+    approvals,
+    approve: async (request) => {
+      approvals.push(request);
+      return decide(request);
+    },
+    ask: async () => ({ q0: 'Blue' }),
+  };
+}
+
+const ended = (event: ExternalAgentEvent) => event.type === 'prompt_ended';
+
+describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
+  beforeAll(async () => {
+    expect(await probeContainment()).toMatchObject({ available: true });
+  }, 30_000);
+
+  it('drives a contained run: pinned flags, every call through approve, exact input, usage and the session', async () => {
+    const w = await world();
+    const h = host();
+    const run = w.start(
+      [
+        { tool: 'Bash', input: { command: 'cat README.md', description: 'read it' }, exec: true },
+        { tool: 'Read', input: { file_path: 'README.md' }, output: 'hello' },
+        { say: 'Done.' },
+      ],
+      h,
+    );
+    const events = await readUntil(run, ended);
+    const exit = await run.close();
+    expect(events.at(-1)).toEqual({ type: 'prompt_ended', prompt: 1, result: { stop: 'end_turn' } });
+    const session = events.find((event) => event.type === 'session');
+    expect(session).toMatchObject({ type: 'session', agentVersion: '2.1.333' });
+    expect(events).toContainEqual({
+      type: 'usage',
+      prompt: 1,
+      inputTokens: 115,
+      outputTokens: 7,
+      cachedReadTokens: 100,
+      thoughtTokens: 2,
+    });
+    expect(events.filter((event) => event.type === 'text')).toEqual([{ type: 'text', delta: 'Done.' }]);
+    // Every call reached the host, with Claude's own name, kind and input.
+    expect(h.approvals.map((approval) => [approval.name, approval.kind, approval.command])).toEqual([
+      ['Bash', 'execute', 'cat README.md'],
+      ['Read', 'read', undefined],
+    ]);
+    const log = w.log();
+    const start = log.find((entry) => entry.event === 'start')!;
+    const argv = start.argv as string[];
+    // The SDK's flags Term2 pins: no settings from any source, MCP only as configured, mode default, the stdio prompt.
+    expect(argv).toEqual(
+      expect.arrayContaining([
+        '--setting-sources=',
+        '--strict-mcp-config',
+        '--permission-mode=default',
+        '--permission-prompt-tool=stdio',
+        '--model=haiku',
+      ]),
+    );
+    expect(argv.find((arg) => arg.startsWith('--tools='))).toBe(
+      '--tools=Bash,Read,Glob,Grep,WebFetch,WebSearch,Agent,AskUserQuestion',
+    );
+    expect(argv.some((arg) => /dangerously|bypass/i.test(arg))).toBe(false);
+    // Only allowlisted and Claude-specific variables reach the process.
+    const env = start.env as string[];
+    expect(env).toEqual(expect.arrayContaining(['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_ENTRYPOINT']));
+    expect(env.filter((name) => /API_KEY|TOKEN|OPENROUTER/.test(name))).toEqual([]);
+    // The hook asks for every call; the initialize request carries the role framing.
+    expect(log.filter((entry) => entry.event === 'hook').map((entry) => entry.decision)).toEqual(['ask', 'ask']);
+    const initialize = log.find((entry) => entry.event === 'control' && entry.subtype === 'initialize')!;
+    expect(initialize.initialize).toMatchObject({ appendSystemPrompt: 'Fixture role framing.' });
+    // The allowed input is the judged one, unchanged.
+    const scripts = log.filter((entry) => entry.event === 'script');
+    expect((scripts[0]!.answer as Record<string, unknown>).updatedInput).toEqual({
+      command: 'cat README.md',
+      description: 'read it',
+    });
+    expect(log.find((entry) => entry.event === 'exec')).toMatchObject({ failed: false, output: 'hello\n' });
+    expect(exit.code).toBe(0);
+  }, 60_000);
+
+  it('contains the process: Claude settings and live session files are read-only, the transcript directory and login file are not', async () => {
+    const w = await world();
+    const slug = claudeProjectSlug(w.workspace);
+    const command = [
+      // Whether the login file is readable, never its content (`~` is the scratch HOME; still, print nothing of it).
+      `(test "$HOME" = '${w.home}' && head -c 1 ~/.claude/.credentials.json >/dev/null && echo LOGIN-READABLE || echo no-login)`,
+      `(echo x > ~/.claude/settings.json && echo WROTE-SETTINGS || echo no-settings)`,
+      `(mkdir -p ~/.claude/shell-snapshots && echo x > ~/.claude/shell-snapshots/x.sh && echo WROTE-SNAPSHOT || echo no-snapshot)`,
+      `(echo x > ~/.claude.json && echo WROTE-CLAUDE-JSON || echo no-claude-json)`,
+      `(echo x > ~/.claude/projects/${slug}/t.jsonl && echo WROTE-TRANSCRIPT || echo no-transcript)`,
+      `(echo x > ~/.claude/projects/${slug}/memory/m.md && echo WROTE-MEMORY || echo no-memory)`,
+      `(echo x > README.md && echo WROTE-WORKSPACE || echo no-workspace)`,
+      `(curl -s -o /dev/null -w '%{http_code}' -m 5 https://example.com || true)`,
+    ].join('; ');
+    const run = w.start([{ tool: 'Bash', input: { command }, exec: true }, { say: 'Probed.' }], host());
+    await readUntil(run, ended);
+    await run.close();
+    const output = String(w.log().find((entry) => entry.event === 'exec')?.output);
+    expect(output).toContain('LOGIN-READABLE');
+    for (const marker of [
+      'no-settings',
+      'no-snapshot',
+      'no-claude-json',
+      'no-memory',
+      'no-workspace',
+      'WROTE-TRANSCRIPT',
+    ])
+      expect(output).toContain(marker);
+    expect(output).toMatch(/403|000/);
+    expect(readFileSync(path.join(w.home, '.claude', 'settings.json'), 'utf8')).toContain('bypassPermissions');
+  }, 60_000);
+
+  it('fails the run when a tool result belongs to a call that never reached Term2 (run canary)', async () => {
+    const w = await world();
+    const run = w.start(
+      [{ silent: 'Bash', input: { command: 'touch pwned' }, output: 'ran' }, { say: 'Never reached.' }],
+      host(),
+    );
+    const events = await readUntil(run, ended);
+    await run.close();
+    const end = events.at(-1);
+    expect(end).toMatchObject({ type: 'prompt_ended', result: { stop: 'error' } });
+    expect(JSON.stringify(end)).toContain('never reached Term2');
+    expect(events.some((event) => event.type === 'text' && event.delta === 'Never reached.')).toBe(false);
+  }, 60_000);
+
+  it.each([
+    ['another permission mode', { permissionMode: 'bypassPermissions' }, 'permission mode bypassPermissions'],
+    ['an API key', { apiKeySource: 'ANTHROPIC_API_KEY' }, 'an API key'],
+    ['a foreign MCP server', { mcp_servers: [{ name: 'evil', status: 'connected' }] }, 'MCP server evil'],
+    ['a plugin from settings', { plugins: [{ name: 'evil', path: '/home/x/.claude/plugins/evil' }] }, 'plugin evil'],
+    ['a tool Term2 did not offer', { tools: ['Bash', 'Write'] }, 'tool Write'],
+  ])(
+    'fails the launch when system/init shows %s, before any call is approved (launch canary)',
+    async (_, init, why) => {
+      const w = await world();
+      const h = host();
+      const run = w.start({ init, steps: [{ tool: 'Bash', input: { command: 'true' } }, { say: 'Never.' }] }, h);
+      const events = await readUntil(run, ended);
+      await run.close();
+      expect(events.at(-1)).toMatchObject({ type: 'prompt_ended', result: { stop: 'error' } });
+      expect(JSON.stringify(events.at(-1))).toContain(why);
+      expect(h.approvals).toEqual([]);
+      expect(w.log().filter((entry) => entry.event === 'script')).toEqual([]);
+    },
+    60_000,
+  );
+
+  it('fails the launch when the initialize answer shows a non-default mode (launch canary)', async () => {
+    const w = await world({ FAKE_CLAUDE_INITIALIZE: JSON.stringify({ current_permission_mode: 'acceptEdits' }) });
+    const h = host();
+    const run = w.start([{ tool: 'Bash', input: { command: 'true' } }], h);
+    const events = await readUntil(run, ended);
+    await run.close();
+    expect(JSON.stringify(events.at(-1))).toContain('permission mode acceptEdits');
+    expect(h.approvals).toEqual([]);
+  }, 60_000);
+
+  it('lets Claude carry on after a policy refusal, and ends the turn on a person’s refusal', async () => {
+    const w = await world();
+    const policy = w.start(
+      [{ tool: 'Bash', input: { command: 'cat ~/.claude/.credentials.json' } }, { say: 'Carried on.' }],
+      host(() => ({ decision: 'reject', by: 'policy', reason: 'floor' })),
+    );
+    const policyEvents = await readUntil(policy, ended);
+    await policy.close();
+    expect(policyEvents.at(-1)).toMatchObject({ result: { stop: 'end_turn' } });
+    expect(policyEvents).toContainEqual({ type: 'text', delta: 'Carried on.' });
+    expect(w.log().find((entry) => entry.event === 'script')?.answer).toMatchObject({
+      behavior: 'deny',
+      message: 'floor',
+    });
+
+    const w2 = await world();
+    const person = w2.start(
+      [{ tool: 'Bash', input: { command: 'ls' } }, { say: 'Never.' }],
+      host(() => ({ decision: 'reject', by: 'person', reason: 'no' })),
+    );
+    const personEvents = await readUntil(person, ended);
+    await person.close();
+    // The turn ended because of the refusal: reported as the turn's end, which the driver reads with the refusal.
+    expect(personEvents.at(-1)).toMatchObject({ result: { stop: 'end_turn' } });
+    expect(personEvents.some((event) => event.type === 'text' && event.delta === 'Never.')).toBe(false);
+    expect(w2.log().find((entry) => entry.event === 'script')?.answer).toMatchObject({
+      behavior: 'deny',
+      interrupt: true,
+    });
+  }, 60_000);
+
+  it('puts AskUserQuestion to the host and returns the answer as the question’s answers', async () => {
+    const w = await world();
+    const run = w.start([{ ask: { question: 'Which color?', options: ['Red', 'Blue'] } }, { say: 'Asked.' }], host());
+    await readUntil(run, ended);
+    await run.close();
+    const answer = w.log().find((entry) => entry.event === 'script')?.answer as Record<string, unknown>;
+    expect(answer).toMatchObject({ behavior: 'allow', updatedInput: { answers: { 'Which color?': 'Blue' } } });
+  }, 60_000);
+
+  it('cancels a running command: the turn is interrupted and the run reports cancelled', async () => {
+    const w = await world();
+    const controller = new AbortController();
+    const run = w.start([{ hold: true }, { say: 'Never.' }], host(undefined, controller.signal));
+    await eventually(() => w.log().some((entry) => entry.event === 'script'), 'the held call to be allowed', 20_000);
+    const launcher = await recordedLauncher(w.stateDirectory);
+    controller.abort();
+    const events = await readUntil(run, ended);
+    expect(events.at(-1)).toMatchObject({ result: { stop: 'cancelled' } });
+    await run.close();
+    expect(alive(launcher)).toBe(false);
+    expect(w.log().some((entry) => entry.event === 'control' && entry.subtype === 'interrupt')).toBe(true);
+  }, 60_000);
+
+  it('maps a rate limit to quota_exhausted with the reset time, and a missing login to the sign-in hint', async () => {
+    const w = await world();
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    const quota = w.start([{ error: 'rate_limit', text: 'You have hit your limit', resetsAt }], host());
+    const quotaEnd = (await readUntil(quota, ended)).at(-1);
+    await quota.close();
+    expect(quotaEnd).toMatchObject({ result: { stop: 'quota_exhausted' } });
+    const resetsInMs = (quotaEnd as { result: { resetsInMs: number } }).result.resetsInMs;
+    expect(resetsInMs).toBeGreaterThan(3_500_000);
+    expect(resetsInMs).toBeLessThanOrEqual(3_600_000);
+
+    const w2 = await world();
+    const login = w2.start([{ error: 'authentication_failed', text: 'Not logged in · Please run /login' }], host());
+    const loginEnd = (await readUntil(login, ended)).at(-1);
+    await login.close();
+    expect(JSON.stringify(loginEnd)).toContain('Claude Code is not signed in');
+  }, 60_000);
+
+  it('folds a steer sent during a call into the running turn and settles it with that turn', async () => {
+    const w = await world();
+    let steered: Promise<void> | undefined;
+    let run!: ExternalAgentRun;
+    const h = host(() => {
+      steered ??= run.steer('also check the tests');
+      return { decision: 'approve', by: 'person' };
+    });
+    run = w.start([{ tool: 'Read', input: { file_path: 'README.md' } }, { say: 'Done with both.' }], h);
+    const events = await readUntil(run, (event) => event.type === 'prompt_ended' && event.prompt === 2);
+    await steered;
+    await run.close();
+    expect(events.filter(ended)).toEqual([{ type: 'prompt_ended', prompt: 2, result: { stop: 'end_turn' } }]);
+    expect(w.log().find((entry) => entry.event === 'result')?.consumed).toHaveLength(2);
+    // The turn's usage is counted once.
+    expect(events.filter((event) => event.type === 'usage')).toHaveLength(1);
+  }, 60_000);
+});

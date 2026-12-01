@@ -100,7 +100,7 @@ export type ExternalQuestion = {
 export type ExternalAnswer = Readonly<Record<string, string>> | 'decline';
 
 export type ExternalAgentLaunch = {
-  readonly agentId: 'antigravity';
+  readonly agentId: 'antigravity' | 'claude';
   /** The Term2 role whose semantics apply. */
   readonly role: string;
   /** The task text, sent as the first prompt. */

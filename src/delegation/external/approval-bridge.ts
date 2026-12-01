@@ -82,6 +82,8 @@ export type ApprovalBridgeOptions = {
    * after the floor: the bridge only shows progress and reads what the session lets it (term2-bridge.ts).
    */
   readonly bridgeTool?: (approval: ExternalApproval) => string | undefined;
+  /** The agent's pinned input shapes (step 2); absent: agy's (E9). */
+  readonly shapes?: readonly ProjectionShape[];
 };
 
 /** The native approval a projected call would need (agent-core's `ApprovalRequirement`, read structurally). */
@@ -97,7 +99,7 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
   // Input shapes already logged as unprojected; each is logged once per run.
   const unmatched = new Set<string>();
   return async (approval, context) => {
-    const projected = options.confined ? projectRequest(approval) : undefined;
+    const projected = options.confined ? projectRequest(approval, options.shapes ?? SHAPES) : undefined;
     const projection = projected?.projection;
     if (projected?.unmatched && !unmatched.has(projected.unmatched)) {
       unmatched.add(projected.unmatched);
@@ -336,6 +338,7 @@ const PATH_KEYS = [
   'targetfile',
   'absolutepath',
   'filepath',
+  'notebookpath',
   'file',
   'directorypath',
   'searchpath',
@@ -395,12 +398,20 @@ function commandWriteTargets(command: string): string[] {
 // Projection
 
 type FieldType = 'string' | 'number' | 'boolean';
-type Shape = {
+/**
+ * One input shape an agent was seen to send for a request kind. `name`, when set, must equal the request's tool name
+ * (Claude Code's names are exact; agy's titles are free text). `accepts` refines a value a type alone cannot pin
+ * (Claude's `run_in_background` is projected only when false).
+ */
+export type ProjectionShape = {
   readonly kind: ExternalApproval['kind'];
+  readonly name?: string;
   readonly required: Readonly<Record<string, FieldType>>;
   readonly optional: Readonly<Record<string, FieldType>>;
+  readonly accepts?: (raw: Record<string, unknown>) => boolean;
   readonly project: (raw: Record<string, unknown>) => Projection;
 };
+type Shape = ProjectionShape;
 
 /**
  * The input shapes agy 1.5.21 sends (E9, pinned live): only a request of that kind whose keys are exactly a shape's
@@ -457,22 +468,26 @@ const SHAPES: readonly Shape[] = [
 ];
 
 function matches(shape: Shape, approval: ExternalApproval, raw: Record<string, unknown>): boolean {
-  if (shape.kind !== approval.kind) return false;
+  if (shape.kind !== approval.kind || (shape.name !== undefined && shape.name !== approval.name)) return false;
   const keys = Object.keys(raw);
   const typed = (name: string, type: FieldType) => typeof raw[name] === type;
   return (
     Object.entries(shape.required).every(([name, type]) => typed(name, type)) &&
     keys.every((name) => (shape.required[name] ?? shape.optional[name]) !== undefined) &&
-    keys.every((name) => typed(name, (shape.required[name] ?? shape.optional[name])!))
+    keys.every((name) => typed(name, (shape.required[name] ?? shape.optional[name])!)) &&
+    (shape.accepts?.(raw) ?? true)
   );
 }
 
 /** The projection, or why there is none (the input's kind and keys, which the caller logs once per shape). */
-function projectRequest(approval: ExternalApproval): { projection?: Projection; unmatched?: string } {
+function projectRequest(
+  approval: ExternalApproval,
+  shapes: readonly Shape[],
+): { projection?: Projection; unmatched?: string } {
   const raw = approval.rawInput;
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const record = raw as Record<string, unknown>;
-    const shape = SHAPES.find((candidate) => matches(candidate, approval, record));
+    const shape = shapes.find((candidate) => matches(candidate, approval, record));
     if (shape) {
       const projection = shape.project(record);
       // A command the request states twice must agree; ACP's own `command` field is read from the input.

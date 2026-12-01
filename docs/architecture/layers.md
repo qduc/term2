@@ -69,6 +69,9 @@ See [the delegation public interface](../../src/delegation/README.md).
 - The portable turn emits `interaction_required` and waits in memory. The
   session commits durable human interaction facts. When a running turn is
   recovered from disk, the session records the interruption.
+- [The lifecycle audit](lifecycle-audit.md) lists the failures where a client
+  showed something other than the accepted log. For each one it names the
+  invariant or boundary test that now prevents it, or its open issue.
 - Names under `src/` describe the file's job. The name guard's grandfathered
   exceptions live under `jobNameExceptions` in `scripts/rule-baseline.json`.
 

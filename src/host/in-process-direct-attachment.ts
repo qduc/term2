@@ -2,6 +2,7 @@
 import type { DirectSession, DirectSessionUpdate } from '../session/facade-types.js';
 import { DirectProjection } from '../protocol/projection.js';
 import { DirectProtocolError } from '../protocol/errors.js';
+import type { WireSnapshot } from '../protocol/wire.js';
 import { DirectEventQueue, directBatch, type WireEventBatch } from './in-process-direct-queue.js';
 
 export type DirectAttachmentOptions = {
@@ -9,9 +10,12 @@ export type DirectAttachmentOptions = {
   readonly onProjectionUpdate?: (snapshot: DirectProjection['snapshot'], batch: WireEventBatch | null) => void;
 };
 
+type TaskCut = WireSnapshot['tasks'] | null;
+
 export class DirectAttachment {
   readonly session: DirectSession;
   readonly #queues = new Set<DirectEventQueue>();
+  readonly #taskCuts = new Map<number, { promise: Promise<TaskCut>; resolve: (rows: TaskCut) => void }>();
   readonly #unsubscribe: () => void;
   readonly #projection: DirectProjection;
   readonly #onProjectionUpdate?: (snapshot: DirectProjection['snapshot'], batch: WireEventBatch | null) => void;
@@ -50,6 +54,21 @@ export class DirectAttachment {
   get snapshot(): DirectProjection['snapshot'] {
     return this.#projection.snapshot;
   }
+  /** Capture can see a publication before Session delivers it on the microtask queue. Match by position,
+   * not seq: several task deltas and a state synchronization can share one accepted cursor. */
+  taskRowsAt(position: number): Promise<TaskCut> {
+    if (this.#failure || this.#closed || position < this.#position) return Promise.resolve(null);
+    if (position === this.#position) return Promise.resolve(this.snapshot.tasks);
+    let cut = this.#taskCuts.get(position);
+    if (!cut) {
+      let resolve!: (rows: TaskCut) => void;
+      const promise = new Promise<TaskCut>((done) => {
+        resolve = done;
+      });
+      this.#taskCuts.set(position, (cut = { promise, resolve }));
+    }
+    return cut.promise;
+  }
   /** Snapshot and live subscription are taken synchronously at this public-state cut. */
   connect(): {
     readonly snapshot: DirectProjection['snapshot'];
@@ -85,19 +104,28 @@ export class DirectAttachment {
         throw new Error('Session publication position is not strictly increasing');
       this.#position = update.position;
       const batch = directBatch(update, this.#projection.update(update), ++this.#ordinal);
+      const cut = this.#taskCuts.get(update.position);
+      cut?.resolve(this.snapshot.tasks);
+      this.#taskCuts.delete(update.position);
       for (const queue of this.#queues) queue.push(batch);
       if (update.type !== 'transient') this.#notifyProjection(batch);
     } catch {
       // Presentation failures must not propagate into Session's durable acceptance path.
       this.#failure = new DirectProtocolError('internal_error', 'Session projection failed.');
+      this.#releaseTaskCuts();
       this.#unsubscribe();
       for (const queue of [...this.#queues]) queue.fail(this.#failure);
     }
+  }
+  #releaseTaskCuts(): void {
+    for (const cut of this.#taskCuts.values()) cut.resolve(null);
+    this.#taskCuts.clear();
   }
   /** Detaches presentation; the owning store remains responsible for Session cleanup. */
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#releaseTaskCuts();
     this.#unsubscribe();
     for (const queue of [...this.#queues]) queue.close();
   }

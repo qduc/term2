@@ -29,6 +29,7 @@ export async function attachRemoteDirectSession(
   fromSeq: number | undefined,
   snapshotTimeoutMs: number,
   send: DirectConnection['send'],
+  taskText?: 'delta',
 ): Promise<DirectConnection | DirectReplayConnection> {
   let handle: UnixStreamHandle | null = null;
   let retired = false;
@@ -130,7 +131,8 @@ export async function attachRemoteDirectSession(
   }
 
   if (fromSeq !== undefined) queue.acks.seed(null, fromSeq);
-  handle = await rpc.subscribe('session.attach', fromSeq === undefined ? { sessionId } : { sessionId, fromSeq }, {
+  const params = { sessionId, ...(fromSeq !== undefined ? { fromSeq } : {}), ...(taskText ? { taskText } : {}) };
+  handle = await rpc.subscribe('session.attach', params, {
     onEvent,
     onClose(error) {
       retired = true;

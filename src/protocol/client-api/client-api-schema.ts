@@ -41,7 +41,13 @@ export const CLIENT_API_HTTP_CAPABILITIES = [
   'daemon_control',
   'mcp',
 ] as const;
-export const CLIENT_API_CAPABILITIES = [...CLIENT_API_HTTP_CAPABILITIES, 'local_leases', 'public_hooks'] as const;
+export const CLIENT_API_TASK_TEXT_DELTA = 'task_text_delta';
+export const CLIENT_API_CAPABILITIES = [
+  ...CLIENT_API_HTTP_CAPABILITIES,
+  'local_leases',
+  'public_hooks',
+  CLIENT_API_TASK_TEXT_DELTA,
+] as const;
 
 const CLIENT_API_ERROR_CODES = [
   'protocol_incompatible',
@@ -235,6 +241,7 @@ const SessionAttachParamsSchema = z.strictObject({
   sessionId: ControlFreeString,
   fromSeq: NonNegativeInt.optional(),
   sessionEpoch: ControlFreeString.optional(),
+  taskText: z.literal('delta').optional(),
 });
 
 const SessionSnapshotEventSchema = z.looseObject({

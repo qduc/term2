@@ -9,9 +9,14 @@ historical: those modules were removed.
 The bundled browser requests `format=direct-wire-v2&taskText=delta`. The BFF
 forwards the opt-in on initial and resumed streams. The Unix HTTP gateway omits
 repeated `task_changed.task.text` on active lifecycle updates only: the browser
-has already folded that text. Opening/replay snapshots, live deltas, task starts
-and terminal results stay intact. Without the opt-in, native frames retain their
-existing payload; agent-wire-v2 and direct-wire-v1 do not use this option.
+keeps text from its fold. A fresh snapshot carries current text. After normal
+disconnect or `session.resync_required`, the browser resumes from its last applied
+accepted cursor (including empty batches). It folds the accepted tail, then installs
+the synchronization snapshot, whose active task text includes any live text at
+that cut. The server does not replay the individual live chunks. Task starts,
+terminal results and live frame payloads are unchanged. Without the opt-in,
+native frames retain their existing payload; agent-wire-v2 and direct-wire-v1
+do not use this option.
 
 This is an **implementation target, not activated or verified support**. M6's
 combined migration gates remain closed. This checkout still pins the historical

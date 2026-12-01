@@ -5,9 +5,10 @@
 import type { DirectSession, DirectSessionUpdate } from '../session/facade-types.js';
 import { DirectProjection } from '../protocol/projection.js';
 import { DirectProtocolError } from '../protocol/errors.js';
-import { DirectEventQueue, directBatch } from './in-process-direct-queue.js';
+import type { DirectAttachment } from './in-process-direct-attachment.js';
+import { DirectEventQueue, directBatch, type WireEventBatch } from './in-process-direct-queue.js';
 
-export function directReplayView(session: DirectSession, fromSeq: number) {
+export function directReplayView(session: DirectSession, fromSeq: number, live?: DirectAttachment) {
   const pending: DirectSessionUpdate[] = [];
   let projection: DirectProjection | null = null;
   let after = 0;
@@ -15,6 +16,9 @@ export function directReplayView(session: DirectSession, fromSeq: number) {
   let ordinal = 0;
   let unsubscribe = (): void => undefined;
   const events = new DirectEventQueue(() => unsubscribe());
+  function push(batch: WireEventBatch, position: number) {
+    events.push(batch.kind === 'snapshot' && live ? { ...batch, liveTaskCut: live.taskRowsAt(position) } : batch);
+  }
   const update = (next: DirectSessionUpdate): void => {
     if (!projection) {
       pending.push(next);
@@ -24,7 +28,7 @@ export function directReplayView(session: DirectSession, fromSeq: number) {
     try {
       if (next.position <= after) throw new Error('Session replay/live positions overlap');
       after = next.position;
-      events.push(directBatch(next, projection.update(next), ++ordinal));
+      push(directBatch(next, projection.update(next), ++ordinal), next.position);
     } catch {
       events.fail(new DirectProtocolError('internal_error', 'Session replay projection failed.'));
     }
@@ -49,12 +53,13 @@ export function directReplayView(session: DirectSession, fromSeq: number) {
     // The accepted log cannot contain reopen interruption or a poisoned-writer fault.
     // Synchronize AFTER the tail, never before it, so retained clients reach the real
     // atomic cut without applying historical deltas on top of a current snapshot.
-    events.push(
+    push(
       directBatch(
         { type: 'state', position: after, state: capture.state },
         projection.synchronize(capture.state),
         ++ordinal,
       ),
+      after,
     );
     for (const next of pending) update(next);
     return { snapshot: null, replay: { fromSeq, toSeq: capture.seq }, events } as const;

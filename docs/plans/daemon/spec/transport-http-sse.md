@@ -119,6 +119,7 @@ All existing `/private/agent/v1/*` routes are retained for backward compatibilit
 
 ### 4.2 Session Event Stream (`GET /private/agent/v1/sessions/:id/events`)
 - Retains existing `format=direct-wire-v2` (canonical native `WireEventBatch` frames), `format=agent-wire-v2`, and `format=direct` compatibility formats.
+- `taskText=delta` opts a `format=direct-wire-v2` subscription into compact active task lifecycle events. Omit the option to keep legacy payloads; other event formats reject it. Send the option again on resume.
 - Cursor resume uses `Last-Event-ID` header or `?after=<seq>` query parameter; conflicting values fail with HTTP `400` (`invalid_request` / compatibility alias `protocol_conflict`).
 - Out-of-range `after` / `Last-Event-ID` fails with HTTP `400` (`cursor_out_of_range`, or compatibility `410 cursor_compacted`) for `fetch`-based SSE clients (such as `web-client`'s `openDirectEvents`).
 - **Core ↔ `direct-wire-v2` SSE Frame Mapping:**
@@ -131,7 +132,12 @@ All existing `/private/agent/v1/*` routes are retained for backward compatibilit
 | `session.resync_required` | `session.resync_required` | *(omitted)* | Observation failed; follows the accepted prefix and ends the response |
 
 Resume after `session.resync_required` from the last applied cursor, not the
-`latestSequence` in its JSON payload. Normal end of the observation is EOF.
+`latestSequence` in its JSON payload. A cursor-only accepted batch still advances
+the applied cursor. On a compact resume the accepted tail comes first, then the
+synchronization snapshot replaces active task text with what a fresh attach at
+that publication cut would see, then live deltas continue. The snapshot carries
+the text even if some live chunks arrived while disconnected; the chunks
+themselves are not replayed. Normal end of the observation is EOF.
 The `direct` and `agent-wire-v2` compatibility formats still signal iterator
 failure by interrupting the response instead of sending this control frame.
 

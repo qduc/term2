@@ -303,11 +303,34 @@ app can map SIGINT/SIGTERM to their signal exit codes rather than ordinary error
   `drain_background_notifications` (stable request ID); an empty authoritative
   drain retires only notices captured before that request, preserving notices
   that arrive concurrently. It follows each silent
-  `turn_started` to its terminal, answers task interactions, and waits until no
-  notice or active task remains. The total wait is bounded by
-  `backgroundWaitTimeoutMs` (old `agent.backgroundWaitTimeoutMs`, default one
-  hour). Timeout/signal cancel the active silent turn and active tasks through
-  `cancel`/`task_control`, then exit 1 with the outstanding IDs; requests and task settlement are not confirmed. It never
+  `turn_started` to its terminal and answers task interactions that open during
+  that turn. Notices stay session-wide. Tasks do not: a task is this run's only
+  when `WireTask.turnId` is a turn this run admitted or started, including a
+  silent drain turn, or a branch turn that descends from one. A `subagent`
+  event names the branch (`agentId`, its `turnId`, `parentTurnId`). When the
+  launching task is already this run's, that branch turn joins the owned set,
+  and the same rule applies to a branch the child starts. A turn id of
+  `branch-<taskId>` or `branch-<taskId>#epoch` is used only when that event was
+  not on the stream. Another client's task in the same session is not cancelled
+  and is not waited on. Cancelling the parent task does not stop a background
+  grandchild: `#linkParent` links only a foreground task to the parent's abort
+  signal, so the grandchild gets its own `task_control`. The drain wait is bounded by `backgroundWaitTimeoutMs`
+  (old `agent.backgroundWaitTimeoutMs`, default one hour). A failed, cancelled,
+  interrupted or blocked turn, and a drain that hits that deadline or a signal,
+  cancel this run's own turn and its own background tasks through
+  `cancel`/`task_control`. That post-cancel read is a separate containment
+  budget, `SETTLEMENT_GRACE_MS` (3s, fixed, not a setting): a shell is SIGKILLed
+  after its 2s termination grace and the session still has to commit
+  `task_finished`. It does not extend `backgroundWaitTimeoutMs`, and a task that
+  ignores cancel cannot hold the run past it. When the grace expires or the
+  event stream ends first, the run does not invent a terminal or send a second
+  kill. It leaves the task with the session and writes that cancellation was
+  requested but task settlement is not confirmed, naming the outstanding own
+  tasks, then exits. The same note is how a failed, cancelled, interrupted or
+  blocked turn reports an unconfirmed settlement; the background phase keeps
+  its own wording and strips the phrase when the tasks did settle. Events that
+  arrive during the grace are forwarded to `onEvent` and the run summary. An
+  approval or question that opens in that window is not answered. It never
   synthesizes notice text, delivery identity or completion.
 - **Generation guards:** the old app wrapped provider streams in
   `GenerationGuard`; deadline/idle caps remain app/model policy, not client

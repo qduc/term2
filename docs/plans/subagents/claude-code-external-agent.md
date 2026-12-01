@@ -1,6 +1,8 @@
 # Claude Code as a second external executor (Phase 5 addendum)
 
-**Status: design and probe spike; not implemented.** This addendum extends
+**Status: Phase 5a implemented (branch `feat/claude-executor-p5`, awaiting its
+independent verifier); Phase 5b not started.** [§12](#12-phase-5a-as-built)
+records what 5a built and where it departs from this design. This addendum extends
 [acp-external-agents.md](acp-external-agents.md) (the agy design, Phases 1–4
 built) with Claude Code as a second executor behind the same port. It is
 dated 2026-12-02 and was made against Term2 `main` at `b57109751`, the
@@ -120,7 +122,9 @@ official documentation, linked; **[code]** is Term2 source;
 
 ## 3. Runner design behind the port
 
-**Files** (all in `src/delegation/external/`):
+**Files** (in `src/delegation/external/`; as built, the five Claude files sit in its
+`claude/` subfolder behind `claude/index.ts`, with readiness and the executor in
+`claude/claude-launch.ts`):
 
 | File | Job |
 | --- | --- |
@@ -360,13 +364,19 @@ The access token expires (here about 2.8 h after the probes began,
 `platform.claude.com/v1/oauth/token`, then rewrites `.credentials.json`. In
 the contained run that file is read-only and `~/.claude` is not writable, so
 a refresh could not be saved; if the refresh token rotates, an unsaved
-refresh could log the user's own `claude` out. Recommended (D-C2): refuse
-`platform.claude.com`, so a contained run never refreshes. Before each launch
-the readiness check runs `claude auth status --json` (uncontained, no token
-exposed) and refuses a run when `loggedIn` is false, `authMethod` is not
-`claude.ai`, or `loginExpiresAt` is under 15 minutes away, telling the user
-to run `claude` once. A token expiring mid-run fails the run with the
-sign-in hint (A4).
+refresh could log the user's own `claude` out. Decided (D-C2): a contained run
+never refreshes (`platform.claude.com` is refused), and Term2 never reads the
+credentials file. The CLI has no command that refreshes the login on its own
+(`claude auth` offers only `login`, `logout` and `status`, 2.1.333), so Term2
+cannot make the login fresh before a launch. Instead the readiness check runs
+`claude auth status --json` uncontained (a scrubbed environment, cwd home; it
+prints no token) and refuses a run when `loggedIn` is false, `authMethod` is
+not `claude.ai`, `apiProvider` is not `firstParty`, or, for a contained run,
+`loginExpiresAt` is under 15 minutes away: "Claude Code’s login expires soon,
+and a contained run cannot refresh it. Run `claude` once in a terminal to
+refresh your login, then try again." A supervised (uncontained) run may
+refresh itself, so it skips the expiry check. A token expiring mid-run fails
+the run with the sign-in hint (A4).
 
 ### 5.7 Interaction with srt and Claude Code's own sandbox
 
@@ -601,7 +611,16 @@ login restricts Term2's own executor, not the binary, but is noted.
 4. **The process reads its own login.** As agy's risk 9: the floor refuses
    requests naming it, redaction covers known shapes, but a command can
    reach it by text the floor does not recognise; the exposure is to the
-   user's own account through Anthropic's channels.
+   user's own account through Anthropic's channels. Shown in 5a: a workspace
+   symlink to the login file is refused at the floor for `Read` and `Grep`
+   (the path is resolved), but `cat <link>` in a workspace-read shell call is
+   approved as native would approve it, and the sandbox lets the process read
+   the file (`agentReadable`). The token then reaches only Claude's model
+   (the network allows `api.anthropic.com` alone) and Claude's own
+   transcript; everything Term2 records or passes to the parent is redacted
+   (the fault suite checks this). Closing it needs the shell call itself to
+   be denied the file, e.g. Claude Code's own Bash sandbox nested inside
+   srt, which 5a does not attempt.
 5. **Managed settings and built-in plugins** load whatever Term2 passes
    (A5); the launch and run canaries turn a silent change into a failed run.
 6. **The user's shell configuration runs inside containment** (F24): aliases
@@ -615,6 +634,52 @@ login restricts Term2's own executor, not the binary, but is noted.
    `CLAUDE_CODE_DISABLE_AUTO_MEMORY` were seen to work but are not in the
    SDK's documented options; the protected `memory/` path and the
    background refusal in the bridge back them up.
+
+## 12. Phase 5a as built
+
+Built on `feat/claude-executor-p5` against `main` at `b57109751`. The
+coordinator's decisions D-C1–D-C7 were taken as recommended, with D-C2 as
+§5.6 now says and D-C4 as "Claude gets exactly what a native subagent gets":
+the role framing (agy's `systemAppend`) plus `getAgentsInstructions(cwd)`
+(the global and workspace `AGENTS.md`, omitted for remote sessions), never
+`CLAUDE.md`.
+
+**Departures from §3–§8.**
+
+- **Policy refusals continue in-turn.** Claude hears a policy refusal as the
+  call's result and carries on, as a native call does, so the run declares
+  `continuesAfterRefusal` (a new optional port field) and the driver sends
+  no continuation prompt. A person's refusal still interrupts the turn and
+  ends the run.
+- **A foreground external run's notice reaches the parent.** The driver's
+  `report` (for example "The user rejected an action, so the run ended: …")
+  was used only by background completion notices; a foreground run dropped
+  it, so the parent saw a bare "Status: completed". Found by the live smoke;
+  agy's foreground runs had the same gap and are fixed with it.
+- **Grep's output flags are projected** (`output_mode`, `-n`, `-A`/`-B`/`-C`,
+  `head_limit`, `multiline`, `type`, …) onto native `grep`'s
+  `{pattern, path, include, ignore_case}`; they change the output's form,
+  not what is read.
+- **No network grants and no in-process Term2 bridge in 5a.** Both move to
+  5b with the background modes that need them.
+- **`contained-process.ts` connect API.** The runner hands an agent
+  connection `{launch, host, env, spawn, terminate, emit, stderrTail}`;
+  `spawn` may be called once, synchronously. The async primitives
+  (`Deferred`, `EventQueue`) moved to `src/shared/lib/event-queue.ts`.
+- **Glob and Grep ask in Ask mode** in a session whose native search runs
+  through the shell (no native `glob`/`grep` tool): the projection has no
+  native decision to copy, so the bridge asks a person, as for any
+  unprojected call. Always bypasses them; Unattended sends them to its
+  reviewer.
+
+**Evidence** (details in `.handoff/agy-executor/phase-5a.md`): the
+integration suites (`claude-runner`, `claude-runner-faults`) and the e2e
+suite (`claude-executor`) under real containment with the scripted CLI;
+agy's suites unchanged; a temporary byte-identity check of the
+`run_subagent` definition with the feature off and with agy alone; a live
+smoke with Haiku in each approval mode, a workspace that tries to bypass
+Term2 (bypass mode, allow rules, an allow-all hook, an MCP server, a
+`CLAUDE.md`) and `term2 doctor claude`.
 
 ## Appendix A: probe log
 

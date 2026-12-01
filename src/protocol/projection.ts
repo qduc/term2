@@ -303,6 +303,9 @@ export class DirectProjection {
       }
       case 'branch_event':
         return this.#branch(fact.branchId, fact.fact, seq, at);
+      // Continuation state for an external agent; it has no history or wire event of its own.
+      case 'branch_external_session':
+        return [];
       case 'session_started':
         return [
           this.#event(

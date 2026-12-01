@@ -1,0 +1,181 @@
+/**
+ * Containment for an external agent process (docs/plans/subagents/acp-external-agents.md §4.3).
+ *
+ * One contained run is one process tree:
+ *
+ *   setpriv --pdeathsig KILL -- unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc --
+ *     node <sandbox-runtime>/dist/cli.js -s <policy.json> --control-fd 3 -- <agent argv>
+ *
+ * The PID namespace makes the agent's whole tree die with `unshare` (a SIGKILL of `srt` alone orphans `setsid`
+ * commands); the parent-death signal makes `unshare` die with its owner, so a killed Term2 cannot leave a run alive.
+ * The policy is Term2's own sandboxed-shell policy plus the agent profile's changes, so the agent can read and write
+ * what the sandboxed shell can, plus its data directory, and reach only its own API hosts.
+ */
+import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
+import { createSandboxRuntimeConfig, type SandboxReadPolicy } from '../../tools/shell/sandbox/sandbox-policy.js';
+
+/** What one external agent needs beyond the sandboxed shell's policy. Paths may start with `~/`. */
+export type ContainmentProfile = {
+  /** The only hosts the agent may reach before Term2 grants more. */
+  readonly allowedDomains: readonly string[];
+  /** Readable even under `sandbox.readPolicy: strict` (the agent's own data, login and configuration). */
+  readonly readExtra: readonly string[];
+  /** Writable in every run, whatever the role (the agent's data directory). */
+  readonly writable: readonly string[];
+  /** Never writable, even inside `writable` (the agent's configuration, profiles and update machinery). */
+  readonly protectedWrites: readonly string[];
+  /**
+   * Names under a writable workspace that the agent treats as customisation roots (hooks, rules). They are denied
+   * whether or not they exist, so a contained run cannot plant one that a later, uncontained run would load.
+   */
+  readonly workspaceRoots: readonly string[];
+};
+
+export type ContainmentPolicyOptions = {
+  readonly profile: ContainmentProfile;
+  readonly cwd: string;
+  /** The role's authority: whether the workspace is writable. */
+  readonly write: boolean;
+  readonly readPolicy?: SandboxReadPolicy;
+  readonly allowReadExtra?: readonly string[];
+  /** Domains the session has already granted to sandboxed commands. */
+  readonly grantedDomains?: readonly string[];
+  /** Unix sockets the agent may connect to (the Phase 4 bridge). */
+  readonly allowUnixSockets?: readonly string[];
+  readonly home?: string;
+  readonly env?: NodeJS.ProcessEnv;
+};
+
+function expand(filePath: string, home: string): string {
+  return filePath === '~' ? home : filePath.startsWith('~/') ? path.join(home, filePath.slice(2)) : filePath;
+}
+
+/**
+ * The composed policy of §4.3. Only the network domain lists are replaced: the base's `deniedDomains: ['*']` is
+ * checked first by `srt` and would block the agent's own API.
+ */
+export function composeContainmentPolicy(options: ContainmentPolicyOptions): SandboxRuntimeConfig {
+  const home = options.home ?? os.homedir();
+  const { profile } = options;
+  const base = createSandboxRuntimeConfig({
+    cwd: options.cwd,
+    allowWrite: options.write,
+    home,
+    ...(options.readPolicy ? { readPolicy: options.readPolicy } : {}),
+    allowReadExtra: [...(options.allowReadExtra ?? []), ...profile.readExtra],
+    ...(options.env ? { env: options.env } : {}),
+  });
+  const workspace = path.resolve(options.cwd);
+  const unixSockets = [...(base.network.allowUnixSockets ?? []), ...(options.allowUnixSockets ?? [])];
+  return {
+    ...base,
+    network: {
+      ...base.network,
+      allowedDomains: [...new Set([...profile.allowedDomains, ...(options.grantedDomains ?? [])])],
+      deniedDomains: [],
+      strictAllowlist: true,
+      ...(unixSockets.length ? { allowUnixSockets: unixSockets } : {}),
+    },
+    filesystem: {
+      ...base.filesystem,
+      allowWrite: [...base.filesystem.allowWrite, ...profile.writable.map((p) => expand(p, home))],
+      denyWrite: [
+        ...base.filesystem.denyWrite,
+        ...profile.protectedWrites.map((p) => expand(p, home)),
+        ...(options.write ? profile.workspaceRoots.map((name) => path.join(workspace, name)) : []),
+      ],
+    },
+  };
+}
+
+const UNSHARE_FLAGS = ['--user', '--map-current-user', '--pid', '--fork', '--kill-child', '--mount', '--mount-proc'];
+/** The descriptor `srt` reads whole-config updates from; the sandboxed command cannot read it (srt README). */
+export const CONTROL_FD = 3;
+
+function sandboxRuntimeCli(): string {
+  const require = createRequire(import.meta.url);
+  return path.join(path.dirname(require.resolve('@anthropic-ai/sandbox-runtime/package.json')), 'dist', 'cli.js');
+}
+
+/** The launcher argv for one contained command. `argv[0]` is resolved by the sandboxed process's PATH. */
+export function containedCommand(policyPath: string, argv: readonly string[]): { command: string; args: string[] } {
+  return {
+    command: 'setpriv',
+    args: [
+      '--pdeathsig',
+      'KILL',
+      '--',
+      'unshare',
+      ...UNSHARE_FLAGS,
+      '--',
+      process.execPath,
+      sandboxRuntimeCli(),
+      '-s',
+      policyPath,
+      '--control-fd',
+      String(CONTROL_FD),
+      '--',
+      ...argv,
+    ],
+  };
+}
+
+/** One line on the control channel: the whole config, which replaces the running one (network lists apply next). */
+export function controlLine(policy: SandboxRuntimeConfig): string {
+  return `${JSON.stringify(policy)}\n`;
+}
+
+export type ContainmentAvailability =
+  | { readonly available: true; readonly sandboxRuntime: string }
+  | { readonly available: false; readonly reason: string };
+
+let probed: Promise<ContainmentAvailability> | undefined;
+
+/**
+ * Whether this machine can contain an agent: Linux (the only verified platform; E4), and the real launch stack
+ * running `true` under a minimal policy. Cached for the process; the first caller pays roughly a second.
+ */
+export function probeContainment(): Promise<ContainmentAvailability> {
+  probed ??= runProbe();
+  return probed;
+}
+
+async function runProbe(): Promise<ContainmentAvailability> {
+  if (process.platform !== 'linux')
+    return { available: false, reason: `containment is verified only on Linux, not ${process.platform}` };
+  const scratch = await mkdtemp(path.join(os.tmpdir(), 'term2-containment-probe-'));
+  try {
+    const policyPath = path.join(scratch, 'policy.json');
+    const policy: SandboxRuntimeConfig = {
+      network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
+      filesystem: { denyRead: [], allowWrite: [scratch], denyWrite: [] },
+    };
+    await writeFile(policyPath, JSON.stringify(policy), { mode: 0o600 });
+    const version = await run(process.execPath, [sandboxRuntimeCli(), '--version'], scratch);
+    const { command, args } = containedCommand(policyPath, ['true']);
+    // The probe opens no control channel; drop `--control-fd 3`, which srt refuses without the descriptor.
+    const at = args.indexOf('--control-fd');
+    args.splice(at, 2);
+    await run(command, args, scratch);
+    return { available: true, sandboxRuntime: version.trim() };
+  } catch (error) {
+    return { available: false, reason: error instanceof Error ? error.message : String(error) };
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+function run(command: string, args: readonly string[], cwd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { cwd, timeout: 30_000 }, (error, stdout, stderr) => {
+      if (error)
+        reject(new Error(`${path.basename(command)} failed: ${(stderr || error.message).trim().slice(0, 500)}`));
+      else resolve(stdout);
+    });
+  });
+}

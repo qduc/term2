@@ -264,7 +264,10 @@ export class DirectBackgroundTasks {
   }
 
   #createEntry(request: DirectTaskStart, previous: Entry | undefined): Entry {
-    if (request.taskId && !previous?.outcome) throw new Error('Only a settled task can be continued.');
+    const settled = previous
+      ? previous.outcome && previous.task
+      : request.taskId && this.#sink.settled?.(request.taskId);
+    if (request.taskId && !settled) throw new Error('Only a settled task can be continued.');
     const taskId =
       request.taskId ?? ((request.kind === 'subagent' ? createCodenameRunId() : randomUUID()) as DirectTaskId);
     if (!previous && this.#entries.has(taskId)) throw new Error('Task ID collision.');
@@ -284,7 +287,7 @@ export class DirectBackgroundTasks {
       sourceCallId: request.sourceCallId,
       origin: request.origin,
       startedAt,
-      ...(previous ? { epoch: (previous.task.epoch ?? 1) + 1 } : {}),
+      ...(settled ? { epoch: (settled.epoch ?? 1) + 1 } : {}),
     });
     let resolve!: Entry['resolve'];
     let releaseForeground!: () => void;

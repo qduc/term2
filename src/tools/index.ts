@@ -76,6 +76,16 @@ export type SubagentMessageResult =
         | 'question_mismatch'
         | 'question_pending';
     };
+/** An external agent's own session behind a subagent task, from the Session log (`branch_external_session`). */
+export type SubagentExternalSession = {
+  readonly taskId: string;
+  readonly branchId: string;
+  readonly agentId: string;
+  readonly externalSessionId: string;
+  readonly agentVersion: string;
+  /** A fork's copy of its source's record: it does not carry the right to continue that session. */
+  readonly copied?: true;
+};
 export type SubagentTaskPort = {
   list(): readonly SubagentTaskState[];
   get(target: string): SubagentTaskState | undefined;
@@ -83,6 +93,8 @@ export type SubagentTaskPort = {
   wait(target: string, signal: AbortSignal): Promise<SubagentTaskState | undefined>;
   cancel(target: string): { readonly ok: boolean; readonly code?: string };
   message(target: string, message: string, replyTo?: string): SubagentMessageResult;
+  /** Each task's latest external agent session, read from the log so it survives a restart. */
+  externalSessions?(): readonly SubagentExternalSession[];
 };
 /** Session-owned shell process lease. Admission precedes run; settlement includes cleanup. */
 export type ShellTaskPort = {

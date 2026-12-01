@@ -1,7 +1,12 @@
 # Antigravity as a first-class Term2 subagent executor
 
-**Status: plan.** No code is written yet. Implementation is waiting on owner
-decisions [D1–D6](#9-decisions-for-the-owner) and on Phase 1. The design is
+**Status: Phase 1 implemented; Phases 2–4 planned.** The owner decided
+[D1–D6](#9-decisions-for-the-owner) on 2026-12-01, all as recommended.
+Phase 1 (containment launcher, ACP core, session seam, fake agent) is built
+but unreachable from the product until Phase 2 wires `run_subagent` to it;
+where it departs from this design, the section concerned says so under
+"Phase 1 found" and [Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent)
+lists the departures. The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
 `@anthropic-ai/sandbox-runtime` 0.0.83. agy updated itself to 1.5.21 during
@@ -29,6 +34,7 @@ behind Term2's own agent loop.
 - **[probe]**: a live run on this machine, agy 1.5.20–1.5.21 ([Appendix A](#appendix-a-probe-log)).
 - **[probe²]**: reported by the research subagent's run.
 - **[doc]**: official documentation or a specification, with a link.
+- **[test]**: shown by a repository integration test against the fake ACP agent (Phase 1).
 - **[assume]**: not verified yet. Each one is tied to an acceptance criterion
   or an experiment in [§8](#8-open-experiments).
 
@@ -461,11 +467,13 @@ export type ExternalAgentEvent =
   | { type: 'tool_done'; agentCallId: string; ok: boolean; output: string; paths: string[] }
   | { type: 'usage'; inputTokens: number; outputTokens: number; cachedReadTokens: number; thoughtTokens: number }
   | { type: 'sandbox_violation'; kind: 'network' | 'filesystem'; target: string }
-  | { type: 'session'; externalSessionId: string; agentVersion: string; tier?: string };
+  | { type: 'session'; externalSessionId: string; agentVersion: string; tier?: string }
+  | { type: 'prompt_ended'; result: ExternalStop };   // the newest prompt ended (Phase 1: replaces `result`)
 
 export type ExternalApproval = {
   agentCallId: string; kind: ExternalToolKind; name: string;
-  command?: string; paths: readonly string[]; cwd: string; rawInput: unknown;
+  command?: string; paths: readonly string[]; cwd: string;
+  rawInput?: unknown;                 // absent when the request does not repeat the call's input
 };
 export type ExternalQuestion = {
   agentCallId?: string;
@@ -484,29 +492,42 @@ export type ExternalAgentLaunch = {
   confined: boolean;                  // decided by availability + settings; false ⇒ supervised mode
 };
 
+export type ExternalStop =
+  | { stop: 'end_turn' | 'cancelled' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
+  | { stop: 'quota_exhausted'; resetsInMs?: number } // detected from agy's message (§2.2)
+  | { stop: 'filtered' }                              // detected safety-filter reply (E15)
+  | { stop: 'error'; message: string; code?: number }; // connection lost or JSON-RPC error
+
 export type ExternalAgentRun = {
-  readonly events: AsyncIterable<ExternalAgentEvent>;
-  readonly result: Promise<
-    | { stop: 'end_turn' | 'cancelled' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
-    | { stop: 'quota_exhausted'; resetsInMs?: number } // detected from agy's message (§2.2)
-    | { stop: 'filtered' }                              // detected safety-filter reply (E15)
-  >;
+  readonly events: AsyncIterable<ExternalAgentEvent>; // ends once the process has exited
   steer(text: string): Promise<void>;   // a prompt sent while busy; the runner tracks the current prompt
   continueAfterRefusal(reason: string): Promise<void>; // a prompt sent after a policy refusal ended the turn
   grantNetwork(domains: readonly string[]): void;      // control-fd update (confined only)
+  close(): Promise<{ code: number | null; signal: string | null; stderrTail: string }>; // shutdown ladder
 };
 
 export type ExternalAgentRunner = {
   start(launch: ExternalAgentLaunch, host: {
     signal: AbortSignal;
-    approve(request: ExternalApproval): Promise<{ decision: 'approve' | 'reject'; by: 'person' | 'policy' | 'reviewer'; reason?: string }>;
+    approve(request: ExternalApproval): Promise<{ decision: 'approve' | 'reject'; by: 'person' | 'policy' | 'reviewer'; reason?: string; stop?: true }>;
     ask(question: ExternalQuestion): Promise<Record<string, string> | 'decline'>;
   }): ExternalAgentRun;
 };
 ```
 
-`DirectNestedAuthority` gains `external?: { runner; launch }`. The native path
-is unchanged when that field is absent. One sentence is added to the
+`DirectNestedAuthority` gains `external?: { runner; launch; approve; ask?;
+steerable? }`: `approve` and `ask` are the seams Phase 2's approval bridge and
+question routing plug into, and `steerable` hands the run's steer function to
+its owner. The native path is unchanged when that field is absent.
+
+**Phase 1 found.** A single `result` promise raced the refusal continuation:
+the driver must decide, per prompt, whether to continue or finish, so the
+port reports each newest prompt's end as a `prompt_ended` event in the same
+stream as the facts it follows. The run also needs `close()`, so the driver
+can settle the task only after the process has exited (acceptance 5).
+A permission request reaches the host before the driver has read the queued
+`tool_call` that announced it, so approvals are kept by agent call ID, not on
+the call record; a request without `rawInput` binds the call's identity only. One sentence is added to the
 `DirectSubagentDriver` contract comment: "An external driver records
 agent-reported tool starts as evidence. Execution is gated by `interact` and
 the containment policy."
@@ -516,10 +537,16 @@ the containment policy."
 **Launch command.** For each run, `containment.ts` builds:
 
 ```text
-unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc --
-  node <sandbox-runtime>/dist/cli.js -s <run-policy.json> --control-fd 3 --
-    agy acp --cli_dir_name term2 --disable-telemetry --log-file <run log>
+setpriv --pdeathsig KILL --
+  unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc --
+    node <sandbox-runtime>/dist/cli.js -s <run-policy.json> --control-fd 3 --
+      agy acp --cli_dir_name term2 --disable-telemetry --log-file <run log>
 ```
+
+**Phase 1 found.** `setpriv --pdeathsig KILL` (it execs `unshare`, so the PID
+is the same) makes `unshare` die with the Term2 process that spawned it. Without
+it a SIGKILLed Term2 left the namespace running; with it the whole run dies
+and the next start sweeps its placeholders (acceptance 6, tested).
 
 **Policy.** The base is Term2's own shell policy. It is built with the same
 read inputs `src/tools/system/shell.ts:1158-1171` passes, so agy's reads and
@@ -587,8 +614,14 @@ config and is remembered with the session's other sandbox network grants.
 **Shutdown sequence.** Shutdown goes in three steps:
 
 1. Close stdin and wait 5 s.
-2. Send SIGTERM and wait 5 s.
+2. Send SIGTERM to `srt` and wait 5 s.
 3. Send SIGKILL to `unshare`. The kernel then kills the whole PID namespace.
+
+**Phase 1 found.** `unshare --fork` ignores SIGTERM while it waits for its
+child, so a SIGTERM sent to `unshare` did nothing and every such shutdown
+waited for the SIGKILL. Step 2 therefore signals `unshare`'s child, `srt`
+(the namespace's init, which handles SIGTERM): it ends the agent, removes its
+placeholders and exits, and `unshare` exits with it (acceptance 3, tested).
 
 There are no orphans whichever step ends the process **[probe]**. Only a
 SIGKILL leaves `srt`'s placeholders behind, and the sweep above removes
@@ -771,23 +804,32 @@ unknown types (§2.1), it needs the full set of changes any new fact needs:
   session for each task;
 - a case in `protocol/projection.ts`, which projects nothing;
 - a field on `ReplayedConversation` and a Session accessor for it;
-- a decision on `LOG_FORMAT_VERSION`. Recommendation: bump it, because an
-  older Term2 must refuse a log it cannot replay rather than fail midway.
+- a decision on `LOG_FORMAT_VERSION`. **Phase 1 decided not to bump it.** The
+  reader accepts only the current version, so a bump would make every
+  existing log unreadable. An older Term2 already refuses the new fact type
+  when it reads the log (`log.ts`), before replay, so it cannot fail midway.
 
 **Continuation after a restart.** Replay exposes each task's external
-session. When a session reopens, the application seeds
-`DirectSubagentSessions` with it, through a new `restore()` beside
-`prior()` and `record()`.
+session, and `DirectSubagentSessions` is seeded with it through a new
+`restore()` beside `prior()` and `record()`.
 - **Where that map lives.** It is in memory only today
-  (`subagent-sessions.ts:34`), and private to the closure in
-  `subagent-tools.ts:135`. `createDirectSubagentTools` therefore returns a
-  `restore` handle, and the application calls it.
+  (`subagent-sessions.ts`), and private to the closure in
+  `subagent-tools.ts`. **Phase 1 found** that pushing it from the application
+  on reopen needs a handle through files already at their size budget, so the
+  restore is lazy instead: `SubagentTaskPort.externalSessions()` reads the
+  live replay, and `prior()` restores from it when a continuation names a run
+  this process did not launch.
 - **`prior()`.** It accepts finished agy runs, workers included. That change
   is in Phase 1's scope.
+- **The task itself.** `DirectBackgroundTasks` continued only a task it held
+  in memory, so no run could be continued after a restart. Its sink now also
+  offers tasks the log shows settled (`settled()`), which only an external
+  continuation reaches: `prior()` still refuses a native run this process did
+  not launch.
 - **Forks.** A forked conversation copies the facts, but not the right to
   continue: two conversations resuming the same agy session would
-  interleave. `restore()` therefore skips entries whose `branchId` belongs to
-  the fork's source.
+  interleave. The fork marks its copies `copied: true`, and `restore()` skips
+  them.
 
 **Log invariants.** These are the review corrections from #552, kept here.
 
@@ -814,7 +856,10 @@ session. When a session reopens, the application seeds
   - agy's following output continues in the same turn.
 
   The reviewer confirmed that replay accepts a mid-turn user item in a
-  branch **[code]**. Phase 1 acceptance 2 still exercises it.
+  branch **[code]**. Phase 1 acceptance 2 exercises it, and the session
+  reopens with it **[test]**. The steer's user item is written when the
+  steer is sent; agy output already in flight but not yet read lands after
+  it.
 - **Interactions.** `interact` and `askOrchestrator` are called with the
   branch `turnId`.
 
@@ -1009,6 +1054,24 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 - Before this change, extract a block from `subagent-tools.ts` so it stays
   under its 504-line budget, or record a deviation.
 
+**Done** (branch `feat/agy-executor-p1`; evidence in
+`.handoff/agy-executor/phase-1.md`). It departs from the plan above as
+follows; each departure is described where the design states the original:
+
+- The port reports a `prompt_ended` event instead of a `result` promise, and
+  the run has `close()` (§4.2).
+- The launcher is wrapped in `setpriv --pdeathsig KILL`, and the ladder's
+  SIGTERM goes to `srt`, not `unshare` (§4.3).
+- `LOG_FORMAT_VERSION` is not bumped; the restore is lazy through the task
+  port; a continuation can restart a task settled before a restart; forks
+  mark their copies `copied` (§4.6).
+- The placeholder bookkeeping is its own file, `containment-sweep.ts`, and
+  `antigravity.ts` holds agy's argv, hosts and containment profile already.
+- Usage becomes branch `usage` facts only; the `request_cost_recorded`
+  accounting and `SUBSCRIPTION_PROVIDERS` move to Phase 3. Quota and filter
+  detection stay in Phase 2.
+- E8 was checked against the fixture only, not against live agy.
+
 **Acceptance.**
 
 1. The native path is unchanged. Integration, e2e and golden parity tests
@@ -1135,7 +1198,7 @@ include this document's conclusions.
 | --- | --- | --- |
 | E4 | Does containment work on macOS? (`srt` uses Seatbelt there; agy is untested.) | Non-Linux contained mode |
 | E7 | Do `--cli_dir_name`, the host set and `bin/` stay the same across agy's self-updates? | Doctor and canary, continuously |
-| E8 | Does the `client()` builder behave the same as `ClientSideConnection` against agy? | Phase 1, first task |
+| E8 | Does the `client()` builder behave the same as `ClientSideConnection` against agy? Phase 1 used it against the fake agent (built on the SDK's agent side) only; a live agy session was not opened. | Phase 2's first live smoke |
 | E9 | For each agy tool, what are the exact request inputs (so the projection table can be pinned)? Do browser and URL tools, and permissions forwarded from agy's own subagents, still ask under strict, and are they contained? | Phase 2 smoke |
 | E10 | How much memory and startup time does each contained agy cost with N in parallel? | Whether a concurrency cap is needed |
 | E11 | Is a clean cancel (with no steer pending) immediate and `cancelled`? | Cancel guard |
@@ -1145,12 +1208,14 @@ include this document's conclusions.
 
 ## 9. Decisions for the owner
 
-| ID | Decision | Recommendation |
+All six were **decided by the owner on 2026-12-01, as recommended.**
+
+| ID | Decision | Decided |
 | --- | --- | --- |
 | D1 | Should Term2 own one agy settings profile file, `~/.gemini/antigravity-cli/term2/settings.json`? | **Yes.** |
-| D2 | Should the agy executor be opt-in? | **Yes.** |
+| D2 | Should the agy executor be opt-in? | **Yes**: `externalAgents.antigravity.enabled`, default false. |
 | D3 | In a contained run, should Always mode auto-approve agy actions, as it does native tools, with containment as the floor? | **Yes.** |
-| D4 | Should tier pools be able to route roles to agy automatically, spending quota without an explicit request, opt-in per tier? | **Yes**, opt-in. |
+| D4 | Should tier pools be able to route roles to agy automatically, spending quota without an explicit request, opt-in per tier? | **Yes**, opt-in per tier. |
 | D5 | Should `confinement` default to `required` (agy hidden where it cannot be contained) or `preferred` (supervised fallback)? | **`required`**. Supervised mode is chatty, and `preferred` can be opted into. |
 | D6 | Should agy run with `--disable-telemetry`, which keeps the host allowlist minimal? | **Yes.** |
 

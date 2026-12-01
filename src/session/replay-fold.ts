@@ -464,6 +464,7 @@ export function createReplayFold(): ReplayFold {
       commands: commandReceipts,
       notifications,
       branches: background.branches,
+      externalSessions: background.externalSessions,
       compactions: [...compactions.values()],
       ...(compactionState ? { compactionState } : {}),
     };

@@ -243,6 +243,8 @@ function retargetFact(
   }
   if (copy.type === 'command_finished' && copy.outcome.kind === 'rolled_over' && copy.outcome.sessionId === sourceId)
     return { ...copy, outcome: { ...copy.outcome, sessionId: id } };
+  // Two conversations resuming one external agent session would interleave it; the copy keeps only the record.
+  if (copy.type === 'branch_external_session') return { ...copy, copied: true };
   if (copy.type === 'task_started') {
     if (copy.task.sessionId !== sourceId) {
       throw new Error('direct fork task belongs to a different Session');

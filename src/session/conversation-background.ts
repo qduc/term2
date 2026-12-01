@@ -14,7 +14,9 @@ import { directShellTasks } from './shell-tasks.js';
 import { DirectBackgroundCheckIns } from './background-check-ins.js';
 import { DirectTaskActivity } from './task-activity.js';
 import { DirectSubagents } from './subagent.js';
-import { createDirectBranchDriver } from './branches.js';
+import { createDirectBranchDriver, type DirectNestedAuthority } from './branches.js';
+import { createExternalBranchDriver } from './external/external-branch.js';
+import type { ExternalNestedAuthority } from './external/external-agent-port.js';
 import { factFor } from './conversation-turn.js';
 import {
   directCheckInNotice,
@@ -86,6 +88,7 @@ export class ConversationBackground {
           this.deps.publishTask?.(event);
         },
         failed: this.journal.poison,
+        settled: (taskId) => this.journal.taskStates.find((task) => task.taskId === taskId && task.result),
       },
     });
     this.checkIns = new DirectBackgroundCheckIns({
@@ -140,30 +143,42 @@ export class ConversationBackground {
       // Preserve the exact host-produced request for the surface's WeakMap authority lookup.
       const authority = await turnDeps.authorizeNested(nested, parent);
       parent.signal.throwIfAborted();
-      const driver = createDirectBranchDriver({
-        createDeps: (branchTurnId) => ({
-          ...turnDeps,
-          onTurnBoundary: ({ turnId }) => this.tasks.releaseParent(turnId),
-          budget: this.runBudgets.open(branchTurnId, parent.turnId, turnDeps.budget),
-          runNested,
-          subagents: this.subagentPort,
-          shellTasks: (parent) => this.shellTaskPort(parent, origin),
-        }),
-        parentTurnId: parent.turnId,
-        rootTurnId,
-        authority,
-        accept: (fact) => {
-          if (!this.journal.commit([fact])) throw new Error(this.journal.failure!.message);
-          this.activity.accepted(fact);
-        },
-        acceptCost: (turnId, record) => {
-          if (!this.journal.commit([this.runBudgets.costFact(turnId, record)]))
-            throw new Error(this.journal.failure!.message);
-        },
-        factFor,
-        handles: this.branchHandles,
-        publish: turnDeps.publishBranch,
-      });
+      const accept = (fact: Fact & { type: `branch_${string}` }): void => {
+        if (!this.journal.commit([fact])) throw new Error(this.journal.failure!.message);
+        this.activity.accepted(fact);
+      };
+      const driver = authority.external
+        ? createExternalBranchDriver({
+            parentTurnId: parent.turnId,
+            rootTurnId,
+            authority: authority as DirectNestedAuthority & { readonly external: ExternalNestedAuthority },
+            accept,
+            maxOutputChars: Number(
+              turnDeps.toolContext?.settings.get('tools.maxOutputChars' as import('../config/index.js').SettingKey) ??
+                20_000,
+            ),
+          })
+        : createDirectBranchDriver({
+            createDeps: (branchTurnId) => ({
+              ...turnDeps,
+              onTurnBoundary: ({ turnId }) => this.tasks.releaseParent(turnId),
+              budget: this.runBudgets.open(branchTurnId, parent.turnId, turnDeps.budget),
+              runNested,
+              subagents: this.subagentPort,
+              shellTasks: (parent) => this.shellTaskPort(parent, origin),
+            }),
+            parentTurnId: parent.turnId,
+            rootTurnId,
+            authority,
+            accept,
+            acceptCost: (turnId, record) => {
+              if (!this.journal.commit([this.runBudgets.costFact(turnId, record)]))
+                throw new Error(this.journal.failure!.message);
+            },
+            factFor,
+            handles: this.branchHandles,
+            publish: turnDeps.publishBranch,
+          });
       const agents = new DirectSubagents({ tasks: this.tasks, driver });
       const handle = agents.start({
         role: authority.role,
@@ -223,6 +238,10 @@ export class ConversationBackground {
       message: (target, message, replyTo) => {
         check();
         return this.tasks.message(target, message, replyTo);
+      },
+      externalSessions: () => {
+        check();
+        return this.journal.liveReplay().externalSessions;
       },
       cancel: (target) => {
         const task = get(target);

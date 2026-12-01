@@ -54,6 +54,8 @@ export type ReplayedConversation = NativeReplayedConversation & {
   /** Accepted notices only. A drain admission is the sole delivery writer. */
   readonly notifications: DirectNotificationState;
   readonly branches: readonly ReplayedBranch[];
+  /** Each task's latest external agent session, in log order; copied entries come from a fork's source. */
+  readonly externalSessions: readonly Omit<Extract<Fact, { type: 'branch_external_session' }>, 'type'>[];
   /** Root attempts only; never accounting, transcript, or recovery instructions. */
   readonly compactions: readonly ReplayedCompaction[];
   readonly compactionState?: {

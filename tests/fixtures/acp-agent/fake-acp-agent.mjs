@@ -1,0 +1,313 @@
+#!/usr/bin/env node
+/* global process, Buffer, URL, setTimeout, setInterval */
+/**
+ * A scripted ACP agent built on the SDK's agent side, standing in for `agy acp` in repository tests
+ * (docs/plans/subagents/acp-external-agents.md §6 Phase 1). The first prompt of a session names its scenario:
+ * `scenario:<name> [argument]`. Later prompts in the same session are steers or refusal continuations.
+ *
+ * It records what it observes as JSON lines in $FAKE_ACP_LOG (when set), so a test can check what crossed the
+ * protocol. It exits when its stdin ends, unless the scenario asked it to ignore that. It is plain JavaScript so it
+ * runs inside the sandbox without a TypeScript loader.
+ */
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { Readable, Writable } from 'node:stream';
+import { agent, ndJsonStream } from '@agentclientprotocol/sdk';
+
+const LOG = process.env.FAKE_ACP_LOG;
+/** The log must sit in a path the policy lets the agent write (its data directory, in the tests). */
+const log = (event) => {
+  if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), pid: process.pid, ...event })}\n`);
+};
+let ignoreEof = false;
+/** Per session: its scenario, the prompts it has seen, and the wait for the next prompt or a cancel. */
+const sessions = new Map();
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => (resolve = done));
+  return { promise, resolve };
+};
+
+function state(sessionId) {
+  let entry = sessions.get(sessionId);
+  if (!entry) {
+    entry = { scenario: undefined, prompts: 0, nextPrompt: deferred(), cancelled: deferred() };
+    sessions.set(sessionId, entry);
+  }
+  return entry;
+}
+
+const app = agent({ name: 'fake-acp-agent' })
+  .onRequest('initialize', () => ({
+    protocolVersion: 1,
+    agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+    agentInfo: { name: 'fake-acp-agent', version: '0.0.1-fixture' },
+    _meta: { antigravity: { tier: 'fixture-tier' } },
+  }))
+  .onRequest('session/new', ({ params }) => {
+    const sessionId = `fake-${randomUUID()}`;
+    state(sessionId);
+    log({ event: 'new', sessionId, cwd: params.cwd, meta: params._meta ?? null });
+    return { sessionId };
+  })
+  .onRequest('session/resume', ({ params }) => {
+    state(params.sessionId).resumed = true;
+    log({ event: 'resume', sessionId: params.sessionId, cwd: params.cwd });
+    return {};
+  })
+  .onRequest('session/set_config_option', ({ params }) => {
+    log({ event: 'config', configId: params.configId, value: params.value });
+    return { configOptions: [] };
+  })
+  .onNotification('session/cancel', ({ params }) => {
+    log({ event: 'cancel', sessionId: params.sessionId });
+    state(params.sessionId).cancelled.resolve();
+  })
+  .onRequest('session/prompt', async ({ params, client }) => {
+    const text = params.prompt.map((block) => (block.type === 'text' ? block.text : '')).join('');
+    const session = state(params.sessionId);
+    session.prompts += 1;
+    log({ event: 'prompt', sessionId: params.sessionId, index: session.prompts, text });
+    const waiting = session.nextPrompt;
+    session.nextPrompt = deferred();
+    waiting.resolve(text);
+    const io = tools(client, params.sessionId);
+    if (session.scenario === undefined) {
+      const match = /^scenario:(\S+)\s*(.*)$/s.exec(text);
+      session.scenario = match?.[1] ?? 'text';
+      session.argument = match?.[2] ?? '';
+      if (session.resumed) await io.say(`Resumed ${params.sessionId}. `);
+      return SCENARIOS[session.scenario](io, session, session.argument);
+    }
+    return (FOLLOW_UPS[session.scenario] ?? FOLLOW_UPS.default)(io, session, text);
+  });
+
+function tools(client, sessionId) {
+  const update = (body) => client.notify('session/update', { sessionId, update: body });
+  return {
+    update,
+    say: (text) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }),
+    think: (text) => update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } }),
+    call: (toolCallId, kind, title, rawInput, status = 'in_progress', locations = []) =>
+      update({ sessionUpdate: 'tool_call', toolCallId, kind, title, rawInput, status, locations }),
+    finish: (toolCallId, status, text) =>
+      update({
+        sessionUpdate: 'tool_call_update',
+        toolCallId,
+        status,
+        content: text ? [{ type: 'content', content: { type: 'text', text } }] : [],
+      }),
+    async permission(toolCallId, kind, title, rawInput) {
+      const response = await client.request('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId, kind, title, rawInput, status: 'pending' },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      });
+      const outcome = response.outcome.outcome === 'selected' ? response.outcome.optionId : 'cancelled';
+      log({ event: 'permission', toolCallId, outcome });
+      return outcome;
+    },
+    ask: (body) => client.request('elicitation/create', { sessionId, ...body }),
+  };
+}
+
+const usage = { totalTokens: 30, inputTokens: 20, outputTokens: 10, cachedReadTokens: 5, thoughtTokens: 2 };
+
+const SCENARIOS = {
+  async text(io) {
+    await io.think('Considering the task.');
+    await io.say('Hello ');
+    await io.say('from the fixture.');
+    return { stopReason: 'end_turn', usage };
+  },
+  async tool(io) {
+    await io.say('Running a command.');
+    await io.call('c1', 'execute', 'echo hi', { command: 'echo hi' }, 'pending');
+    const outcome = await io.permission('c1', 'execute', 'echo hi', { command: 'echo hi' });
+    if (outcome !== 'allow') {
+      await io.finish('c1', 'failed', 'Rejected.');
+      return { stopReason: 'end_turn' };
+    }
+    await io.finish('c1', 'completed', 'hi');
+    await io.say('All done.');
+    return { stopReason: 'end_turn', usage };
+  },
+  /** A deny ends the turn and drops the parallel call, which never gets an update (§2.2). */
+  async 'deny-parallel'(io) {
+    await io.call('p1', 'execute', 'rm notes.txt', { command: 'rm notes.txt' });
+    await io.call('p2', 'edit', 'Edit a.txt', { path: 'a.txt' });
+    const outcome = await io.permission('p1', 'execute', 'rm notes.txt', { command: 'rm notes.txt' });
+    if (outcome === 'allow') {
+      await io.finish('p1', 'completed', '');
+      await io.finish('p2', 'completed', '');
+    }
+    return { stopReason: 'end_turn' };
+  },
+  async refusal(io) {
+    await io.say('Deleting the scratch file first.');
+    await io.call('r1', 'execute', 'rm scratch.txt', { command: 'rm scratch.txt' }, 'pending');
+    const outcome = await io.permission('r1', 'execute', 'rm scratch.txt', { command: 'rm scratch.txt' });
+    await io.finish('r1', outcome === 'allow' ? 'completed' : 'failed', outcome === 'allow' ? '' : 'Rejected.');
+    return { stopReason: 'end_turn' };
+  },
+  async elicit(io) {
+    await io.say('I need to ask.');
+    await io.call('q', 'other', 'ask_question', { question: 'Which color?' });
+    const answer = await io.ask({
+      mode: 'form',
+      toolCallId: 'q',
+      message: 'Which color?',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          q1: {
+            type: 'string',
+            title: 'Which color?',
+            oneOf: [
+              { const: 'red', title: 'Red' },
+              { const: 'blue', title: 'Blue' },
+            ],
+          },
+          q1_other: { type: 'string', title: 'Other' },
+        },
+      },
+    });
+    log({ event: 'elicitation', answer });
+    await io.finish('q', 'completed', JSON.stringify(answer));
+    const chosen = answer.action === 'accept' ? answer.content.q1 ?? answer.content.q1_other : answer.action;
+    await io.say(`You chose ${chosen}.`);
+    return { stopReason: 'end_turn' };
+  },
+  /** The first prompt ends early once a steer arrives, as agy's does (§2.2). */
+  async steer(io, session) {
+    await io.say('Working on the first request.');
+    const next = session.nextPrompt.promise;
+    await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+    return { stopReason: 'end_turn' };
+  },
+  async hang(io, session, argument) {
+    await io.say('Starting a long command.');
+    await io.call('h1', 'execute', 'sleep 600', { command: 'sleep 600' }, 'pending');
+    if (argument === 'permission') {
+      const outcome = await io.permission('h1', 'execute', 'sleep 600', { command: 'sleep 600' });
+      if (outcome !== 'cancelled') await session.cancelled.promise;
+    } else await session.cancelled.promise;
+    return { stopReason: 'cancelled' };
+  },
+  async exit(io) {
+    await io.say('About to stop.');
+    await io.call('x1', 'execute', 'make', { command: 'make' });
+    process.exit(3);
+  },
+  async 'unrequested-edit'(io) {
+    await io.call('e1', 'edit', 'Edit a.txt', { path: 'a.txt' });
+    await io.finish('e1', 'completed', 'Edited.');
+    await io.say('Edited without asking.');
+    return { stopReason: 'end_turn' };
+  },
+  async ids(io) {
+    await io.call('d1', 'read', 'Read a.txt', { path: 'a.txt' });
+    await io.call('d1', 'read', 'Read a.txt', { path: 'a.txt' });
+    await io.finish('ghost', 'completed', 'from nowhere');
+    await io.finish('d1', 'completed', 'contents');
+    await io.finish('d1', 'completed', 'contents again');
+    await io.say('Read it.');
+    return { stopReason: 'end_turn' };
+  },
+  /** A `setsid` grandchild with a unique marker, so a test can find its host PID in /proc. */
+  async grandchild(io, session, argument) {
+    ignoreEof = argument.includes('ignore-eof');
+    const marker = `${3000 + Math.floor(Math.random() * 1000)}.${Date.now() % 1_000_000}`;
+    spawn('setsid', ['sleep', marker], { detached: true, stdio: 'ignore' }).unref();
+    log({ event: 'grandchild', marker });
+    await io.say(`spawned ${marker}`);
+    await session.cancelled.promise;
+    return { stopReason: 'cancelled' };
+  },
+  /** Containment checks, run from inside the agent process: `scenario:probe <outside file> <denied file>`. */
+  async probe(io, session, argument) {
+    const [outside, denied] = argument.split(/\s+/);
+    const result = {};
+    try {
+      writeFileSync(outside, 'escaped');
+      result.outsideWrite = 'written';
+    } catch (error) {
+      result.outsideWrite = error.code;
+    }
+    try {
+      result.deniedRead = readFileSync(denied, 'utf8');
+    } catch (error) {
+      result.deniedRead = error.code;
+    }
+    result.proxyStatus = await connectStatus('example.com:443');
+    log({ event: 'probe', result });
+    await io.say(JSON.stringify(result));
+    return { stopReason: 'end_turn' };
+  },
+};
+
+const FOLLOW_UPS = {
+  async refusal(io) {
+    await io.say('Continuing without deleting it.');
+    await io.call('r2', 'read', 'Read notes.txt', { path: 'notes.txt' });
+    await io.finish('r2', 'completed', 'notes');
+    await io.say('Finished the rest.');
+    return { stopReason: 'end_turn', usage };
+  },
+  async steer(io, session, text) {
+    await io.say(`Steered: ${text}`);
+    return { stopReason: 'end_turn' };
+  },
+  async default(io, session, text) {
+    await io.say(`Follow-up: ${text}`);
+    return { stopReason: 'end_turn' };
+  },
+};
+
+/** An HTTPS CONNECT through the sandbox's proxy, as curl would make; no request leaves the proxy if it refuses. */
+function connectStatus(target) {
+  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy;
+  if (!proxy) return Promise.resolve('no-proxy');
+  const url = new URL(proxy);
+  return new Promise((resolve) => {
+    const auth = url.username
+      ? {
+          'proxy-authorization': `Basic ${Buffer.from(
+            `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`,
+          ).toString('base64')}`,
+        }
+      : {};
+    const request = http.request({
+      host: url.hostname,
+      port: url.port,
+      method: 'CONNECT',
+      path: target,
+      headers: { host: target, ...auth },
+      timeout: 5_000,
+    });
+    request.on('connect', (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode);
+    });
+    request.on('response', (response) => resolve(response.statusCode));
+    request.on('timeout', () => request.destroy(new Error('timeout')));
+    request.on('error', (error) => resolve(error.code ?? error.message));
+    request.end();
+  });
+}
+
+const connection = app.connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
+log({ event: 'started', pid: process.pid });
+void connection.closed.then(() => {
+  log({ event: 'stdin_closed', ignoreEof });
+  if (!ignoreEof) process.exit(0);
+  // Keep running past EOF so the launcher's SIGTERM step is what ends the run.
+  setInterval(() => {}, 60_000);
+});

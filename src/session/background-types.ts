@@ -156,6 +156,8 @@ export type DirectBackgroundSink = {
   publish(event: DirectBackgroundProgress): void;
   /** Notify Session to poison its writer and cancel other owned work. Must not throw. */
   failed(error: ModelError): void;
+  /** A task this Session's log shows settled before this process opened it, which a continuation may restart. */
+  settled?(taskId: DirectTaskId): DirectTaskDescriptor | undefined;
 };
 export type DirectTaskStart = Omit<DirectTaskDescriptor, 'taskId' | 'sessionId' | 'startedAt' | 'epoch'> & {
   /** A settled task's ID, restarted by its continuation. */

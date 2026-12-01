@@ -356,6 +356,11 @@ export const nativeSchemas: Record<string, FactSchema> = {
     check.text(fact['turnId'], 'turnId');
     validateHistory(fact['input'], where);
   },
+  branch_external_session: (fact, check) => {
+    for (const field of ['branchId', 'taskId', 'agentId', 'externalSessionId', 'agentVersion'] as const)
+      check.text(fact[field], field);
+    if ('copied' in fact && fact['copied'] !== true) check.fail('copied');
+  },
   branch_event: (fact, check, where) => {
     check.text(fact['branchId'], 'branchId');
     const inner = check.object(fact['fact'], 'fact');

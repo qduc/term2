@@ -258,8 +258,8 @@
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ratcheted down after the unknown-tool hint helpers moved to run-code-unknown-tool-hints.ts. Nine lines since then answer tools.describe('agent') with the agent capability reference inside the existing describe branch, so the run_code description can carry a pointer instead of the full agent API; they belong with that branch and move when describe handling does."
     },
     "src/session/background.ts": {
-      "lines": 519,
-      "reason": "Session task lifecycle remains one coordinator; ACP answer provenance adds four signature lines to the existing answer forwarding method (497 to 501). Interaction validation and persistence already live in background-interactions.ts. Eleven lines forward the approval arbiter and take-over to that owner. Seven lines forward execution completions, expose the limit notice to the branch, and clear refusal state when the task owner settles its admitted entry. Moving that wiring would duplicate task lifetime checks or give a second module access to the private entry. Remove the ceiling when the lifecycle yields a substantive extraction."
+      "lines": 522,
+      "reason": "Session task lifecycle remains one coordinator; ACP answer provenance adds four signature lines to the existing answer forwarding method (497 to 501). Interaction validation and persistence already live in background-interactions.ts. Eleven lines forward the approval arbiter and take-over to that owner. Seven lines forward execution completions, expose the limit notice to the branch, and clear refusal state when the task owner settles its admitted entry. Moving that wiring would duplicate task lifetime checks or give a second module access to the private entry. Three lines let a continuation restart a task the log shows settled before a restart (an external agent's run keeps its own conversation), inside the entry creation that owns the settled check and the epoch. Remove the ceiling when the lifecycle yields a substantive extraction."
     },
     "src/shared/utils/ai/token-usage.ts": {
       "lines": 521,
@@ -268,10 +268,6 @@
     "src/session/conversation-turn.ts": {
       "lines": 585,
       "reason": "The turn owner is the one reader of an engine handle: every accepted event, interaction answer and terminal settlement for a foreground turn passes through one closure, which is why it was already at 496 lines. Unattended approval (unattended-approval.md) adds about 80 lines that must sit inside that closure because they act on its private request map, journal commits, token acceptance and cancel path: refusing a request with its open and policy close in one commit, answering after the token is accepted, declining a run check-in, refusing an approval the request cannot accept rather than opening it for a person, and resetting the refusal count on a finished execution that had no refused request. Four lines (Step 14a, D003) let settleReview accept an optional policyDecision resolved by approval-arbiter.ts so headless sessions settle unapproved requests atomically inside session/ rather than via an in-process app callback. The counting, refusal text, decision resolution, and terminal report are already outside in approval/. Splitting the closure along another seam would hand its private state to a second file. Lower the ceiling when the turn owner's interaction handling (approval, budget, refusal) can move behind one owner object."
-    },
-    "src/delegation/direct/subagent-tools.ts": {
-      "lines": 504,
-      "reason": "The direct child launcher prepares one launch: definition resolution, worktree pinning, the child's tool graph and its instructions. Four lines over the default limit withhold shell from every child of a read session whose sandbox cannot run, at the one point all launch paths (role, agent_spec, run_code, continuation) share. Lower the ceiling if launch preparation is split from tool-graph assembly."
     },
     "web-client/lib/api/term2.ts": {
       "lines": 1324,

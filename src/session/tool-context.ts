@@ -96,6 +96,7 @@ function appContext(seed: ToolContextSeed, ports: Term2ToolPorts, binding: ToolC
             cancel: (target: string) => controls().cancel(target),
             message: (target: string, message: string, replyTo?: string) =>
               controls().message(target, message, replyTo),
+            externalSessions: () => controls().externalSessions?.() ?? [],
           },
         }
       : {}),

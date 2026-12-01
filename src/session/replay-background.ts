@@ -6,6 +6,7 @@ import { projectDirectBackground } from './background-replay.js';
 import type { ReplayedConversation, ReplayedBranch } from './replay.js';
 
 type RequestCost = Extract<Fact, { type: 'request_cost_recorded' }>;
+type ExternalSession = Extract<Fact, { type: 'branch_external_session' }>;
 type BranchStream = {
   readonly taskId: string;
   readonly turnId: TurnId;
@@ -20,6 +21,8 @@ export class ReplayBackground {
   // Accounting outlives transcript replacements/terminals. Only ownership is immutable;
   // a later physical receipt may correct or enrich the same request's record.
   private readonly requestCosts = new Map<string, RequestCost>();
+  /** The latest external agent session per task; a continued run's later branch replaces the earlier one. */
+  private readonly externalSessions = new Map<string, Omit<ExternalSession, 'type'>>();
 
   /** Consume audit-only facts; false leaves root lifecycle validation to replay. */
   accept(fact: Fact): boolean {
@@ -83,6 +86,15 @@ export class ReplayBackground {
           facts: [{ type: 'turn_started', turnId: fact.turnId, input: fact.input }],
         });
         break;
+      case 'branch_external_session': {
+        const branch = this.branches.get(fact.branchId);
+        if (!branch || branch.taskId !== fact.taskId)
+          throw new Error('replay: external session has no matching branch');
+        const { type: _type, ...session } = fact;
+        this.externalSessions.delete(fact.taskId);
+        this.externalSessions.set(fact.taskId, session);
+        break;
+      }
       case 'branch_event': {
         const branch = this.branches.get(fact.branchId);
         if (!branch || fact.fact.turnId !== branch.turnId)
@@ -128,7 +140,7 @@ export class ReplayBackground {
           fact: fact as Exclude<DirectTurnFact, { type: 'turn_started' | 'interaction_opened' | 'interaction_closed' }>,
         });
     }
-    return { background, branches: branchViews, recoveryFacts };
+    return { background, branches: branchViews, recoveryFacts, externalSessions: [...this.externalSessions.values()] };
   }
 }
 

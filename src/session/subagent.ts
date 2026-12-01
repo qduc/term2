@@ -29,6 +29,8 @@ export type DirectSubagentContext = DirectTaskContext & {
  * physical tool through the owning Session and forward pauses through interact.
  * It must not send an answer or acknowledge a tool start on its own. request
  * contains the exact resolved child authority; no access to hidden root tools.
+ * An external driver records agent-reported tool starts as evidence. Execution is gated by `interact` and the
+ * containment policy.
  */
 export type DirectSubagentDriver = {
   execute(request: NestedRunRequest, context: DirectSubagentContext): Promise<NestedRunResult>;

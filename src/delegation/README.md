@@ -55,6 +55,16 @@ can be offered has a Term2-authored description (the child factory builds no MCP
 tools); offering a child a tool with external description text would need that
 function to skip it.
 
+## External agents
+
+`external/` runs a subagent task in an external agent process (Antigravity)
+over ACP, inside containment, implementing `session/external/`'s port. In
+Phase 1 nothing in the product creates its runner yet. Interface:
+`external/README.md`. `DirectSubagentSessions.prior()` (`direct/subagent-sessions.ts`)
+also continues an external run this process did not launch, from the task
+port's `externalSessions()`: completed, cancelled and interrupted runs,
+workers included, never a fork's copied record.
+
 ## Model-facing call shapes
 
 `run_subagent` (`tools/agent/run-subagent.ts`) presents one schema and validates

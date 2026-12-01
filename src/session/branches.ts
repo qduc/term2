@@ -21,6 +21,8 @@ export type DirectNestedAuthority = {
   readonly failure?: string;
   /** Formats the settled result for the completion notice (legacy's formatSubagentResult). */
   readonly report?: (result: NestedRunResult) => Promise<string>;
+  /** An external agent runs this branch instead of the native engine (session/external/README.md). */
+  readonly external?: import('./external/external-agent-port.js').ExternalNestedAuthority;
 };
 export type DirectNestedAuthorizer = (
   request: NestedRunRequest,
@@ -264,7 +266,10 @@ export function createDirectBranchDriver(options: {
 }
 
 /** Why a background run stopped: it can't ask the user, and a call needed an answer. */
-function backgroundInteractionError(stop: { readonly kind: 'approval' | 'question'; readonly toolName: string }) {
+export function backgroundInteractionError(stop: {
+  readonly kind: 'approval' | 'question';
+  readonly toolName: string;
+}) {
   const need = stop.kind === 'approval' ? `${stop.toolName} needed approval` : `${stop.toolName} asked a question`;
   return {
     kind: 'invalid_request' as const,

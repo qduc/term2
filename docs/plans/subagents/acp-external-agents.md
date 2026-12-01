@@ -1,7 +1,12 @@
 # Antigravity as a first-class Term2 subagent executor
 
-**Status: plan.** No code is written yet. Implementation is waiting on owner
-decisions [D1–D6](#9-decisions-for-the-owner) and on Phase 1. The design is
+**Status: Phase 1 implemented; Phases 2–4 planned.** The owner decided
+[D1–D6](#9-decisions-for-the-owner) on 2026-12-01, all as recommended.
+Phase 1 (containment launcher, ACP core, session seam, fake agent) is built
+but unreachable from the product until Phase 2 wires `run_subagent` to it;
+where it departs from this design, the section concerned says so under
+"Phase 1 found" and [Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent)
+lists the departures. The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
 `@anthropic-ai/sandbox-runtime` 0.0.83. agy updated itself to 1.5.21 during
@@ -29,6 +34,7 @@ behind Term2's own agent loop.
 - **[probe]**: a live run on this machine, agy 1.5.20–1.5.21 ([Appendix A](#appendix-a-probe-log)).
 - **[probe²]**: reported by the research subagent's run.
 - **[doc]**: official documentation or a specification, with a link.
+- **[test]**: shown by a repository integration test against the fake ACP agent (Phase 1).
 - **[assume]**: not verified yet. Each one is tied to an acceptance criterion
   or an experiment in [§8](#8-open-experiments).
 
@@ -461,11 +467,14 @@ export type ExternalAgentEvent =
   | { type: 'tool_done'; agentCallId: string; ok: boolean; output: string; paths: string[] }
   | { type: 'usage'; inputTokens: number; outputTokens: number; cachedReadTokens: number; thoughtTokens: number }
   | { type: 'sandbox_violation'; kind: 'network' | 'filesystem'; target: string }
-  | { type: 'session'; externalSessionId: string; agentVersion: string; tier?: string };
+  | { type: 'waiting'; message: string }                 // before launch, e.g. admission (§4.3)
+  | { type: 'session'; externalSessionId: string; agentVersion: string; tier?: string }
+  | { type: 'prompt_ended'; result: ExternalStop };   // the newest prompt ended (Phase 1: replaces `result`)
 
 export type ExternalApproval = {
   agentCallId: string; kind: ExternalToolKind; name: string;
-  command?: string; paths: readonly string[]; cwd: string; rawInput: unknown;
+  command?: string; paths: readonly string[]; cwd: string;
+  rawInput?: unknown;                 // absent when the request does not repeat the call's input
 };
 export type ExternalQuestion = {
   agentCallId?: string;
@@ -484,29 +493,42 @@ export type ExternalAgentLaunch = {
   confined: boolean;                  // decided by availability + settings; false ⇒ supervised mode
 };
 
+export type ExternalStop =
+  | { stop: 'end_turn' | 'cancelled' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
+  | { stop: 'quota_exhausted'; resetsInMs?: number } // detected from agy's message (§2.2)
+  | { stop: 'filtered' }                              // detected safety-filter reply (E15)
+  | { stop: 'error'; message: string; code?: number }; // connection lost or JSON-RPC error
+
 export type ExternalAgentRun = {
-  readonly events: AsyncIterable<ExternalAgentEvent>;
-  readonly result: Promise<
-    | { stop: 'end_turn' | 'cancelled' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
-    | { stop: 'quota_exhausted'; resetsInMs?: number } // detected from agy's message (§2.2)
-    | { stop: 'filtered' }                              // detected safety-filter reply (E15)
-  >;
+  readonly events: AsyncIterable<ExternalAgentEvent>; // ends once the process has exited
   steer(text: string): Promise<void>;   // a prompt sent while busy; the runner tracks the current prompt
   continueAfterRefusal(reason: string): Promise<void>; // a prompt sent after a policy refusal ended the turn
   grantNetwork(domains: readonly string[]): void;      // control-fd update (confined only)
+  close(): Promise<{ code: number | null; signal: string | null; stderrTail: string }>; // shutdown ladder
 };
 
 export type ExternalAgentRunner = {
   start(launch: ExternalAgentLaunch, host: {
     signal: AbortSignal;
-    approve(request: ExternalApproval): Promise<{ decision: 'approve' | 'reject'; by: 'person' | 'policy' | 'reviewer'; reason?: string }>;
+    approve(request: ExternalApproval): Promise<{ decision: 'approve' | 'reject'; by: 'person' | 'policy' | 'reviewer'; reason?: string; stop?: true }>;
     ask(question: ExternalQuestion): Promise<Record<string, string> | 'decline'>;
   }): ExternalAgentRun;
 };
 ```
 
-`DirectNestedAuthority` gains `external?: { runner; launch }`. The native path
-is unchanged when that field is absent. One sentence is added to the
+`DirectNestedAuthority` gains `external?: { runner; launch; approve; ask?;
+steerable? }`: `approve` and `ask` are the seams Phase 2's approval bridge and
+question routing plug into, and `steerable` hands the run's steer function to
+its owner. The native path is unchanged when that field is absent.
+
+**Phase 1 found.** A single `result` promise raced the refusal continuation:
+the driver must decide, per prompt, whether to continue or finish, so the
+port reports each newest prompt's end as a `prompt_ended` event in the same
+stream as the facts it follows. The run also needs `close()`, so the driver
+can settle the task only after the process has exited (acceptance 5).
+A permission request reaches the host before the driver has read the queued
+`tool_call` that announced it, so approvals are kept by agent call ID, not on
+the call record; a request without `rawInput` binds the call's identity only. One sentence is added to the
 `DirectSubagentDriver` contract comment: "An external driver records
 agent-reported tool starts as evidence. Execution is gated by `interact` and
 the containment policy."
@@ -516,10 +538,47 @@ the containment policy."
 **Launch command.** For each run, `containment.ts` builds:
 
 ```text
-unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc --
-  node <sandbox-runtime>/dist/cli.js -s <run-policy.json> --control-fd 3 --
-    agy acp --cli_dir_name term2 --disable-telemetry --log-file <run log>
+setpriv --pdeathsig KILL --
+  unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc --
+    node <sandbox-runtime>/dist/cli.js -s <run-policy.json> --control-fd 3 --
+      agy acp --cli_dir_name term2 --disable-telemetry --log-file <run log>
 ```
+
+**Phase 1 found: one `TMPDIR` per run.** `srt` names its proxy's backend
+socket `srt-mux-<pid>-0.sock` in its `TMPDIR`, and every contained `srt` is
+PID 1 of its own namespace. Two runs sharing a `TMPDIR` replaced each other's
+socket, so each agent reached the other run's proxy: under four parallel runs
+most CONNECTs got 407 or 502 instead of the policy's answer. Each run now gets
+its own `TMPDIR` (acceptance 4 runs four probes in parallel).
+
+**Verifier found (N2): `srt`'s sockets out of every run's reach.** The first
+fix put each run's `TMPDIR` under the sandbox's scratch root, which is in every
+run's `allowWrite`, so one run could reach another's proxy socket. `srt`'s own
+`TMPDIR` (its sockets) and the agent's (`srt` hands the agent
+`CLAUDE_CODE_TMPDIR`) are separate, so now:
+
+- `srt` runs with `TMPDIR=<state directory>/runs/<run id>`, outside every
+  run's writable roots. Every run's policy denies reading `runs/` and reads
+  back its own directory: `srt` binds the run's bridge socket before it applies
+  the filesystem rules, so without that exception the run lost its own proxy
+  (`ECONNRESET`) **[test]**.
+- The agent's `TMPDIR` is `external-<run id>` under the scratch root, writable
+  and removed with the run.
+- A probe in each of two live runs sharing one state directory lists one entry
+  in `runs/`, its own, and still gets the policy's 403 **[test]**. Without the
+  deny it listed both.
+- The run id is 16 hex characters, so the socket paths stay within `sun_path`
+  (108 bytes); a state directory too long for them fails the launch with that
+  reason.
+- This isolation holds only while the state directory lies outside every
+  writable root: a run that could write it could undo the deny on `runs/` or
+  forge state files. The runner checks it at launch and refuses to start a run
+  whose policy has a writable root containing the state directory **[test]**.
+
+**Phase 1 found.** `setpriv --pdeathsig KILL` (it execs `unshare`, so the PID
+is the same) makes `unshare` die with the Term2 process that spawned it. Without
+it a SIGKILLed Term2 left the namespace running; with it the whole run dies
+and the next start sweeps its placeholders (acceptance 6, tested).
 
 **Policy.** The base is Term2's own shell policy. It is built with the same
 read inputs `src/tools/system/shell.ts:1158-1171` passes, so agy's reads and
@@ -558,8 +617,43 @@ during the run **[probe]**. That covers the policy's own denies (`.agents`,
 live `bwrap` still uses silently disables that run's deny. So:
 
 - Writers run in pinned worktrees (the native worker's default), which keeps
-  the placeholders out of the user's checkout. Only one contained writer
-  runs per worktree; that is already true, because pinning is exclusive.
+  the placeholders out of the user's checkout.
+- **Verifier found (B1): shared placeholders.** `srt` reuses a deny path that
+  exists, so a run started while another run's placeholder sits on one of its
+  denies relies on that placeholder. The first run's clean exit unlinks it, and
+  the second run's deny is gone: the verifier's second run wrote agy's
+  `settings.json` after the first closed. Two runs share agy's data directory,
+  so every missing protected path there did this. The fix has two parts:
+  - **Prepared paths.** The profile's `prepare` paths are created before a run
+    when missing: empty `plugins` and `skills` directories (agy ships
+    `builtin/plugins` and `builtin/skills` as directories, so empty means none
+    installed) and the Term2 profile file with D1's content. Runs never share
+    a placeholder on them. `settings.json`, `config`, `builtin` and `updater`
+    are not prepared: agy creates them itself when it logs in, before Term2
+    can use it, and an empty one might read as already set up (`config` holds a
+    `.migrated` marker).
+  - **Admission wait.** Under a lock in the state directory, a run checks the
+    live runs' recorded placeholder candidates. If one of its denies is at or
+    under one of them, it does not launch: it polls every 250 ms until that
+    run's launcher exits. The check and the state record happen under one
+    lock, as do both sweeps, so no sweep can remove a placeholder between a
+    run's check and its record. The wait is bounded at 15 minutes and is
+    cancellable; on expiry the run fails with the paths and the fix (create
+    them; for agy, run it once outside Term2). While it waits, the run emits a
+    `waiting` event, which the driver shows as progress ("Waiting for another
+    antigravity run to release …"). Runs whose denies all exist still run in
+    parallel **[test]**. A run cancelled while it waits closes at once, while
+    the holder still runs **[test]** (the re-verification's R1: the poll
+    ignored the abort until the signal was passed as `{ signal }`).
+- **Workspace roots, checked in code.** A read-only role has no writable
+  `cwd`: `composeContainmentPolicy` adds the customisation-root denies only
+  when `write` is set (`containment.ts`), and `srt`'s own `cwd` denies need a
+  writable `cwd` to get placeholders, so readers never place or share one in
+  a workspace. Writers are *not* exclusive in code: `subagent-tools.ts` runs a
+  writer without `worktree` in the workspace itself, and nothing stops two
+  writers pinning the same worktree (`resolveWorkerWorktree` has no busy
+  outcome). The admission wait covers workspace denies too, so two contained
+  writers in one directory run one after the other.
 - At launch the runner records, in the run's state file, every path that
   was missing and could receive a placeholder. That is each `denyWrite` or
   `denyRead` path under a writable root, with `srt`'s built-in names
@@ -574,7 +668,8 @@ live `bwrap` still uses silently disables that run's deny. So:
 with `true`, then `srt --version`, and the version check passes on a
 supported platform. Without `--user --map-current-user`, `unshare --pid`
 fails for an unprivileged user. The
-result is cached for each process. Linux is the only verified platform.
+result is cached for each process, except a probe step that timed out (30 s):
+that says nothing definite about the machine, so the next caller probes again. Linux is the only verified platform.
 macOS `srt` uses Seatbelt, which has not been tested with agy (E4).
 
 **Network grants.** In a contained run, a proxy 403 shows up as a violation on
@@ -587,8 +682,14 @@ config and is remembered with the session's other sandbox network grants.
 **Shutdown sequence.** Shutdown goes in three steps:
 
 1. Close stdin and wait 5 s.
-2. Send SIGTERM and wait 5 s.
+2. Send SIGTERM to `srt` and wait 5 s.
 3. Send SIGKILL to `unshare`. The kernel then kills the whole PID namespace.
+
+**Phase 1 found.** `unshare --fork` ignores SIGTERM while it waits for its
+child, so a SIGTERM sent to `unshare` did nothing and every such shutdown
+waited for the SIGKILL. Step 2 therefore signals `unshare`'s child, `srt`
+(the namespace's init, which handles SIGTERM): it ends the agent, removes its
+placeholders and exits, and `unshare` exits with it (acceptance 3, tested).
 
 There are no orphans whichever step ends the process **[probe]**. Only a
 SIGKILL leaves `srt`'s placeholders behind, and the sweep above removes
@@ -771,23 +872,32 @@ unknown types (§2.1), it needs the full set of changes any new fact needs:
   session for each task;
 - a case in `protocol/projection.ts`, which projects nothing;
 - a field on `ReplayedConversation` and a Session accessor for it;
-- a decision on `LOG_FORMAT_VERSION`. Recommendation: bump it, because an
-  older Term2 must refuse a log it cannot replay rather than fail midway.
+- a decision on `LOG_FORMAT_VERSION`. **Phase 1 decided not to bump it.** The
+  reader accepts only the current version, so a bump would make every
+  existing log unreadable. An older Term2 already refuses the new fact type
+  when it reads the log (`log.ts`), before replay, so it cannot fail midway.
 
 **Continuation after a restart.** Replay exposes each task's external
-session. When a session reopens, the application seeds
-`DirectSubagentSessions` with it, through a new `restore()` beside
-`prior()` and `record()`.
+session, and `DirectSubagentSessions` is seeded with it through a new
+`restore()` beside `prior()` and `record()`.
 - **Where that map lives.** It is in memory only today
-  (`subagent-sessions.ts:34`), and private to the closure in
-  `subagent-tools.ts:135`. `createDirectSubagentTools` therefore returns a
-  `restore` handle, and the application calls it.
+  (`subagent-sessions.ts`), and private to the closure in
+  `subagent-tools.ts`. **Phase 1 found** that pushing it from the application
+  on reopen needs a handle through files already at their size budget, so the
+  restore is lazy instead: `SubagentTaskPort.externalSessions()` reads the
+  live replay, and `prior()` restores from it when a continuation names a run
+  this process did not launch.
 - **`prior()`.** It accepts finished agy runs, workers included. That change
   is in Phase 1's scope.
+- **The task itself.** `DirectBackgroundTasks` continued only a task it held
+  in memory, so no run could be continued after a restart. Its sink now also
+  offers tasks the log shows settled (`settled()`), which only an external
+  continuation reaches: `prior()` still refuses a native run this process did
+  not launch.
 - **Forks.** A forked conversation copies the facts, but not the right to
   continue: two conversations resuming the same agy session would
-  interleave. `restore()` therefore skips entries whose `branchId` belongs to
-  the fork's source.
+  interleave. The fork marks its copies `copied: true`, and `restore()` skips
+  them.
 
 **Log invariants.** These are the review corrections from #552, kept here.
 
@@ -814,7 +924,10 @@ session. When a session reopens, the application seeds
   - agy's following output continues in the same turn.
 
   The reviewer confirmed that replay accepts a mid-turn user item in a
-  branch **[code]**. Phase 1 acceptance 2 still exercises it.
+  branch **[code]**. Phase 1 acceptance 2 exercises it, and the session
+  reopens with it **[test]**. The steer's user item is written when the
+  steer is sent; agy output already in flight but not yet read lands after
+  it.
 - **Interactions.** `interact` and `askOrchestrator` are called with the
   branch `turnId`.
 
@@ -853,6 +966,12 @@ new `DirectTaskContext.steer` hook, which in turn calls `run.steer(text)`. The
 runner treats the newest prompt as current, so an early `end_turn` from a
 superseded prompt is ignored. Other drivers reply `unsupported_control`, as
 they do today. The stale `send_message` description is fixed at the same time.
+
+**For Phase 3 (verifier note).** A steer that arrives after the runner has
+queued `prompt_ended` but before the driver has read it is recorded as a user
+item, but the turn then ends on the queued `prompt_ended` and the steer's
+reply is dropped. Phase 3 must make the driver check for a steer sent after the
+prompt it is ending, and wait for that prompt's end instead.
 
 **Continuation and restart.**
 
@@ -903,6 +1022,8 @@ run.
 | Spawn to session ready | 60 s (the slowest observed was 2.6 s) |
 | Waiting for cancel to settle | 10 s |
 | Shutdown sequence | 5 s, then 5 s, then SIGKILL |
+| Waiting for a shared placeholder to be released (§4.3) | 15 min, polled every 250 ms; cancellable; the error names the paths to create |
+| A stale admission lock | broken after 10 s (it guards a few file operations) |
 | Refusal continuations | bounded by the existing refusal limit |
 
 No guard limits how long a turn may run, matching native children. A budget
@@ -984,6 +1105,10 @@ the quota was exhausted. That run is Phase 2 acceptance 2.
 7. **Placeholders after a crash.** If Term2 itself is SIGKILLed, a run's
    0-byte customisation-root placeholders stay in its worktree until the next
    Term2 start sweeps them.
+8. **The admission lock after a crash.** A lock older than 10 s is broken.
+   Two runs breaking the same stale lock at once can both proceed; that needs
+   a process to die holding the lock first, and it can only let two runs
+   check and record at once, not skip the check.
 
 ## 6. Implementation plan
 
@@ -1008,6 +1133,29 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
   a `setsid` grandchild.
 - Before this change, extract a block from `subagent-tools.ts` so it stays
   under its 504-line budget, or record a deviation.
+
+**Done** (branch `feat/agy-executor-p1`; evidence in
+`.handoff/agy-executor/phase-1.md`). It departs from the plan above as
+follows; each departure is described where the design states the original:
+
+- The port reports a `prompt_ended` event instead of a `result` promise, and
+  the run has `close()` (§4.2).
+- The launcher is wrapped in `setpriv --pdeathsig KILL`, each run has its own
+  `TMPDIR`, and the ladder's SIGTERM goes to `srt`, not `unshare` (§4.3).
+- After the independent verifier's review (§4.3): missing protected agy paths
+  are prepared or waited for (B1); `close()` waits for a launch in progress,
+  which gives up at its next step, so a run closed early leaves no state (N1);
+  `srt`'s sockets live outside every run's reach (N2); a timed-out
+  availability probe is not cached.
+- `LOG_FORMAT_VERSION` is not bumped; the restore is lazy through the task
+  port; a continuation can restart a task settled before a restart; forks
+  mark their copies `copied` (§4.6).
+- The placeholder bookkeeping is its own file, `containment-sweep.ts`, and
+  `antigravity.ts` holds agy's argv, hosts and containment profile already.
+- Usage becomes branch `usage` facts only; the `request_cost_recorded`
+  accounting and `SUBSCRIPTION_PROVIDERS` move to Phase 3. Quota and filter
+  detection stay in Phase 2.
+- E8 was checked against the fixture only, not against live agy.
 
 **Acceptance.**
 
@@ -1135,7 +1283,7 @@ include this document's conclusions.
 | --- | --- | --- |
 | E4 | Does containment work on macOS? (`srt` uses Seatbelt there; agy is untested.) | Non-Linux contained mode |
 | E7 | Do `--cli_dir_name`, the host set and `bin/` stay the same across agy's self-updates? | Doctor and canary, continuously |
-| E8 | Does the `client()` builder behave the same as `ClientSideConnection` against agy? | Phase 1, first task |
+| E8 | Does the `client()` builder behave the same as `ClientSideConnection` against agy? Phase 1 used it against the fake agent (built on the SDK's agent side) only; a live agy session was not opened. | Phase 2's first live smoke |
 | E9 | For each agy tool, what are the exact request inputs (so the projection table can be pinned)? Do browser and URL tools, and permissions forwarded from agy's own subagents, still ask under strict, and are they contained? | Phase 2 smoke |
 | E10 | How much memory and startup time does each contained agy cost with N in parallel? | Whether a concurrency cap is needed |
 | E11 | Is a clean cancel (with no steer pending) immediate and `cancelled`? | Cancel guard |
@@ -1145,12 +1293,14 @@ include this document's conclusions.
 
 ## 9. Decisions for the owner
 
-| ID | Decision | Recommendation |
+All six were **decided by the owner on 2026-12-01, as recommended.**
+
+| ID | Decision | Decided |
 | --- | --- | --- |
 | D1 | Should Term2 own one agy settings profile file, `~/.gemini/antigravity-cli/term2/settings.json`? | **Yes.** |
-| D2 | Should the agy executor be opt-in? | **Yes.** |
+| D2 | Should the agy executor be opt-in? | **Yes**: `externalAgents.antigravity.enabled`, default false. |
 | D3 | In a contained run, should Always mode auto-approve agy actions, as it does native tools, with containment as the floor? | **Yes.** |
-| D4 | Should tier pools be able to route roles to agy automatically, spending quota without an explicit request, opt-in per tier? | **Yes**, opt-in. |
+| D4 | Should tier pools be able to route roles to agy automatically, spending quota without an explicit request, opt-in per tier? | **Yes**, opt-in per tier. |
 | D5 | Should `confinement` default to `required` (agy hidden where it cannot be contained) or `preferred` (supervised fallback)? | **`required`**. Supervised mode is chatty, and `preferred` can be opted into. |
 | D6 | Should agy run with `--disable-telemetry`, which keeps the host allowlist minimal? | **Yes.** |
 

@@ -38,6 +38,17 @@ replay aggregation and final/legacy JSON projection. Usage facts count all input
 formatting recombines creation once, while total tokens count each token once.
 Old facts without optional creation counters remain readable.
 
+## External agent branches
+
+`external/` holds the port an external agent process (Antigravity) implements
+and the driver that records its run as an ordinary branch, chosen in
+`conversation-background.nested()` when the nested authority has `external`.
+Its one new fact, `branch_external_session`, keeps each task's external
+session so a continuation after a restart can resume it; the task port's
+`externalSessions()` exposes it, and a task the log shows settled before this
+process opened it can be continued (the background sink's `settled()`), which
+only an external continuation reaches. Interface: `external/README.md`.
+
 ## A log changed by another program
 
 `log.ts` writes each log in append mode and only extends bytes it wrote or read.

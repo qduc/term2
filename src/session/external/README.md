@@ -1,0 +1,70 @@
+# External agents: session side
+
+A subagent task can be run by an external agent process instead of the native
+engine. Session owns the protocol-neutral port and the driver that records such
+a run as an ordinary branch; delegation implements the port
+(`delegation/external/README.md`). Design:
+[docs/plans/subagents/acp-external-agents.md](../../../docs/plans/subagents/acp-external-agents.md) §4.2 and §4.6.
+
+## Port (`external-agent-port.ts`)
+
+Types only; nothing here names a protocol, a sandbox or a vendor.
+
+- `ExternalAgentRunner.start(launch, host): ExternalAgentRun`.
+- `ExternalAgentLaunch`: role, prompt, system-prompt append, `cwd`, `write`,
+  config options, `resumeSessionId`, `confined`.
+- `ExternalAgentHost`: `signal` (abort cancels the run), `approve(ExternalApproval)`,
+  `ask(ExternalQuestion)`.
+- `ExternalAgentRun`: `events` (ends after the process exits), `steer`,
+  `continueAfterRefusal`, `grantNetwork`, `close()` (resolves after the
+  process has exited).
+- `ExternalAgentEvent`: `text`, `thought`, `tool_seen` (a repeat is an update),
+  `tool_done`, `usage`, `sandbox_violation`, `waiting` (the run has not
+  started and waits on something outside it; shown as progress), `session`,
+  and `prompt_ended` (the newest prompt's `ExternalStop`).
+- `ExternalNestedAuthority`, the `external` field of `DirectNestedAuthority`:
+  `runner`, `launch`, `approve` (the approval seam, given the branch's
+  `interact` and whether it runs in the background), optional `ask`
+  (questions are declined without it) and optional `steerable` (receives the
+  run's steer function).
+
+## Driver (`external-branch.ts`)
+
+`conversation-background.nested()` builds `createExternalBranchDriver` instead
+of the native driver when the authority has `external`. The driver runs no
+model loop; it turns events into the native branch vocabulary:
+
+- `branch_started`, then `branch_external_session` once the agent's session is
+  open. That fact feeds `ReplayedConversation.externalSessions` and the task
+  port's `externalSessions()`, which `DirectSubagentSessions.prior()` reads to
+  continue a run after a restart. A fork copies it with `copied: true`, which
+  carries no right to resume.
+- Each agent call ID gets one execution ID (`<turnId>:x<n>`) and call ID
+  (`agent:<id>`) on first sight: `item{tool_call}` then `tool_started`; its end
+  is `tool_finished` then `item{tool_result}`, output capped at
+  `tools.maxOutputChars`. Repeats are checked, not recorded; unknown IDs and
+  duplicate ends are dropped.
+- Text and thought share one model step with the assistant and reasoning items
+  that close it; each step ends with `model_response_completed`.
+- A steer or a refusal continuation is a user item without a model step,
+  inside the one branch turn (a branch never logs `turn_started`).
+- Every exit writes failed results for open calls, replay's recovery facts,
+  then exactly one `turn_ended`, and only after `run.close()` has resolved.
+
+Binding canary: a call whose input changes after approval, or an edit,
+delete, move or execute that completes without approval, fails the run.
+Approvals are kept by agent call ID, because a permission request can reach
+the host before the event announcing its call is read.
+
+Refusals: a person's reject ends the run (`completed`, with a notice). A
+policy or reviewer reject that ends the agent's turn gets one continuation
+prompt, unless the refusal limit is reached or `approve` returned `stop`. A
+background run whose approval cannot be answered fails with the native
+"a background run can't ask" error.
+
+Outcome mapping is `stopOutcome()`; it follows the design's table.
+
+## Tests
+
+`tests/session/external/external-branch.integration.test.ts`: every fixture
+scenario through a real Session, reopened from its log by a fresh store.

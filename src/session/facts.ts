@@ -229,6 +229,21 @@ export type DirectBranchFact =
         | (DirectHistoryFact & { readonly turnId: TurnId });
     };
 
+/**
+ * An external agent's own session behind a branch, recorded once it exists. Replay keeps the latest one per task so
+ * a later continuation can resume the agent's conversation after a restart; it projects no history.
+ */
+export type DirectExternalSessionFact = {
+  readonly type: 'branch_external_session';
+  readonly branchId: string;
+  readonly taskId: string;
+  readonly agentId: string;
+  readonly externalSessionId: string;
+  readonly agentVersion: string;
+  /** Set on a fork's copy: the fork keeps the record but not the right to continue the source's session. */
+  readonly copied?: true;
+};
+
 export type Fact =
   | SessionStartedFact
   | {
@@ -239,6 +254,7 @@ export type Fact =
   | DirectTurnFact
   | DirectHistoryFact
   | DirectBranchFact
+  | DirectExternalSessionFact
   | DirectRequestCostFact
   | DirectCommandFact
   | import('./configuration.js').DirectConfigurationFact

@@ -143,6 +143,8 @@ export type ContainedRunnerOptions = {
   readonly onRestored?: (restored: readonly RestoredLink[]) => void;
   /** The protocol session over the process. */
   readonly connect: (io: ConnectIo) => AgentConnection;
+  /** The agent carries on after a policy refusal within its turn (`ExternalAgentRun.continuesAfterRefusal`). */
+  readonly continuesAfterRefusal?: true;
 };
 
 export function createContainedRunner(options: ContainedRunnerOptions): ExternalAgentRunner {
@@ -433,6 +435,7 @@ function startRun(
 
   return {
     events,
+    ...(options.continuesAfterRefusal ? { continuesAfterRefusal: true as const } : {}),
     steer: async (text) => {
       await ready.promise;
       await send(text);

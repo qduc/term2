@@ -5,7 +5,7 @@
  */
 export function getRunSubagentDescription(
   backgroundEnabled: boolean,
-  externalExecutors?: readonly 'antigravity'[],
+  externalExecutors?: readonly ('antigravity' | 'claude')[],
 ): string {
   return (
     'Delegate a bounded task to a subagent (agent_spec for a custom agent, role for a preset); it works in its own context and returns a summary. ' +
@@ -27,6 +27,9 @@ export function getRunSubagentDescription(
       : '\n\nIndependent explorer and librarian calls in one response may run in parallel; keep worker and dependent calls serial.') +
     (externalExecutors?.includes('antigravity')
       ? '\n\n`executor: "antigravity"` runs an explorer, reviewer or worker on Google Antigravity, another coding agent with its own tools and quota. An explorer or reviewer runs in either mode and cannot change files; a worker runs only in the background, in the workspace or a pinned worktree. A background run can be steered with send_message and continued with continue_run_id. Use it when the user asks for Antigravity or to spread work across agents.'
+      : '') +
+    (externalExecutors?.includes('claude')
+      ? '\n\n`executor: "claude"` runs an explorer or reviewer on Claude Code, another coding agent with its own tools and the user’s Claude plan limits. It runs in the foreground only and cannot change files. Use it when the user asks for Claude Code or to spread work across agents.'
       : '')
   );
 }

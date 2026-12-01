@@ -222,6 +222,16 @@ export const TOOL_ITEMS: SettingItem[] = [
     keywords: ['antigravity', 'agy', 'gemini', 'external agent', 'executor'],
     description: `Let read-only subagents run on Antigravity (agy) in a contained sandbox. Check it with term2 doctor antigravity. ${RESTART}`,
   },
+  {
+    id: 'externalAgents.claude.enabled',
+    section: 'tools',
+    groupId: 'agent-behavior',
+    source: 'server',
+    kind: 'boolean',
+    label: 'Claude Code subagents',
+    keywords: ['claude', 'claude code', 'anthropic', 'external agent', 'executor'],
+    description: `Let read-only subagents run on your own signed-in Claude Code in a contained sandbox. Check it with term2 doctor claude. ${RESTART}`,
+  },
 ];
 
 /** One row per helper tier: its models below, its reasoning effort (when it has one) on the right. */
@@ -408,6 +418,7 @@ export const PARITY_DEFAULTS: Record<string, unknown> = {
   'agent.backgroundCheckIn.intervalMs': 300_000,
   enable_agent_workflow: false,
   'externalAgents.antigravity.enabled': false,
+  'externalAgents.claude.enabled': false,
   'agent.smartModel': undefined,
   'agent.smartReasoningEffort': undefined,
   'agent.balancedModel': undefined,

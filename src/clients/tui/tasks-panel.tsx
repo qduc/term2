@@ -74,7 +74,14 @@ function panelRow(view: TaskView): Row {
       ...(wire?.name ? { name: wire.name } : {}),
       // An external agent's run names its executor (docs/plans/subagents/acp-external-agents.md §4.7).
       ...(kind === 'subagent' && wire?.model
-        ? { model: wire.model.provider === 'antigravity' ? `agy · ${wire.model.model}` : wire.model.model }
+        ? {
+            model:
+              wire.model.provider === 'antigravity'
+                ? `agy · ${wire.model.model}`
+                : wire.model.provider === 'claude'
+                ? `claude · ${wire.model.model}`
+                : wire.model.model,
+          }
         : {}),
       ...(kind === 'subagent' && wire?.lastTool ? { lastTool: wire.lastTool } : {}),
       status,

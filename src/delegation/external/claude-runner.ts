@@ -42,6 +42,8 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ExternalAgentR
     policy: options.policy,
     profile: (launch: ExternalAgentLaunch) => claudeContainment(launch.cwd, options.binaryReads),
     env: { ...(options.env ?? {}), ...claudeEnv(options.clientVersion) },
+    // A policy refusal is the call's result and Claude carries on (claude-session.ts), as native does.
+    continuesAfterRefusal: true,
     // A quota reply makes the pools skip Claude Code until it resets (quota-cooldown.ts), whoever launched the run.
     classifyEnd: (stop) => {
       if (stop.stop === 'quota_exhausted') noteQuotaExhausted('claude', stop);

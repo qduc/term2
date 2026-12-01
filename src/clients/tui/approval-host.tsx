@@ -58,7 +58,8 @@ export function promptRequest(state: TuiState, answeredId: string | null): Promp
   const backgroundCount = background.length;
   if (background[0]) {
     const interaction = background[0];
-    const agent = interaction.presentation?.origin === 'antigravity' ? `Antigravity ${interaction.taskId}` : undefined;
+    const external = externalAgentName(interaction.presentation?.origin);
+    const agent = external ? `${external} ${interaction.taskId}` : undefined;
     const agentName = `${agent ?? interaction.taskId} (${interaction.toolName ?? interaction.title})`;
     return { interaction, owner: 'background', agentName, backgroundCount };
   }
@@ -66,9 +67,14 @@ export function promptRequest(state: TuiState, answeredId: string | null): Promp
   if (!nested) return undefined;
   const role = taskOf(nested)?.role ?? taskOf(nested)?.wire?.role ?? 'agent';
   // An external agent's request says who is asking (presentation.origin is display-only; it grants nothing).
-  const agentName =
-    nested.presentation?.origin === 'antigravity' ? `Antigravity (${role})` : `Script child agent (${role})`;
+  const external = externalAgentName(nested.presentation?.origin);
+  const agentName = external ? `${external} (${role})` : `Script child agent (${role})`;
   return { interaction: nested, owner: 'nested', agentName, backgroundCount };
+}
+
+/** The display name of an external agent's `presentation.origin`; undefined for Term2's own requests. */
+function externalAgentName(origin: unknown): string | undefined {
+  return origin === 'antigravity' ? 'Antigravity' : origin === 'claude' ? 'Claude Code' : undefined;
 }
 
 /** Legacy's ApprovalDescriptor, from the direct-wire request (the data-access half of the port). */

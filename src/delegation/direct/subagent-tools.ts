@@ -127,7 +127,8 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
   ): Promise<NestedRunRequest & { readonly input: string }> => {
     const prior = sessions.prior(params, mode, current().app.subagents);
     // A continuation of an external run stays on its agent, whether or not the call names the executor.
-    if (params.executor === 'antigravity' || prior?.external) return prepareExternal(params, mode, prior);
+    if (params.executor === 'antigravity' || params.executor === 'claude' || prior?.external)
+      return prepareExternal(params, mode, prior);
     const planMode = resolveActiveEnforcement(settings).denials.has('filesystem-mutation');
     let definition: SubagentDefinition;
     let task: string;
@@ -446,11 +447,12 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     { current, run, runOrTransfer, start },
     executionEvidence,
   );
+  // Read once per surface: settings are read when a session starts, so the tool's schema stays stable.
+  const offered = external.offered(options.executionContext.isRemote());
   return {
-    // Read once per surface: settings are read when a session starts, so the tool's schema stays stable.
     callbacks: {
       ...callbacks,
-      ...(external.offered(options.executionContext.isRemote()) ? { externalExecutors: ['antigravity'] as const } : {}),
+      ...(offered.length ? { externalExecutors: offered } : {}),
     },
     withInvocation,
     bindTaskCheckIn(configure: DirectContextPort['configureTaskCheckIn']) {

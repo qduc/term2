@@ -101,7 +101,7 @@ export async function prepareExternalSubagent(
   let worktreePath: string | undefined;
   if (params.continue_run_id) {
     if (!prior?.external)
-      throw new Error(`Run ${params.continue_run_id} did not run on Antigravity; continue it without executor.`);
+      throw new Error(`Run ${params.continue_run_id} did not run on an external agent; continue it without executor.`);
     if (params.worktree) throw new Error('A continued run keeps its own workspace; omit worktree.');
     resume = { runId: params.continue_run_id, externalSessionId: prior.external.externalSessionId };
     // The agent's session remembers its workspace; the continuation runs where the run ran (a worker's worktree).
@@ -148,7 +148,10 @@ export async function prepareExternalSubagent(
           return backgroundReport(role, evidence)(result);
         }
       : undefined;
+  // A continuation stays on the agent it ran on, whatever the call names.
+  const executor = (prior?.external?.agentId ?? params.executor) === 'claude' ? 'claude' : 'antigravity';
   const prepared = await deps.external.prepare({
+    executor,
     launch: params,
     mode,
     workspace: Object.freeze({ ...deps.workspace, root }),

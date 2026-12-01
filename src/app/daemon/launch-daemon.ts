@@ -1,9 +1,10 @@
 /**
  * CLI runner for `term2 daemon [start|status|stop]`.
  */
-import { startTerm2Daemon } from './daemon.js';
 import { connectOrStartDaemon, sendSingleRpc } from './daemon-bootstrap.js';
 import type { DaemonCliArgs } from './daemon-args.js';
+import { anchorDaemonEnvironmentPaths } from './launches/launch-environment.js';
+import { resolvedStorePath } from './store-paths.js';
 
 export async function launchDirectDaemon(args: DaemonCliArgs): Promise<number> {
   if (args.action === 'status' || args.action === 'stop') {
@@ -38,9 +39,21 @@ export async function launchDirectDaemon(args: DaemonCliArgs): Promise<number> {
     }
   }
 
+  const socketPath = args.socketPath && resolvedStorePath(args.socketPath);
+  const stateDir = args.stateDir && resolvedStorePath(args.stateDir);
+  anchorDaemonEnvironmentPaths(process.env, process.cwd());
+  try {
+    process.chdir(process.env.HOME || '/');
+  } catch (error) {
+    // A valid launch may have an isolated HOME that does not exist yet.
+    if (!['ENOENT', 'ENOTDIR', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    process.chdir('/');
+  }
+
+  const { startTerm2Daemon } = await import('./daemon.js');
   const handle = await startTerm2Daemon({
-    ...(args.socketPath ? { socketPath: args.socketPath } : {}),
-    ...(args.stateDir ? { stateDir: args.stateDir } : {}),
+    socketPath,
+    stateDir,
     ...(args.idleExitMs ? { idleExitMs: args.idleExitMs } : {}),
   });
   if (handle.kind === 'already_running') {

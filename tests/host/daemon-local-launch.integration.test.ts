@@ -55,6 +55,46 @@ async function prepare(
 
 const cli = (env: NodeJS.ProcessEnv, args: string[]) => runCli({ ...world!, env }, integrationCliPath(), args);
 
+it('leaves the launch directory while retaining relative daemon options and session cwd', async () => {
+  const w = await prepare({ shell: { autoApproveMode: 'always' } }, [
+    { call: { tool: 'shell', args: { command: 'pwd > session-cwd.txt' } } },
+    { text: 'SESSION-DONE' },
+  ]);
+  const launch = fs.mkdtempSync(path.join(w.root, 'launch-'));
+  const settingsDir = resolveSettingsDirectory({ env: w.env, homeDir: w.home });
+  const env = { ...w.env, ...HOST_ENV.daemon, TERM2_SETTINGS_DIR: settingsDir };
+  const socket = path.join(w.root, 'socket', 'daemon.sock');
+  const state = path.join(w.root, 'state');
+  const endpoint = ['--socket', socket, '--state-dir', state];
+  daemon = spawn(
+    process.execPath,
+    [integrationCliPath(), 'daemon', '--socket', '../socket/daemon.sock', '--state-dir', '../state'],
+    {
+      cwd: launch,
+      env: {
+        ...env,
+        TERM2_CONVERSATIONS_DIR: '../conversations',
+        TERM2_SETTINGS_DIR: path.relative(launch, settingsDir),
+      },
+      stdio: 'ignore',
+    },
+  );
+  await expect
+    .poll(async () => (await cli(env, ['daemon', 'status', ...endpoint])).status, { timeout: 15_000, interval: 100 })
+    .toBe(0);
+  if (process.platform === 'linux') {
+    expect.soft(fs.realpathSync(`/proc/${daemon.pid}/cwd`)).toBe(fs.realpathSync(w.home));
+  }
+  fs.rmdirSync(launch);
+
+  const result = await cli({ ...env, TERM2_DAEMON_SOCKET: socket }, ['--profile', 'bare', 'Use the shell']);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('SESSION-DONE');
+  expect(fs.readFileSync(path.join(w.workspace, 'session-cwd.txt'), 'utf8').trim()).toBe(fs.realpathSync(w.workspace));
+  expect(fs.readdirSync(w.conversations).filter((name) => /^conv_.*\.jsonl$/.test(name))).toHaveLength(1);
+  expect((await cli(env, ['daemon', 'stop', ...endpoint])).status).toBe(0);
+}, 30_000);
+
 it(
   'keeps a daemon for a TERM2_CONVERSATIONS_DIR store out of that directory’s parent',
   { timeout: 60_000 },

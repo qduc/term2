@@ -19,6 +19,13 @@ The [Unix binding](../plans/daemon/spec/transport-unix.md) negotiates client
 capabilities per connection. The [HTTP contract](14-agent-wire-v2-server.md)
 defines the separate BFF assertion, workspace and event-format boundary.
 
+The standalone daemon resolves relative startup options and host filesystem
+environment paths from its launch directory, then moves to `$HOME` (or `/` when
+`HOME` is unset). The launch directory is not a workspace default. Sessions
+provide their own workspace for project settings, filesystem and shell tools;
+`skills.list` and `workspaces.files` need a `workspaceId` or `sessionId`.
+The embeddable `startTerm2Daemon` function does not change its caller's cwd.
+
 ## Launch values belong to their session
 
 `DaemonLaunchPolicies.withLaunch` in [daemon-session-ops.ts](../../src/app/daemon/daemon-session-ops.ts)

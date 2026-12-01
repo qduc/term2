@@ -220,7 +220,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@anthropic-ai/sandbox-runtime@0.0.83': cbbc9c46fe4bf8186be9b451438dcb4f317c4cac85c3076acb5575dfdb6846ea
+  '@anthropic-ai/sandbox-runtime@0.0.83': ffdc8560198091fa598d876e0edbb4361b055eac4c92d19ac214377fb443b1c1
   ink-prompt@0.4.3: 9a2e81dec6a8878201fd23aa9fa2d0c30dfc6ad2b6d5c2709c8cf9bca45a5044
   ink@7.0.1: 6909b90a22bc668163e76d57ce5206652acdf6f94f1351a17d71e1b25fd690fc
 
@@ -240,9 +240,6 @@ importers:
       '@ai-sdk/provider':
         specifier: ^3.0.10
         version: 3.0.10
-      '@anthropic-ai/sandbox-runtime':
-        specifier: 0.0.83
-        version: 0.0.83(patch_hash=cbbc9c46fe4bf8186be9b451438dcb4f317c4cac85c3076acb5575dfdb6846ea)
       '@modelcontextprotocol/client':
         specifier: 2.0.0
         version: 2.0.0
@@ -322,6 +319,9 @@ importers:
         specifier: ^4.1.13
         version: 4.1.13
     devDependencies:
+      '@anthropic-ai/sandbox-runtime':
+        specifier: 0.0.83
+        version: 0.0.83(patch_hash=ffdc8560198091fa598d876e0edbb4361b055eac4c92d19ac214377fb443b1c1)
       '@eslint/js':
         specifier: ^9.39.4
         version: 9.39.4
@@ -5112,7 +5112,7 @@ snapshots:
 
   '@alloc/quick-lru@5.3.0': {}
 
-  '@anthropic-ai/sandbox-runtime@0.0.83(patch_hash=cbbc9c46fe4bf8186be9b451438dcb4f317c4cac85c3076acb5575dfdb6846ea)':
+  '@anthropic-ai/sandbox-runtime@0.0.83(patch_hash=ffdc8560198091fa598d876e0edbb4361b055eac4c92d19ac214377fb443b1c1)':
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0

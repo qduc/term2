@@ -427,6 +427,8 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     const badCreate = await healthy.request('session.create', { cwd: workspace, workspaceId: 'ws-1' });
     expect(badCreate.ok).toBe(false);
     if (!badCreate.ok) expect(badCreate.error.code).toBe('invalid_request');
+    const relativeCreate = await healthy.request('session.create', { cwd: '.' });
+    expect(relativeCreate).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
 
     const ping = await healthy.request('protocol.ping');
     expect(ping.ok).toBe(true);

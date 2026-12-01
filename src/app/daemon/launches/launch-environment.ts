@@ -96,6 +96,38 @@ const HOST_PATHS = new Set([
   'XDG_DATA_HOME',
 ]);
 
+/** Pin paths consumed by the host to the launch directory, before the standalone daemon moves. */
+export function anchorDaemonEnvironmentPaths(env: NodeJS.ProcessEnv, launchDirectory: string): void {
+  for (const key of ['TERM2_SETTINGS_DIR', 'TERM2_DAEMON_DIR', 'TERM2_DAEMON_SOCKET']) {
+    if (env[key] !== undefined) env[key] = env[key].trim();
+  }
+  for (const key of [
+    ...HOST_PATHS,
+    'XDG_STATE_HOME',
+    'XDG_CACHE_HOME',
+    'XDG_RUNTIME_DIR',
+    'TMPDIR',
+    'TEMP',
+    'TMP',
+    'NODE_COMPILE_CACHE',
+    'TERM2_SETTINGS_DIR',
+    'TERM2_CONVERSATIONS_DIR',
+    'TERM2_DAEMON_DIR',
+    'TERM2_DAEMON_SOCKET',
+    'TERM2_CACHE_DIR',
+    'TERM2_SESSION_INDEX_PATH',
+    'TERM2_TEST_DB_DIR',
+    'TERM2_TEST_LOG_DIR',
+    'TERM2_NESTED_CALL_LOG',
+  ]) {
+    const value = env[key];
+    if (value && !path.isAbsolute(value)) {
+      // Unlike path.resolve, prefixing keeps traversal through symlinks intact.
+      env[key] = `${launchDirectory}${path.sep}${value}`;
+    }
+  }
+}
+
 const HOST_ENVIRONMENT = new Set([
   'CODEX_BASE_URL',
   'GROK_BASE_URL',

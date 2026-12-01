@@ -5,7 +5,6 @@
  * - Per-provider `models.list` with independent refresh and favorites/nicknames projection.
  */
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import { getProfileMetadata } from '../../config/profiles/active-profile.js';
 import { decodeStoredCustomProviderConfigs } from '../../config/settings/custom-provider-normalization.js';
 import { SENSITIVE_SETTING_KEYS, SETTING_KEYS } from '../../config/settings/settings-schema.js';
@@ -38,6 +37,7 @@ import type { DirectGlobalConfiguration } from '../host-config.js';
 import type { SettingsService } from '../settings.js';
 import type { DaemonLaunchGate } from './launches/launch-gate.js';
 import type { DaemonLaunchValues } from './launches/launch-policies.js';
+import { canonicalizeLocalCwd } from './launches/local-workspace-roots.js';
 
 const FORBIDDEN_SETTING_KEYS = new Set<string>(['providers', 'hooks', 'hooks.commands', 'mcp', 'mcp.servers']);
 const URL_SETTING_KEYS = new Set<string>(['webSearch.firecrawl.baseUrl', 'webSearch.searxng.baseUrl']);
@@ -98,19 +98,6 @@ export type DaemonV11Deps = {
   readonly sessionItemOrFallback: (principal: Principal, sessionId: string) => Promise<ClientApiSessionListItem>;
   readonly recentSettingsReceipts: Map<string, Record<string, unknown>>;
 };
-
-function canonicalizeLocalCwd(cwd: string): string {
-  let resolved: string;
-  try {
-    resolved = fs.realpathSync(cwd);
-  } catch {
-    throw new ClientApiRpcError('invalid_request', `Workspace directory does not exist: ${cwd}`);
-  }
-  if (!fs.statSync(resolved).isDirectory()) {
-    throw new ClientApiRpcError('invalid_request', `Workspace path is not a directory: ${cwd}`);
-  }
-  return resolved;
-}
 
 async function launchDaemonSession(
   deps: DaemonV11Deps,

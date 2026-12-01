@@ -1,8 +1,144 @@
+diff --git a/dist/sandbox/linux-sandbox-utils.d.ts b/dist/sandbox/linux-sandbox-utils.d.ts
+index 9a16855dff76efea64af8516a38d079c105a2ffb..bdec4781558ff64a3b58f1a29a436063d247a542 100644
+--- a/dist/sandbox/linux-sandbox-utils.d.ts
++++ b/dist/sandbox/linux-sandbox-utils.d.ts
+@@ -12,6 +12,7 @@ export interface LinuxNetworkBridgeContext {
+ }
+ export interface LinuxSandboxParams {
+     command: string;
++    mandatoryDenyRoot?: string;
+     /** Attribution key encoded for violation correlation; defaults to
+      *  `command`. See MacOSSandboxParams.commandId. */
+     commandId?: string;
+diff --git a/dist/sandbox/linux-sandbox-utils.js b/dist/sandbox/linux-sandbox-utils.js
+index b3acba671fe6356ad5d9e187ca13753f345f931b..c0a453a850aadcb619fd5e62d3e85e83d04a1e8c 100644
+--- a/dist/sandbox/linux-sandbox-utils.js
++++ b/dist/sandbox/linux-sandbox-utils.js
+@@ -316,8 +316,7 @@ function dotGitKindAt(dotGitPath) {
+  * violation monitor, which needs the same denies to judge a write bwrap
+  * refuses — reads the same definition rather than a copy of it.
+  */
+-export function linuxGetCwdMandatoryDenyPaths(allowGitConfig = false) {
+-    const cwd = process.cwd();
++export function linuxGetCwdMandatoryDenyPaths(allowGitConfig = false, cwd = process.cwd()) {
+     // Note: Settings files are added at the callsite in sandbox-manager.ts
+     const denyPaths = [
+         // Dangerous files in CWD
+@@ -398,13 +397,12 @@ export function unreadableDirectories(stderr, cwd, maxDepth) {
+  * Uses a SINGLE ripgrep call with multiple glob patterns for efficiency.
+  * With --max-depth limiting, this is fast enough to run on each command without memoization.
+  */
+-async function linuxGetMandatoryDenyPaths(ripgrepConfig = { command: 'rg' }, maxDepth = DEFAULT_MANDATORY_DENY_SEARCH_DEPTH, allowGitConfig = false, abortSignal) {
+-    const cwd = process.cwd();
++async function linuxGetMandatoryDenyPaths(ripgrepConfig = { command: 'rg' }, maxDepth = DEFAULT_MANDATORY_DENY_SEARCH_DEPTH, allowGitConfig = false, abortSignal, cwd = process.cwd()) {
+     // Use provided signal or create a fallback controller
+     const fallbackController = new AbortController();
+     const signal = abortSignal ?? fallbackController.signal;
+     const dangerousDirectories = getDangerousDirectories();
+-    const denyPaths = linuxGetCwdMandatoryDenyPaths(allowGitConfig);
++    const denyPaths = linuxGetCwdMandatoryDenyPaths(allowGitConfig, cwd);
+     // Build iglob args for all patterns in one ripgrep call
+     const iglobArgs = [];
+     for (const fileName of DANGEROUS_FILES) {
+@@ -1675,7 +1673,7 @@ function pushReadDenyDirMounts(args, unit) {
+ /**
+  * Generate filesystem bind mount arguments for bwrap
+  */
+-async function generateFilesystemArgs(readConfig, writeConfig, maskedFileBinds, maskedFileStoreDir, ripgrepConfig = { command: 'rg' }, mandatoryDenySearchDepth = DEFAULT_MANDATORY_DENY_SEARCH_DEPTH, allowGitConfig = false, abortSignal) {
++async function generateFilesystemArgs(readConfig, writeConfig, maskedFileBinds, maskedFileStoreDir, ripgrepConfig = { command: 'rg' }, mandatoryDenySearchDepth = DEFAULT_MANDATORY_DENY_SEARCH_DEPTH, allowGitConfig = false, abortSignal, mandatoryDenyRoot) {
+     const args = [];
+     const startedIn = workingDirectory();
+     // fs already imported
+@@ -2067,7 +2065,7 @@ async function generateFilesystemArgs(readConfig, writeConfig, maskedFileBinds,
+         const configuredDenyPaths = writeConfig.denyWithinAllow || [];
+         const denyPaths = [
+             ...configuredDenyPaths,
+-            ...(await linuxGetMandatoryDenyPaths(ripgrepConfig, mandatoryDenySearchDepth, allowGitConfig, abortSignal)),
++            ...(await linuxGetMandatoryDenyPaths(ripgrepConfig, mandatoryDenySearchDepth, allowGitConfig, abortSignal, mandatoryDenyRoot)),
+         ];
+         // INVARIANT: one plan, one working directory. A relative entry is resolved
+         // against it on both sides of the await above, the only one here.
+@@ -3019,7 +3017,7 @@ export async function wrapCommandWithSandboxLinux(params) {
+             // If no sockets provided, network is completely blocked (--unshare-net without proxy)
+         }
+         // ========== FILESYSTEM RESTRICTIONS ==========
+-        const { args: fsArgs, mandatoryDenyArgs } = await generateFilesystemArgs(readConfig, writeConfig, maskedFileBinds, maskedFileStoreDir, ripgrepConfig, mandatoryDenySearchDepth, allowGitConfig, abortSignal);
++        const { args: fsArgs, mandatoryDenyArgs } = await generateFilesystemArgs(readConfig, writeConfig, maskedFileBinds, maskedFileStoreDir, ripgrepConfig, mandatoryDenySearchDepth, allowGitConfig, abortSignal, params.mandatoryDenyRoot);
+         const mountsStart = bwrapArgs.length;
+         bwrapArgs.push(...fsArgs);
+         const mounts = {
+diff --git a/dist/sandbox/macos-sandbox-utils.d.ts b/dist/sandbox/macos-sandbox-utils.d.ts
+index 8af5e03041b27d060b0027278fb0567745b06f2f..39bf6cd5ead09b6be6fd33600f7f8314e802a6ae 100644
+--- a/dist/sandbox/macos-sandbox-utils.d.ts
++++ b/dist/sandbox/macos-sandbox-utils.d.ts
+@@ -2,6 +2,7 @@ import type { FsReadRestrictionConfig, FsWriteRestrictionConfig } from './sandbo
+ import type { IgnoreViolationsConfig } from './sandbox-config.js';
+ export interface MacOSSandboxParams {
+     command: string;
++    mandatoryDenyRoot?: string;
+     /**
+      * Attribution key for this invocation: the string encoded into the
+      * seatbelt log tag and the proxy username, and reported as the
 diff --git a/dist/sandbox/macos-sandbox-utils.js b/dist/sandbox/macos-sandbox-utils.js
-index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..a419e642f65ab59a602c3636bdbee4dafa86d42f 100644
+index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..6597bc9f4a32632ec233292ef9adcf3c8f68ffed 100644
 --- a/dist/sandbox/macos-sandbox-utils.js
 +++ b/dist/sandbox/macos-sandbox-utils.js
-@@ -1215,13 +1215,12 @@ resolveCommandText) {
+@@ -19,8 +19,8 @@ import { literalReadings } from './path-entries.js';
+  * Compiled as one glob, a cwd like `a[b/c]d` would turn into a character
+  * class and every one of these denies would match nothing.
+  */
+-export function macGetMandatoryDenyEntries(allowGitConfig = false) {
+-    const cwd = normalizePathForSandbox(process.cwd(), { literal: true });
++export function macGetMandatoryDenyEntries(allowGitConfig = false, root = process.cwd()) {
++    const cwd = normalizePathForSandbox(root, { literal: true });
+     const entries = [];
+     const literal = (relativePath) => toLiteralPathEntry(path.resolve(cwd, relativePath));
+     const beneathCwd = (pattern) => anchoredGlobEntry(cwd, pattern);
+@@ -700,7 +700,7 @@ function writeRootEntries(config) {
+ /**
+  * Generate filesystem write rules for sandbox profile
+  */
+-function generateWriteRules(config, logTag, allowGitConfig, writeRoots) {
++function generateWriteRules(config, logTag, allowGitConfig, writeRoots, mandatoryDenyRoot) {
+     if (!config) {
+         return [`(allow file-write*)`];
+     }
+@@ -717,7 +717,7 @@ function generateWriteRules(config, logTag, allowGitConfig, writeRoots) {
+     const denyEntries = [
+         ...(config.denyWithinAllow || []).map(toPathEntry),
+         ...(config.literalDenyWithinAllow ?? []).map(toLiteralPathEntry),
+-        ...macGetMandatoryDenyEntries(allowGitConfig),
++        ...macGetMandatoryDenyEntries(allowGitConfig, mandatoryDenyRoot),
+     ];
+     denyEntries.push(...alsoReadAs(config.denyWithinAllow, 'deny'));
+     const { groups, rest: ungrouped } = groupLiteralDenyPaths(denyEntries);
+@@ -750,7 +750,7 @@ function generateWriteRules(config, logTag, allowGitConfig, writeRoots) {
+ /**
+  * Generate complete sandbox profile
+  */
+-function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, httpProxyPort, socksProxyPort, needsNetworkRestriction, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, allowPty, allowGitConfig = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, logTag, }) {
++function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, httpProxyPort, socksProxyPort, needsNetworkRestriction, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, allowPty, allowGitConfig = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, logTag, mandatoryDenyRoot, }) {
+     const profile = [
+         '(version 1)',
+         `(deny default (with message "${logTag}"))`,
+@@ -1005,7 +1005,7 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+     profile.push('');
+     // Write rules
+     profile.push('; File write');
+-    profile.push(...generateWriteRules(writeConfig, logTag, allowGitConfig, writeRoots));
++    profile.push(...generateWriteRules(writeConfig, logTag, allowGitConfig, writeRoots, mandatoryDenyRoot));
+     // Read-denied paths inside write roots: the read section's unlink/create
+     // re-allow for write roots (and the write section's file-write* allows)
+     // must not leave them renameable. Last in the profile so nothing above
+@@ -1102,6 +1102,7 @@ export function wrapCommandWithSandboxMacOS(params) {
+         enableWeakerNetworkIsolation,
+         allowAppleEvents,
+         logTag,
++        mandatoryDenyRoot: params.mandatoryDenyRoot,
+     });
+     // Generate proxy environment variables using shared utility
+     const proxyEnvArgs = generateProxyEnvVars(httpProxyPort, socksProxyPort, caCertPath, proxyAuthToken, writeConfig === undefined, encodeSandboxedCommand(attributionCommand));
+@@ -1215,13 +1216,12 @@ resolveCommandText) {
          '--style',
          'compact',
      ]);
@@ -22,7 +158,7 @@ index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..a419e642f65ab59a602c3636bdbee4da
          // Extract violation details
          const sandboxMatch = violationLine.match(sandboxExtractRegex);
          if (!sandboxMatch?.[1])
-@@ -1259,6 +1258,22 @@ resolveCommandText) {
+@@ -1259,6 +1259,22 @@ resolveCommandText) {
              encodedCommand,
              timestamp: new Date(), // We could parse the timestamp from the log but this feels more reliable
          });
@@ -45,3 +181,36 @@ index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..a419e642f65ab59a602c3636bdbee4da
      });
      logProcess.stderr?.on('data', (data) => {
          logForDebugging(`[Sandbox Monitor] Log stream stderr: ${data.toString()}`);
+diff --git a/dist/sandbox/sandbox-manager.d.ts b/dist/sandbox/sandbox-manager.d.ts
+index 0754e96ebb00b39ade0387a078ba8f36df12f3dc..bab9a215da25436319fe9388909315d9d1514b24 100644
+--- a/dist/sandbox/sandbox-manager.d.ts
++++ b/dist/sandbox/sandbox-manager.d.ts
+@@ -84,6 +84,8 @@ export interface CheckDependenciesOptions {
+  * `customConfig`).
+  */
+ export type WrapWithSandboxOptions = {
++    /** Absolute project root for built-in write-deny discovery on Unix. Defaults to the host cwd. */
++    mandatoryDenyRoot?: string;
+     /**
+      * Opaque per-invocation correlation key. Violations observed while the
+      * wrapped command runs (seatbelt log lines, seccomp events, proxy denies)
+diff --git a/dist/sandbox/sandbox-manager.js b/dist/sandbox/sandbox-manager.js
+index 447428a7413eec88c0712197d6b5fb27903ee352..20b3a672376d2a6c52719baf3bad4d5c78987349 100644
+--- a/dist/sandbox/sandbox-manager.js
++++ b/dist/sandbox/sandbox-manager.js
+@@ -2195,6 +2195,7 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
+             return wrapCommandWithSandboxMacOS({
+                 command,
+                 commandId,
++                mandatoryDenyRoot: options?.mandatoryDenyRoot,
+                 needsNetworkRestriction,
+                 // Only pass proxy ports if proxy is running (when there are domains to filter)
+                 httpProxyPort: needsNetworkProxy ? getProxyPort() : undefined,
+@@ -2224,6 +2225,7 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
+             return wrapCommandWithSandboxLinux({
+                 command,
+                 commandId,
++                mandatoryDenyRoot: options?.mandatoryDenyRoot,
+                 needsNetworkRestriction,
+                 // Only pass socket paths if proxy is running (when there are domains to filter)
+                 httpSocketPath: needsNetworkProxy

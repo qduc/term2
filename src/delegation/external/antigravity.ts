@@ -32,6 +32,18 @@ export const ANTIGRAVITY_CONTAINMENT: ContainmentProfile = {
     `~/.gemini/antigravity-cli/${ANTIGRAVITY_PROFILE}/settings.json`,
   ],
   workspaceRoots: ['.agents', '.agent', '_agents', '_agent'],
+  // A missing protected path gets an srt placeholder that a concurrent run would share (§4.3 "Placeholders"). These
+  // are created when missing so runs never share one: agy ships `builtin/plugins` and `builtin/skills` as directories,
+  // so an empty one means none installed, and the profile file holds what D1 decided. The rest (`settings.json`,
+  // `config`, `builtin`, `updater`) exist once agy has logged in, and agy might read an empty one as set up, so a run
+  // that would share a placeholder on one waits for the run that holds it instead.
+  prepare: {
+    directories: ['~/.gemini/antigravity-cli/plugins', '~/.gemini/antigravity-cli/skills'],
+    files: {
+      [`~/.gemini/antigravity-cli/${ANTIGRAVITY_PROFILE}/settings.json`]:
+        '{"toolPermission":"strict","allowNonWorkspaceAccess":false}\n',
+    },
+  },
 };
 
 /** The agent's argv inside containment. */

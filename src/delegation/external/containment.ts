@@ -13,7 +13,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
@@ -34,6 +34,11 @@ export type ContainmentProfile = {
    * whether or not they exist, so a contained run cannot plant one that a later, uncontained run would load.
    */
   readonly workspaceRoots: readonly string[];
+  /** Protected paths created before a run when they are missing (directories, and files with their content). */
+  readonly prepare?: {
+    readonly directories: readonly string[];
+    readonly files: Readonly<Record<string, string>>;
+  };
 };
 
 export type ContainmentPolicyOptions = {
@@ -93,6 +98,28 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
   };
 }
 
+/**
+ * Create the profile's `prepare` paths that are missing. Only an absent path is created (`lstat`, so a dangling
+ * symlink the user made stays as it is); a path that cannot be created is left to the admission wait.
+ */
+export async function prepareProfilePaths(profile: ContainmentProfile, home: string): Promise<void> {
+  const missing = (target: string) =>
+    lstat(target).then(
+      () => false,
+      (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+    );
+  for (const directory of profile.prepare?.directories ?? []) {
+    const target = expand(directory, home);
+    if (await missing(target)) await mkdir(target, { recursive: true }).catch(() => undefined);
+  }
+  for (const [file, content] of Object.entries(profile.prepare?.files ?? {})) {
+    const target = expand(file, home);
+    if (!(await missing(target))) continue;
+    await mkdir(path.dirname(target), { recursive: true }).catch(() => undefined);
+    await writeFile(target, content, { flag: 'wx', mode: 0o600 }).catch(() => undefined);
+  }
+}
+
 const UNSHARE_FLAGS = ['--user', '--map-current-user', '--pid', '--fork', '--kill-child', '--mount', '--mount-proc'];
 /** The descriptor `srt` reads whole-config updates from; the sandboxed command cannot read it (srt README). */
 export const CONTROL_FD = 3;
@@ -138,16 +165,20 @@ let probed: Promise<ContainmentAvailability> | undefined;
 
 /**
  * Whether this machine can contain an agent: Linux (the only verified platform; E4), and the real launch stack
- * running `true` under a minimal policy. Cached for the process; the first caller pays roughly a second.
+ * running `true` under a minimal policy. Cached for the process; the first caller pays roughly a second. A probe
+ * that timed out says nothing definite (a loaded machine), so it is not cached and the next caller probes again.
  */
 export function probeContainment(): Promise<ContainmentAvailability> {
-  probed ??= runProbe();
+  probed ??= runProbe().then(({ result, transient }) => {
+    if (transient) probed = undefined;
+    return result;
+  });
   return probed;
 }
 
-async function runProbe(): Promise<ContainmentAvailability> {
+async function runProbe(): Promise<{ result: ContainmentAvailability; transient?: boolean }> {
   if (process.platform !== 'linux')
-    return { available: false, reason: `containment is verified only on Linux, not ${process.platform}` };
+    return { result: { available: false, reason: `containment is verified only on Linux, not ${process.platform}` } };
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'term2-containment-probe-'));
   try {
     const policyPath = path.join(scratch, 'policy.json');
@@ -162,18 +193,25 @@ async function runProbe(): Promise<ContainmentAvailability> {
     const at = args.indexOf('--control-fd');
     args.splice(at, 2);
     await run(command, args, scratch);
-    return { available: true, sandboxRuntime: version.trim() };
+    return { result: { available: true, sandboxRuntime: version.trim() } };
   } catch (error) {
-    return { available: false, reason: error instanceof Error ? error.message : String(error) };
+    return {
+      result: { available: false, reason: error instanceof Error ? error.message : String(error) },
+      transient: error instanceof ProbeTimeout,
+    };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
 }
 
+class ProbeTimeout extends Error {}
+
+/** One probe step; 30 s, against roughly a second observed (E1), ends a step that hangs. */
 function run(command: string, args: readonly string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(command, args, { cwd, timeout: 30_000 }, (error, stdout, stderr) => {
-      if (error)
+      if (error?.killed) reject(new ProbeTimeout(`${path.basename(command)} did not finish within 30 s`));
+      else if (error)
         reject(new Error(`${path.basename(command)} failed: ${(stderr || error.message).trim().slice(0, 500)}`));
       else resolve(stdout);
     });

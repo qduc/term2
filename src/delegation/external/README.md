@@ -18,8 +18,8 @@ runner yet. Phase 2's `external-launch.ts` will build the nested authority for
 | --- | --- | --- |
 | `acp-runner.ts` | `createAcpRunner(options): ExternalAgentRunner` | One contained process per run: environment allowlist, launch, ready deadline, newest-prompt tracking for steers, cancel, the shutdown ladder, placeholder bookkeeping. |
 | `acp-session.ts` | `connectAcpSession`, `AcpFailure` | The only importer of `@agentclientprotocol/sdk` here. Translates ACP to port events and back; decides nothing. |
-| `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `probeContainment`, `ContainmentProfile` | The launch argv and the composed `srt` policy, the control-channel line, and the availability probe. |
-| `containment-sweep.ts` | `ContainedRunStates`, `placeholderCandidates`, `writableRoots` | Records which paths may receive a placeholder, and removes them after a run, or on the next start after a crash. |
+| `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `prepareProfilePaths`, `probeContainment`, `ContainmentProfile` | The launch argv and the composed `srt` policy, the profile's prepared paths, the control-channel line, and the availability probe. |
+| `containment-sweep.ts` | `ContainedRunStates`, `placeholderCandidates`, `placeholderDenies`, `writableRoots` | Admits a run only while no live run holds a placeholder it would share, records which paths may receive one, and removes them after a run, or on the next start after a crash. |
 | `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration, argv and system-prompt `_meta`. |
 
 ## Runner contract
@@ -28,9 +28,15 @@ runner yet. Phase 2's `external-launch.ts` will build the nested authority for
 returns `{ start(launch, host) }`. A run:
 
 - Inherits only `PATH HOME USER LOGNAME SHELL LANG LC_* TERM TZ TERM2_TEST_OWNER`
-  plus `options.env`; `TMPDIR` is the run's own directory under the sandboxed
-  shell's scratch root. It must not be shared: `srt` names its proxy socket
-  by PID, and every contained `srt` is PID 1.
+  plus `options.env`. `srt`'s `TMPDIR`, where its proxy sockets go, is the
+  run's own `<stateDirectory>/runs/<run id>`: it must not be shared (`srt`
+  names a socket by PID, and every contained `srt` is PID 1), and every run's
+  policy denies reading `runs/` except its own directory. The agent's `TMPDIR`
+  (`CLAUDE_CODE_TMPDIR`, which `srt` hands on) is `external-<run id>` under
+  the sandboxed shell's scratch root.
+- When `launch.confined`, creates the profile's missing `prepare` paths, then
+  waits (up to 15 min, cancellable) while another live run holds a
+  placeholder one of its denies would share; see Placeholders.
 - When `launch.confined`, starts
   `setpriv --pdeathsig KILL -- unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc -- node srt -s policy.json --control-fd 3 -- <argv>`.
   The PID namespace takes the agent's whole tree with it, `setsid` children
@@ -44,7 +50,9 @@ returns `{ start(launch, host) }`. A run:
   prompt settles, or after 10 s.
 - `close()` closes stdin and waits 5 s, sends SIGTERM to `srt` (the
   namespace's init; `unshare --fork` ignores SIGTERM) and waits 5 s, then
-  SIGKILLs `unshare`. It resolves only after the launcher has exited, then
+  SIGKILLs `unshare`. It first waits for a launch in progress, which gives up
+  at its next step, so a run closed before it launched leaves no state file,
+  directory or process. It resolves only after the launcher has exited, then
   sweeps the run's placeholders and ends `events`. It is idempotent.
 - `grantNetwork(domains)` writes the recomposed policy to the control channel.
 
@@ -72,6 +80,15 @@ next `createAcpRunner` for runs whose launcher is gone, a candidate is removed
 only if it still looks like a placeholder (a 0-byte file without write bits, or
 an empty directory) and no other live run shares its writable root. A real
 `.agents` directory the user made stays.
+
+`srt` reuses a deny path that exists, so a run must never rely on another run's
+placeholder: that run's clean exit unlinks it. `ContainedRunStates.admit`
+therefore checks, under `<stateDirectory>/admission.lock`, that none of the
+run's denies (`placeholderDenies`) is at or under a live run's candidate, and
+records the run's state in the same critical section; otherwise it polls until
+that run's launcher exits. The sweeps take the same lock. A profile's `prepare`
+paths (agy: empty `plugins` and `skills`, the Term2 profile file) are created
+when missing so that runs sharing agy's data directory never wait on them.
 
 ## Tests
 

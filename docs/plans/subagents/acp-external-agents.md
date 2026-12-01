@@ -548,8 +548,27 @@ socket `srt-mux-<pid>-0.sock` in its `TMPDIR`, and every contained `srt` is
 PID 1 of its own namespace. Two runs sharing a `TMPDIR` replaced each other's
 socket, so each agent reached the other run's proxy: under four parallel runs
 most CONNECTs got 407 or 502 instead of the policy's answer. Each run now gets
-its own `TMPDIR` under the sandbox's scratch root, removed when the run
-closes (acceptance 4 runs four probes in parallel).
+its own `TMPDIR` (acceptance 4 runs four probes in parallel).
+
+**Verifier found (N2): `srt`'s sockets out of every run's reach.** The first
+fix put each run's `TMPDIR` under the sandbox's scratch root, which is in every
+run's `allowWrite`, so one run could reach another's proxy socket. `srt`'s own
+`TMPDIR` (its sockets) and the agent's (`srt` hands the agent
+`CLAUDE_CODE_TMPDIR`) are separate, so now:
+
+- `srt` runs with `TMPDIR=<state directory>/runs/<run id>`, outside every
+  run's writable roots. Every run's policy denies reading `runs/` and reads
+  back its own directory: `srt` binds the run's bridge socket before it applies
+  the filesystem rules, so without that exception the run lost its own proxy
+  (`ECONNRESET`) **[test]**.
+- The agent's `TMPDIR` is `external-<run id>` under the scratch root, writable
+  and removed with the run.
+- A probe in each of two live runs sharing one state directory lists one entry
+  in `runs/`, its own, and still gets the policy's 403 **[test]**. Without the
+  deny it listed both.
+- The run id is 16 hex characters, so the socket paths stay within `sun_path`
+  (108 bytes); a state directory too long for them fails the launch with that
+  reason.
 
 **Phase 1 found.** `setpriv --pdeathsig KILL` (it execs `unshare`, so the PID
 is the same) makes `unshare` die with the Term2 process that spawned it. Without
@@ -593,8 +612,39 @@ during the run **[probe]**. That covers the policy's own denies (`.agents`,
 live `bwrap` still uses silently disables that run's deny. So:
 
 - Writers run in pinned worktrees (the native worker's default), which keeps
-  the placeholders out of the user's checkout. Only one contained writer
-  runs per worktree; that is already true, because pinning is exclusive.
+  the placeholders out of the user's checkout.
+- **Verifier found (B1): shared placeholders.** `srt` reuses a deny path that
+  exists, so a run started while another run's placeholder sits on one of its
+  denies relies on that placeholder. The first run's clean exit unlinks it, and
+  the second run's deny is gone: the verifier's second run wrote agy's
+  `settings.json` after the first closed. Two runs share agy's data directory,
+  so every missing protected path there did this. The fix has two parts:
+  - **Prepared paths.** The profile's `prepare` paths are created before a run
+    when missing: empty `plugins` and `skills` directories (agy ships
+    `builtin/plugins` and `builtin/skills` as directories, so empty means none
+    installed) and the Term2 profile file with D1's content. Runs never share
+    a placeholder on them. `settings.json`, `config`, `builtin` and `updater`
+    are not prepared: agy creates them itself when it logs in, before Term2
+    can use it, and an empty one might read as already set up (`config` holds a
+    `.migrated` marker).
+  - **Admission wait.** Under a lock in the state directory, a run checks the
+    live runs' recorded placeholder candidates. If one of its denies is at or
+    under one of them, it does not launch: it polls every 250 ms until that
+    run's launcher exits. The check and the state record happen under one
+    lock, as do both sweeps, so no sweep can remove a placeholder between a
+    run's check and its record. The wait is bounded at 15 minutes and is
+    cancellable; on expiry the run fails with the paths and the fix (create
+    them; for agy, run it once outside Term2). Runs whose denies all exist
+    still run in parallel **[test]**.
+- **Workspace roots, checked in code.** A read-only role has no writable
+  `cwd`: `composeContainmentPolicy` adds the customisation-root denies only
+  when `write` is set (`containment.ts`), and `srt`'s own `cwd` denies need a
+  writable `cwd` to get placeholders, so readers never place or share one in
+  a workspace. Writers are *not* exclusive in code: `subagent-tools.ts` runs a
+  writer without `worktree` in the workspace itself, and nothing stops two
+  writers pinning the same worktree (`resolveWorkerWorktree` has no busy
+  outcome). The admission wait covers workspace denies too, so two contained
+  writers in one directory run one after the other.
 - At launch the runner records, in the run's state file, every path that
   was missing and could receive a placeholder. That is each `denyWrite` or
   `denyRead` path under a writable root, with `srt`'s built-in names
@@ -609,7 +659,8 @@ live `bwrap` still uses silently disables that run's deny. So:
 with `true`, then `srt --version`, and the version check passes on a
 supported platform. Without `--user --map-current-user`, `unshare --pid`
 fails for an unprivileged user. The
-result is cached for each process. Linux is the only verified platform.
+result is cached for each process, except a probe step that timed out (30 s):
+that says nothing definite about the machine, so the next caller probes again. Linux is the only verified platform.
 macOS `srt` uses Seatbelt, which has not been tested with agy (E4).
 
 **Network grants.** In a contained run, a proxy 403 shows up as a violation on
@@ -907,6 +958,12 @@ runner treats the newest prompt as current, so an early `end_turn` from a
 superseded prompt is ignored. Other drivers reply `unsupported_control`, as
 they do today. The stale `send_message` description is fixed at the same time.
 
+**For Phase 3 (verifier note).** A steer that arrives after the runner has
+queued `prompt_ended` but before the driver has read it is recorded as a user
+item, but the turn then ends on the queued `prompt_ended` and the steer's
+reply is dropped. Phase 3 must make the driver check for a steer sent after the
+prompt it is ending, and wait for that prompt's end instead.
+
 **Continuation and restart.**
 
 - The continuation map comes from `branch_external_session` facts, so it
@@ -956,6 +1013,8 @@ run.
 | Spawn to session ready | 60 s (the slowest observed was 2.6 s) |
 | Waiting for cancel to settle | 10 s |
 | Shutdown sequence | 5 s, then 5 s, then SIGKILL |
+| Waiting for a shared placeholder to be released (§4.3) | 15 min, polled every 250 ms; cancellable; the error names the paths to create |
+| A stale admission lock | broken after 10 s (it guards a few file operations) |
 | Refusal continuations | bounded by the existing refusal limit |
 
 No guard limits how long a turn may run, matching native children. A budget
@@ -1037,6 +1096,10 @@ the quota was exhausted. That run is Phase 2 acceptance 2.
 7. **Placeholders after a crash.** If Term2 itself is SIGKILLed, a run's
    0-byte customisation-root placeholders stay in its worktree until the next
    Term2 start sweeps them.
+8. **The admission lock after a crash.** A lock older than 10 s is broken.
+   Two runs breaking the same stale lock at once can both proceed; that needs
+   a process to die holding the lock first, and it can only let two runs
+   check and record at once, not skip the check.
 
 ## 6. Implementation plan
 
@@ -1070,6 +1133,11 @@ follows; each departure is described where the design states the original:
   the run has `close()` (§4.2).
 - The launcher is wrapped in `setpriv --pdeathsig KILL`, each run has its own
   `TMPDIR`, and the ladder's SIGTERM goes to `srt`, not `unshare` (§4.3).
+- After the independent verifier's review (§4.3): missing protected agy paths
+  are prepared or waited for (B1); `close()` waits for a launch in progress,
+  which gives up at its next step, so a run closed early leaves no state (N1);
+  `srt`'s sockets live outside every run's reach (N2); a timed-out
+  availability probe is not cached.
 - `LOG_FORMAT_VERSION` is not bumped; the restore is lazy through the task
   port; a continuation can restart a task settled before a restart; forks
   mark their copies `copied` (§4.6).

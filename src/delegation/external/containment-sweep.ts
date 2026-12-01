@@ -6,10 +6,13 @@
  * clean exit; a SIGKILL of the launcher leaves them behind. Each run therefore records, before launch, every path
  * that was missing and could receive one, and the paths are swept after the launcher exits (or, after a crash, on
  * the next start), only while no other live contained run shares the writable root: removing a placeholder that
- * another live `bwrap` mounted silently disables that run's deny.
+ * another live `bwrap` mounted silently disables that run's deny. For the same reason a run is admitted only while
+ * no live run holds a placeholder one of its denies would share (`admit`): srt reuses a path that exists, and the
+ * holder's clean exit would unlink it under the second run.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 
@@ -64,19 +67,23 @@ export function writableRoots(policy: SandboxRuntimeConfig): string[] {
   ];
 }
 
-/** Every path that is missing now and on which srt could mount a placeholder for this policy and cwd. */
-export function placeholderCandidates(policy: SandboxRuntimeConfig, cwd: string): PlaceholderCandidate[] {
+/** The deny paths of a policy and cwd that lie under one of its writable roots: where srt may mount placeholders. */
+export function placeholderDenies(policy: SandboxRuntimeConfig, cwd: string): string[] {
   const roots = writableRoots(policy);
   const entry = (value: string | { readonly path: string }) => real(typeof value === 'string' ? value : value.path);
-  const denies = [
+  return [
     ...policy.filesystem.denyWrite.map(entry),
     ...policy.filesystem.denyRead.map(entry),
     ...SRT_CWD_DENIES.map((name) => real(path.resolve(cwd, name))),
-  ];
+  ].filter((deny) => roots.some((root) => isAtOrUnder(deny, root)));
+}
+
+/** Every path that is missing now and on which srt could mount a placeholder for this policy and cwd. */
+export function placeholderCandidates(policy: SandboxRuntimeConfig, cwd: string): PlaceholderCandidate[] {
+  const denies = placeholderDenies(policy, cwd);
   const ancestors = new Set(denies.flatMap((deny) => properAncestors(deny)));
   const found = new Map<string, PlaceholderCandidate>();
   for (const deny of denies) {
-    if (!roots.some((root) => isAtOrUnder(deny, root))) continue;
     const missing = firstMissing(deny);
     if (missing === undefined || found.has(missing)) continue;
     found.set(missing, { path: missing, kind: ancestors.has(missing) ? 'directory' : 'file' });
@@ -118,8 +125,54 @@ function live(state: ContainedRunState): boolean {
   return state.launcherPid !== undefined ? alive(state.launcherPid) : alive(state.ownerPid);
 }
 
+/**
+ * How long a launch waits for another run's placeholder on one of its denies (B1). A run's length is not bounded
+ * (agent turns run for many minutes), so this cannot cover every run; it covers a typical subagent run, and on expiry
+ * the error names the missing paths, whose creation removes the wait for good.
+ */
+const ADMISSION_WAIT_MS = 15 * 60_000;
+const ADMISSION_POLL_MS = 250;
+/** The admission lock guards a few small file operations (milliseconds); one older than this was left by a crash. */
+const STALE_LOCK_MS = 10_000;
+
 export class ContainedRunStates {
-  constructor(readonly directory: string) {}
+  constructor(readonly directory: string, readonly admissionWaitMs = ADMISSION_WAIT_MS) {}
+
+  /**
+   * Record a run's state once no live run holds a placeholder that one of `denies` would share. srt reuses a path
+   * that exists, so a second run would rely on the first run's placeholder, and the first run's clean exit removes it
+   * while the second still runs: its deny is gone (the verifier's B1). Waiting instead of refusing keeps parallel runs
+   * possible wherever their denies exist. The check and the record happen under one lock, as do the sweeps, so a run
+   * is admitted either before another's sweep removes a placeholder or after its own record protects it.
+   */
+  async admit(
+    id: string,
+    denies: readonly string[],
+    build: () => ContainedRunState,
+    signal: AbortSignal,
+  ): Promise<ContainedRunState> {
+    const deadline = Date.now() + this.admissionWaitMs;
+    for (;;) {
+      const outcome = await this.#locked(async () => {
+        const held = [...(await this.#others()).values()]
+          .filter(live)
+          .flatMap((other) => other.candidates.map((candidate) => candidate.path))
+          .filter((placeholder) => denies.some((deny) => isAtOrUnder(deny, placeholder)));
+        if (held.length) return { held: [...new Set(held)] };
+        const state = build();
+        await this.record(id, state);
+        return { state };
+      }, signal);
+      if (outcome.state) return outcome.state;
+      if (Date.now() >= deadline)
+        throw new Error(
+          `Waited ${Math.round(this.admissionWaitMs / 60_000)} min for another contained run to release ` +
+            `${outcome.held.join(', ')}. Each is missing, and the other run's sandbox holds a placeholder on it that ` +
+            'this run would share; create it (for agy, run agy once outside Term2) so runs no longer wait.',
+        );
+      await delay(ADMISSION_POLL_MS, signal);
+    }
+  }
 
   async record(id: string, state: ContainedRunState): Promise<void> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -131,23 +184,55 @@ export class ContainedRunStates {
 
   /** Remove this run's state, then sweep its placeholders unless another live run shares a root. */
   async finish(id: string, state: ContainedRunState): Promise<string[]> {
-    await rm(this.#file(id), { force: true });
     await removeScratch(state);
-    return this.#sweep(state, await this.#others());
+    return this.#locked(async () => {
+      await rm(this.#file(id), { force: true });
+      return this.#sweep(state, await this.#others());
+    });
   }
 
   /** Sweep runs whose launcher is gone (a killed Term2), then forget them. */
   async sweepStale(): Promise<string[]> {
-    const states = await this.#others();
-    const swept: string[] = [];
-    for (const [id, state] of states) {
-      if (live(state)) continue;
-      states.delete(id);
-      swept.push(...(await this.#sweep(state, states)));
-      await removeScratch(state);
-      await rm(this.#file(id), { force: true });
+    return this.#locked(async () => {
+      const states = await this.#others();
+      const swept: string[] = [];
+      for (const [id, state] of states) {
+        if (live(state)) continue;
+        states.delete(id);
+        swept.push(...(await this.#sweep(state, states)));
+        await removeScratch(state);
+        await rm(this.#file(id), { force: true });
+      }
+      return swept;
+    });
+  }
+
+  /**
+   * Hold `admission.lock` (an exclusive mkdir) across processes. A lock older than STALE_LOCK_MS was left by a
+   * process that died holding it and is broken; two breakers racing can each take it once, only after such a crash.
+   */
+  async #locked<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const lock = path.join(this.directory, 'admission.lock');
+    for (;;) {
+      try {
+        await mkdir(lock);
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      const age = await stat(lock).then(
+        (found) => Date.now() - found.mtimeMs,
+        () => 0,
+      );
+      if (age > STALE_LOCK_MS) await rmdir(lock).catch(() => undefined);
+      else await delay(10, signal);
     }
-    return swept;
+    try {
+      return await work();
+    } finally {
+      await rmdir(lock).catch(() => undefined);
+    }
   }
 
   async #others(): Promise<Map<string, ContainedRunState>> {
@@ -159,7 +244,7 @@ export class ContainedRunStates {
       return states;
     }
     for (const name of names) {
-      if (!name.endsWith('.json')) continue;
+      if (!name.endsWith('.json')) continue; // `.json.tmp` (a record mid-write) and the lock are not states
       try {
         states.set(name.slice(0, -5), JSON.parse(await readFile(path.join(this.directory, name), 'utf8')));
       } catch {

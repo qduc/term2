@@ -6,10 +6,11 @@
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, watch } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { probeContainment } from '../../../src/delegation/external/containment.js';
+import { SANDBOX_TEMP_DIR } from '../../../src/shared/utils/shell/temp-dir.js';
 import type { ExternalAgentEvent } from '../../../src/session/external/external-agent-port.js';
 import {
   alive,
@@ -20,6 +21,7 @@ import {
   pidsWithArgv,
   readUntil,
   recordedLauncher,
+  recordedLaunchers,
   writeText,
   type FakeAgentWorld,
 } from '../../helpers/fake-acp-agent.js';
@@ -74,13 +76,17 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
         expect(events.at(-1)).toEqual({ type: 'prompt_ended', result: { stop: 'end_turn' } });
         // The agent is PID 2 of its own PID namespace (srt's node is 1), so its tree cannot outlive the namespace.
         expect(w.log().find((entry) => entry.event === 'started')?.pid).toBe(2);
-        return w.log().find((entry) => entry.event === 'probe')?.result;
+        const probe = w.log().find((entry) => entry.event === 'probe');
+        // The agent's TMPDIR is its own scratch directory, not srt's socket directory under the state directory.
+        expect(String(probe?.tmpdir)).toMatch(new RegExp(`^${SANDBOX_TEMP_DIR}/external-[0-9a-f]{16}$`));
+        return probe?.result;
       }),
     );
     // EROFS: everything outside allowWrite is a read-only bind; ENOENT: the credential path is masked, not just
-    // unreadable; 403: srt's proxy refuses CONNECT to a host the policy does not list.
+    // unreadable; 403: srt's proxy refuses CONNECT to a host the policy does not list, so the run reached its own
+    // proxy (another run's would answer 407, without this run's token).
     for (const probe of probes)
-      expect(probe).toEqual({ outsideWrite: 'EROFS', deniedRead: 'ENOENT', proxyStatus: 403 });
+      expect(probe).toEqual({ outsideWrite: 'EROFS', deniedRead: 'ENOENT', proxyStatus: 403, tmpWrite: 'written' });
   }, 30_000);
 
   it.each([
@@ -226,6 +232,115 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
     expect(existsSync(scratch!)).toBe(false);
   }, 30_000);
 });
+
+describe.skipIf(process.platform !== 'linux')('contained runs sharing one agy home', () => {
+  it('runs two at once when its protected paths exist or are prepared, each seeing only its own proxy sockets', async () => {
+    const w = await world();
+    loggedInHome(w);
+    const runs = [1, 2].map(() =>
+      w.runner().start(w.launch('scenario:later', { write: false }), approvingHost(new AbortController().signal)),
+    );
+    await Promise.all(runs.map((run) => readUntil(run, (event) => event.type === 'prompt_ended')));
+    // Both launched and are alive at once: the prepared paths left nothing for them to share.
+    const launchers = recordedLaunchers(w.stateDirectory);
+    expect(launchers.filter(alive)).toHaveLength(2);
+    const data = path.join(w.home, '.gemini', 'antigravity-cli');
+    expect(lstatSync(path.join(data, 'plugins')).isDirectory()).toBe(true);
+    expect(lstatSync(path.join(data, 'skills')).isDirectory()).toBe(true);
+    expect(JSON.parse(readFileSync(path.join(data, 'term2', 'settings.json'), 'utf8'))).toEqual({
+      toolPermission: 'strict',
+      allowNonWorkspaceAccess: false,
+    });
+    const runsDirectory = path.join(w.stateDirectory, 'runs');
+    expect(readdirSync(runsDirectory)).toHaveLength(2);
+    for (const run of runs) {
+      await run.steer(`${path.join(w.root, 'outside.txt')} ${path.join(w.root, 'absent')} ${runsDirectory}`);
+      await readUntil(run, (event) => event.type === 'prompt_ended');
+    }
+    // Each lists one entry in `runs/`, its own (srt binds its bridge socket there); the other run's is hidden.
+    const probes = w.log().filter((entry) => entry.event === 'probe');
+    expect(probes.map((entry) => entry.result)).toEqual([
+      { outsideWrite: 'EROFS', deniedRead: 'ENOENT', proxyStatus: 403, tmpWrite: 'written', hiddenEntries: 1 },
+      { outsideWrite: 'EROFS', deniedRead: 'ENOENT', proxyStatus: 403, tmpWrite: 'written', hiddenEntries: 1 },
+    ]);
+    await Promise.all(runs.map((run) => run.close()));
+  }, 30_000);
+
+  it('holds a second run while the first holds a placeholder it would share, so its deny outlives the first (B1)', async () => {
+    const w = await world();
+    loggedInHome(w);
+    const settings = path.join(w.home, '.gemini', 'antigravity-cli', 'settings.json');
+    unlinkSync(settings);
+    const first = w
+      .runner()
+      .start(w.launch('scenario:later', { write: false }), approvingHost(new AbortController().signal));
+    await readUntil(first, (event) => event.type === 'prompt_ended');
+    expect(lstatSync(settings).size).toBe(0); // the first run's srt placeholder
+    const second = w
+      .runner()
+      .start(w.launch('scenario:later', { write: false }), approvingHost(new AbortController().signal));
+    const secondReady = readUntil(second, (event) => event.type === 'prompt_ended');
+    // The second run records no state (so it has not launched) while the first runs.
+    // sleep-ok: observes that the second run does not launch; unblocked it records its launcher within ~100 ms
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(recordedLaunchers(w.stateDirectory)).toHaveLength(1);
+    const startedAt = Date.now();
+    await first.close();
+    await secondReady;
+    console.info(`[containment] B1: second run admitted ${Date.now() - startedAt} ms after the first closed`);
+    // Written after the first run's srt removed its placeholder: before the wait, the second run's deny went with it.
+    await second.steer(`${settings} ${path.join(w.root, 'absent')}`);
+    await readUntil(second, (event) => event.type === 'prompt_ended');
+    // EACCES or EROFS: the second run's own placeholder (read-only file, read-only bind); never `written`.
+    const probe = w.log().find((entry) => entry.event === 'probe')?.result as { outsideWrite?: string } | undefined;
+    expect(['EACCES', 'EROFS']).toContain(probe?.outsideWrite);
+    expect(lstatSync(settings).size).toBe(0);
+    await second.close();
+    expect(existsSync(settings)).toBe(false);
+  }, 30_000);
+
+  it.each([0, 5, 10, 20])(
+    'leaves no state, directory or process when closed %i ms after start (N1)',
+    async (ms) => {
+      const w = await world();
+      const runsDirectory = path.join(w.stateDirectory, 'runs');
+      mkdirSync(runsDirectory, { recursive: true });
+      const runIds = new Set<string>();
+      const watcher = watch(runsDirectory, (_, name) => name && runIds.add(String(name)));
+      try {
+        const controller = new AbortController();
+        const run = w.runner().start(w.launch('scenario:later'), approvingHost(controller.signal));
+        // sleep-ok: places the close at a point of the launch (the race under test); 0-20 ms spans its state writes
+        if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+        controller.abort();
+        await run.close();
+        // sleep-ok: observes that no late launch step leaves state; the old race wrote it within ms of close()
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(readdirSync(w.stateDirectory).filter((name) => name !== 'runs')).toEqual([]);
+        expect(readdirSync(runsDirectory)).toEqual([]);
+        for (const id of runIds) expect(existsSync(path.join(SANDBOX_TEMP_DIR, `external-${id}`)), id).toBe(false);
+        expect(WORKSPACE_PLACEHOLDERS.filter((name) => existsSync(path.join(w.workspace, name)))).toEqual([]);
+        // A launch that got as far as the agent saw its stdin close (close() waited for it); none outlived close().
+        const events = w.log().map((entry) => entry.event);
+        expect(events.length === 0 || events.includes('stdin_closed'), events.join()).toBe(true);
+      } finally {
+        watcher.close();
+      }
+    },
+    30_000,
+  );
+});
+
+/** agy's home once it has logged in: the protected paths it creates for itself exist. */
+function loggedInHome(w: FakeAgentWorld): void {
+  const data = path.join(w.home, '.gemini', 'antigravity-cli');
+  for (const directory of [
+    path.join(w.home, '.gemini', 'config'),
+    ...['builtin', 'updater'].map((name) => path.join(data, name)),
+  ])
+    mkdirSync(directory, { recursive: true });
+  writeText(path.join(data, 'settings.json'), '{}');
+}
 
 /** The user deletes the `.agents` placeholder outside the sandbox and makes a real directory there mid-run. */
 function userReplacesAgentsPlaceholder(w: FakeAgentWorld): void {

@@ -11,7 +11,9 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import http from 'node:http';
 import { Readable, Writable } from 'node:stream';
 import { agent, ndJsonStream } from '@agentclientprotocol/sdk';
@@ -192,6 +194,10 @@ const SCENARIOS = {
     await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 5_000))]);
     return { stopReason: 'end_turn' };
   },
+  async later(io) {
+    await io.say('Waiting for the probe.');
+    return { stopReason: 'end_turn' };
+  },
   async hang(io, session, argument) {
     await io.say('Starting a long command.');
     await io.call('h1', 'execute', 'sleep 600', { command: 'sleep 600' }, 'pending');
@@ -231,9 +237,12 @@ const SCENARIOS = {
     await session.cancelled.promise;
     return { stopReason: 'cancelled' };
   },
-  /** Containment checks, run from inside the agent process: `scenario:probe <outside file> <denied file>`. */
+  /**
+   * Containment checks, run from inside the agent process: `scenario:probe <outside file> <denied file> [private
+   * directory]`. The optional third reports what the agent can list in a directory it must not see into.
+   */
   async probe(io, session, argument) {
-    const [outside, denied] = argument.split(/\s+/);
+    const [outside, denied, hidden] = argument.trim().split(/\s+/);
     const result = {};
     try {
       writeFileSync(outside, 'escaped');
@@ -247,13 +256,30 @@ const SCENARIOS = {
       result.deniedRead = error.code;
     }
     result.proxyStatus = await connectStatus('example.com:443');
-    log({ event: 'probe', result });
+    try {
+      writeFileSync(path.join(os.tmpdir(), 'probe.txt'), 'scratch');
+      result.tmpWrite = 'written';
+    } catch (error) {
+      result.tmpWrite = error.code;
+    }
+    if (hidden) {
+      try {
+        result.hiddenEntries = readdirSync(hidden).length;
+      } catch (error) {
+        result.hiddenEntries = error.code;
+      }
+    }
+    log({ event: 'probe', result, tmpdir: os.tmpdir() });
     await io.say(JSON.stringify(result));
     return { stopReason: 'end_turn' };
   },
 };
 
 const FOLLOW_UPS = {
+  /** `scenario:later` answers its first prompt and runs the probe on the next, with that prompt as its argument. */
+  later(io, session, text) {
+    return SCENARIOS.probe(io, session, text);
+  },
   async refusal(io) {
     await io.say('Continuing without deleting it.');
     await io.call('r2', 'read', 'Read notes.txt', { path: 'notes.txt' });

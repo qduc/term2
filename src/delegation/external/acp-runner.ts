@@ -5,15 +5,17 @@
  * needs, cancellation, and the shutdown ladder. What the agent may do is decided by the host's `approve`.
  *
  * Guards (guard-design; values from §4.7): spawn to session ready 60 s (slowest observed 2.6 s); waiting for a
- * cancel to settle 10 s; shutdown 5 s after closing stdin, 5 s after SIGTERM, then SIGKILL of the namespace root.
- * Each ends only the run it guards and reports why. No guard limits how long a turn may run.
+ * cancel to settle 10 s; shutdown 5 s after closing stdin, 5 s after SIGTERM, then SIGKILL of the namespace root;
+ * waiting for another run to release a shared placeholder 15 min (containment-sweep.ts). Each ends only the run it guards and reports why. No guard limits how long a turn may run.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
+import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 import { SANDBOX_TEMP_DIR } from '../../shared/utils/shell/temp-dir.js';
 import type {
   ExternalAgentEvent,
@@ -30,12 +32,14 @@ import {
   composeContainmentPolicy,
   containedCommand,
   controlLine,
+  prepareProfilePaths,
   type ContainmentPolicyOptions,
   type ContainmentProfile,
 } from './containment.js';
 import {
   ContainedRunStates,
   placeholderCandidates,
+  placeholderDenies,
   writableRoots,
   type ContainedRunState,
 } from './containment-sweep.js';
@@ -91,11 +95,14 @@ function startRun(
   host: ExternalAgentHost,
 ): ExternalAgentRun {
   const events = new EventQueue<ExternalAgentEvent>();
-  const runId = randomUUID();
-  const runDirectory = path.join(options.stateDirectory, 'runs', runId);
-  // Each run's own TMPDIR, inside the sandbox's writable scratch root. srt names its proxy backend socket
-  // `srt-mux-<pid>-0.sock` in TMPDIR, and every contained srt is PID 1 of its namespace: with a shared TMPDIR a
-  // second run replaced the first's socket, and each run's agent reached the other's proxy (407, 502).
+  // Short, so srt's socket paths in the run directory stay inside sun_path (108 bytes).
+  const runId = randomBytes(8).toString('hex');
+  const runsDirectory = path.join(options.stateDirectory, 'runs');
+  // srt's own TMPDIR: its proxy sockets (`srt-mux-1-0.sock`, `claude-http-<id>.sock`) go here. Every contained srt is
+  // PID 1 of its namespace, so runs sharing a TMPDIR replaced each other's mux socket (407, 502). It lies outside every
+  // run's writable roots and every run's policy denies reading `runs/`; srt binds the run's own bridge socket in.
+  const runDirectory = path.join(runsDirectory, runId);
+  // The agent's TMPDIR (srt hands it CLAUDE_CODE_TMPDIR), inside the sandbox's writable scratch root.
   const scratch = path.join(SANDBOX_TEMP_DIR, `external-${runId}`);
   let child: ChildProcess | undefined;
   let acp: AcpSession | undefined;
@@ -106,6 +113,11 @@ function startRun(
   let inFlight: Promise<unknown> = Promise.resolve();
   let ended = false;
   let closing: Promise<ExternalAgentExit> | undefined;
+  // Aborted by close(); a launch still on its way checks it before each step that leaves state, and gives up.
+  const closer = new AbortController();
+  // Settles once the launch has spawned its process and recorded it, or given up: close() waits for it, so a launch
+  // that finishes after close() began can never leave a state file, directory or process behind (N1).
+  const launched = new Deferred<void>();
   let cancelTimer: NodeJS.Timeout | undefined;
   const exited = new Deferred<{ code: number | null; signal: NodeJS.Signals | null }>();
   const ready = new Deferred<void>();
@@ -150,8 +162,13 @@ function startRun(
     if (!acp) endPrompt({ stop: 'cancelled' });
   };
 
+  const stillWanted = (): void => {
+    if (closer.signal.aborted) throw new Error('The external agent run was closed before it started');
+    host.signal.throwIfAborted();
+  };
   const launchProcess = async (): Promise<void> => {
     await swept;
+    stillWanted();
     await mkdir(runDirectory, { recursive: true, mode: 0o700 });
     const argv = [...options.argv(launch)];
     const env: Record<string, string> = {};
@@ -160,25 +177,35 @@ function startRun(
     let command: string;
     let args: string[];
     if (launch.confined) {
+      if (path.join(runDirectory, `claude-socks-${'0'.repeat(16)}.sock`).length > 107)
+        throw new Error(`The state directory path is too long for srt's proxy sockets: ${options.stateDirectory}`);
       policyOptions = { ...options.policy(launch), profile: options.profile, cwd: launch.cwd, write: launch.write };
-      const policy = composeContainmentPolicy(policyOptions);
+      await prepareProfilePaths(options.profile, policyOptions.home ?? os.homedir());
+      const policy = privateRuns(composeContainmentPolicy(policyOptions), runsDirectory, runDirectory);
       const policyPath = path.join(runDirectory, 'policy.json');
       await writeFile(policyPath, JSON.stringify(policy), { mode: 0o600 });
       mkdirSync(scratch, { recursive: true, mode: 0o700 });
-      env.TMPDIR = scratch;
-      state = {
-        ownerPid: process.pid,
-        roots: writableRoots(policy),
-        candidates: placeholderCandidates(policy, launch.cwd),
-        scratch,
-      };
-      await states.record(runId, state);
+      env.TMPDIR = runDirectory;
+      env.CLAUDE_CODE_TMPDIR = scratch;
+      stillWanted();
+      // Waits while another live run holds a placeholder this run would share (B1); the record follows the check.
+      state = await states.admit(
+        runId,
+        placeholderDenies(policy, launch.cwd),
+        () => ({
+          ownerPid: process.pid,
+          roots: writableRoots(policy),
+          candidates: placeholderCandidates(policy, launch.cwd),
+          scratch,
+        }),
+        AbortSignal.any([host.signal, closer.signal]),
+      );
       ({ command, args } = containedCommand(policyPath, argv));
     } else {
       // Supervised mode (§1, item 6): no containment; a person decides every request.
       [command, ...args] = argv as [string, ...string[]];
     }
-    host.signal.throwIfAborted();
+    stillWanted();
     child = spawn(command, args, {
       cwd: launch.cwd,
       env,
@@ -188,6 +215,7 @@ function startRun(
       state = { ...state, launcherPid: child.pid };
       await states.record(runId, state);
     }
+    launched.resolve();
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
       stderrTail = (stderrTail + chunk).slice(-4000);
@@ -226,6 +254,7 @@ function startRun(
 
   host.signal.addEventListener('abort', onAbort, { once: true });
   void launchProcess().catch((error: unknown) => {
+    launched.resolve();
     ready.reject(error);
     const tail = stderrTail.trim();
     endPrompt({
@@ -244,8 +273,12 @@ function startRun(
 
   const close = (): Promise<ExternalAgentExit> =>
     (closing ??= (async () => {
+      closer.abort();
       host.signal.removeEventListener('abort', onAbort);
       if (cancelTimer) clearTimeout(cancelTimer);
+      // The launch is past its last state-leaving step (spawned and recorded) or has given up; either way nothing it
+      // does from here leaves state behind, and `child` and `state` are final.
+      await launched.promise;
       let exit: { code: number | null; signal: NodeJS.Signals | null } = { code: null, signal: null };
       if (child && child.exitCode === null && child.signalCode === null) {
         acp?.close();
@@ -276,7 +309,7 @@ function startRun(
       const control = child?.stdio[CONTROL_FD] as Writable | null | undefined;
       if (!policyOptions || !control) return;
       policyOptions = { ...policyOptions, grantedDomains: [...(policyOptions.grantedDomains ?? []), ...domains] };
-      control.write(controlLine(composeContainmentPolicy(policyOptions)));
+      control.write(controlLine(privateRuns(composeContainmentPolicy(policyOptions), runsDirectory, runDirectory)));
     },
     close,
   };
@@ -287,6 +320,22 @@ function startRun(
  * goes to that child, `srt` (the PID namespace's init, which handles it): it forwards it to the agent and removes
  * its placeholders before it exits, and `unshare` exits with it.
  */
+/**
+ * The policy with every other run's srt directory unreadable, so no run can reach another run's proxy sockets (N2).
+ * The run's own directory is read back: srt binds its bridge socket before the filesystem rules, which would hide it.
+ */
+function privateRuns(policy: SandboxRuntimeConfig, runsDirectory: string, own: string): SandboxRuntimeConfig {
+  const { filesystem } = policy;
+  return {
+    ...policy,
+    filesystem: {
+      ...filesystem,
+      denyRead: [...filesystem.denyRead, runsDirectory],
+      allowRead: [...(filesystem.allowRead ?? []), own],
+    },
+  };
+}
+
 function terminate(child: ChildProcess, confined: boolean): void {
   let target: number | undefined;
   if (confined && child.pid) {

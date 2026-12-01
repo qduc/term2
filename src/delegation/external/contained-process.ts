@@ -135,10 +135,7 @@ export type ContainedRunnerOptions = {
    * quota message is an ordinary `end_turn`; its sign-in failure a `-32000` error). Absent: the stop as reported.
    */
   readonly classifyEnd?: (stop: ExternalStop, text: string) => ExternalStop;
-  /**
-   * Told of every protected link a run replaced and Term2 put back (link-guard.ts), a crashed run's on the next start
-   * included, for the log. A run's own are also on its exit (`tampering`).
-   */
+  /** Told, for the log, of each protected link a run (or a crashed one) replaced and Term2 put back (link-guard.ts). */
   readonly onRestored?: (restored: readonly RestoredLink[]) => void;
   /** The protocol session over the process. */
   readonly connect: (io: ConnectIo) => AgentConnection;

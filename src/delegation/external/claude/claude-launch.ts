@@ -43,6 +43,7 @@ import {
 } from './claude-code.js';
 import { createClaudeRunner } from './claude-runner.js';
 import { ENV_ALLOWLIST } from '../contained-process.js';
+import { describeRestoredLink } from '../link-guard.js';
 import { probeContainment } from '../containment.js';
 import { createExternalAsker } from '../external-asker.js';
 import {
@@ -175,7 +176,9 @@ export async function claudeReadiness(
 
 /** The contained Claude runner with the sandboxed shell's read inputs; one per surface (it sweeps on creation). */
 export function createClaudeCodeRunner(
-  options: Pick<ExternalExecutorOptions, 'settings' | 'home' | 'stateDirectory'>,
+  options: Pick<ExternalExecutorOptions, 'settings' | 'home' | 'stateDirectory'> & {
+    readonly logger?: ExternalExecutorOptions['logger'];
+  },
   command: string,
 ): ExternalAgentRunner {
   const { settings } = options;
@@ -196,6 +199,10 @@ export function createClaudeCodeRunner(
       home,
     }),
     ...(options.stateDirectory ? { stateDirectory: options.stateDirectory } : defaultStateDirectory()),
+    onRestored: (restored) =>
+      options.logger?.warn('A contained Claude Code run changed a protected link', {
+        links: restored.map(describeRestoredLink),
+      }),
   });
 }
 

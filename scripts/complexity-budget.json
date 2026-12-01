@@ -19,6 +19,10 @@
       "files": 67,
       "reason": "Interactive modal and settings menus share picker and option contracts. Includes use-menu-interaction.ts, added on main to register all twelve menu handlers in the render commit; duplicating that layout-effect contract risks reviving the input race. Keep it with its callers and lower this ceiling when a cohesive menu group moves together."
     },
+    "src/delegation/external": {
+      "files": 16,
+      "reason": "External agents (agy over ACP, Claude Code over its SDK) inside containment. The sixteenth file is contained-process.ts, the process lifecycle both agents' runners now share (extracted from acp-runner.ts so Claude Code does not copy it); the fifteenth, link-guard.ts, came with #568. Those two with containment.ts, containment-sweep.ts and grant-channel.ts are one cohesive module (running an agent contained) and the seam for a containment/ subfolder; that move was left out of the Phase 5a rebase so the security-relevant #568 port stays reviewable as an in-place diff. Lower the ceiling when they move together."
+    },
     "src/host": {
       "files": 29,
       "reason": "Server gateway, socket dispatch, and transport endpoints; combines direct SSE host and control socket routes. session-acks.ts is the per-connection accepted/settled tracker (D018); both the in-process and daemon connections are fed through the same DirectEventQueue it lives on, so it sits beside that queue."

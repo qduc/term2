@@ -23,7 +23,7 @@ const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
 export type ClaudeRunnerOptions = Pick<
   ContainedRunnerOptions,
-  'policy' | 'stateDirectory' | 'privateRoot' | 'readyTimeoutMs'
+  'policy' | 'stateDirectory' | 'privateRoot' | 'readyTimeoutMs' | 'onRestored'
 > & {
   /** The user's own `claude`, resolved. */
   readonly command: string;
@@ -39,6 +39,7 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ExternalAgentR
     stateDirectory: options.stateDirectory,
     ...(options.privateRoot ? { privateRoot: options.privateRoot } : {}),
     ...(options.readyTimeoutMs ? { readyTimeoutMs: options.readyTimeoutMs } : {}),
+    ...(options.onRestored ? { onRestored: options.onRestored } : {}),
     policy: options.policy,
     profile: (launch: ExternalAgentLaunch) => claudeContainment(launch.cwd, options.binaryReads),
     env: { ...(options.env ?? {}), ...claudeEnv(options.clientVersion) },

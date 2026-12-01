@@ -280,7 +280,12 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
   let runner: ExternalAgentRunner | undefined;
   const runnerFor = (command: string): ExternalAgentRunner =>
     (runner ??= createAntigravityRunner({ ...options, home }, command));
-  if (settings.get('externalAgents.antigravity.enabled') === true) sweepCrashedRunsSoon(options);
+  // Both agents share the state directory, so either one enabled sweeps it.
+  if (
+    settings.get('externalAgents.antigravity.enabled') === true ||
+    settings.get('externalAgents.claude.enabled') === true
+  )
+    sweepCrashedRunsSoon(options);
   const claude = createClaudeExecutor({ ...options, home });
 
   return {

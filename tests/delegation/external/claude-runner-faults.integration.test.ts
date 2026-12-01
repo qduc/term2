@@ -8,6 +8,7 @@
  * The token below is a made-up string of the login's shape, written into a scratch HOME.
  */
 import { symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { probeContainment } from '../../../src/delegation/external/containment.js';
@@ -131,6 +132,28 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner under faults',
     expect(end?.result.message).toContain('[REDACTED Anthropic token]');
     expect(JSON.stringify(events)).not.toContain(TOKEN);
     await settles(run, w);
+  }, 60_000);
+
+  it("cannot read the account's real login from a scratch-HOME world, even by a path it does not spell out", async () => {
+    const w = await world();
+    // The real home comes from passwd inside the sandbox, so no step names it; only readability is tested.
+    const probe =
+      'h="$(getent passwd "$(id -u)" | cut -d: -f6)"; ' +
+      'head -c 1 "$h/.claude/.credentials.json" >/dev/null 2>&1 && echo REAL-LOGIN-READABLE || echo REAL-LOGIN-DENIED';
+    const run = w.start([{ tool: 'Bash', input: { command: probe }, exec: true }, { say: 'Probed.' }], host());
+    await readUntil(run, ended);
+    await settles(run, w);
+    const exec = w.log().find((entry) => entry.event === 'exec');
+    expect(String(exec?.['output'])).toContain('REAL-LOGIN-DENIED');
+  }, 60_000);
+
+  it('the scripted CLI refuses a step that names the real home before reporting or running it', async () => {
+    const w = await world();
+    const run = w.start([{ tool: 'Read', input: { file_path: path.join(os.userInfo().homedir, 'x') } }], host());
+    const events = await readUntil(run, ended);
+    await settles(run, w);
+    expect(events.some((event) => event.type === 'tool_seen')).toBe(false);
+    expect(w.log().some((entry) => entry.event === 'script')).toBe(false);
   }, 60_000);
 
   it('symlink to the login file: a token read through it never reaches Term2 unredacted', async () => {

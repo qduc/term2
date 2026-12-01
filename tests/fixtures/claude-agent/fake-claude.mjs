@@ -164,7 +164,14 @@ async function askPermission(name, input, id) {
   ]);
 }
 
+// The account's real home. A scripted step that names it (in a command, a path, any input) is refused before it is
+// reported or run: tests run against a scratch HOME, and one that reached the real `~/.claude` printed a live login.
+const REAL_HOME = os.userInfo().homedir;
+const namesRealHome = (value) => Boolean(REAL_HOME) && JSON.stringify(value ?? null).includes(REAL_HOME);
+
 async function runStep(step, index) {
+  if (namesRealHome(step.input) || namesRealHome(step.silent) || namesRealHome(step.ask))
+    throw new Error('fake-claude: a scripted step names the real home');
   if (step.say !== undefined) {
     assistant([{ type: 'text', text: step.say }]);
     return;
@@ -224,7 +231,7 @@ async function runStep(step, index) {
   let failed = false;
   if (step.exec) {
     // Tests run scripted commands only against a scratch HOME: one that read the real `~/.claude` printed a live login.
-    if (process.env.HOME === os.userInfo().homedir) throw new Error('fake-claude: exec refused with the real HOME');
+    if (process.env.HOME === REAL_HOME) throw new Error('fake-claude: exec refused with the real HOME');
     try {
       output = execFileSync('sh', ['-c', approved.command], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {

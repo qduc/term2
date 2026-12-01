@@ -238,8 +238,14 @@ and logged (rule `bridge`):
 1. **Floor.** The paths a request names (its locations, every path-like input
    key, and for every command-like key the `rm`/`rmdir`/`unlink`/`mv`
    arguments and write redirects found by `unbash`) are resolved against the
-   run's `cwd` with `~` expanded, each checked as written and with the
-   symlinks in its existing part resolved. Term2's credential floor
+   run's `cwd` with `~` expanded. Each is checked in every form it takes on
+   the way to its file (`shared/lib/path-forms.ts`): normalised as written,
+   after each symbolic link it passes (walked as the kernel walks it, so
+   `link/..` climbs from the link's target), and fully resolved. Any form
+   under another process's view, `/proc/<pid|self|thread-self>/[task/<tid>/]{root,cwd,fd,map_files}`
+   or `/dev/fd`, is refused for every kind: Term2's own process cannot
+   resolve it (`/proc/2/root` is the agent's sandbox root inside srt's PID
+   namespace and missing on the host), so no floor could be checked there. Term2's credential floor
    (`agentCredentialPaths`) and the profile's `ownCredentials` are refused for
    every kind, as is a command whose text names the login files or names
    their root with a glob, expansion or recursive reader
@@ -249,8 +255,9 @@ and logged (rule `bridge`):
    guards only the top-level roots; a nested one written another way is
    reported after the run, design §5 residual risk 11). A search is also
    refused when its root (its path, or a glob's fixed leading directories,
-   resolved) contains a credential path, so `Grep ~` and `Glob ~/.claude/**`
-   reach the floor in every mode. A shell command can still read the login
+   one per brace alternative, in every form above) contains a credential
+   path, so `Grep ~`, `Glob ~/.claude/**` and `Glob {~/.claude/*,x}` reach
+   the floor in every mode. A shell command can still read the login
    by a spelling the text check misses (Claude design §11.4). A floor hit goes through the approval
    context's `refuse`, so it is recorded and counted toward the task's refusal
    limit in every mode; the Always bypass never sees it.

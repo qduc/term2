@@ -614,8 +614,11 @@ login restricts Term2's own executor, not the binary, but is noted.
    no person asked.** The `claude` process must read
    `~/.claude/.credentials.json` to authenticate (`agentReadable`), and its
    shell children inherit that read. The floor refuses calls that name a
-   credential path, by text, and calls whose resolved path or search root
-   reaches one (a workspace symlink, `Grep ~`, `Glob ~/.claude/**`), but it
+   credential path, by text, and calls whose path or search root reaches
+   one in any form on the way to the file (a workspace symlink, `Grep ~`,
+   `Glob ~/.claude/**`, a brace alternative), and any path through another
+   process's `/proc` view (`/proc/2/root/…`, the sandbox root as the agent
+   sees it, which Term2's process cannot resolve), but it
    cannot recognise every spelling a shell accepts (`cd ~/.claude && cat
    .cred""entials.json`, variables, `find -exec`). In Ask mode with the
    native sandbox on, such a command is auto-approved as native would
@@ -735,8 +738,18 @@ the role framing (agy's `systemAppend`) plus `getAgentsInstructions(cwd)`
 - **A failed launcher-PID record fails the launch again** (S1), as before
   the extraction.
 - **Search floor by resolved root.** A `Grep`/`Glob` whose root, or whose
-  glob's fixed leading directories, contains a credential path is refused
-  at the floor in every mode, Always included. Nesting Claude Code's sandbox
+  glob's fixed leading directories (one per brace alternative), contains a
+  credential path is refused at the floor in every mode, Always included.
+- **No path through another process's `/proc` view.** Round 2's verifier
+  found `Read /proc/2/root/<home>/.claude/.credentials.json` approved in
+  Always: inside srt's PID namespace PID 2 is the agent and that path is
+  its own root, but Term2 resolves paths in its own process, where
+  `/proc/2/root` does not exist, so no floor matched. Any target or search
+  root under `/proc/<pid>/{root,cwd,fd,map_files}` (any pid, `self`,
+  `thread-self`, a task's) or `/dev/fd` is now refused in every mode, for
+  agy too, since the bridge is shared. Paths are checked in every form on
+  the way to the file, links followed as the kernel walks them, so a
+  workspace link into `/proc` (or `link/..`) is caught as well. Nesting Claude Code's sandbox
   failed (§11.4), so shell reads of the login remain a documented residual.
 
 **Evidence** (details in `.handoff/agy-executor/phase-5a.md`): the

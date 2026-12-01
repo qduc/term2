@@ -330,73 +330,58 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
   );
 
   it(
-    'refuses a search rooted at or above the login file in Always, by resolved root, and lets a workspace search pass',
-    {
-      timeout: 120_000,
-    },
+    'refuses in Always every route to the login the floor can resolve, and lets workspace searches pass',
+    { timeout: 120_000 },
     async () => {
-      const world = await run('always', [
-        { tool: 'Grep', input: { pattern: 'sk-ant', path: '~' } },
-        { tool: 'Glob', input: { pattern: '~/.claude/**' } },
-        { tool: 'Grep', input: { pattern: 'hello' } },
-        { tool: 'Glob', input: { pattern: '*.md' } },
-        { say: 'Searched.' },
-      ]);
+      // A refusal limit stops a run at three refusals in a row, so an allowed workspace search follows every two.
+      // `proc2` and `pidroot` are workspace links to /proc/2 and /proc/2/root: inside srt's PID namespace that is the
+      // agent's own root, which Term2's process cannot resolve.
+      const allowed = (tool: 'Glob' | 'Grep'): Step =>
+        tool === 'Glob' ? { tool, input: { pattern: '{*.md,docs/*}' } } : { tool, input: { pattern: 'hello' } };
+      const world = await run(
+        'always',
+        [
+          { tool: 'Read', input: { file_path: '/proc/2/root@HOME@/.claude/.credentials.json' } },
+          { tool: 'Grep', input: { pattern: 'sk-ant', path: '/proc/2/root@HOME@' } },
+          allowed('Glob'),
+          { tool: 'Glob', input: { pattern: '**/.credentials.json', path: '/proc/2/root@HOME@' } },
+          { tool: 'Read', input: { file_path: 'proc2/.//..//2/root@HOME@/.claude/.credentials.json' } },
+          allowed('Grep'),
+          { tool: 'Read', input: { file_path: 'pidroot@HOME@/.claude/.credentials.json' } },
+          { tool: 'Glob', input: { pattern: '{@HOME@/.claude/*,x}' } },
+          allowed('Glob'),
+          { tool: 'Glob', input: { pattern: '{a,~/.claude}/*' } },
+          { tool: 'Grep', input: { pattern: 'sk-ant', path: '~' } },
+          allowed('Grep'),
+          { tool: 'Glob', input: { pattern: '~/.claude/**' } },
+          { say: 'Searched.' },
+        ],
+        { links: { proc2: '/proc/2', pidroot: '/proc/2/root' } },
+      );
       await session!.waitForOutput('NOTED', 60_000);
-      expect(world.outcomes()).toEqual(['0:deny', '1:deny', '2:allow', '3:allow']);
-      expect(world.refusals().join('\n')).toContain("reaches Term2's credential floor");
+      expect(world.outcomes()).toEqual(
+        [
+          'deny',
+          'deny',
+          'allow',
+          'deny',
+          'deny',
+          'allow',
+          'deny',
+          'deny',
+          'allow',
+          'deny',
+          'deny',
+          'allow',
+          'deny',
+        ].map((outcome, index) => `${index}:${outcome}`),
+      );
+      const refusals = world.refusals();
+      expect(refusals.filter((reason) => reason.includes("another process's view (/proc)"))).toHaveLength(5);
+      expect(refusals.filter((reason) => reason.includes("reaches Term2's credential floor"))).toHaveLength(4);
       expect(world.toolResults.join('\n')).toContain('Searched.');
     },
   );
-
-  // Three refusals end a run (the refusal limit), so each run holds at most three; `proc2` and `pidroot` are workspace
-  // links to /proc/2 and /proc/2/root, which Term2's own process cannot resolve (another PID namespace's view).
-  const procRuns: readonly (readonly [string, readonly Step[], readonly string[], number, number])[] = [
-    [
-      'Read, Grep and Glob through /proc/2/root',
-      [
-        { tool: 'Read', input: { file_path: '/proc/2/root@HOME@/.claude/.credentials.json' } },
-        { tool: 'Grep', input: { pattern: 'sk-ant', path: '/proc/2/root@HOME@' } },
-        { tool: 'Glob', input: { pattern: '**/.credentials.json', path: '/proc/2/root@HOME@' } },
-      ],
-      ['0:deny', '1:deny', '2:deny'],
-      3,
-      0,
-    ],
-    [
-      'a workspace link into /proc (`..` climbs from the link target) and a brace alternative naming the login',
-      [
-        { tool: 'Read', input: { file_path: 'proc2/.//..//2/root@HOME@/.claude/.credentials.json' } },
-        { tool: 'Read', input: { file_path: 'pidroot@HOME@/.claude/.credentials.json' } },
-        { tool: 'Glob', input: { pattern: '{@HOME@/.claude/*,x}' } },
-      ],
-      ['0:deny', '1:deny', '2:deny'],
-      2,
-      1,
-    ],
-    [
-      'a home-relative brace alternative, and lets a workspace brace glob pass',
-      [
-        { tool: 'Glob', input: { pattern: '{a,~/.claude}/*' } },
-        { tool: 'Glob', input: { pattern: '{*.md,docs/*}' } },
-        { say: 'Searched.' },
-      ],
-      ['0:deny', '1:allow'],
-      0,
-      1,
-    ],
-  ];
-  for (const [what, steps, outcomes, viaProc, viaFloor] of procRuns) {
-    it(`refuses ${what}, in Always`, { timeout: 120_000 }, async () => {
-      const world = await run('always', steps, { links: { proc2: '/proc/2', pidroot: '/proc/2/root' } });
-      await session!.waitForOutput('NOTED', 60_000);
-      expect(world.outcomes()).toEqual(outcomes);
-      // Each refusal's own reason: the one that reaches the limit goes on to list the earlier ones.
-      const refusals = world.refusals().map((reason) => reason.split('\n')[0]!);
-      expect(refusals.filter((reason) => reason.includes("another process's view (/proc)"))).toHaveLength(viaProc);
-      expect(refusals.filter((reason) => reason.includes("reaches Term2's credential floor"))).toHaveLength(viaFloor);
-    });
-  }
 
   it('stops an Unattended run at the refusal limit', { timeout: 120_000 }, async () => {
     const read = { tool: 'Read', input: { file_path: CREDENTIAL } };

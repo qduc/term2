@@ -1,12 +1,15 @@
 # Antigravity as a first-class Term2 subagent executor
 
-**Status: Phase 1 implemented; Phases 2–4 planned.** The owner decided
+**Status: Phases 1 and 2 implemented; Phases 3–4 planned.** The owner decided
 [D1–D6](#9-decisions-for-the-owner) on 2026-12-01, all as recommended.
-Phase 1 (containment launcher, ACP core, session seam, fake agent) is built
-but unreachable from the product until Phase 2 wires `run_subagent` to it;
-where it departs from this design, the section concerned says so under
-"Phase 1 found" and [Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent)
-lists the departures. The design is
+Phase 1 (containment launcher, ACP core, session seam, fake agent) and
+Phase 2 (`run_subagent` runs explorer and reviewer on agy in the foreground,
+in every approval mode, behind `externalAgents.antigravity.enabled`) are
+built. Where they depart from this design, the section concerned says so
+under "Phase 1 found", and
+[Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent)
+and [Phase 2](#phase-2-agy-executor-for-read-only-roles-in-the-foreground-all-approval-modes)
+list the departures. The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
 `@anthropic-ai/sandbox-runtime` 0.0.83. agy updated itself to 1.5.21 during
@@ -1213,6 +1216,48 @@ follows; each departure is described where the design states the original:
    (`required` vs `preferred`), and quota exhausted. The quota case must
    produce a `failed` outcome with the reset time, not `completed`.
 7. Doctor reports every check above.
+
+**Done** (branch `feat/agy-executor-p2`; evidence in
+`.handoff/agy-executor/phase-2.md`). It departs from the plan above as
+follows:
+
+- **Offered when enabled, checked at launch.** `run_subagent` offers
+  `executor` when `externalAgents.antigravity.enabled` is set and the
+  workspace is local. The binary, the version and containment (under
+  `confinement`) are checked at each launch, which fails with the reason the
+  model reads, rather than withholding the parameter (§4.8): an async probe
+  at surface build would not fit `application-runtime.ts`. Doctor runs the
+  same checks.
+- **The floor goes through the task's interactions.** A floor refusal is
+  raised through a new `refuse` seam (`DirectTaskContext.interact` with a
+  policy reason), so it is recorded as a task interaction closed by policy
+  and counted toward the task's refusal limit in every mode, not only
+  Unattended. The refusal list's wording still says "Unattended approval".
+- **agy's own login is on the bridge floor.** The process still reads its
+  token (§4.3 `denyRead` is unchanged), but a tool request naming
+  `antigravity-oauth-token` or `jetski-standalone-oauth-token` is refused at
+  the floor in every mode. Before this, the e2e showed such a read reaching a
+  person in Ask mode as an ordinary outside-workspace read.
+- **Phase 1 bug: the state directory overflowed `sun_path`** for a home longer
+  than about 13 characters (`<data>/external-agents/runs/<16 hex>/` plus
+  srt's socket name must fit in 107 bytes). Such a home now uses
+  `/tmp/term2-<uid>/external-agents`, created 0700.
+- **agy's log** goes to agy's own data directory,
+  `~/.gemini/antigravity-cli/log/term2-*.log`: Term2's log directory is not
+  writable inside the sandbox.
+- **Badge.** The task panel shows `agy · <model>`; a supervised run's model
+  reads `<model> (supervised)`, and the progress line at session start says
+  whether the run is contained.
+- **An agy reviewer runs in the foreground** even when background runs are
+  wired (natively the reviewer is background-only), because it is read-only.
+- **The web surface** gets the `enabled` setting (with a confirmation); its
+  approval card does not yet name Antigravity (the web descriptor's agent name
+  is not rendered).
+- **A foreground refusal-limit stop** reaches the root model as
+  `Status: interrupted` without the refusal list, as a native foreground run's
+  does; the list is in the task's turn notice.
+- **Skills.** On the owner's machine `~/.gemini/antigravity-cli/skills` is a
+  symlink to the owner's skills, so Term2 prepares only `plugins`.
 
 ### Phase 3: background, parallel runs, questions, steering, continuation, usage
 

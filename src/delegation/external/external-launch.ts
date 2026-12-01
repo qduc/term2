@@ -274,7 +274,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         mode: () => settings.get('shell.autoApproveMode'),
         home,
         env: process.env,
-        logBypass: (data) => logger.info('Antigravity request approved by the Always approval mode', data),
+        logBypass: (data) => logger.info('Antigravity request approved by policy without asking', data),
       });
       // Shown only: the run's model, its task and no Term2 tools (the external driver runs no model loop).
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({

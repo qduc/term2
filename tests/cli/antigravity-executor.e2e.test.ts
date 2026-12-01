@@ -112,6 +112,7 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
   fs.mkdirSync(dataDirectory, { recursive: true });
   const workspace = path.join(root, 'w');
   fs.mkdirSync(workspace);
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
   const tmp = path.join(root, 'tmp');
   fs.mkdirSync(tmp);
   const agentLog = path.join(dataDirectory, 'fake-acp.log');
@@ -207,6 +208,8 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
       const steps: Step[] = [
+        // Inside the workspace a read is approved without asking, as a native read is.
+        { kind: 'read', title: 'Read README.md', rawInput: { Path: 'README.md' } },
         { kind: 'execute', title: 'echo hi', rawInput: { CommandLine: 'echo hi', Cwd: '.' } },
         // The floor expands `~` against Term2's HOME (a scratch directory here).
         { kind: 'read', title: 'Read token', rawInput: { AbsolutePath: TOKEN } },
@@ -217,7 +220,7 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
       expect(session!.getVisibleOutput()).toContain('Antigravity (explorer)');
       session!.write('\r');
       await session!.waitForOutput('NOTED', 60_000);
-      expect(world.outcomes()).toEqual(['0:allow', '1:deny']);
+      expect(world.outcomes()).toEqual(['0:allow', '1:allow', '2:deny']);
       expect(world.prompts()).toBe(2);
       expect(world.toolResults.join('\n')).toContain('Explored.');
       expect(fs.existsSync(credential(world.home))).toBe(false);

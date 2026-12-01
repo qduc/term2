@@ -137,13 +137,13 @@ async function livePong(
   }
   const login: DoctorCheck = session
     ? {
-        name: 'login',
+        name: 'session (login, model)',
         ok: true,
         detail: `session ${session.externalSessionId} (agy ${session.agentVersion}${
           session.tier ? `, ${session.tier}` : ''
         })`,
       }
-    : { name: 'login', ok: false, detail: stopDetail(stop, abort.signal.aborted) };
+    : { name: 'session (login, model)', ok: false, detail: stopDetail(stop, abort.signal.aborted) };
   const pong = /\bPONG\b/.test(text) && stop?.stop === 'end_turn';
   return [
     login,

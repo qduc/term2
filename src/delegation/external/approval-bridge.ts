@@ -12,12 +12,15 @@
  *    `create_file`, `search_replace`, `apply_patch`, `read_file`, `grep`), so `approval-route.ts` and the reviewer
  *    read tool names and inputs they already know. A request that does not parse into one, and every request of a
  *    supervised run, is unprojected: `antigravity.<name>` with `requiresExplicitUser`, which only a person answers.
- * 3. **Always.** A projected request the mode would bypass natively is approved here, before any interaction exists,
+ * 3. **Workspace reads.** A projected `read_file` or `grep` whose path resolves inside the workspace is approved by
+ *    policy, as native reads are; agy's strict profile asks for every read.
+ * 4. **Always.** A projected request the mode would bypass natively is approved here, before any interaction exists,
  *    as native tool policy does; that is what keeps a background Always run alive.
- * 4. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode.
+ * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode.
  *
  * Every request carries `presentation.origin`, a display-only field, so every surface can say who is asking.
  */
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'unbash';
 import type { InteractionDecision } from '../../engine/index.js';
@@ -47,7 +50,7 @@ export type ApprovalBridgeOptions = {
   readonly mode: () => AutoApproveMode | undefined;
   readonly home: string;
   readonly env: NodeJS.ProcessEnv;
-  /** Info-level record of a request approved without an interaction (the Always bypass). */
+  /** Info-level record of a request approved without an interaction (a workspace read, or the Always bypass). */
   readonly logBypass: (data: Record<string, unknown>) => void;
 };
 
@@ -63,9 +66,25 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
       const decision = await context.refuse(interaction, floor);
       return { decision: 'reject', by: 'policy', reason: floor, ...(stopped(decision) ? { stop: true as const } : {}) };
     }
+    // A native read_file or grep inside the workspace never asks; under agy's strict profile every read asks, and
+    // raising it would show a workspace read as one outside it, to a person and to the reviewer.
+    if (projection && isWorkspaceRead(projection, approval.cwd || options.cwd, options.home)) {
+      options.logBypass({
+        rule: 'workspace read',
+        agentCallId: approval.agentCallId,
+        toolName: projection.toolName,
+        what: projection.what,
+      });
+      return { decision: 'approve', by: 'policy' };
+    }
     const mode = options.mode();
     if (projection && shouldBypassToolApproval(projection.toolName, mode)) {
-      options.logBypass({ agentCallId: approval.agentCallId, toolName: projection.toolName, what: projection.what });
+      options.logBypass({
+        rule: 'always',
+        agentCallId: approval.agentCallId,
+        toolName: projection.toolName,
+        what: projection.what,
+      });
       return { decision: 'approve', by: 'policy' };
     }
     return decided(await context.interact(interaction), mode, approval);
@@ -167,6 +186,20 @@ function floorViolation(
   return undefined;
 }
 
+/** A projected read or search whose path, symlinks resolved, is inside the workspace. */
+function isWorkspaceRead(projection: Projection, cwd: string, home: string): boolean {
+  if (projection.toolName !== 'read_file' && projection.toolName !== 'grep') return false;
+  const target = projection.input.path;
+  if (typeof target !== 'string') return false;
+  try {
+    const root = realpathSync(cwd);
+    return within(realpathSync(path.resolve(cwd, expandUserPath(target, home))), root);
+  } catch {
+    // A path that does not exist (or cannot be resolved) is raised as usual.
+    return false;
+  }
+}
+
 function within(target: string, root: string): boolean {
   return target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 }
@@ -236,7 +269,7 @@ function commandWriteTargets(command: string): string[] {
 const PATH_KEYS = ['path', 'targetfile', 'absolutepath', 'filepath', 'file', 'directorypath', 'searchpath'];
 const COMMAND_KEYS = ['command', 'commandline', 'cmd'];
 const CONTENT_KEYS = ['content', 'codecontent', 'filecontent'];
-const SEARCH_KEYS = ['targetcontent', 'searchcontent', 'oldstring', 'oldtext', 'search', 'old'];
+const SEARCH_KEYS = ['target', 'targetcontent', 'searchcontent', 'oldstring', 'oldtext', 'search', 'old'];
 const REPLACE_KEYS = ['replacementcontent', 'replacecontent', 'newstring', 'newtext', 'replacement', 'replace', 'new'];
 const CHUNK_KEYS = ['replacementchunks', 'replacements', 'chunks', 'edits'];
 const PATTERN_KEYS = ['pattern', 'query', 'searchpattern', 'regex'];

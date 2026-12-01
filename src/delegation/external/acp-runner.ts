@@ -93,6 +93,10 @@ function startRun(
   const events = new EventQueue<ExternalAgentEvent>();
   const runId = randomUUID();
   const runDirectory = path.join(options.stateDirectory, 'runs', runId);
+  // Each run's own TMPDIR, inside the sandbox's writable scratch root. srt names its proxy backend socket
+  // `srt-mux-<pid>-0.sock` in TMPDIR, and every contained srt is PID 1 of its namespace: with a shared TMPDIR a
+  // second run replaced the first's socket, and each run's agent reached the other's proxy (407, 502).
+  const scratch = path.join(SANDBOX_TEMP_DIR, `external-${runId}`);
   let child: ChildProcess | undefined;
   let acp: AcpSession | undefined;
   let state: ContainedRunState | undefined;
@@ -160,8 +164,8 @@ function startRun(
       const policy = composeContainmentPolicy(policyOptions);
       const policyPath = path.join(runDirectory, 'policy.json');
       await writeFile(policyPath, JSON.stringify(policy), { mode: 0o600 });
-      mkdirSync(SANDBOX_TEMP_DIR, { recursive: true, mode: 0o700 });
-      env.TMPDIR = SANDBOX_TEMP_DIR;
+      mkdirSync(scratch, { recursive: true, mode: 0o700 });
+      env.TMPDIR = scratch;
       state = {
         ownerPid: process.pid,
         roots: writableRoots(policy),
@@ -252,6 +256,7 @@ function startRun(
       } else if (child) exit = await exited.promise;
       if (state) await states.finish(runId, state).catch(() => undefined);
       await rm(runDirectory, { recursive: true, force: true }).catch(() => undefined);
+      await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       events.end();
       return { ...exit, stderrTail: stderrTail.slice(-2000) };
     })());

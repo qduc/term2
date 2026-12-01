@@ -543,6 +543,14 @@ setpriv --pdeathsig KILL --
       agy acp --cli_dir_name term2 --disable-telemetry --log-file <run log>
 ```
 
+**Phase 1 found: one `TMPDIR` per run.** `srt` names its proxy's backend
+socket `srt-mux-<pid>-0.sock` in its `TMPDIR`, and every contained `srt` is
+PID 1 of its own namespace. Two runs sharing a `TMPDIR` replaced each other's
+socket, so each agent reached the other run's proxy: under four parallel runs
+most CONNECTs got 407 or 502 instead of the policy's answer. Each run now gets
+its own `TMPDIR` under the sandbox's scratch root, removed when the run
+closes (acceptance 4 runs four probes in parallel).
+
 **Phase 1 found.** `setpriv --pdeathsig KILL` (it execs `unshare`, so the PID
 is the same) makes `unshare` die with the Term2 process that spawned it. Without
 it a SIGKILLed Term2 left the namespace running; with it the whole run dies
@@ -1060,8 +1068,8 @@ follows; each departure is described where the design states the original:
 
 - The port reports a `prompt_ended` event instead of a `result` promise, and
   the run has `close()` (§4.2).
-- The launcher is wrapped in `setpriv --pdeathsig KILL`, and the ladder's
-  SIGTERM goes to `srt`, not `unshare` (§4.3).
+- The launcher is wrapped in `setpriv --pdeathsig KILL`, each run has its own
+  `TMPDIR`, and the ladder's SIGTERM goes to `srt`, not `unshare` (§4.3).
 - `LOG_FORMAT_VERSION` is not bumped; the restore is lazy through the task
   port; a continuation can restart a task settled before a restart; forks
   mark their copies `copied` (§4.6).

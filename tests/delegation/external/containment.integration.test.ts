@@ -54,25 +54,32 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
     expect(await probeContainment()).toMatchObject({ available: true });
   }, 30_000);
 
-  it('denies a write outside the policy, a read of a denied path, and a host off the allowlist', async () => {
-    const w = await world();
-    const outside = path.join(w.root, 'outside.txt');
-    const secret = path.join(w.home, '.ssh', 'id_ed25519');
-    mkdirSync(path.dirname(secret));
-    writeText(secret, 'fixture secret');
-    const run = w
-      .runner()
-      .start(w.launch(`scenario:probe ${outside} ${secret}`), approvingHost(new AbortController().signal));
-    const events = await readUntil(run, (event) => event.type === 'prompt_ended');
-    await run.close();
-    const probe = w.log().find((entry) => entry.event === 'probe')?.result;
+  it('denies a write outside the policy, a read of a denied path, and a host off the allowlist, with runs in parallel', async () => {
+    // Four runs at once: every contained srt is PID 1 of its namespace, and srt names its proxy socket by PID, so
+    // runs sharing a TMPDIR reached each other's proxy (407 or 502 instead of 403) until each got its own.
+    const probes = await Promise.all(
+      [1, 2, 3, 4].map(async () => {
+        const w = await world();
+        const outside = path.join(w.root, 'outside.txt');
+        const secret = path.join(w.home, '.ssh', 'id_ed25519');
+        mkdirSync(path.dirname(secret));
+        writeText(secret, 'fixture secret');
+        const run = w
+          .runner()
+          .start(w.launch(`scenario:probe ${outside} ${secret}`), approvingHost(new AbortController().signal));
+        const events = await readUntil(run, (event) => event.type === 'prompt_ended');
+        await run.close();
+        expect(existsSync(outside)).toBe(false);
+        expect(events.at(-1)).toEqual({ type: 'prompt_ended', result: { stop: 'end_turn' } });
+        // The agent is PID 2 of its own PID namespace (srt's node is 1), so its tree cannot outlive the namespace.
+        expect(w.log().find((entry) => entry.event === 'started')?.pid).toBe(2);
+        return w.log().find((entry) => entry.event === 'probe')?.result;
+      }),
+    );
     // EROFS: everything outside allowWrite is a read-only bind; ENOENT: the credential path is masked, not just
     // unreadable; 403: srt's proxy refuses CONNECT to a host the policy does not list.
-    expect(probe).toEqual({ outsideWrite: 'EROFS', deniedRead: 'ENOENT', proxyStatus: 403 });
-    expect(existsSync(outside)).toBe(false);
-    expect(events.at(-1)).toEqual({ type: 'prompt_ended', result: { stop: 'end_turn' } });
-    // The agent is PID 2 of its own PID namespace (srt's node is 1), so its tree cannot outlive the namespace.
-    expect(w.log().find((entry) => entry.event === 'started')?.pid).toBe(2);
+    for (const probe of probes)
+      expect(probe).toEqual({ outsideWrite: 'EROFS', deniedRead: 'ENOENT', proxyStatus: 403 });
   }, 30_000);
 
   it.each([
@@ -144,9 +151,8 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
     const permission = log.find((entry) => entry.event === 'permission');
     const cancel = log.find((entry) => entry.event === 'cancel');
     expect(permission).toMatchObject({ toolCallId: 'h1', outcome: 'cancelled' });
-    // ACP's order: the pending request is answered before session/cancel goes out.
-    expect(cancel).toBeDefined();
-    expect(Number(permission!.at)).toBeLessThanOrEqual(Number(cancel!.at));
+    // Both reached the agent. (Their log times cannot show wire order: the agent logs the answer after its await.)
+    expect(cancel).toMatchObject({ event: 'cancel' });
     expect(alive(launcher!)).toBe(true);
     await run.close();
     expect(alive(launcher!)).toBe(false);

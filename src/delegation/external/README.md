@@ -28,7 +28,9 @@ runner yet. Phase 2's `external-launch.ts` will build the nested authority for
 returns `{ start(launch, host) }`. A run:
 
 - Inherits only `PATH HOME USER LOGNAME SHELL LANG LC_* TERM TZ TERM2_TEST_OWNER`
-  plus `options.env`; `TMPDIR` is the sandboxed shell's scratch directory.
+  plus `options.env`; `TMPDIR` is the run's own directory under the sandboxed
+  shell's scratch root. It must not be shared: `srt` names its proxy socket
+  by PID, and every contained `srt` is PID 1.
 - When `launch.confined`, starts
   `setpriv --pdeathsig KILL -- unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc -- node srt -s policy.json --control-fd 3 -- <argv>`.
   The PID namespace takes the agent's whole tree with it, `setsid` children

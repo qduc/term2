@@ -361,8 +361,14 @@ test('the running tasks panel opens and closes only when the user says so, acros
   // The task finishing does not close it either: it says nothing is running (#394, #396).
   app.model.release('helper');
   const completion = page.getByLabel('Background task completion');
-  await expect(completion).toContainText('Background task finished');
-  await expect(completion).toContainText('look around');
+  const summary = completion.locator('summary');
+  const taskLabel = completion.getByText('look around', { exact: true });
+  await expect(summary).toHaveText('Background task finished');
+  await expect(taskLabel).toBeHidden();
+  await summary.press('Enter');
+  await expect(taskLabel).toBeVisible();
+  await summary.click();
+  await expect(taskLabel).toBeHidden();
   await expect(page.getByText('Nothing is running.')).toBeVisible();
   await expect(closePanel).toBeVisible();
   await closePanel.click();

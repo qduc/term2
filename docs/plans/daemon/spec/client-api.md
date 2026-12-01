@@ -210,7 +210,7 @@ Every session summary returned by `session.list` or pushed on the session-list s
 ## 6. Session Attachment, Event Stream, and Replay
 
 ### 6.1 `session.attach` and `session.detach`
-- **`session.attach` (`C -> H`):** Params `{ sessionId: string, fromSeq?: NonNegativeInt, sessionEpoch?: string }`.
+- **`session.attach` (`C -> H`):** Params `{ sessionId: string, fromSeq?: NonNegativeInt, sessionEpoch?: string, taskText?: "delta" }`. `taskText` is a Unix per-subscription opt-in; clients should send it only when `protocol.welcome` advertises `task_text_delta`. The bundled TUI opts in on both fresh and resumed attachments to capable daemons.
   - **Empty-session boundary values:** A newly created session with no durable facts has `snapshot.seq = 0`, `latestSequence = 0`, and `earliestReplayableSequence = 1`.
   - **Fresh attach (`fromSeq` omitted):** Host registers the subscriber in buffering mode, captures `{ snapshot, cutSeq, earliestReplayableSequence, sessionEpoch }` atomically, emits `session.snapshot`, drops any buffered `session.accepted` with `seq <= cutSeq` and any buffered `session.live` tagged before `cutSeq`, and drains remaining frames FIFO.
   - **Cursor resume (`fromSeq` provided):**
@@ -218,6 +218,7 @@ Every session summary returned by `session.list` or pushed on the session-list s
     - If invalid or out of retention, Host MUST fail the `session.attach` request uniformly across ALL transports with `ClientApiError` `code: "cursor_out_of_range"` (`details: { earliestReplayableSequence, latestSequence, sessionEpoch }`). Clients MUST fall back to a fresh snapshot attach.
     - If valid, Host buffers live updates while replaying all accepted batches with `seq > fromSeq` in ascending `seq` order, drops buffered duplicates `<= replayEndSeq` and pre-cut live frames, then transitions seamlessly to live streaming.
   - **Non-Replayable Live Deltas (Client Rule):** Upon disconnect/reconnect, clients MUST discard any unaccepted transient `session.live` text/reasoning/tool-progress buffers; recovery uses accepted summaries and final tool outputs from `session.snapshot` / `session.accepted`.
+  - **Compact task text (`taskText: "delta"`):** Active `task_changed` lifecycle events may omit `task.text`. Fold them without clearing existing text; task starts reset it and finishes supply the authoritative result (which may have no text). After the accepted replay tail, the state synchronization (`session.live` carrying a `snapshot` event) provides the active task text from the live projection at that cut. Replace task text with that snapshot's value; don't append pre-cut chunks again. This restores text from the currently running host, not a durable journal of live deltas. Fresh snapshots, live frame payloads and unqualified attachments keep their existing shape. A fresh opted-in attachment still receives compact lifecycle events after its snapshot.
 - **`session.detach` (`C -> H`):** Closes ONLY the caller's subscription. MUST NOT cancel turns, close the Session, or disturb other clients.
 
 ### 6.2 Session Stream Frames

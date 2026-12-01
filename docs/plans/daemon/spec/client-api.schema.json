@@ -977,6 +977,10 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\x00-\\x1F\\x7F]+$"
+        },
+        "taskText": {
+          "type": "string",
+          "const": "delta"
         }
       },
       "required": ["sessionId"],

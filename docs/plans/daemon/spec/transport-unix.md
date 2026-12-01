@@ -93,6 +93,7 @@ All frames are UTF-8 JSON objects terminated by a single newline (`\n`, `0x0A`).
    - Every subscribe/attach method (`session.list.subscribe`, `session.attach`, `settings.subscribe`) allocates a `streamId: OpaqueId` unique and NEVER reused within the connection.
    - `session.list.subscribe` returns `{ streamId }` in `response.result`, followed immediately by `{ kind: "event", streamId, event: "session.list.snapshot", payload }` and subsequent `session.list.upsert` / `session.list.remove` frames.
    - `session.attach` returns `{ streamId, mode: "snapshot" | "replay", sessionEpoch, earliestReplayableSequence }` in `response.result`, followed immediately by `session.snapshot` (when `mode === "snapshot"`) and ordered `session.accepted` / `session.live` frames. Out-of-range `fromSeq` fails the RPC with `cursor_out_of_range` (no `streamId` allocated).
+   - Clients that negotiate `task_text_delta` can opt in per `session.attach` with `taskText: "delta"`. Resumed streams send the accepted tail, then a `session.live` state synchronization carrying active task text at the replay cut, then new live updates. Unqualified attachments retain the legacy payloads.
    - `settings.subscribe` returns `{ streamId }` in `response.result`, followed immediately by `settings.snapshot` and subsequent `settings.changed` frames.
    - Unsubscribe/detach methods (`session.list.unsubscribe`, `session.detach`, `settings.unsubscribe`) MUST accept `{ streamId: OpaqueId }` and return `{}`.
    - **Terminal events:** `session.resync_required`, `session.list.resync_required`, and `session.closed` automatically retire `streamId`; clients need not send `detach`/`unsubscribe`.
@@ -110,6 +111,7 @@ All frames are UTF-8 JSON objects terminated by a single newline (`\n`, `0x0A`).
 
 ### 4.2 Two-Tier Bounded Backpressure
 1. **Per-stream queue (`MAX_BUFFERED_EVENTS = 256`):** When a `session.attach` stream approaches capacity, Host SHOULD shed/coalesce transient `session.live` frames first while preserving `session.accepted`. If accepted frames still overflow, Host emits terminal `session.resync_required { reason: "slow_consumer", ... }` (or `session.list.resync_required { reason: "slow_consumer" }` for list streams) and retires only that `streamId`.
+   On `taskText: "delta"` attachments the Host also preserves task text deltas like state synchronizations: if they cannot fit, the stream resyncs instead of quietly dropping text that compact lifecycle events omit.
    An observation failure is not overflow: the Host queues `session.resync_required` with `cause: "observation_failed"` after the already queued prefix, even when the per-stream queue is full. The usual connection-wide socket limits still apply.
 2. **Connection-level outbound cap:** Host MUST enforce a bounded per-connection outbound byte buffer (e.g., `8 MiB`) and write drain timeout (`DRAIN_TIMEOUT_MS = 10_000 ms`). If a stalled client stops reading from the socket past the cap/timeout, Host MUST close that client's entire socket and clean up all its subscriptions so it cannot OOM the daemon or starve other clients.
 

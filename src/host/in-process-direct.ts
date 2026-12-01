@@ -185,7 +185,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
     fromSeq?: number,
   ): DirectConnection | DirectReplayConnection {
     open();
-    const view = fromSeq === undefined ? attached.connect() : directReplayView(attached.session, fromSeq);
+    const view = fromSeq === undefined ? attached.connect() : directReplayView(attached.session, fromSeq, attached);
     if (view.events.closed) throw new DirectProtocolError('internal_error', 'Session attachment failed.');
     connections.set(view.events, { sessionId: attached.session.id, local: principal.via === 'local' });
     view.events.onClose = () => {

@@ -10,6 +10,7 @@ import type { WireBudgetRequest, WireEvent, WireInteraction, WireSnapshot } from
 import { agentWireV2Events, type AgentWireV2Envelope } from './server-wire-v2.js';
 import type { ServerResult } from './server-contracts.js';
 import { sessionResyncPayload } from './daemon/session-resync.js';
+import { compactTaskBatches } from './in-process-direct-replay.js';
 
 const SERVER_EVENT_HEARTBEAT_INTERVAL_MS = 15_000;
 // Containment for a subscriber that stops reading. These limits detach only the network
@@ -107,7 +108,7 @@ export function directWireV2EventStream(
     format: DIRECT_WIRE_V2,
     snapshot: true,
     acceptedIds: true,
-    units: batches,
+    units: compactTaskText ? () => compactTaskBatches(batches()) : batches,
     open() {
       if (!cut) return { first: [] };
       const { snapshot, ordinal } = cut();
@@ -116,7 +117,7 @@ export function directWireV2EventStream(
     // An empty accepted frame still costs a frame; count it as one.
     size: (batch) => Math.max(1, batch.events.length),
     encode(batch) {
-      const envelope = directWireV2Frame(connection.sessionId, batch, interactions, compactTaskText);
+      const envelope = directWireV2Frame(connection.sessionId, batch, interactions);
       return { id: envelope.kind === 'live' ? null : envelope.seq, event: envelope.kind, data: envelope };
     },
   });
@@ -391,7 +392,6 @@ function directWireV2Frame(
   sessionId: string,
   batch: Pick<WireEventBatch, 'kind' | 'seq' | 'occurredAt' | 'events'>,
   interactions: ServerInteractions,
-  compactTaskText: boolean,
 ): DirectWireV2Envelope {
   for (const event of batch.events)
     if (event.sessionId !== sessionId) throw new Error('A direct-wire-v2 batch holds another session');
@@ -417,22 +417,9 @@ function directWireV2Frame(
     sessionId,
     seq: batch.seq,
     occurredAt: batch.occurredAt,
-    events: compactTaskText ? batch.events.map(omitRepeatedTaskText) : batch.events,
+    events: batch.events,
     ...(Object.keys(opened).length ? { interactions: opened } : {}),
   };
-}
-
-/** Active text is already in the client's fold. Snapshots and settlement still carry their own text. */
-function omitRepeatedTaskText(event: WireEvent): WireEvent {
-  if (
-    event.type !== 'task_changed' ||
-    event.payload.change === 'task_started' ||
-    event.payload.change === 'task_finished' ||
-    event.payload.task.text === undefined
-  )
-    return event;
-  const { text: _text, ...task } = event.payload.task;
-  return { ...event, payload: { ...event.payload, task } };
 }
 
 /** The first frame of a connection with no cursor: the current snapshot, as a snapshot frame. */

@@ -39,6 +39,8 @@ export type RemoteDirectHostOptions = {
   readonly defaultApprovalPolicy?: SessionApprovalPolicy;
   /** Timeout for initial `session.snapshot` event after `session.attach` succeeds. */
   readonly attachSnapshotTimeoutMs?: number;
+  /** Explicit opt-in for clients that fold task text; only pass after negotiating `task_text_delta`. */
+  readonly taskText?: 'delta';
 };
 
 export interface RemoteDirectHost extends DirectHost {
@@ -212,8 +214,13 @@ export function createRemoteDirectHost(rpc: UnixRpcClient, options: RemoteDirect
   ): Promise<DirectConnection | DirectReplayConnection> {
     ensureOpen();
     try {
-      return await attachRemoteDirectSession(rpc, sessionId, fromSeq, snapshotTimeoutMs, (command) =>
-        dispatchCommand(sessionId, command),
+      return await attachRemoteDirectSession(
+        rpc,
+        sessionId,
+        fromSeq,
+        snapshotTimeoutMs,
+        (command) => dispatchCommand(sessionId, command),
+        options.taskText,
       );
     } catch (error) {
       rethrowAsProtocolError(error);

@@ -1,15 +1,26 @@
 import http from 'node:http';
+import net from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { connectRemoteDirectHost } from '../../../src/app/daemon/connect-daemon-host.js';
+import { DaemonRpc } from '../../../src/host/daemon/daemon-rpc.js';
+import { DaemonUnixServer } from '../../../src/host/daemon/daemon-unix.js';
+import { GlobalMutationCoordinator } from '../../../src/host/daemon/global-mutations.js';
+import { createSessionIndex } from '../../../src/host/daemon/session-index.js';
+import { UnixRpcClient } from '../../../src/host/daemon/unix-rpc-client.js';
+import { createDirectInProcessHost, type DirectHost, type Principal } from '../../../src/host/in-process-direct.js';
 import { DirectAttachment } from '../../../src/host/in-process-direct-attachment.js';
+import type { WireEventBatch } from '../../../src/host/in-process-direct-queue.js';
 import { directReplayView } from '../../../src/host/in-process-direct-replay.js';
 import type { DirectConnection, DirectReplayConnection } from '../../../src/host/in-process-direct-types.js';
 import type { GatewayAssertionClaims } from '../../../src/host/server-contracts.js';
+import { createDirectServerHost } from '../../../src/host/server.js';
 import { ServerInteractions } from '../../../src/host/server-interactions.js';
 import { directWireV2EventStream } from '../../../src/host/server-sse.js';
 import { DirectServerTransport } from '../../../src/host/server-transport.js';
+import { CLIENT_API_TASK_TEXT_DELTA, type UnixEventFrame } from '../../../src/protocol/client-api/client-api-schema.js';
 import { reduceWireEvent } from '../../../src/protocol/reducer.js';
 import type { WireEvent, WireSnapshot } from '../../../src/protocol/wire.js';
 import type { DirectTaskId } from '../../../src/session/background-types.js';
@@ -170,21 +181,24 @@ function scriptedSession(script: typeof SCRIPT = SCRIPT) {
   const listeners = new Set<(update: DirectSessionUpdate) => void>();
   let position = 0;
   let next = 0;
+  let beforeReplay: (() => void) | undefined;
+  const capture = (listener: (update: DirectSessionUpdate) => void) => {
+    listeners.add(listener);
+    return { state, position, seq: accepted.length, unsubscribe: () => listeners.delete(listener) };
+  };
   const session = {
     id: SESSION,
+    capture,
     captureFrom(_fromSeq: number, listener: (update: DirectSessionUpdate) => void) {
-      listeners.add(listener);
-      return {
-        state,
-        position,
-        seq: accepted.length,
-        replay: [...accepted],
-        unsubscribe: () => listeners.delete(listener),
-      };
+      const run = beforeReplay;
+      beforeReplay = undefined;
+      run?.();
+      return { ...capture(listener), replay: [...accepted] };
     },
+    acceptedSequence: () => accepted.length,
   } as unknown as DirectSession;
   /** Publishes the next `count` steps of the script. */
-  const publish = (count: number) => {
+  const publish = (count: number, deferDelivery = false) => {
     for (const step of script.slice(next, next + count)) {
       position += 1;
       let update: DirectSessionUpdate;
@@ -194,27 +208,44 @@ function scriptedSession(script: typeof SCRIPT = SCRIPT) {
         update = { type: 'fact', position, seq, at: AT, fact: step.fact };
         accepted.push(update);
       } else update = { type: 'transient', position, event: step.live };
-      for (const listener of listeners) listener(update);
+      if (deferDelivery) {
+        const targets = [...listeners];
+        queueMicrotask(() => {
+          for (const listener of targets) if (listeners.has(listener)) listener(update);
+        });
+      } else for (const listener of listeners) listener(update);
     }
     next += count;
   };
+  const synchronize = () => {
+    const update = { type: 'state', position: ++position, state } as const;
+    for (const listener of listeners) listener(update);
+  };
   /** What a poisoned writer publishes: no accepted terminal, just Session state interrupted with its error. */
   const fault = (message: string) => {
-    position += 1;
     state = {
       ...state,
       status: 'interrupted',
       sessionFault: { turnId: state.activeTurnId, error: { kind: 'provider', message, retryable: false } },
     } as typeof state;
-    for (const listener of listeners) listener({ type: 'state', position, state: state as never });
+    synchronize();
   };
-  return { session, publish, fault, remaining: () => script.length - next };
+  return {
+    session,
+    publish,
+    synchronize,
+    fault,
+    publishAtNextReplay: (count: number) => {
+      beforeReplay = () => publish(count, true);
+    },
+    remaining: () => script.length - next,
+  };
 }
 
 type Frame = {
   event: string;
   id?: string;
-  data: { kind: string; seq?: number | null; events: WireEvent[]; interactions?: unknown };
+  data: { kind: string; seq?: number | null; events: WireEvent[]; interactions?: unknown; cause?: string };
 };
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -234,14 +265,36 @@ async function serve(connection: DirectConnection | DirectReplayConnection, comp
     handler: async () => result,
   });
   await transport.start();
-  const frames: Frame[] = [];
+  cleanup.push(async () => {
+    await transport.stop();
+    await rm(directory, { recursive: true, force: true });
+  });
+  return await readSse(socketPath, '/');
+}
+
+async function readSse(socketPath: string, url: string, cursor?: number) {
+  const frames: (Frame & { bytes: number })[] = [];
   const waiting: { count: number; resolve: () => void }[] = [];
   let buffer = '';
-  const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
-    const request = http.get({ socketPath, path: '/', headers: { 'x-term2-assertion': 'fixture' } }, resolve);
-    request.on('error', reject);
-    cleanup.push(async () => void request.destroy());
-  });
+  const { request, response } = await new Promise<{ request: http.ClientRequest; response: http.IncomingMessage }>(
+    (resolve, reject) => {
+      const request = http.get({
+        socketPath,
+        path: url,
+        headers: {
+          'x-term2-assertion': 'fixture',
+          ...(cursor !== undefined ? { 'last-event-id': String(cursor) } : {}),
+        },
+      });
+      request.on('error', reject);
+      cleanup.push(async () => void request.destroy());
+      request.once('response', (response) => {
+        response.once('error', () => undefined); // Intentional disconnects can abort a partially read body.
+        if (response.statusCode !== 200) reject(new Error(`expected SSE, got status ${response.statusCode}`));
+        else resolve({ request, response });
+      });
+    },
+  );
   response.setEncoding('utf8');
   response.on('data', (chunk: string) => {
     buffer += chunk;
@@ -255,13 +308,15 @@ async function serve(connection: DirectConnection | DirectReplayConnection, comp
           .find((line) => line.startsWith(`${name}: `))
           ?.slice(name.length + 2);
       const data = field('data');
-      if (data) frames.push({ event: field('event')!, id: field('id'), data: JSON.parse(data) });
+      if (data)
+        frames.push({
+          event: field('event')!,
+          id: field('id'),
+          data: JSON.parse(data),
+          bytes: Buffer.byteLength(block) + 2,
+        });
     }
     for (const waiter of waiting.filter((entry) => frames.length >= entry.count)) waiter.resolve();
-  });
-  cleanup.push(async () => {
-    await transport.stop();
-    await rm(directory, { recursive: true, force: true });
   });
   /** Resolves when `count` frames have arrived; the timer only bounds the wait. */
   const until = async (count: number) => {
@@ -276,12 +331,12 @@ async function serve(connection: DirectConnection | DirectReplayConnection, comp
     }
     return frames.slice(0, count);
   };
-  return { response, until };
+  return { response, until, disconnect: () => request.destroy() };
 }
 
 /** What the browser's store does: install the opening snapshot, fold every event, hold accepted checkpoints. */
-function fold(frames: readonly Frame[]): WireSnapshot {
-  let state: WireSnapshot | null = null;
+function fold(frames: readonly Frame[], retained: WireSnapshot | null = null): WireSnapshot {
+  let state = retained;
   for (const { data } of frames) {
     for (const event of data.events)
       state =
@@ -582,6 +637,412 @@ const SUBAGENT_SCRIPT: typeof SCRIPT = [
     }),
   },
 ];
+
+const RESUME_TEXT = '\nDuring the gap: β 🌱';
+const AFTER_SYNC_TEXT = '\nAfter the sync: γ';
+const TASK_RESUME_PREFIX = [
+  ...SUBAGENT_SCRIPT.slice(0, -2),
+  {
+    fact: fact({
+      type: 'item',
+      turnId: 'turn-1',
+      display: false,
+      item: { type: 'assistant_message', id: 'cursor-only', content: [{ type: 'text', text: 'not shown' }] },
+    }),
+  },
+];
+
+function taskResumeHost() {
+  const script: typeof SCRIPT = [
+    ...TASK_RESUME_PREFIX,
+    { fact: fact({ type: 'task_stop_requested', taskId: 'task-1', at: 5, by: 'user' }) },
+    { live: { type: 'task_progress', taskId: 'task-1' as DirectTaskId, at: 5, kind: 'text', chunk: RESUME_TEXT } },
+    {
+      live: { type: 'task_progress', taskId: 'task-1' as DirectTaskId, at: 6, kind: 'text', chunk: AFTER_SYNC_TEXT },
+    },
+    ...SUBAGENT_SCRIPT.slice(-2),
+  ];
+  const { session, publish, publishAtNextReplay, synchronize } = scriptedSession(script);
+  const host = createDirectInProcessHost({
+    sessions: {
+      open: async () => session,
+      create: async () => session,
+      list: async () => ({ sessions: [] }),
+      close: async () => {},
+    },
+    defaultModel: { provider: 'p', model: 'm' },
+    authorize: () => {},
+    resolveWorkspace: () => ({ root: '/workspace', access: 'read_write', target: 'local' }),
+  });
+  cleanup.push(() => host.dispose());
+  return { host, publish, publishAtNextReplay, synchronize };
+}
+
+async function* failAfterCursor(batches: AsyncIterable<WireEventBatch>, fail: Promise<void>) {
+  for await (const batch of batches) {
+    yield batch;
+    if (batch.kind === 'accepted' && batch.events.length === 0) {
+      await fail;
+      throw new Error('fixture observation failed');
+    }
+  }
+}
+
+function wrapFirstObservation(
+  host: DirectHost,
+  wrap: (batches: AsyncIterable<WireEventBatch>) => AsyncIterable<WireEventBatch>,
+): DirectHost {
+  let first = true;
+  const connect = (async (principal: Principal, id: string, fromSeq?: number) => {
+    if (fromSeq !== undefined) return host.connect(principal, id, fromSeq);
+    const connection = await host.connect(principal, id);
+    if (!first) return connection;
+    first = false;
+    return { ...connection, batches: () => wrap(connection.batches!()) };
+  }) as DirectHost['connect'];
+  return { ...host, connect };
+}
+
+function taskLifecycleText(events: readonly WireEvent[], change: string) {
+  const event = events.find((entry) => entry.type === 'task_changed' && entry.payload.change === change);
+  if (event?.type !== 'task_changed') throw new Error(`missing ${change} event`);
+  return event.payload.task.text;
+}
+
+function assertTaskText(snapshot: WireSnapshot, expected: string, context: string) {
+  const actual = snapshot.tasks.find(({ id }) => id === 'task-1')?.text;
+  expect(
+    actual === expected,
+    `${context}: expected ${Buffer.byteLength(expected)} bytes, got ${
+      actual === undefined ? 'no text' : Buffer.byteLength(actual)
+    }`,
+  ).toBe(true);
+}
+
+async function unixTaskFixture(host: DirectHost, capabilities: readonly string[] = [], maxStreamQueue?: number) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'task-resume-ipc-'));
+  const socketPath = path.join(directory, 'daemon.sock');
+  const principal = { userId: 'owner', via: 'local' } as const;
+  const index = createSessionIndex({
+    listStored: () => host.listSessions(principal),
+    resolveVisibility: () => ({ visible: true, workspaceId: 'fixture' }),
+  });
+  const unused = (): never => {
+    throw new Error('unexpected daemon control request');
+  };
+  const identity = { daemonId: 'task-fixture', daemonVersion: '1.0.0', pid: process.pid, capabilities };
+  const server = new DaemonUnixServer({
+    ...identity,
+    maxStreamQueue,
+    localOwnerPrincipal: principal,
+    activeTurnCount: () => 0,
+    rpc: new DaemonRpc({
+      host,
+      sessionIndex: index,
+      mutations: new GlobalMutationCoordinator(),
+      control: {
+        ...identity,
+        startedAt: AT,
+        status: unused,
+        shutdown: unused,
+        resolveCwdGrant: unused,
+        forkSession: unused,
+        handoffSession: unused,
+      },
+    }),
+  });
+  cleanup.push(async () => {
+    await server.close();
+    await index.dispose();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await server.listen(socketPath);
+  async function open() {
+    const client = new UnixRpcClient(net.createConnection(socketPath));
+    cleanup.push(async () => client.close());
+    await client.request('protocol.hello', {
+      protocolVersion: '1.1',
+      minSupportedVersion: '1.1',
+      clientKind: 'tui',
+      clientVersion: '1.0.0',
+    });
+    return client;
+  }
+  async function openTui() {
+    const remote = await connectRemoteDirectHost({
+      socketPath,
+      stateDir: directory,
+      conversationsDir: directory,
+      allowAutoStart: false,
+      clientKind: 'tui',
+      protocolVersion: '1.1',
+      minSupportedVersion: '1.1',
+      taskText: 'delta',
+    });
+    cleanup.push(() => remote.host.dispose());
+    return remote.host;
+  }
+  return { open, openTui, principal };
+}
+
+function observeTask(connection: DirectConnection | DirectReplayConnection, retained?: WireSnapshot) {
+  let current = (retained ?? connection.snapshot)!;
+  const batches: WireEventBatch[] = [];
+  const done = (async () => {
+    for await (const batch of connection.batches!()) {
+      current = batch.events.reduce(reduceWireEvent, current);
+      if (batch.kind === 'accepted') current = { ...current, seq: batch.seq };
+      batches.push(batch);
+    }
+  })().catch((error: unknown) => error);
+  return {
+    batches,
+    done,
+    async at(count: number) {
+      await vi.waitFor(() => expect(batches).toHaveLength(count));
+      return current;
+    },
+  };
+}
+
+it('Unix IPC keeps full active task text without an explicit opt-in', async () => {
+  const { host, publish } = taskResumeHost();
+  const { open, openTui, principal } = await unixTaskFixture(host);
+  const client = await open();
+  const frames: UnixEventFrame[] = [];
+  await client.subscribe('session.attach', { sessionId: SESSION }, { onEvent: (frame) => frames.push(frame) });
+  // A new TUI paired with an older daemon must omit the field, not send a strict-schema error.
+  const tui = await openTui();
+  const fallback = observeTask(await tui.connect(principal, SESSION));
+  publish(TASK_RESUME_PREFIX.length);
+  const beforeGap = 'Found a.txt.' + TASK_LIVE_TEXT;
+  assertTaskText(await fallback.at(TASK_RESUME_PREFIX.length), beforeGap, 'unadvertised TUI fallback');
+  expect(taskLifecycleText(fallback.batches.at(-2)!.events, 'task_backgrounded') === beforeGap).toBe(true);
+  expect(frames).toHaveLength(1 + TASK_RESUME_PREFIX.length);
+  const lifecycle = frames.at(-2)!;
+  expect(lifecycle.event).toBe('session.accepted');
+  expect(taskLifecycleText(lifecycle.payload.events as WireEvent[], 'task_backgrounded') === beforeGap).toBe(true);
+  const bytes = Buffer.byteLength(JSON.stringify(lifecycle) + '\n');
+  if (process.env.TERM2_TASK_FRAME_MEASURE) console.info(`legacy Unix session.accepted NDJSON frame: ${bytes} bytes`);
+  expect(bytes).toBeGreaterThan(96 * 1024);
+});
+
+it('opts into resync instead of silently shedding task text on a backpressured Unix socket', async () => {
+  const { host, publish } = taskResumeHost();
+  const padded = wrapFirstObservation(host, async function* (batches) {
+    for await (const batch of batches) {
+      // Saturate the socket on the accepted stop update. With a one-frame backlog, the
+      // following two text deltas must cause resync rather than evicting one silently.
+      const events = batch.events.map((event) =>
+        event.type === 'task_changed' && event.payload.change === 'task_stop_requested'
+          ? { ...event, fixturePadding: 'x'.repeat(1_048_576) }
+          : event,
+      );
+      yield { ...batch, events };
+    }
+  });
+  const { open, principal } = await unixTaskFixture(padded, [CLIENT_API_TASK_TEXT_DELTA], 1);
+  (await host.connect(principal, SESSION)).close(); // Warm the live projection without going through the padded stream.
+  publish(TASK_RESUME_PREFIX.length);
+  const client = await open();
+  const frames: UnixEventFrame[] = [];
+  await client.subscribe(
+    'session.attach',
+    { sessionId: SESSION, taskText: 'delta' },
+    { onEvent: (frame) => frames.push(frame) },
+  );
+  await vi.waitFor(() => expect(frames[0]?.event).toBe('session.snapshot'));
+  publish(3);
+  await vi.waitFor(() =>
+    expect(frames.at(-1)).toMatchObject({
+      event: 'session.resync_required',
+      payload: { reason: 'slow_consumer' },
+    }),
+  );
+});
+
+it.each(['disconnect', 'observation_failed'] as const)(
+  'the opted-in TUI Unix host resumes active task text (%s)',
+  async (reason) => {
+    const { host, publish } = taskResumeHost();
+    let fail!: () => void;
+    const failure = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    cleanup.push(async () => fail());
+    const exposed =
+      reason === 'observation_failed'
+        ? wrapFirstObservation(host, (batches) => failAfterCursor(batches, failure))
+        : host;
+    const { open, openTui, principal } = await unixTaskFixture(exposed, [CLIENT_API_TASK_TEXT_DELTA]);
+    let tui = await openTui();
+    const interrupted = await tui.connect(principal, SESSION);
+    const reader = observeTask(interrupted);
+    const control = await openTui();
+    const uninterrupted = observeTask(await control.connect(principal, SESSION));
+    const client = await open();
+    const frames: UnixEventFrame[] = [];
+    await client.subscribe(
+      'session.attach',
+      { sessionId: SESSION, taskText: 'delta' },
+      { onEvent: (frame) => frames.push(frame) },
+    );
+
+    const count = TASK_RESUME_PREFIX.length;
+    publish(count);
+    const checkpoint = await reader.at(count);
+    const beforeGap = 'Found a.txt.' + TASK_LIVE_TEXT;
+    assertTaskText(checkpoint, beforeGap, 'Unix retained prefix');
+    expect(reader.batches.at(-1)).toMatchObject({ kind: 'accepted', seq: checkpoint.seq, events: [] });
+    expect(taskLifecycleText(reader.batches.at(-2)!.events, 'task_backgrounded')).toBeUndefined();
+    await vi.waitFor(() => expect(frames).toHaveLength(count + 1));
+    const bytes = Buffer.byteLength(JSON.stringify(frames.at(-2)) + '\n');
+    if (process.env.TERM2_TASK_FRAME_MEASURE)
+      console.info(`compact Unix session.accepted NDJSON frame: ${bytes} bytes`);
+    expect(bytes).toBeLessThan(2_048);
+
+    if (reason === 'disconnect') await tui.dispose();
+    publish(2);
+    const atCut = beforeGap + RESUME_TEXT;
+    assertTaskText(await uninterrupted.at(count + 2), atCut, 'Unix uninterrupted at replay cut');
+    if (reason === 'observation_failed') {
+      fail();
+      expect(await reader.done).toMatchObject({ code: 'replay_unavailable' });
+      expect(interrupted.closeReason?.()).toBe('transport_lost');
+    }
+    if (reason === 'disconnect') tui = await openTui();
+    const resumed = observeTask(await tui.connect(principal, SESSION, checkpoint.seq!), checkpoint);
+    const fresh = observeTask(await control.connect(principal, SESSION));
+    assertTaskText(await fresh.at(0), atCut, 'Unix fresh at replay cut');
+    assertTaskText(await resumed.at(2), atCut, 'Unix resumed at replay cut');
+    expect(resumed.batches.map(({ kind, seq }) => [kind, seq])).toEqual([
+      ['accepted', checkpoint.seq! + 1],
+      ['snapshot', checkpoint.seq! + 1],
+    ]);
+    expect(taskLifecycleText(resumed.batches[0]!.events, 'task_stop_requested')).toBeUndefined();
+    publish(1);
+    const afterSync = atCut + AFTER_SYNC_TEXT;
+    assertTaskText(await resumed.at(3), afterSync, 'Unix resumed after next live delta');
+    assertTaskText(await uninterrupted.at(count + 3), afterSync, 'Unix uninterrupted after next live delta');
+    assertTaskText(await fresh.at(1), afterSync, 'Unix fresh after next live delta');
+    publish(2);
+    for (const [state, label] of [
+      [await resumed.at(5), 'resumed'],
+      [await uninterrupted.at(count + 5), 'uninterrupted'],
+      [await fresh.at(3), 'fresh'],
+    ] as const) {
+      assertTaskText(state, 'Found a.txt.', `Unix ${label} terminal`);
+      expect(state.tasks[0]?.result).toEqual({ kind: 'completed', output: 'Found a.txt.' });
+    }
+  },
+);
+
+it.each(['disconnect', 'observation_failed'] as const)(
+  'compact HTTP SSE resumes task text after a cursor-only batch (%s)',
+  async (reason) => {
+    const { host, publish, publishAtNextReplay, synchronize } = taskResumeHost();
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'task-resume-sse-'));
+    const socketPath = path.join(directory, 'gateway.sock');
+    let fail!: () => void;
+    const failure = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    const exposed =
+      reason === 'observation_failed'
+        ? wrapFirstObservation(host, (batches) => failAfterCursor(batches, failure))
+        : host;
+    const server = createDirectServerHost(
+      { host: exposed },
+      {
+        transport: { socketPath },
+        authentication: {
+          verify: () => ({ sub: 'owner', sessionId: SESSION, purpose: 'events_connect' } as GatewayAssertionClaims),
+        },
+      },
+    );
+    await server.start();
+    cleanup.push(async () => {
+      fail();
+      await server.stop();
+      await rm(directory, { recursive: true, force: true });
+    });
+    const route = `/private/agent/v1/sessions/${SESSION}/events?format=direct-wire-v2`;
+    const compactRoute = `${route}&taskText=delta`;
+    const interrupted = await readSse(socketPath, compactRoute);
+    const uninterrupted = await readSse(socketPath, compactRoute);
+    const legacy = await readSse(socketPath, route);
+    await Promise.all([interrupted.until(1), uninterrupted.until(1), legacy.until(1)]);
+    publish(TASK_RESUME_PREFIX.length);
+    const count = 1 + TASK_RESUME_PREFIX.length;
+    const prefix = await interrupted.until(count);
+    const checkpoint = fold(prefix);
+    const cursor = checkpoint.seq!;
+    const beforeGap = 'Found a.txt.' + TASK_LIVE_TEXT;
+    assertTaskText(checkpoint, beforeGap, 'retained prefix');
+    expect(prefix.at(-1)).toMatchObject({ event: 'accepted', id: String(cursor), data: { events: [] } });
+    expect(taskLifecycleText(prefix.at(-2)!.data.events, 'task_backgrounded')).toBeUndefined();
+    const legacyLifecycle = (await legacy.until(count)).at(-2)!;
+    expect(taskLifecycleText(legacyLifecycle.data.events, 'task_backgrounded') === beforeGap).toBe(true);
+    expect(legacyLifecycle.bytes).toBeGreaterThan(96 * 1024);
+    expect(prefix.at(-2)!.bytes).toBeLessThan(2_048);
+    if (process.env.TERM2_TASK_FRAME_MEASURE)
+      console.info(
+        `HTTP SSE task_backgrounded: legacy ${legacyLifecycle.bytes} bytes, compact ${prefix.at(-2)!.bytes} bytes`,
+      );
+
+    const atCut = beforeGap + RESUME_TEXT;
+    if (reason === 'disconnect') {
+      interrupted.disconnect();
+      publish(1);
+      await uninterrupted.until(count + 1);
+      // At capture both projections have the same accepted seq. The new live text has a later
+      // publication position but won't reach the shared attachment until the Session microtask.
+      publishAtNextReplay(1);
+    } else {
+      publish(2);
+      fail();
+      const marker = (await interrupted.until(count + 1)).at(-1)!;
+      expect(marker).toMatchObject({
+        event: 'session.resync_required',
+        data: { cause: reason, latestSequence: cursor + 1 },
+      });
+      expect(marker.id).toBeUndefined();
+    }
+    const resumed = await readSse(socketPath, compactRoute, cursor);
+    const fresh = await readSse(socketPath, compactRoute);
+    assertTaskText(fold(await uninterrupted.until(count + 2)), atCut, 'uninterrupted at replay cut');
+    assertTaskText(fold(await fresh.until(1)), atCut, 'fresh mid-task attach');
+    const replay = await resumed.until(2);
+    expect(replay.map(({ event, id }) => [event, id])).toEqual([
+      ['accepted', String(cursor + 1)],
+      ['snapshot', String(cursor + 1)],
+    ]);
+    expect(taskLifecycleText(replay[0]!.data.events, 'task_stop_requested')).toBeUndefined();
+    assertTaskText(fold(replay, checkpoint), atCut, 'resumed at replay cut');
+    const legacyReplay = await readSse(socketPath, route, cursor);
+    assertTaskText(fold(await legacyReplay.until(2), checkpoint), 'Found a.txt.', 'unqualified replay is unchanged');
+    legacyReplay.disconnect();
+
+    publish(1);
+    const afterSync = atCut + AFTER_SYNC_TEXT;
+    assertTaskText(fold(await resumed.until(3), checkpoint), afterSync, 'resumed after next live delta');
+    assertTaskText(fold(await uninterrupted.until(count + 3)), afterSync, 'uninterrupted after next live delta');
+    assertTaskText(fold(await fresh.until(2)), afterSync, 'fresh attach after next live delta');
+    synchronize(); // A root state publication at the same seq must not reset a still-active background task.
+    const laterSync = await resumed.until(4);
+    expect(laterSync.at(-1)).toMatchObject({ event: 'snapshot', id: String(cursor + 1) });
+    assertTaskText(fold(laterSync, checkpoint), afterSync, 'resumed after a later state publication');
+    publish(2);
+    for (const [state, reader] of [
+      [fold(await resumed.until(6), checkpoint), 'resumed'],
+      [fold(await uninterrupted.until(count + 6)), 'uninterrupted'],
+      [fold(await fresh.until(5)), 'fresh attach'],
+    ] as const) {
+      assertTaskText(state, 'Found a.txt.', `${reader} terminal`);
+      expect(state.tasks[0]?.result).toEqual({ kind: 'completed', output: 'Found a.txt.' });
+    }
+  },
+);
 
 it.each([false, true])('a background subagent folds and settles (compact task text: %s)', async (compactTaskText) => {
   const { session, publish } = scriptedSession(SUBAGENT_SCRIPT);

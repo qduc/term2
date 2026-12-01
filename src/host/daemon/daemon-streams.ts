@@ -7,6 +7,7 @@ import { CLIENT_API_SCHEMAS } from '../../protocol/client-api/client-api-schema.
 import { isClientApiVersionAtLeast } from '../../protocol/client-api/version-negotiation.js';
 import type { DirectConnection, DirectHost, DirectReplayConnection, Principal } from '../in-process-direct-types.js';
 import type { ServerConfiguration } from '../server-contracts.js';
+import { compactTaskBatches } from '../in-process-direct-replay.js';
 import { sessionReplayBounds, sessionResyncPayload } from './session-resync.js';
 import type { GlobalMutationCoordinator } from './global-mutations.js';
 import type { SessionIndex, SessionListStreamEvent } from './session-index.js';
@@ -51,6 +52,7 @@ function sessionPublicationStream(
   shutdownReason: () => 'closed' | 'daemon_shutdown',
   initialSeq: number,
   dropThroughOrdinal = -1,
+  taskText?: 'delta',
 ) {
   const sessionId = connection.sessionId;
   let observedSeq = initialSeq;
@@ -62,7 +64,8 @@ function sessionPublicationStream(
   async function pump(emit: (frame: StreamEventFrame) => void, isClosed: () => boolean) {
     try {
       if (connection.batches) {
-        for await (const batch of connection.batches()) {
+        const batches = connection.batches();
+        for await (const batch of taskText === 'delta' ? compactTaskBatches(batches) : batches) {
           if (isClosed()) return;
           if (batch.ordinal <= dropThroughOrdinal) continue;
           if (batch.kind === 'accepted') {
@@ -80,8 +83,12 @@ function sessionPublicationStream(
           } else if (batch.events.length > 0) {
             emit({
               event: 'session.live',
-              // Preserve authoritative state synchronization when shedding transient updates.
-              transient: batch.kind === 'live',
+              // Compact lifecycle frames cannot repair a silently shed task text delta. Keep it
+              // ordered like the state sync, or retire this subscription so it can resume at a cut.
+              transient:
+                batch.kind === 'live' &&
+                (taskText !== 'delta' ||
+                  !batch.events.some((event) => event.type === 'task_progress' && event.payload.kind === 'text')),
               payload: {
                 sessionId,
                 events: batch.events as unknown as Record<string, unknown>[],
@@ -136,7 +143,7 @@ function sessionPublicationStream(
 async function attachSessionStream(
   deps: DaemonStreamDeps,
   principal: Principal,
-  params: { readonly sessionId: string; readonly fromSeq?: number; readonly sessionEpoch?: string },
+  params: ReturnType<typeof CLIENT_API_SCHEMAS.sessionAttachParams.parse>,
   connectionId: string | undefined,
 ): Promise<StreamRegistration> {
   const expectedEpoch = params.sessionId;
@@ -174,7 +181,7 @@ async function attachSessionStream(
     const { earliestReplayableSequence } = sessionReplayBounds(replayConn, params.fromSeq);
     return {
       result: { mode: 'replay', sessionEpoch: expectedEpoch, earliestReplayableSequence },
-      ...sessionPublicationStream(replayConn, deps.shutdownReason, params.fromSeq),
+      ...sessionPublicationStream(replayConn, deps.shutdownReason, params.fromSeq, -1, params.taskText),
     };
   }
 
@@ -198,7 +205,7 @@ async function attachSessionStream(
   return {
     result: { mode: 'snapshot', sessionEpoch: expectedEpoch, earliestReplayableSequence },
     initialEvent,
-    ...sessionPublicationStream(connection, deps.shutdownReason, snapshot.seq ?? 0, cutOrdinal),
+    ...sessionPublicationStream(connection, deps.shutdownReason, snapshot.seq ?? 0, cutOrdinal, params.taskText),
   };
 }
 

@@ -2,7 +2,7 @@
  * Connects (or auto-starts) the local singleton Term2 daemon and returns a
  * `RemoteDirectHost` implementing `DirectHost` / `DirectConnection` over Unix NDJSON.
  */
-import type { ProtocolWelcomeResult } from '../../protocol/client-api/client-api-schema.js';
+import { CLIENT_API_TASK_TEXT_DELTA, type ProtocolWelcomeResult } from '../../protocol/client-api/client-api-schema.js';
 import { UnixRpcClient } from '../../host/daemon/unix-rpc-client.js';
 import {
   createRemoteDirectHost,
@@ -24,6 +24,9 @@ export async function connectRemoteDirectHost(
   const rpc = new UnixRpcClient(connected.socket);
   const host = createRemoteDirectHost(rpc, {
     ...(options.defaultApprovalPolicy ? { defaultApprovalPolicy: options.defaultApprovalPolicy } : {}),
+    ...(options.taskText && connected.welcome.capabilities.includes(CLIENT_API_TASK_TEXT_DELTA)
+      ? { taskText: options.taskText }
+      : {}),
     ...(options.attachSnapshotTimeoutMs !== undefined
       ? { attachSnapshotTimeoutMs: options.attachSnapshotTimeoutMs }
       : {}),

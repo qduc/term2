@@ -1,6 +1,6 @@
 /** Per-connection delivery only. It never acknowledges execution or backpressures Session. */
 import type { DirectSessionUpdate } from '../session/facade-types.js';
-import type { WireEvent } from '../protocol/wire.js';
+import type { WireEvent, WireSnapshot } from '../protocol/wire.js';
 import { SessionAcks } from './session-acks.js';
 
 /**
@@ -14,6 +14,8 @@ export type WireEventBatch = {
   readonly seq: number | null;
   readonly occurredAt: string | null;
   readonly events: readonly WireEvent[];
+  /** Internal replay metadata: task rows from the shared live projection at this snapshot's publication cut. */
+  readonly liveTaskCut?: Promise<WireSnapshot['tasks'] | null>;
   /** Which attachment publication this is; a snapshot cut read at ordinal N already contains batches up to N. */
   readonly ordinal: number;
 };

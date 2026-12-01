@@ -11,7 +11,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -22,6 +22,12 @@ const LOG = process.env.FAKE_ACP_LOG;
 /** The log must sit in a path the policy lets the agent write (its data directory, in the tests). */
 const log = (event) => {
   if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), pid: process.pid, ...event })}\n`);
+};
+/** What each session was first asked, kept beside the log so a resumed session in a new process remembers it. */
+const MEMORY = LOG ? `${LOG}.memory.json` : undefined;
+const recall = () => (MEMORY && existsSync(MEMORY) ? JSON.parse(readFileSync(MEMORY, 'utf8')) : {});
+const remember = (sessionId, text) => {
+  if (MEMORY) writeFileSync(MEMORY, JSON.stringify({ ...recall(), [sessionId]: text }));
 };
 let ignoreEof = false;
 /** Per session: its scenario, the prompts it has seen, and the wait for the next prompt or a cancel. */
@@ -51,12 +57,12 @@ const app = agent({ name: 'fake-acp-agent' })
   }))
   .onRequest('session/new', ({ params }) => {
     const sessionId = `fake-${randomUUID()}`;
-    state(sessionId);
+    state(sessionId).cwd = params.cwd;
     log({ event: 'new', sessionId, cwd: params.cwd, meta: params._meta ?? null });
     return { sessionId };
   })
   .onRequest('session/resume', ({ params }) => {
-    state(params.sessionId).resumed = true;
+    Object.assign(state(params.sessionId), { resumed: true, cwd: params.cwd });
     log({ event: 'resume', sessionId: params.sessionId, cwd: params.cwd });
     return {};
   })
@@ -81,10 +87,19 @@ const app = agent({ name: 'fake-acp-agent' })
       const match = /^scenario:(\S+)\s*(.*)$/s.exec(text);
       session.scenario = match?.[1] ?? 'text';
       session.argument = match?.[2] ?? '';
-      if (session.resumed) await io.say(`Resumed ${params.sessionId}. `);
-      return SCENARIOS[session.scenario](io, session, session.argument);
+      if (session.resumed) {
+        const first = recall()[params.sessionId];
+        await io.say(`Resumed ${params.sessionId}${first ? ` remembering "${first}"` : ''}. `);
+      } else remember(params.sessionId, text);
+      return (session.running = SCENARIOS[session.scenario](io, session, session.argument));
     }
-    return (FOLLOW_UPS[session.scenario] ?? FOLLOW_UPS.default)(io, session, text);
+    // A script's later prompt starts once the one before it has ended, as agy ends a prompt a steer supersedes.
+    const previous = session.scenario === 'script' ? session.running : undefined;
+    const follow = async () => {
+      await previous?.catch(() => undefined);
+      return (FOLLOW_UPS[session.scenario] ?? FOLLOW_UPS.default)(io, session, text);
+    };
+    return (session.running = follow());
   });
 
 function tools(client, sessionId) {
@@ -277,12 +292,57 @@ const SCENARIOS = {
 
 /**
  * `scenario:script <json>`: the JSON array is the agent's plan, one entry per step. A `{ say, end? }` step sends text
- * (and ends the turn with `end`); any other step is a tool call `{ kind, title, rawInput, locations?, output? }` that
- * asks permission first and, when allowed, completes with `output`. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
+ * (and ends the turn with `end`); `{ sleep: ms }` pauses, logging when; `{ waitSteer: ms }` ends the prompt early when
+ * a steer arrives within `ms`, and the steer's prompt says `Steered: <text>.` before the next step; `{ ask: { title,
+ * choices? } }` asks a question through elicitation and says `Answer: <value>.`. Any other step is a tool call
+ * `{ kind, title, rawInput, locations?, output?, writes? }` that asks permission first and, when allowed, writes each
+ * `{ path, content }` of `writes` itself (relative to the session's cwd, as a command's side effect would) and
+ * completes with `output`. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
  */
 const decode = (text) => Buffer.from(text, 'base64').toString('utf8');
 
+function write(session, target, content) {
+  const file = path.resolve(session.cwd ?? process.cwd(), target);
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    log({ event: 'write', path: target, ok: true });
+    return `wrote ${target}`;
+  } catch (error) {
+    log({ event: 'write', path: target, ok: false, code: error.code ?? String(error) });
+    return `could not write ${target}: ${error.code ?? error}`;
+  }
+}
+
+async function ask(io, index, question) {
+  const id = `q${index}`;
+  await io.call(id, 'other', 'ask_question', { question: question.title });
+  const answer = await io.ask({
+    mode: 'form',
+    toolCallId: id,
+    message: question.title,
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        q1: {
+          type: 'string',
+          title: question.title,
+          ...(question.choices
+            ? { oneOf: question.choices.map((title) => ({ const: title.toLowerCase(), title })) }
+            : {}),
+        },
+        ...(question.choices ? { q1_other: { type: 'string', title: 'Other' } } : {}),
+      },
+    },
+  });
+  log({ event: 'elicitation', answer });
+  await io.finish(id, 'completed', JSON.stringify(answer));
+  const value = answer.action === 'accept' ? answer.content.q1 ?? answer.content.q1_other : answer.action;
+  await io.say(`Answer: ${value}.`);
+}
+
 async function runScript(io, session) {
+  const prompt = session.prompts;
   while (session.cursor < session.steps.length) {
     const index = session.cursor++;
     const step = session.steps[index];
@@ -290,6 +350,30 @@ async function runScript(io, session) {
       // An array is sent as separate chunks, in order; `base64` keeps secret-shaped test text out of the task.
       for (const chunk of [].concat(step.say)) await io.say(step.base64 ? decode(chunk) : chunk);
       if (step.end) return { stopReason: 'end_turn' };
+      continue;
+    }
+    if (step.sleep !== undefined) {
+      const start = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, step.sleep));
+      log({ event: 'sleep', index, start, end: Date.now() });
+      continue;
+    }
+    if (step.waitSteer !== undefined) {
+      const steered =
+        session.prompts > prompt ||
+        (await Promise.race([
+          session.nextPrompt.promise.then(() => true),
+          new Promise((resolve) => setTimeout(() => resolve(false), step.waitSteer)),
+        ]));
+      log({ event: 'wait-steer', index, steered });
+      if (steered) {
+        session.steered = true;
+        return { stopReason: 'end_turn' };
+      }
+      continue;
+    }
+    if (step.ask !== undefined) {
+      await ask(io, index, step.ask);
       continue;
     }
     const id = `s${index}`;
@@ -300,8 +384,9 @@ async function runScript(io, session) {
       await io.finish(id, 'failed', 'Rejected.');
       return { stopReason: outcome === 'cancelled' ? 'cancelled' : 'end_turn' };
     }
+    const wrote = (step.writes ?? []).map(({ path: target, content }) => write(session, target, content));
     const output = step.output === undefined ? undefined : step.base64 ? decode(step.output) : step.output;
-    await io.finish(id, 'completed', output ?? `step ${index} done`);
+    await io.finish(id, 'completed', [output ?? `step ${index} done`, ...wrote].join('\n'));
   }
   await io.say('Script done.');
   return { stopReason: 'end_turn', usage };
@@ -313,7 +398,13 @@ SCENARIOS.script = (io, session, argument) => {
 };
 
 const FOLLOW_UPS = {
-  script: (io, session) => runScript(io, session),
+  async script(io, session, text) {
+    if (session.steered) {
+      session.steered = false;
+      await io.say(`Steered: ${text}. `);
+    }
+    return runScript(io, session);
+  },
   /** `scenario:later` answers its first prompt and runs the probe on the next, with that prompt as its argument. */
   later(io, session, text) {
     return SCENARIOS.probe(io, session, text);

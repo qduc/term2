@@ -39,7 +39,7 @@ export type SubagentSteerAcknowledgement =
       ok: true;
       runId: string;
       status: 'running';
-      delivery: 'queued' | 'answered';
+      delivery: 'queued' | 'answered' | 'steered';
     }
   | SubagentSteerMailboxFullAcknowledgement
   | {

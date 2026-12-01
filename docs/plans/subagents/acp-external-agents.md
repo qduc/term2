@@ -1,14 +1,17 @@
 # Antigravity as a first-class Term2 subagent executor
 
-**Status: Phases 1 and 2 implemented; Phases 3–4 planned.** The owner decided
+**Status: Phases 1–3 implemented; Phase 4 planned.** The owner decided
 [D1–D6](#9-decisions-for-the-owner) on 2026-12-01, all as recommended.
-Phase 1 (containment launcher, ACP core, session seam, fake agent) and
+Phase 1 (containment launcher, ACP core, session seam, fake agent),
 Phase 2 (`run_subagent` runs explorer and reviewer on agy in the foreground,
-in every approval mode, behind `externalAgents.antigravity.enabled`) are
-built. Where they depart from this design, the section concerned says so
-under "Phase 1 found", and
-[Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent)
-and [Phase 2](#phase-2-agy-executor-for-read-only-roles-in-the-foreground-all-approval-modes)
+in every approval mode, behind `externalAgents.antigravity.enabled`) and
+Phase 3 (background runs, workers in pinned worktrees, questions, steering,
+continuation across a restart, subscription usage) are built. Where they
+depart from this design, the section concerned says so under "Phase 1
+found", and
+[Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent),
+[Phase 2](#phase-2-agy-executor-for-read-only-roles-in-the-foreground-all-approval-modes)
+and [Phase 3](#phase-3-background-parallel-runs-questions-steering-continuation-usage)
 list the departures. The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
@@ -519,10 +522,11 @@ export type ExternalAgentRunner = {
 };
 ```
 
-`DirectNestedAuthority` gains `external?: { runner; launch; approve; ask?;
-steerable? }`: `approve` and `ask` are the seams Phase 2's approval bridge and
-question routing plug into, and `steerable` hands the run's steer function to
-its owner. The native path is unchanged when that field is absent.
+`DirectNestedAuthority` gains `external?: { runner; launch; approve; ask? }`:
+`approve` and `ask` are the seams Phase 2's approval bridge and Phase 3's
+question routing plug into. Steering does not go through the authority: the
+driver installs its handler on the task (`DirectTaskContext.steer`, below).
+The native path is unchanged when that field is absent.
 
 **Phase 1 found.** A single `result` promise raced the refusal continuation:
 the driver must decide, per prompt, whether to continue or finish, so the
@@ -770,6 +774,25 @@ following, in order:
      `tests/cli/antigravity-native-parity.e2e.test.ts`: the same commands and
      paths, native sandboxed and agy contained, decide alike in all four
      modes.
+   - **A worker's native decision is a native worker's (Phase 3).** A worker
+     is judged by the tools a native background worker would get for the same
+     task and workspace (`delegation/direct/external-subagent.ts` builds them
+     as the native launcher does and never runs them): its file tools and
+     shell never ask on their own, and an outside read asks, so in Ask and
+     Assisted the run fails there, as a native background worker's does.
+     Read-only roles keep the session registry's decision.
+   - **Then the native call's checks (Phase 3).** What a native call checks
+     when it *executes* is not in `nativeApproval`: plan mode's interceptor,
+     and a worker tool's own checks (its write boundary, the shell's
+     RED/YELLOW fallback and write targets). Those checks are each tool's
+     `executeGate` (`tools/types.ts`), which its `execute` runs first; the
+     registry's `nativeGate` runs the interceptors and then that gate. Every
+     projected request approved by any route (policy, Always, the reviewer or
+     a person) then meets the gate, and a message refuses it by policy with
+     that message as the reason, as the native call would have ended with
+     it (`approval-bridge.ts`, "Gate"). Proven by the worker half of the
+     parity e2e: a native background worker and an agy worker, same calls,
+     end alike in all four modes, refusals with the same message.
 4. **Otherwise raise the interaction** with `context.interact(request,
    unattendedOnly)`, exactly as the native branch does (`branches.ts:96-108`).
    The arbiter then routes it:
@@ -961,6 +984,11 @@ session, and `DirectSubagentSessions` is seeded with it through a new
 `usage` becomes one `request_cost_recorded` with a unique `requestId`
 (`<branchId>:<promptIndex>`) and no price, through the run budget opened in
 `nested()`. Subscription usage is not capped by `maxUnpricedTokens`.
+**Phase 3 found:** agy's `inputTokens` exclude cache reads (cache reads above
+input were seen live), so the record's prompt tokens are input plus cache
+reads, with the cache reads also as `cache_read_tokens`; thought tokens are
+recorded as reasoning tokens. A superseded prompt's usage is recorded too:
+its tokens were spent.
 
 **How an agy stop maps to the run's outcome:**
 
@@ -993,11 +1021,30 @@ runner treats the newest prompt as current, so an early `end_turn` from a
 superseded prompt is ignored. Other drivers reply `unsupported_control`, as
 they do today. The stale `send_message` description is fixed at the same time.
 
-**For Phase 3 (verifier note).** A steer that arrives after the runner has
-queued `prompt_ended` but before the driver has read it is recorded as a user
-item, but the turn then ends on the queued `prompt_ended` and the steer's
-reply is dropped. Phase 3 must make the driver check for a steer sent after the
-prompt it is ending, and wait for that prompt's end instead.
+**For Phase 3 (verifier note), done.** A steer that arrives after the runner
+has queued `prompt_ended` but before the driver has read it was recorded as a
+user item, but the turn then ended on the queued `prompt_ended` and the
+steer's reply was dropped. Each `prompt_ended` (and each `usage`) now carries
+its prompt's index; the driver counts the prompts it has sent and skips the
+end of any prompt older than the newest, so the task settles only on the
+newest prompt's end **[test]** (`external-branch.integration.test.ts` holds
+the first prompt's end between runner and driver and steers in that window;
+without the check it fails).
+
+**Phase 3 found.**
+
+- The steer handler exists from the moment the run starts, before the agent's
+  session is ready; `run.steer` waits for readiness, and the launch prompt is
+  sent first, so an early steer is the second prompt. It is removed when the
+  driver finishes, so a later `send_message` returns `not_active`.
+- A steer is refused (as an answer attempt) while a question is pending,
+  empty, or over 2,000 characters, as `send_message` was before.
+- **Questions in the foreground** use the `ask_user` input shape, so every
+  client renders its structured question UI and answers with the JSON array
+  `serializeQuestionAnswers` produces; a choice whose title is one of that
+  UI's reserved labels is offered as free text. A question with several parts
+  goes to the parent model as `<id>: <answer>` lines; its text is capped at
+  `ask_orchestrator`'s 1,200 characters.
 
 **Continuation and restart.**
 
@@ -1361,12 +1408,13 @@ subscription to increase your limits. Resets in 38m22s.`
 - Durable continuation.
 - Subscription usage accounting.
 
-**Carried from Phase 2 (verifier note).** Plan mode's interceptors
+**Carried from Phase 2 (verifier note), done.** Plan mode's interceptors
 (`checkToolInterceptors`, the filesystem-mutation denial) run when a native
 tool *executes*, not in `nativeApproval`, so the native decision an agy
-request gets does not see them. Read-only roles cannot write anyway; agy
-workers must apply plan mode themselves (refuse write and mutating
-command projections while plan mode is on, or not be offered then).
+request gets did not see them. They now do, through the gate (§4.4 step 3,
+"Then the native call's checks"), and a worker is not launched at all in plan
+mode or a read-only session ("This session cannot delegate writes"), as a
+native worker is not.
 
 **Acceptance.**
 
@@ -1382,6 +1430,53 @@ command projections while plan mode is on, or not be offered then).
 4. A run continued after a daemon restart remembers its earlier context.
 5. Usage appears as subscription spend in the run's usage display, and
    `maxUnpricedTokens` does not pause the parent.
+
+**Done** (branch `feat/agy-executor-p3`; evidence in
+`.handoff/agy-executor/phase-3.md`):
+
+- **The launcher's half** is `delegation/direct/external-subagent.ts`: a
+  continuation's task and agent session, a worker's pinned worktree (a pin
+  failure fails the run, as natively), plan-mode and read-only refusal, the
+  native decisions, and a background run's report (the agent's accepted call
+  counts; a worker's changed files as the `git status` delta of its
+  checkout). `subagent-tools.ts` routes `executor: "antigravity"`, or any
+  continuation of a run that ran on agy, there.
+- **Workers** run only in the background, in the workspace or a pinned
+  worktree; a background run needs a contained agent (supervised runs stay
+  foreground). Three run truly in parallel: pinned worktrees share no
+  placeholder, so admission does not serialize them **[test]** (overlapping
+  pauses) and live (three agy workers started within 0.2 s and finished
+  within 6 s of each other, each leaving only its own file in its worktree).
+- **Native-decision parity for workers** (§4.4 step 3) **[test]**: a native
+  background worker and an agy worker make the same seven calls; in all four
+  modes they end alike, refusals with the same message. In Ask and Assisted
+  both fail on the outside read, the only call that asks.
+- **Questions** (§4.6) go to a person in the foreground through the
+  `ask_user` question UI **[test]** and to the parent model in the background
+  through `askOrchestrator` **[test]**, live: agy's `ask_question` reached the
+  loopback parent, which answered "Go", and agy's reply named Go.
+- **Steering** (§4.6) **[test]**, including the post-`prompt_ended` race; live:
+  a steer sent right after launch became the second prompt, and the run's
+  result ended with the word the steer asked for.
+- **Continuation after a restart** **[test]**: a second headless process
+  resumed the agent's session from the log (no executor needed); live, the
+  resumed agy session answered with the word the earlier steer had asked for.
+- **Usage** **[test]**: one `request_cost_recorded` per prompt, provider
+  `antigravity`, no price; the parent's run budget counts none of it as
+  unpriced (with Antigravity counted as API spend, the same run put the root
+  past a 10-token ceiling). Live: five agy prompts recorded, 23–112k tokens.
+
+**Phase 3 departures.**
+
+- A continuation keeps its run's workspace (a worker's worktree);
+  `worktree` with `continue_run_id` is refused.
+- A worker's changed files come from `git status` before and after the run,
+  so a worker sharing the workspace with other writers may be credited with
+  their changes; native counts its own tool writes.
+- Native workers' write locks between concurrent workers are not mirrored:
+  agy writes through its own tools. Pinned worktrees are the separation.
+- A request approved by a person and then stopped by the gate records a
+  second, policy-closed interaction.
 
 ### Phase 4: automatic routing, network grants, Term2 bridge
 

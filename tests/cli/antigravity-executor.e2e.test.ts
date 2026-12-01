@@ -25,6 +25,7 @@ const fixture = path.join(projectRoot, 'tests', 'fixtures', 'acp-agent', 'fake-a
 
 type Step =
   | { say: string | string[]; end?: true; base64?: true }
+  | { ask: { title: string; choices?: string[] } }
   | { kind: string; title: string; rawInput: unknown; output?: string; base64?: true };
 type Mode = 'off' | 'unattended' | 'always';
 const b64 = (text: string) => Buffer.from(text).toString('base64');
@@ -256,6 +257,22 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
       expect(fs.existsSync(credential(world.home))).toBe(false);
     },
   );
+
+  it("puts a foreground run's question to a person in Term2's question UI", { timeout: 120_000 }, async () => {
+    const world = await run('off', [{ ask: { title: 'Which color?', choices: ['Red', 'Blue'] } }, { say: 'Asked.' }]);
+    // The question UI's own entry, so the task text that names the question cannot satisfy the wait.
+    await session!.waitForOutput('Something else… (type your answer)', 60_000);
+    expect(session!.getVisibleOutput()).toContain('Which color?');
+    expect(session!.getVisibleOutput()).toContain('Blue');
+    // The second option, by its number.
+    session!.write('2');
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(world.agentEvents().find((event) => event['event'] === 'elicitation')?.['answer']).toEqual({
+      action: 'accept',
+      content: { q1: 'blue' },
+    });
+    expect(world.toolResults.join('\n')).toContain('Answer: blue.');
+  });
 
   it('continues an Unattended run after a refusal and completes the rest', { timeout: 120_000 }, async () => {
     const world = await run('unattended', [

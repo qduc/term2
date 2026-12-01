@@ -176,6 +176,11 @@ export interface SchemaToolDefinition<TSchema extends ZodTypeAny, TName extends 
   parseModelArguments?: (input: string) => z.infer<TSchema>;
   approvalPresentation?: ApprovalPresentationCapability;
   needsApproval: (params: z.infer<TSchema>, context?: unknown) => Promise<boolean> | boolean;
+  /**
+   * The checks `execute` makes before it acts, without acting: a message blocks the call (a worker's write boundary).
+   * An external agent's request projected onto this tool is judged by the same gate.
+   */
+  executeGate?: (params: z.infer<TSchema>, context?: unknown) => Promise<string | undefined> | string | undefined;
   execute: (params: z.infer<TSchema>, context?: unknown, details?: unknown) => Promise<unknown> | unknown;
   postExecute?: PostExecutePolicy<z.infer<TSchema>>;
   /** Selectively opt this root definition into session-owned post-execute approval. */
@@ -298,6 +303,7 @@ export interface AnyToolDefinition {
   parseModelArguments?: (input: string) => unknown;
   approvalPresentation?: ApprovalPresentationCapability;
   needsApproval(params: unknown, context?: unknown): Promise<boolean> | boolean;
+  executeGate?(params: unknown, context?: unknown): Promise<string | undefined> | string | undefined;
   execute(params: unknown, context?: unknown, details?: unknown): Promise<unknown> | unknown;
   /** Internal marker used at the run-loop boundary for synthetic interceptor results. */
   isInterceptorResult?(result: unknown): boolean;

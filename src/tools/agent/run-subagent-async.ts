@@ -516,15 +516,14 @@ export function createSendMessageToolDefinition(
   return {
     name: 'send_message',
     scriptedReturnShape:
-      'JSON string (JSON.parse first): { ok: true, runId, status, delivery } | { ok: false, code: "question_pending"|"mailbox_full"|\u2026, ... }',
+      'JSON string (JSON.parse first): { ok: true, runId, status: "running", delivery: "answered"|"steered" } | { ok: false, code: "question_pending"|"unsupported_control"|"not_active"|\u2026, target }',
     description:
-      'Queue non-blocking steering for an active async execution run addressed by its active name or canonical runId; this does NOT wait for a result. ' +
-      'Steering is delivered by safely ending the current model stream (never an active tool) and starting a bounded fresh session turn; it is not live SDK input injection. ' +
-      'Each continuation mailbox admits at most four messages totaling 4,000 characters; a full mailbox returns mailbox_full without delivering the new message. ' +
-      'A logical run permits at most three steering continuation segments. Do not immediately call tools.get_subagent_result(...) inside run_code after this acknowledgement; the completion notification inlines the full result. ' +
+      'Send a message to an active background run addressed by its active name or canonical runId; this does NOT wait for a result. ' +
       'To answer a waiting ask_orchestrator question, provide its messageId as reply_to; the message then answers that exact question and its tool call continues. ' +
-      'While a question is waiting, steering without reply_to is refused with question_pending, because only an answer can resume the blocked tool call: inside run_code, answer it with tools.send_message(...) or use tools.cancel_run(...). ' +
-      'The mentor role does not support steering. Inside run_code, use tools.cancel_run(...) to stop a run instead of sending a correction that must not continue.',
+      'Without reply_to, the message steers the run: a run that takes live steering (one on an external agent such as Antigravity) receives it at once as a new user message and returns delivery "steered"; a native run cannot be steered and returns unsupported_control. ' +
+      'While a question is waiting, steering without reply_to is refused with question_pending: inside run_code, answer it with tools.send_message(...) or use tools.cancel_run(...). ' +
+      'Do not immediately call tools.get_subagent_result(...) inside run_code after this acknowledgement; the completion notification inlines the full result. ' +
+      'Inside run_code, use tools.cancel_run(...) to stop a run instead of sending a correction that must not continue.',
     scriptedReturnSchema: z.string(),
     parameters: sendMessageSchema,
     needsApproval: () => false,

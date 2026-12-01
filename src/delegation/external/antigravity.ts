@@ -108,8 +108,8 @@ export function antigravitySessionMeta(systemAppend: string): Record<string, unk
 export const ANTIGRAVITY_MIN_VERSION = '1.5.20';
 export const ANTIGRAVITY_TESTED_VERSION = '1.5.21';
 
-/** Term2 roles agy runs in this phase (§4.5): read-only roles, in the foreground. */
-export const ANTIGRAVITY_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer']);
+/** Term2 roles agy runs (§4.5): the read-only explorer and reviewer, and the worker, background-only as native. */
+export const ANTIGRAVITY_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer', 'worker']);
 
 /** A role's reasoning effort as agy's `thought_level` (low, medium, high, xhigh); anything else keeps agy's own. */
 export function antigravityThoughtLevel(effort: string | undefined): string | undefined {

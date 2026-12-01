@@ -60,13 +60,21 @@ function to skip it.
 `external/` runs a subagent task in an external agent process (Antigravity)
 over ACP, inside containment, implementing `session/external/`'s port.
 `direct/subagent-tools.ts` hands a `run_subagent` call with `executor:
-"antigravity"` to `external/external-launch.ts`, which validates it and builds
-the external nested authority; the rest of the run (registration, evidence,
-the result) is the native foreground path. Interface:
-`external/README.md`. `DirectSubagentSessions.prior()` (`direct/subagent-sessions.ts`)
-also continues an external run this process did not launch, from the task
-port's `externalSessions()`: completed, cancelled and interrupted runs,
-workers included, never a fork's copied record.
+"antigravity"`, or a continuation of a run that ran on an external agent, to
+`direct/external-subagent.ts` (`prepareExternalSubagent`). That owns the
+launcher's half: a continuation's task and agent session, a worker's pinned
+worktree and plan-mode refusal, the native decision and gate its projected
+requests get (a worker's from a native background worker's own tools, built
+for its workspace and never run; a read-only role's from the session
+registry's `sessionDecisions`), and a background run's report. It then calls
+`external/external-launch.ts`, which validates the launch and builds the
+external nested authority; the rest of the run (registration, evidence, the
+result) is the native path. Interface: `external/README.md`. An external run
+is not recorded in `DirectSubagentSessions`: `prior()`
+(`direct/subagent-sessions.ts`) continues it from the task port's
+`externalSessions()`, in this process or after a restart: completed,
+cancelled and interrupted runs, workers included, never a fork's copied
+record.
 
 ## Model-facing call shapes
 

@@ -137,9 +137,10 @@ function startRun(
     if (ended) return;
     ended = true;
     if (cancelTimer) clearTimeout(cancelTimer);
-    events.push({ type: 'prompt_ended', result: options.classifyEnd?.(result, promptText) ?? result });
+    events.push({ type: 'prompt_ended', prompt: latest, result: options.classifyEnd?.(result, promptText) ?? result });
   };
-  // Only the newest prompt's end is reported: a steer supersedes the prompt before it, which ends early.
+  // Only the newest prompt's end is reported: a steer supersedes the prompt before it, which ends early. Every
+  // prompt's usage is reported, a superseded one's included: it was spent.
   const send = (text: string): Promise<void> => {
     if (!acp) return Promise.reject(new Error('The external agent is not ready'));
     const ticket = (latest += 1);
@@ -148,10 +149,8 @@ function startRun(
     const session = acp;
     inFlight = session.prompt(text).then(
       (result) => {
-        if (ticket === latest) {
-          if (result.usage) events.push(usageEvent(result));
-          endPrompt(stopFor(result));
-        }
+        if (result.usage) events.push(usageEvent(result, ticket));
+        if (ticket === latest) endPrompt(stopFor(result));
       },
       (error: unknown) => {
         if (ticket !== latest) return;
@@ -383,10 +382,11 @@ function stopFor(result: AcpPromptResult): ExternalStop {
   return { stop: result.stopReason };
 }
 
-function usageEvent(result: AcpPromptResult): ExternalAgentEvent {
+function usageEvent(result: AcpPromptResult, prompt: number): ExternalAgentEvent {
   const usage = result.usage!;
   return {
     type: 'usage',
+    prompt,
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     cachedReadTokens: usage.cachedReadTokens ?? 0,

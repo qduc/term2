@@ -64,7 +64,7 @@ export type SubagentTaskState = {
   readonly pendingInteractions: readonly unknown[];
 };
 export type SubagentMessageResult =
-  | { readonly ok: true; readonly runId: string; readonly status: 'running'; readonly delivery: 'answered' }
+  | { readonly ok: true; readonly runId: string; readonly status: 'running'; readonly delivery: 'answered' | 'steered' }
   | {
       readonly ok: false;
       readonly target: string;

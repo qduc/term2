@@ -16,14 +16,18 @@
  *    reviewer read tool names and inputs they already know. Any other input (an extra or decoy key included), and
  *    every request of a supervised run, is unprojected: `antigravity.<name>` with `requiresExplicitUser`, which only
  *    a person answers.
- * 3. **Native decision.** A projected request gets the decision the session's own tool would make for the same call
- *    (`native`, the session tool registry's approval: the same parse, policy, Always bypass and `needsApproval` a
- *    native call goes through). What native runs without asking is approved by policy; what native asks about is
- *    raised; what native refuses is refused. A contained `shell` is judged by the session's shell, sandboxed when the
- *    session's sandbox is on; with it off the native decision asks for at least as much.
- * 4. **No native tool.** A projected request the session has no tool for (or whose input the tool rejects) is
+ * 3. **Native decision.** A projected request gets the decision the native tool would make for the same call
+ *    (`native`: the session tool registry's approval for a read-only role, the native worker's own tools for a
+ *    worker; the same parse, policy, Always bypass and `needsApproval` a native call goes through). What native runs
+ *    without asking is approved by policy; what native asks about is raised; what native refuses is refused. A
+ *    contained `shell` is judged by the native (sandboxed) shell; with the sandbox off native asks for at least as
+ *    much.
+ * 4. **No native tool.** A projected request the native side has no tool for (or whose input the tool rejects) is
  *    approved only by the Always bypass, as native tool policy would; otherwise it is raised.
  * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode.
+ * 6. **Gate.** A projected request approved by any of these then meets what the native call meets before it acts
+ *    (`gate`: plan mode's interceptor, and a worker tool's own checks such as its write boundary); a message refuses
+ *    it by policy, as the native call would have ended with that error.
  *
  * Every request carries `presentation.origin` and `presentation.agentName`, display-only fields, so every surface can
  * say who is asking.
@@ -63,6 +67,11 @@ export type ApprovalBridgeOptions = {
    * tool or the input does not parse. Absent: no native decision (step 4 applies).
    */
   readonly native?: (toolName: string, input: Record<string, unknown>) => Promise<NativeApproval | undefined>;
+  /**
+   * What the native call would meet after approval and before it acts (step 6): plan mode's interceptor and, for a
+   * worker, its own tool's gate (the write boundary). A message refuses an approved projected request by policy.
+   */
+  readonly gate?: (toolName: string, input: Record<string, unknown>) => Promise<string | undefined>;
   /** Info-level record of a request approved without an interaction (by the native decision or the Always bypass). */
   readonly logBypass: (data: Record<string, unknown>) => void;
   /** Warn-level record of an input shape that is not one of E9's, so was not projected; once per shape per run. */
@@ -90,20 +99,9 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
     }
     const interaction = interactionFor(approval, projection, options);
     const floor = floorViolation(approval, projection, options);
-    if (floor) {
-      const decision = await context.refuse(interaction, floor);
-      return { decision: 'reject', by: 'policy', reason: floor, ...(stopped(decision) ? { stop: true as const } : {}) };
-    }
+    if (floor) return refused(await context.refuse(interaction, floor), floor);
     const native = projection ? await nativeDecision(options, projection) : undefined;
-    if (native?.kind === 'deny') {
-      const decision = await context.refuse(interaction, native.reason);
-      return {
-        decision: 'reject',
-        by: 'policy',
-        reason: native.reason,
-        ...(stopped(decision) ? { stop: true as const } : {}),
-      };
-    }
+    if (native?.kind === 'deny') return refused(await context.refuse(interaction, native.reason), native.reason);
     const mode = options.mode();
     const rule =
       native?.kind === 'none'
@@ -112,6 +110,8 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
         ? 'always'
         : undefined;
     if (projection && rule) {
+      const blocked = await gated(options, projection);
+      if (blocked) return refused(await context.refuse(interaction, blocked), blocked);
       options.logBypass({
         rule,
         agentCallId: approval.agentCallId,
@@ -120,8 +120,23 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
       });
       return { decision: 'approve', by: 'policy' };
     }
-    return decided(await context.interact(interaction), mode, approval);
+    const decision = decided(await context.interact(interaction), mode, approval);
+    const blocked = decision.decision === 'approve' && projection ? await gated(options, projection) : undefined;
+    return blocked ? refused(await context.refuse(interaction, blocked), blocked) : decision;
   };
+}
+
+/** The native call's checks after approval; a failure to check refuses, as a throwing native execute fails. */
+async function gated(options: ApprovalBridgeOptions, projection: Projection): Promise<string | undefined> {
+  try {
+    return await options.gate?.(projection.toolName, projection.input);
+  } catch (error) {
+    return `Term2 could not check ${projection.what}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+function refused(decision: InteractionDecision, reason: string): ExternalDecision {
+  return { decision: 'reject', by: 'policy', reason, ...(stopped(decision) ? { stop: true as const } : {}) };
 }
 
 /** The native decision; a failure to decide raises the request, as a native approval error would ask. */

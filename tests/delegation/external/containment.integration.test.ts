@@ -76,7 +76,7 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
         const events = await readUntil(run, (event) => event.type === 'prompt_ended');
         await run.close();
         expect(existsSync(outside)).toBe(false);
-        expect(events.at(-1)).toEqual({ type: 'prompt_ended', result: { stop: 'end_turn' } });
+        expect(events.at(-1)).toEqual({ type: 'prompt_ended', prompt: 1, result: { stop: 'end_turn' } });
         // The agent is PID 2 of its own PID namespace (srt's node is 1), so its tree cannot outlive the namespace.
         expect(w.log().find((entry) => entry.event === 'started')?.pid).toBe(2);
         const probe = w.log().find((entry) => entry.event === 'probe');
@@ -156,7 +156,7 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
     const launcher = await recordedLauncher(w.stateDirectory);
     controller.abort();
     const events = await reading;
-    expect(events.at(-1)).toEqual({ type: 'prompt_ended', result: { stop: 'cancelled' } });
+    expect(events.at(-1)).toEqual({ type: 'prompt_ended', prompt: 1, result: { stop: 'cancelled' } });
     const log = w.log();
     const permission = log.find((entry) => entry.event === 'permission');
     const cancel = log.find((entry) => entry.event === 'cancel');
@@ -318,6 +318,8 @@ describe.skipIf(process.platform !== 'linux')('contained runs sharing one agy ho
     controller.abort();
     expect((await readUntil(waiting, (event) => event.type === 'prompt_ended')).at(-1)).toEqual({
       type: 'prompt_ended',
+      // No prompt was sent: a launch that ends before its first prompt reports prompt 0.
+      prompt: 0,
       result: { stop: 'cancelled' },
     });
     // Before the fix the admission poll ignored the abort, so this close() waited for the holder (or 15 min).

@@ -528,6 +528,35 @@ it.skipIf(process.platform !== 'linux')(
   },
 );
 
+it('submits a bracket-pasted slash command from the failed queue prompt', { timeout: TIMEOUT_MS }, async () => {
+  const { idlePath } = await start([
+    { text: 'TURN-BEFORE-FAILURE', hang: true, tool: true },
+    { fail: true },
+    { text: 'RETRIED-WITH-QUEUE-PAUSED' },
+    { text: 'QUEUE-RESUMED-REPLY' },
+  ]);
+  session!.write('first question');
+  await waitForHarnessComposerValue(idlePath, 'first question', { timeoutMs: 30_000 });
+  // submit-ok: the provider is held open until a follow-up has queued.
+  session!.write('\r');
+  await session!.waitForOutput('TURN-BEFORE-FAILURE', 30_000);
+  session!.write('queued question');
+  await waitForHarnessComposerValue(idlePath, 'queued question', { timeoutMs: 30_000 });
+  // submit-ok: Alt+Enter queues a follow-up instead of steering the held turn.
+  session!.write('\x1b\r');
+  await session!.waitForOutput('queued · after this turn', 30_000);
+  finishHanging!();
+  await session!.waitForOutput('Last turn failed.', 30_000);
+  // submit-ok: exercise a supervisor pasting and pressing Enter in one terminal write.
+  session!.write('\x1b[200~/retry turn\x1b[201~\r');
+  await session!.waitForOutput('RETRIED-WITH-QUEUE-PAUSED', 30_000);
+  await until(() => session!.getVisibleOutput().includes('Queue paused: 1 item pending.'), 'queue stays paused');
+  expect(received).toHaveLength(3);
+  session!.write('r');
+  await session!.waitForOutput('QUEUE-RESUMED-REPLY', 30_000);
+  expect(received[3]).toContain('queued question');
+});
+
 // Bare /undo opens legacy's rewind picker, after legacy's alias notice, and Enter restores the turn for editing.
 it(
   'undo opens the legacy rewind picker and restores the selected prompt for editing',

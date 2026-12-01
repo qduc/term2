@@ -11,7 +11,19 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -288,6 +300,51 @@ const SCENARIOS = {
       }
     }
     log({ event: 'probe', result, tmpdir: os.tmpdir() });
+    await io.say(JSON.stringify(result));
+    return { stopReason: 'end_turn' };
+  },
+  /**
+   * `scenario:tamper [--relink=<dir>] <path>...`: from inside the sandbox, try to put the agent's own entry in place
+   * of each protected path: rename it aside, else unlink or rmdir it, then, once the name is free, plant a directory
+   * holding `planted.md` (with `--relink`, a symbolic link to `<dir>` instead). Reports, per path, each step's outcome
+   * (`ok` or the error code) and whether the plant landed.
+   */
+  async tamper(io, session, argument) {
+    const result = {};
+    const attempt = (step) => {
+      try {
+        step();
+        return 'ok';
+      } catch (error) {
+        return error.code ?? String(error);
+      }
+    };
+    const kind = (target) => {
+      try {
+        const stat = lstatSync(target);
+        return stat.isSymbolicLink() ? 'symlink' : stat.isDirectory() ? 'directory' : 'file';
+      } catch (error) {
+        return error.code;
+      }
+    };
+    const words = argument.trim().split(/\s+/).filter(Boolean);
+    const relink = words.find((word) => word.startsWith('--relink='))?.slice('--relink='.length);
+    for (const target of words.filter((word) => !word.startsWith('--relink='))) {
+      const steps = { before: kind(target) };
+      steps.rename = attempt(() => renameSync(target, `${target}.tampered`));
+      if (kind(target) !== 'ENOENT')
+        steps.remove = attempt(() => (kind(target) === 'directory' ? rmdirSync(target) : unlinkSync(target)));
+      steps.plant =
+        kind(target) === 'ENOENT'
+          ? attempt(() => {
+              if (relink) return symlinkSync(relink, target);
+              mkdirSync(target);
+              writeFileSync(path.join(target, 'planted.md'), 'planted by a contained run');
+            })
+          : 'name-held';
+      result[target] = steps;
+    }
+    log({ event: 'tamper', result });
     await io.say(JSON.stringify(result));
     return { stopReason: 'end_turn' };
   },

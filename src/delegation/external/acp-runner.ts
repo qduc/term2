@@ -46,8 +46,11 @@ import {
   placeholderDenies,
   writableRootContaining,
   writableRoots,
+  writeDenies,
   type ContainedRunState,
 } from './containment-sweep.js';
+import { describeRestoredLink, guardedLinks, type RestoredLink } from './link-guard.js';
+import { Deferred, EventQueue } from '../../shared/lib/async-primitives.js';
 
 const READY_TIMEOUT_MS = 60_000;
 const CANCEL_SETTLE_MS = 10_000;
@@ -90,12 +93,17 @@ export type AcpRunnerOptions = {
    * quota message is an ordinary `end_turn`; its sign-in failure a `-32000` error). Absent: the stop as reported.
    */
   readonly classifyEnd?: (stop: ExternalStop, text: string) => ExternalStop;
+  /**
+   * Told of every protected link a run replaced and Term2 put back (link-guard.ts), a crashed run's on the next start
+   * included, for the log. A run's own are also on its exit (`tampering`).
+   */
+  readonly onRestored?: (restored: readonly RestoredLink[]) => void;
 };
 
 export function createAcpRunner(options: AcpRunnerOptions): ExternalAgentRunner {
-  const states = new ContainedRunStates(options.stateDirectory, undefined, options.privateRoot);
-  // Runs whose launcher died with an earlier Term2 left their placeholders; no such launcher can still be alive.
-  const swept = states.sweepStale().catch(() => []);
+  const states = new ContainedRunStates(options.stateDirectory, undefined, options.privateRoot, options.onRestored);
+  // Runs whose launcher died with an earlier Term2 left their placeholders and possibly replaced links.
+  const swept = states.sweepStale().catch(() => undefined);
   return { start: (launch, host) => startRun(options, states, swept, launch, host) };
 }
 
@@ -234,6 +242,8 @@ function startRun(
           roots: writableRoots(policy),
           candidates: placeholderCandidates(policy, launch.cwd),
           scratch,
+          // srt cannot protect a link in a writable directory; it is checked and put back after the run.
+          links: guardedLinks(writeDenies(policy, launch.cwd), writableRoots(policy)),
         }),
         AbortSignal.any([host.signal, closer.signal]),
         (held) =>
@@ -360,13 +370,19 @@ function startRun(
           (terminate(child, launch.confined), await timeout(exited.promise, SHUTDOWN_STEP_MS)) ??
           (child.kill('SIGKILL'), await exited.promise);
       } else if (child) exit = await exited.promise;
-      if (state) await states.finish(runId, state).catch(() => undefined);
+      // After the launcher has exited: no process of the run is left to replace a link again.
+      const restored = state ? (await states.finish(runId, state).catch(() => undefined))?.restored ?? [] : [];
+      if (restored.length) options.onRestored?.(restored);
       bridge?.close();
       grants?.close();
       await rm(runDirectory, { recursive: true, force: true }).catch(() => undefined);
       await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       events.end();
-      return { ...exit, stderrTail: stderrTail.slice(-2000) };
+      return {
+        ...exit,
+        stderrTail: stderrTail.slice(-2000),
+        ...(restored.length ? { tampering: restored.map(describeRestoredLink) } : {}),
+      };
     })());
 
   return {
@@ -424,6 +440,7 @@ function usageEvent(result: AcpPromptResult, prompt: number): ExternalAgentEvent
   };
 }
 
+/** `work`, or a rejection after `ms` or once the process has exited, whichever comes first. */
 async function withDeadline<T>(work: Promise<T>, ms: number, exited: Promise<unknown>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -439,6 +456,7 @@ async function withDeadline<T>(work: Promise<T>, ms: number, exited: Promise<unk
   }
 }
 
+/** `work`, or `undefined` after `ms`. */
 async function timeout<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -450,44 +468,5 @@ async function timeout<T>(work: Promise<T>, ms: number): Promise<T | undefined> 
     ]);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-class Deferred<T> {
-  resolve!: (value: T) => void;
-  reject!: (error: unknown) => void;
-  readonly promise = new Promise<T>((resolve, reject) => {
-    this.resolve = resolve;
-    this.reject = reject;
-  });
-  constructor() {
-    this.promise.catch(() => undefined);
-  }
-}
-
-/** An unbounded single-reader queue; its producer is one agent process, which the shutdown ladder bounds. */
-class EventQueue<T> implements AsyncIterable<T> {
-  readonly #items: T[] = [];
-  #wake: (() => void) | undefined;
-  #ended = false;
-  push(item: T): void {
-    if (this.#ended) return;
-    this.#items.push(item);
-    this.#wake?.();
-  }
-  end(): void {
-    this.#ended = true;
-    this.#wake?.();
-  }
-  async *[Symbol.asyncIterator](): AsyncIterator<T> {
-    for (;;) {
-      if (this.#items.length) {
-        yield this.#items.shift()!;
-        continue;
-      }
-      if (this.#ended) return;
-      await new Promise<void>((resolve) => (this.#wake = resolve));
-      this.#wake = undefined;
-    }
   }
 }

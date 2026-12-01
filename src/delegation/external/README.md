@@ -30,7 +30,8 @@ pinning, continuation, the pool draw) is `delegation/direct/external-subagent.ts
 | `acp-runner.ts` | `createAcpRunner(options): ExternalAgentRunner` | One contained process per run: environment allowlist, launch, ready deadline, newest-prompt tracking for steers, cancel, the shutdown ladder, placeholder bookkeeping. |
 | `acp-session.ts` | `connectAcpSession`, `AcpFailure` | The only importer of `@agentclientprotocol/sdk` here. Translates ACP to port events and back; decides nothing. |
 | `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `prepareProfilePaths`, `probeContainment`, `parseRefusedConnection`, `grantPattern`, `ContainmentProfile` | The launch argv (`srt -d`) and the composed `srt` policy, the profile's prepared paths, the control-channel line, a refused connection read from `srt`'s debug output and its grant pattern, and the availability probe (each `srt` with its own `TMPDIR`). |
-| `containment-sweep.ts` | `ContainedRunStates`, `placeholderCandidates`, `placeholderDenies`, `writableRoots` | Admits a run only while no live run holds a placeholder it would share, records which paths may receive one, and removes them after a run, or on the next start after a crash. |
+| `containment-sweep.ts` | `ContainedRunStates` (`new (directory, waitMs?, privateRoot?, onRestored?)`; `admit`, `finish`/`sweepStale` → `RunCleanup {swept, restored}`), `placeholderCandidates`, `placeholderDenies`, `writeDenies`, `writableRoots` | Admits a run only while no live run holds a placeholder it would share, after sweeping runs whose launcher is gone; records which paths may receive one and which protected links it guards; after a run (or on a later admission or start after a crash) removes the placeholders and puts back replaced links. |
+| `link-guard.ts` | `guardedLinks(denies, roots)`, `LinkLedger` (`restore(links, roots)`, `unsettled()`), `withoutCovered`, `describeRestoredLink`, `isAtOrUnder`, `GuardedLink`, `RestoredLink` (`restored`, `failed`, `refused`), `DirectoryIdentity` | Protected links: every symbolic link on the way to a write deny whose directory is writable (srt protects the target, not the link), recorded with its root's and directories' identities before launch and, once the run is gone, put back through verified directory descriptors if replaced, or left untouched and reported when a directory on the way changed. See Protected links. |
 | `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta`, `ANTIGRAVITY_ROLES`, `ANTIGRAVITY_PROFILE`, `writeAntigravityProfile`, `ANTIGRAVITY_MIN_VERSION`, `ANTIGRAVITY_TESTED_VERSION`, `compareVersions`, `antigravityThoughtLevel`, `classifyAntigravityEnd` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration and own login files, argv, system-prompt `_meta`, the Term2 profile (`strict`, no non-workspace access; written atomically before each launch), the version range, the role and effort mapping, and how a turn's end reads (sign-in required, quota with its reset time, safety filter). |
 | `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction, then the native call's checks. See Approval bridge. |
 | `external-asker.ts` | `createExternalAsker(agentName?): ExternalAsker` | Where a question goes: a person through the `ask_user` question UI (foreground) or the parent model through `askOrchestrator` (background); the answer is mapped back onto the agent's question IDs. |
@@ -80,7 +81,9 @@ returns `{ start(launch, host) }`. A run:
   SIGKILLs `unshare`. It first waits for a launch in progress, which gives up
   at its next step, so a run closed before it launched leaves no state file,
   directory or process. It resolves only after the launcher has exited, then
-  sweeps the run's placeholders and ends `events`. It is idempotent.
+  sweeps the run's placeholders, puts back any protected link the run
+  replaced (reported on the exit as `tampering` and to `onRestored`) and ends
+  `events`. It is idempotent.
 - `grantNetwork(domains)` writes the recomposed policy to the control channel
   (`grant-channel.ts`) and resolves true once srt has applied it; false for an
   entry srt's schema refuses, a line srt dropped, or no answer in 5 s.
@@ -123,7 +126,8 @@ network domain lists (the profile's hosts plus granted domains, `deniedDomains:
 []`, `strictAllowlist: true`), adds the profile's writable data directory,
 denies writes to the profile's protected paths, and, when the workspace is
 writable, denies the agent's workspace customisation roots (`.agents` and
-friends) whether or not they exist.
+friends) whether or not they exist. `srt` cannot protect a deny path that is a
+symbolic link in a writable directory; see Protected links.
 
 ## Placeholders
 
@@ -144,6 +148,63 @@ records the run's state in the same critical section; otherwise it polls until
 that run's launcher exits. The sweeps take the same lock. A profile's `prepare`
 paths (agy: empty `plugins` and `skills`, the Term2 profile file) are created
 when missing so that runs sharing agy's data directory never wait on them.
+
+## Protected links
+
+`srt` protects an existing deny path by binding it read-only onto itself, and
+pins every directory between it and its writable root the same way, so a
+protected directory or file, or a directory holding one, cannot be renamed or
+removed inside the sandbox (EBUSY, tested). A deny path that is a symbolic
+link is different: `srt` resolves it and protects the target (bubblewrap
+mounts on what a link points at), while the link stays an ordinary entry of
+its writable directory. agy's `~/.gemini/antigravity-cli/skills` is often
+such a link (to `~/.agents/skills`), and a contained run could replace it
+with its own directory for a later uncontained agy to load.
+
+So at admission (`build`, under the lock) the run records `guardedLinks`:
+every link met while following each write deny (the policy's `denyWrite` and
+`srt`'s built-in cwd denies), chain links included, whose directory is at or
+under a writable root, with its exact `readlink` text and the device and
+inode of its writable root and of every directory between the root and it.
+`srt` pins none of those directories (a link's mount is at its target), so a
+run can rename one away, links and all, and put a directory or a link to
+anywhere in its place: a workspace `.claude` whose `commands` and `agents` are
+both links, for instance.
+
+`finish` (after the launcher has exited), every admission (for runs whose
+launcher is gone, before this run records anything) and the start-up sweep
+check each link (`LinkLedger.restore`). Term2 runs uncontained here, so it
+never acts through a path the run could have redirected: it opens the root
+and then each recorded directory with `O_NOFOLLOW`, checks each identity, and
+acts only through the verified parent's descriptor (`/proc/self/fd/<n>/<name>`,
+which the kernel resolves to that open directory). If the link no longer
+reads the same, the replacement is renamed into `<stateDirectory>/quarantine/`
+(or, across filesystems, into the same directory as
+`.<name>.term2-quarantine-<time>`) and the link is re-created (`restored`).
+Nothing is deleted, and nothing is written outside the verified directory and
+the quarantine. If the root or a directory on the way is not the recorded one
+(or is now a link), nothing is done there (`refused`): the warning names that
+directory and leaves it for a person. A restore that fails (`failed`) is
+reported with the `ln -s` that would do it.
+
+A link that was not restored is kept in `<stateDirectory>/unrestored-links.list`
+(`LinkLedger`). While it is kept it is the truth for every run admitted under
+its root, as a live run's record is: the new run takes the older record and
+records nothing of its own at, under or above it (`withoutCovered`), so a
+tampered link never becomes an original, and it checks and warns again when
+it ends. A kept link is forgotten once it has settled: walked from its root
+through real directories only, it reads its target again, or its name (or a
+directory on the way) is simply gone.
+
+The run's exit carries one sentence per changed link (`tampering`), and
+`createAntigravityRunner` logs them (`onRestored`, a crashed run's included).
+With the executor enabled, `createExternalExecutor` also sweeps crashed runs
+once per process, 1 s after start-up on an unreferenced timer, when the state
+directory exists, so a Term2 killed mid-run leaves its links replaced only
+until Term2 next starts, not until the next agy run.
+
+Detection, not prevention: while the run lasts the replacement stands, so an
+agy started outside Term2 in that window loads it. Design §5 residual risk 12.
 
 ## Approval bridge
 
@@ -215,7 +276,8 @@ native deny) reads "Refused by Term2's approval policy: …", in every mode.
 ## Tests
 
 `tests/delegation/external/containment.integration.test.ts` (containment,
-shutdown, cancel, placeholders) and
+shutdown, cancel, placeholders, protected links and protected directories and
+files, the `scenario:tamper` fixture) and
 `tests/session/external/external-branch.integration.test.ts` (the session
 branch) run the scripted agent `tests/fixtures/acp-agent/fake-acp-agent.mjs`
 under the real launcher. `tests/cli/antigravity-executor.e2e.test.ts` runs the

@@ -17,7 +17,7 @@ import type { Item, ItemId, ModelError, StopReason, ToolCallId } from '../../mod
 import type { ModelRequestCost } from '../../shared/cost/model-cost.js';
 import type { DirectBranchFact, DirectExternalSessionFact, DirectTurnFact, Fact } from '../facts.js';
 import type { DirectSubagentContext, DirectSubagentDriver } from '../subagent.js';
-import { backgroundInteractionError, type DirectNestedAuthority } from '../branches.js';
+import type { DirectNestedAuthority } from '../branches.js';
 import { directTaskError } from '../background-types.js';
 import { replay } from '../replay.js';
 import type {
@@ -37,8 +37,8 @@ import {
   reasoningItem,
   refusalContinuation,
   stable,
+  runOutcome,
   stepStopReason,
-  stopOutcome,
   usageCost,
 } from './external-outcome.js';
 
@@ -466,17 +466,16 @@ export function createExternalBranchDriver(options: {
         emit(repair);
       }
       const refusalReport = context.refusalLimitReport();
-      let outcome: NestedRunResult['outcome'];
-      let notice: string | undefined;
-      if (failure) outcome = { kind: 'failed', error: failure };
-      else if (settledOnInteraction)
-        outcome = { kind: 'failed', error: backgroundInteractionError(settledOnInteraction) };
-      else if (context.signal.aborted) outcome = { kind: 'cancelled' };
-      else if (driverError !== undefined) outcome = { kind: 'failed', error: directTaskError(driverError) };
-      else if (refusalReport) {
-        outcome = { kind: 'interrupted', terminalCause: 'approval_refusal_limit' };
-        notice = refusalReport;
-      } else ({ outcome, notice } = stopOutcome(result, exit, personRefusal));
+      const { outcome, notice } = runOutcome({
+        failure,
+        settledOnInteraction,
+        aborted: context.signal.aborted,
+        driverError,
+        refusalReport,
+        result,
+        exit,
+        personRefusal,
+      });
       const fact: DirectTurnFact = {
         type: 'turn_ended',
         turnId,

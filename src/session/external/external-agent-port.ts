@@ -155,6 +155,11 @@ export type ExternalAgentExit = {
   readonly signal: NodeJS.Signals | null;
   /** The last part of the launcher's stderr, for a failure report. */
   readonly stderrTail: string;
+  /**
+   * Protected paths the contained run replaced, one sentence each, saying what Term2 put back and where the
+   * replacement went. Carried prominently in the run's result whatever its outcome.
+   */
+  readonly tampering?: readonly string[];
 };
 
 export type ExternalAgentRun = {

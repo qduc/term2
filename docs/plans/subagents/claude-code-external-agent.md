@@ -382,7 +382,9 @@ the run with the sign-in hint (A4).
 
 srt is Anthropic's sandbox runtime, the same code Claude Code uses for its
 own Bash sandbox. That sandbox stays off: it is configured only through
-settings or the `sandbox` option, and Term2 passes neither. The contained
+settings or the `sandbox` option, and Term2 passes neither. It cannot be
+nested inside srt as shipped (§11.4 has the evidence): it needs a Unix
+socket and a user namespace, and srt's seccomp helper refuses both. The contained
 `claude` honours srt's `CLAUDE_CODE_TMPDIR` as its own temp root
 (`/tmp/claude/external-<run>/claude-1000/…`, cont4), so task output and
 scratch are per run. srt's built-in `.claude/commands`/`.claude/agents`
@@ -608,19 +610,61 @@ login restricts Term2's own executor, not the binary, but is noted.
 3. **The workspace's transcript directory is writable.** A run can alter the
    user's other transcripts for the same workspace, which a later `--resume`
    would replay as conversation (prompt injection, not code execution).
-4. **The process reads its own login.** As agy's risk 9: the floor refuses
-   requests naming it, redaction covers known shapes, but a command can
-   reach it by text the floor does not recognise; the exposure is to the
-   user's own account through Anthropic's channels. Shown in 5a: a workspace
-   symlink to the login file is refused at the floor for `Read` and `Grep`
-   (the path is resolved), but `cat <link>` in a workspace-read shell call is
-   approved as native would approve it, and the sandbox lets the process read
-   the file (`agentReadable`). The token then reaches only Claude's model
-   (the network allows `api.anthropic.com` alone) and Claude's own
-   transcript; everything Term2 records or passes to the parent is redacted
-   (the fault suite checks this). Closing it needs the shell call itself to
-   be denied the file, e.g. Claude Code's own Bash sandbox nested inside
-   srt, which 5a does not attempt.
+4. **Any shell command the native decision approves can read the login, with
+   no person asked.** The `claude` process must read
+   `~/.claude/.credentials.json` to authenticate (`agentReadable`), and its
+   shell children inherit that read. The floor refuses calls that name a
+   credential path, by text, and calls whose resolved path or search root
+   reaches one (a workspace symlink, `Grep ~`, `Glob ~/.claude/**`), but it
+   cannot recognise every spelling a shell accepts (`cd ~/.claude && cat
+   .cred""entials.json`, variables, `find -exec`). In Ask mode with the
+   native sandbox on, such a command is auto-approved as native would
+   approve it: the native decision assumes the command runs in a sandbox
+   that denies the file, and this child has no such sandbox. A prompt
+   injection in workspace content can therefore have the token read.
+   Shown live in 5a (`smoke/claude-p5a/f1/baseline.jsonl`: `head -c 1` of
+   the login succeeds inside the shell).
+
+   What bounds it: the network allows `api.anthropic.com` alone, so the
+   token can leave only to Anthropic, through the model or Claude's own
+   transcript; and everything Term2 records or passes on (tool output, the
+   run's end message, the parent's notice) goes through `redactAgentTokens`.
+   Redaction is by shape and cannot catch a transformed token (base64,
+   reversed, split), so a transformed token can reach Term2's log and the
+   parent model. The exposure stays with the user's own account.
+
+   **Why it is not closed by nesting Claude Code's Bash sandbox.** The fix
+   would be Claude Code's own sandbox (the SDK `sandbox` option) denying the
+   file to shell children while the `claude` process keeps reading it.
+   Tried live in 5a with `sandbox: {enabled: true, failIfUnavailable: true,
+   filesystem: {denyRead: ['~/.claude/.credentials.json']}}`
+   (`smoke/claude-p5a/f1/nested.jsonl`): the session authenticated, but
+   every Bash call failed with "Sandbox is required but failed to
+   initialize: EPERM: operation not permitted, listen
+   '…/srt-mux-2-2.sock'", so the workspace no longer worked. Two separate
+   refusals stand in the way, both deliberate in srt 0.0.83:
+   - srt's seccomp helper blocks Unix sockets for the contained process,
+     and Claude Code's sandbox bridges its network proxy over one
+     (`mux-proxy.js`);
+   - Claude Code's sandbox is bubblewrap with `--unshare-user`, and srt
+     refuses nested user namespaces (seccomp, plus
+     `user.max_user_namespaces=0`). A temporary probe showed `bwrap` inside
+     srt failing with "No permissions to create new namespace", with or
+     without `--unshare-user`, while the same `bwrap` works on the host.
+     `enableWeakerNestedSandbox` does not help: it still passes
+     `--unshare-user` and still opens the socket.
+
+   Lifting either refusal (`allowNestedUserNamespaces` /
+   `SRT_ALLOW_NESTED_USERNS`, or `allowAllUnixSockets`) weakens srt itself.
+   srt's own comment in `linux-sandbox-utils.js` gives the reason: a nested
+   user namespace gets a private copy of the mount tree, from which the
+   read-only binds that enforce the write denies can be detached. Opening
+   Unix sockets would expose host sockets. Neither is adopted. Asking a
+   person for every Claude shell call was also declined (coordinator,
+   2026-12-02). What could close it later: an srt that runs the child's
+   shell in a narrower nested profile without a user namespace, or a
+   Claude Code login that does not need the file at run time (a
+   short-lived token handed in by the parent, which §5.6 rules out today).
 5. **Managed settings and built-in plugins** load whatever Term2 passes
    (A5); the launch and run canaries turn a silent change into a failed run.
 6. **The user's shell configuration runs inside containment** (F24): aliases
@@ -665,12 +709,35 @@ the role framing (agy's `systemAppend`) plus `getAgentsInstructions(cwd)`
 - **`contained-process.ts` connect API.** The runner hands an agent
   connection `{launch, host, env, spawn, terminate, emit, stderrTail}`;
   `spawn` may be called once, synchronously. The async primitives
-  (`Deferred`, `EventQueue`) moved to `src/shared/lib/event-queue.ts`.
+  (`Deferred`, `EventQueue`) come from `src/shared/lib/async-primitives.ts`.
 - **Glob and Grep ask in Ask mode** in a session whose native search runs
   through the shell (no native `glob`/`grep` tool): the projection has no
   native decision to copy, so the bridge asks a person, as for any
   unprojected call. Always bypasses them; Unattended sends them to its
   reviewer.
+
+**After the verifier (rebased onto `873e16e2d`).**
+
+- **#568 ported into `contained-process.ts`.** The link guard (records,
+  restores, the tampering exit, the "Warning: …" notice) applies to both
+  agents. Claude runs log restored links as agy's do (`onRestored`). The
+  crashed-run sweep runs when either agent is enabled, because both share
+  the state directory. `Deferred`/`EventQueue` now come from #568's
+  `src/shared/lib/async-primitives.ts`; `event-queue.ts` is gone.
+- **Every prompt end's message is redacted** (`endPrompt`), so a token in
+  Claude's `result`/`errors` text never reaches `turn_ended.error` or the
+  parent's notice (F2).
+- **Test worlds cannot reach the real login** (F3). A policy composed for a
+  home other than the account's real one also denies the real home's
+  Claude and agy credential files. The scripted CLI refuses any step that
+  names the real home. The fault suite checks both, with a readability-only
+  probe.
+- **A failed launcher-PID record fails the launch again** (S1), as before
+  the extraction.
+- **Search floor by resolved root.** A `Grep`/`Glob` whose root, or whose
+  glob's fixed leading directories, contains a credential path is refused
+  at the floor in every mode, Always included. Nesting Claude Code's sandbox
+  failed (§11.4), so shell reads of the login remain a documented residual.
 
 **Evidence** (details in `.handoff/agy-executor/phase-5a.md`): the
 integration suites (`claude-runner`, `claude-runner-faults`) and the e2e

@@ -216,8 +216,9 @@ through real directories only, it reads its target again, or its name (or a
 directory on the way) is simply gone.
 
 The run's exit carries one sentence per changed link (`tampering`), and
-`createAntigravityRunner` logs them (`onRestored`, a crashed run's included).
-With the executor enabled, `createExternalExecutor` also sweeps crashed runs
+`createAntigravityRunner` and `createClaudeCodeRunner` log them (`onRestored`,
+a crashed run's included). With either agent enabled (both share the state
+directory), `createExternalExecutor` also sweeps crashed runs
 once per process, 1 s after start-up on an unreferenced timer, when the state
 directory exists, so a Term2 killed mid-run leaves its links replaced only
 until Term2 next starts, not until the next agy run.
@@ -246,7 +247,11 @@ and logged (rule `bridge`):
    are Term2's protected writes, the profile's `protectedWrites` and its
    workspace roots at any depth in the paths the floor reads (the sandbox
    guards only the top-level roots; a nested one written another way is
-   reported after the run, design §5 residual risk 11). A floor hit goes through the approval
+   reported after the run, design §5 residual risk 11). A search is also
+   refused when its root (its path, or a glob's fixed leading directories,
+   resolved) contains a credential path, so `Grep ~` and `Glob ~/.claude/**`
+   reach the floor in every mode. A shell command can still read the login
+   by a spelling the text check misses (Claude design §11.4). A floor hit goes through the approval
    context's `refuse`, so it is recorded and counted toward the task's refusal
    limit in every mode; the Always bypass never sees it.
 2. **Projection** (contained runs only, strict): only an input whose keys are
@@ -285,7 +290,9 @@ Everything agy reports (text and thought deltas, tool titles, inputs and
 output, permission requests, questions, stderr) passes `token-redaction.ts`
 first: Google access (`ya29.`) and refresh (`1//`) token shapes become
 `[REDACTED Google token]`, with a delta's open tail held until the next event
-so a token split across deltas is caught too.
+so a token split across deltas is caught too. Every prompt end's message
+(the agent's error or result text) is redacted in `contained-process.ts`
+before it becomes the turn's end or a parent's notice.
 
 Every interaction carries `presentation.origin: "antigravity"` and
 `presentation.agentName: "Antigravity"`, which the TUI and the web approval card

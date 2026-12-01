@@ -413,6 +413,12 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await new Promise((resolve) => setTimeout(resolve, 80));
       tui.write('22cafter');
       await waitForHarnessComposerValue(fixture.idlePath, 'beforeafter', { timeoutMs: 2_000 });
+      // hc advertises capabilities rather than sending the short reply. Split its ST after Escape.
+      tui.write('\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b');
+      // sleep-ok: cross Ink's incomplete escape flush again; the held bytes must not reach it.
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      tui.write('\\typed\\');
+      await waitForHarnessComposerValue(fixture.idlePath, 'beforeaftertyped\\', { timeoutMs: 2_000 });
     },
     TIMEOUT_MS,
   );

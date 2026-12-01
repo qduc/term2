@@ -295,23 +295,33 @@ it('an earlier approval and a later auto-approved call keep accepted order', { t
     'the later call drawn while the earlier waits on approval',
     60_000,
   );
-  // The first y republishes this same prompt (approval revision 1 -> 2) and does not release the call.
-  // submit-ok: y is Allow once; the prompt owns this key, and the republish is the same approval
+  // runApprovalBatch keeps only the last decision of a pass, so this same rm prompt
+  // can come back once. An upstream fix may accept the first answer. Either is enough.
+  const orderHeld = (tail: string) => {
+    const summaryAt = tail.lastIndexOf('Ran 1 shell command');
+    const laterAt = tail.lastIndexOf('ORDER-SECOND');
+    return (
+      summaryAt >= 0 && laterAt > summaryAt && !tail.includes('ORDER-FIRST') && !tail.includes('Allow this action?')
+    );
+  };
+  const samePromptAgain = (tail: string) =>
+    (readHarnessApprovalReady(idlePath)?.revision ?? 0) >= 2 &&
+    tail.includes('rm -f ORDER-FIRST.txt') &&
+    tail.includes('Allow this action?');
+  // submit-ok: y is Allow once; the prompt owns this key. echo does not ask.
   session.write('y');
   await session.waitFor(
     () => {
       const tail = tailOf(session!.getVisibleOutput());
-      return (
-        (readHarnessApprovalReady(idlePath)?.revision ?? 0) === 2 &&
-        tail.includes('rm -f ORDER-FIRST.txt') &&
-        tail.includes('Allow this action?')
-      );
+      return orderHeld(tail) || samePromptAgain(tail);
     },
-    'the republished approval for the earlier call',
-    30_000,
+    'the open tool run, or the same approval asked again',
+    60_000,
   );
-  // submit-ok: the republished prompt owns this key. echo does not open a prompt of its own.
-  session.write('y');
+  if (!orderHeld(tailOf(session.getVisibleOutput()))) {
+    // submit-ok: the same rm prompt was asked again. One more y. A third prompt is not this pair.
+    session.write('y');
+  }
   // The reply is held, so the tool run stays open. Concise mode keeps the last call on its own
   // row. The banner is not reprinted, and the approval prompt stays in the cumulative stream, so
   // the live order is the last 18 lines.
@@ -336,7 +346,8 @@ it('an earlier approval and a later auto-approved call keep accepted order', { t
   releaseReply();
   await session.waitForOutput('DONE-ORDER', 60_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
-  expect(readHarnessApprovalReady(idlePath)?.revision).toBe(2);
+  // One answer, or the same prompt asked once more. A further republish is a different batch.
+  expect([1, 2]).toContain(readHarnessApprovalReady(idlePath)?.revision);
   killCliChild(session);
   session.dispose();
   session = null;

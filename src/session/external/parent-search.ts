@@ -51,11 +51,16 @@ export function searchableHistory(replay: {
   );
 }
 
-/** A submission a person wrote: not Term2's own (a rollover brief) or an orchestrator's, nor another Discord agent's. */
+/**
+ * A submission a person wrote, by explicit allow-list of origins: the TUI, the headless CLI, an ACP client, the web
+ * API, and a Discord human. Not `control` (Term2's rollover brief, an orchestrator, the control socket), not another
+ * Discord agent or a reaction, and not a submission without an origin (none in this tree sends one; records from
+ * before origins existed stay unsearched rather than guessed at).
+ */
 function personTyped(origin: DirectOrigin | undefined): boolean {
-  if (!origin) return true;
+  if (!origin) return false;
   if (origin.kind === 'discord') return origin.source === 'human';
-  return origin.kind !== 'control';
+  return origin.kind === 'tui' || origin.kind === 'cli' || origin.kind === 'acp' || origin.kind === 'api';
 }
 
 /**

@@ -11,6 +11,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { bridgeServerName, openTerm2Bridge, type Term2Bridge } from '../../../src/delegation/external/term2-bridge.js';
@@ -44,9 +45,13 @@ function recordingHost(snippet = 'the parent said: use pnpm') {
   return { host, progress, searches };
 }
 
-async function open(host: ExternalBridgeHost) {
+type BridgeOptions = Pick<Parameters<typeof openTerm2Bridge>[0], 'refusedLimits' | 'log'>;
+/** No abuse limit: what a test of the line handling alone needs. */
+const UNLIMITED: BridgeOptions = { refusedLimits: { lines: Infinity, bytes: Infinity } };
+
+async function open(host: ExternalBridgeHost, options: BridgeOptions = {}) {
   root = mkdtempSync(path.join(os.tmpdir(), 'term2-bridge-'));
-  bridge = await openTerm2Bridge({ runDirectory: root, name: bridgeServerName(), host });
+  bridge = await openTerm2Bridge({ runDirectory: root, name: bridgeServerName(), host, ...options });
   const env = Object.fromEntries(bridge.server.env.map(({ name, value }) => [name, value]));
   return { server: bridge.server, env };
 }
@@ -89,6 +94,37 @@ function rawClient(env: Record<string, string>) {
   const answers: Record<string, unknown>[] = [];
   readline.createInterface({ input: reader }).on('line', (line) => answers.push(JSON.parse(line)));
   return { write: (line: string) => writer.write(`${line}\n`), answers };
+}
+
+/**
+ * Another process writing `unit` to the calls FIFO over and over for `ms`, as a hostile process in the sandbox could
+ * (`yes '' > in`). Resolves with its exit code: 0 when it ran out its time, 3 when Term2 stopped reading (EPIPE).
+ */
+function flood(fifo: string, unit: string, ms: number): Promise<number | null> {
+  const script = `
+    const fs = require('node:fs');
+    const fd = fs.openSync(process.argv[1], 'w');
+    const unit = Buffer.from(process.argv[2]);
+    const block = Buffer.concat(Array.from({ length: Math.max(1, Math.floor(65536 / unit.length)) }, () => unit));
+    const end = Date.now() + Number(process.argv[3]);
+    while (Date.now() < end) {
+      try { fs.writeSync(fd, block); } catch { process.exit(3); }
+    }`;
+  const child = spawn(process.execPath, ['-e', script, fifo, unit, String(ms)], { stdio: 'ignore' });
+  children.push(child as unknown as ChildProcessWithoutNullStreams);
+  return new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+}
+
+/** The longest the event loop was held while `work` ran, in ms. */
+async function maxLoopDelay(work: () => Promise<unknown>): Promise<number> {
+  const histogram = monitorEventLoopDelay({ resolution: 5 });
+  histogram.enable();
+  try {
+    await work();
+  } finally {
+    histogram.disable();
+  }
+  return histogram.max / 1e6;
 }
 
 /** A collector run on demand, so a heap reading holds only what is still referenced. */
@@ -160,7 +196,7 @@ describe('Term2 bridge', () => {
   it('drops an endless line in constant memory and serves the next call after its newline', async () => {
     const gc = collector();
     const { host, searches } = recordingHost();
-    const { env } = await open(host);
+    const { env } = await open(host, UNLIMITED);
     const client = rawClient(env);
     const before = held(gc);
     // 96 MiB with no newline, from another process, as `cat /dev/zero > in` inside the sandbox would write it.
@@ -174,6 +210,61 @@ describe('Term2 bridge', () => {
     client.write(call(env['TERM2_BRIDGE_SECRET']!, 1, 'term2_search_session', { query: 'after' }));
     await expect.poll(() => client.answers.map((answer) => answer['id'])).toEqual([1]);
     expect(searches).toEqual([{ query: 'after', limit: 5 }]);
+  }, 60_000);
+
+  // A turn of the bridge is at most 256 short lines or a few 64 KiB ones, each refused on a constant-time prefix
+  // compare: well under a millisecond. 100 ms leaves room for GC and for a loaded machine (parallel test workers and
+  // the flooding process taking a core) while staying 70 times under the 7-11 s a flood held the loop for before.
+  const LOOP_BOUND_MS = 100;
+
+  it.each([
+    ['empty lines', '\n'],
+    ['short junk lines', 'x\n'],
+    ['maximum-length junk lines', `${'j'.repeat(65_536)}\n`],
+  ])(
+    'keeps the event loop free during a flood of %s and still serves a call after it',
+    async (_kind, unit) => {
+      const { host, searches } = recordingHost();
+      const { env } = await open(host, UNLIMITED);
+      const client = rawClient(env);
+      let status: number | null = null;
+      const delay = await maxLoopDelay(async () => {
+        status = await flood(env['TERM2_BRIDGE_IN']!, unit, 3_000);
+      });
+      expect(status).toBe(0);
+      expect(delay).toBeLessThan(LOOP_BOUND_MS);
+      client.write(call(env['TERM2_BRIDGE_SECRET']!, 1, 'term2_search_session', { query: 'after' }));
+      await expect.poll(() => client.answers.map((answer) => answer['id']), { timeout: 10_000 }).toEqual([1]);
+      expect(searches).toEqual([{ query: 'after', limit: 5 }]);
+    },
+    60_000,
+  );
+
+  it('closes the bridge for the run after too much refused input, and the agent’s calls then fail at once', async () => {
+    const { host } = recordingHost();
+    const logs: string[] = [];
+    const { server, env } = await open(host, { log: (message) => logs.push(message) });
+    const request = mcpServer(server);
+    await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't' } });
+    const first = (await request('tools/call', { name: 'term2_search_session', arguments: { query: 'q' } })) as {
+      result: { isError: boolean };
+    };
+    expect(first.result.isError).toBe(false);
+    let status: number | null = null;
+    const delay = await maxLoopDelay(async () => {
+      status = await flood(env['TERM2_BRIDGE_IN']!, '\n', 3_000);
+    });
+    // Term2 stopped reading long before the flood's time was up: the writer got EPIPE.
+    expect(status).toBe(3);
+    expect(delay).toBeLessThan(LOOP_BOUND_MS);
+    expect(logs.filter((line) => line.startsWith('Term2 bridge closed'))).toHaveLength(1);
+    const started = Date.now();
+    const after = (await request('tools/call', { name: 'term2_search_session', arguments: { query: 'q' } })) as {
+      result: { content: { text: string }[]; isError: boolean };
+    };
+    expect(after.result.isError).toBe(true);
+    expect(after.result.content[0]!.text).toContain('Term2 closed the bridge for this run');
+    expect(Date.now() - started).toBeLessThan(5_000);
   }, 60_000);
 
   it('rate-limits a flood: a burst is served, the rest are refused without reaching the session', async () => {

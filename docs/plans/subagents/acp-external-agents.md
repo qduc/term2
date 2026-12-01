@@ -1633,10 +1633,29 @@ live against agy 1.5.21 (`.handoff/agy-executor/phase-4.md`). Departures:
   its newline, in constant memory. A newline-delimited reader that checks
   length only after the newline grew Term2 by 100 MB for 96 MiB of
   `/dev/zero`.
+- **Bridge input cannot hold Term2's event loop.** A newline flood from a
+  process without the secret held the loop for 11 s. Each refused line threw
+  in `JSON.parse`, and every line was handled in one synchronous callback.
+  Three defences now apply:
+  - A line must start with the protocol's exact framing and the run's secret
+    (`{"v":1,"secret":"<hex>",`), compared in constant time before anything
+    is parsed.
+  - Input is handled in turns of 256 work units: one per line or chunk, plus
+    one per KiB handed to the parser. The stream pauses between turns and
+    resumes on `setImmediate`.
+  - After 1,000 refused lines or 4 MiB of refused input in a run, the bridge
+    is closed for that run and logged once. The run goes on without it. The
+    agent's MCP server answers each later call at once with "Term2 closed the
+    bridge for this run".
+
+  Under a 3 s flood of empty lines, short junk or 64 KiB junk, the longest
+  event-loop stall stayed at 5–6 ms, which is the monitor's resolution.
 - **What `term2_search_session` reads.** Messages a person typed into the
   parent conversation and the parent model's replies. The search uses an
-  allow-list: a user item counts only when a queue record from a person
-  admitted it. Term2 writes several things into the history as user-role
+  allow-list: a user item counts only when a queue record admitted it and
+  that record's origin is a person's. The allowed origins are `tui`, `cli`,
+  `acp`, `api` and a Discord human. A record with no origin does not count;
+  no submission in this tree lacks one. Term2 writes several things into the history as user-role
   items, and none of them is searched: background task and shell completions
   (they carry tool output), the personal-memory snapshot, a rollover brief and
   an orchestrator's message. A search over every user item returned a

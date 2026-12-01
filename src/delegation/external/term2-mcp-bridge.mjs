@@ -11,9 +11,10 @@
  * or show. Plain JavaScript with Node built-ins only, so the sandbox runs it without a loader or `node_modules`.
  *
  * Environment (never argv, which any process can read): TERM2_BRIDGE_IN (calls to Term2), TERM2_BRIDGE_OUT
- * (answers), TERM2_BRIDGE_SECRET. Guards: a line over 64 KiB is dropped as it arrives, in constant memory (anything in
- * the sandbox can write the answers FIFO); a call Term2 does not answer within 30 s
- * fails with that reason (Term2 answers from memory, in milliseconds).
+ * (answers), TERM2_BRIDGE_SECRET. Guards: anything in the sandbox can write the answers FIFO, so a line over 64 KiB
+ * is dropped as it arrives, in constant memory, and a line that does not start as Term2's answers do is skipped
+ * before parsing; a call Term2 does not answer within 30 s fails with that reason (Term2 answers from memory, in
+ * milliseconds). Once Term2 has closed the bridge for the run (on abuse of its FIFO), every call fails at once.
  */
 import fs from 'node:fs';
 import net from 'node:net';
@@ -88,6 +89,16 @@ const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const pending = new Map();
 let nextId = 0;
 let channel;
+// Set once Term2 has closed the bridge for this run (it does so on abuse of the FIFO): every call fails at once.
+let closed;
+
+function fail(reason) {
+  closed ??= reason;
+  for (const [id, waiting] of pending) {
+    pending.delete(id);
+    waiting({ ok: false, error: closed });
+  }
+}
 
 /** The FIFO pair, opened on the first call; Term2 holds both ends open, so neither open blocks. */
 function open() {
@@ -102,9 +113,14 @@ function open() {
     readable: true,
     writable: false,
   });
-  writer.on('error', () => undefined);
-  reader.on('error', () => undefined);
+  // EPIPE on a write, or end of the answers: Term2 no longer reads this run's bridge.
+  const gone = () => fail('Term2 closed the bridge for this run');
+  writer.on('error', gone);
+  reader.on('error', gone);
+  reader.on('end', gone);
   const split = splitLines(MAX_LINE, (line) => {
+    // Term2 writes every answer as `{"id":…`; anything else is skipped before it is parsed.
+    if (!line.startsWith('{"id":')) return;
     let answer;
     try {
       answer = JSON.parse(line);
@@ -131,6 +147,7 @@ function callTerm2(tool, args) {
     try {
       line = `${JSON.stringify({ v: 1, secret: SECRET, id, tool, args })}\n`;
       if (!IN || !OUT || !SECRET) throw new Error('the Term2 bridge is not configured');
+      if (closed) throw new Error(closed);
       if (line.length > MAX_LINE) throw new Error('the call is too large');
       open().writer.write(line);
     } catch (error) {

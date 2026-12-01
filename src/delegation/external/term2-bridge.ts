@@ -9,12 +9,22 @@
  * nothing: progress is shown, and the search reads only what the session's `ExternalBridgeHost` allows (what a person
  * typed into the parent conversation and the parent model's replies, session/external/parent-search.ts).
  *
- * Guards (guard-design): a line over 64 KiB is discarded as it arrives, in constant memory, up to its newline
- * (calls are a few hundred bytes, and anyone in the sandbox can open the FIFO, so an endless line must cost nothing);
- * calls are admitted at 5 per second with bursts of 20, enough for any agent's use and small enough that a flood
- * costs nothing (a refused call is answered "rate limited"); an answer is at most 16 KiB; answers stop being queued
- * while more than 256 KiB wait unread, so a client that never reads cannot grow Term2's memory. Each ends only the
- * call it guards.
+ * Anything in the sandbox can open the calls FIFO, without the secret, so what it writes must cost Term2 next to
+ * nothing. Guards (guard-design):
+ * - A line must start with the protocol's exact framing and the run's secret (`{"v":1,"secret":"<hex>",`, which is
+ *   how term2-mcp-bridge.mjs serialises every call), compared in constant time before anything is parsed; an empty
+ *   line or a stranger's line is refused with no other work.
+ * - Input is handled in turns of TURN_BUDGET work units (one per line or chunk, one more per KiB handed to the
+ *   parser), with the stream paused between turns and resumed on `setImmediate`, so whatever the lines hold, bridge
+ *   input never holds the event loop for more than a turn (a newline flood held it for 11 s before).
+ * - A line over 64 KiB is discarded as it arrives, in constant memory, up to its newline (calls are a few hundred
+ *   bytes).
+ * - Past REFUSED_LINES refused lines or REFUSED_BYTES refused bytes in a run, the bridge is closed for that run and
+ *   logged once: the agent's own server never sends a refused line, so that much is abuse. The run continues
+ *   without the bridge; the agent's calls fail with "Term2 closed the bridge".
+ * - Calls are admitted at 5 per second with bursts of 20 (a refused call is answered "rate limited"); an answer is
+ *   at most 16 KiB; answers stop being queued while more than 256 KiB wait unread, so a client that never reads
+ *   cannot grow Term2's memory.
  */
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -30,6 +40,9 @@ const MAX_UNREAD = 262_144;
 const RATE_PER_SECOND = 5;
 const BURST = 20;
 const OPEN = constants.O_RDWR | constants.O_NONBLOCK;
+const TURN_BUDGET = 256;
+const REFUSED_LINES = 1_000;
+const REFUSED_BYTES = 4 * 1024 * 1024;
 
 /** The MCP server as ACP's `session/new` names a stdio server; agy calls its tools `mcp_<name>_<tool>`. */
 export type BridgeServer = {
@@ -61,6 +74,8 @@ export async function openTerm2Bridge(options: {
   readonly name: string;
   readonly host: ExternalBridgeHost;
   readonly log?: (message: string, data?: Record<string, unknown>) => void;
+  /** The abuse limits (defaults REFUSED_LINES, REFUSED_BYTES); a test raises them to watch the turns alone. */
+  readonly refusedLimits?: { readonly lines: number; readonly bytes: number };
 }): Promise<Term2Bridge> {
   const directory = path.join(options.runDirectory, 'bridge');
   mkdirSync(directory, { mode: 0o700 });
@@ -80,20 +95,36 @@ export async function openTerm2Bridge(options: {
   calls.on('error', () => undefined);
   answers.on('error', () => undefined);
   const secret = randomBytes(32);
+  const framing = Buffer.from(`{"v":1,"secret":"${secret.toString('hex')}",`);
+  const limits = options.refusedLimits ?? { lines: REFUSED_LINES, bytes: REFUSED_BYTES };
   let tokens = BURST;
   let refilled = Date.now();
   let refusedLines = 0;
+  let refusedBytes = 0;
+  let closed = false;
+  const close = (): void => {
+    closed = true;
+    calls.destroy();
+    answers.destroy();
+  };
   const answer = (body: Record<string, unknown>): void => {
     if (answers.destroyed || answers.writableLength > MAX_UNREAD) return;
     answers.write(`${JSON.stringify(body)}\n`);
   };
-  const onLine = (line: string): void => {
-    const call = parseCall(line, secret);
-    if (!call) {
-      // Unauthenticated or malformed: no answer, so a stranger learns nothing; logged once per run.
-      if ((refusedLines += 1) === 1) options.log?.('Term2 bridge refused a line', { bytes: line.length });
-      return;
-    }
+  const refuse = (lines: number, bytes: number): void => {
+    // No answer, so a stranger learns nothing; the first refusal and the closing are logged, once each per run.
+    if (!refusedLines && lines) options.log?.('Term2 bridge refused a line', { bytes });
+    refusedLines += lines;
+    refusedBytes += bytes;
+    if (closed || (refusedLines <= limits.lines && refusedBytes <= limits.bytes)) return;
+    options.log?.('Term2 bridge closed for this run after refused input', { refusedLines, refusedBytes });
+    close();
+  };
+  const onLine = (line: Buffer): void => {
+    if (line.length < framing.length || !timingSafeEqual(line.subarray(0, framing.length), framing))
+      return refuse(1, line.length);
+    const call = parseCall(line.toString('utf8'), secret);
+    if (!call) return refuse(1, line.length);
     const now = Date.now();
     tokens = Math.min(BURST, tokens + ((now - refilled) / 1000) * RATE_PER_SECOND);
     refilled = now;
@@ -105,20 +136,42 @@ export async function openTerm2Bridge(options: {
       answer({ id: call.id, ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   };
-  const split = splitLines(MAX_LINE, (line) => {
-    // Nothing a line does may reach the process: an exception here would be an uncaught one in Term2.
-    try {
-      onLine(line);
-    } catch (error) {
-      options.log?.('Term2 bridge failed on a line', { error: error instanceof Error ? error.message : String(error) });
-    }
+  const reader = lineReader(MAX_LINE, {
+    line: (line) => {
+      // Nothing a line does may reach the process: an exception here would be an uncaught one in Term2.
+      try {
+        onLine(line);
+      } catch (error) {
+        options.log?.('Term2 bridge failed on a line', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
+    dropped: (bytes, started) => refuse(started ? 1 : 0, bytes),
   });
-  calls.on('data', (chunk: Buffer) => {
+  let scheduled = false;
+  const turn = (): void => {
+    scheduled = false;
+    if (closed) return;
+    let more: boolean;
     try {
-      split(chunk);
+      more = reader.drain(TURN_BUDGET);
     } catch {
-      calls.destroy();
+      return close();
     }
+    if (closed) return;
+    if (more) schedule();
+    else calls.resume();
+  };
+  const schedule = (): void => {
+    if (scheduled) return;
+    scheduled = true;
+    setImmediate(turn);
+  };
+  calls.on('data', (chunk: Buffer) => {
+    calls.pause();
+    reader.push(chunk);
+    schedule();
   });
   return {
     server: {
@@ -131,10 +184,7 @@ export async function openTerm2Bridge(options: {
         { name: 'TERM2_BRIDGE_SECRET', value: secret.toString('hex') },
       ],
     },
-    close() {
-      calls.destroy();
-      answers.destroy();
-    },
+    close,
   };
 }
 
@@ -163,37 +213,53 @@ function parseCall(line: string, secret: Buffer): Call | undefined {
 }
 
 /**
- * A newline splitter that never holds more than `max` bytes: a line that passes `max` before its newline is dropped
- * at once, and what follows is discarded up to the next newline. Pieces are copied, so a held one pins no larger
- * chunk. A trailing carriage return is left to JSON.parse, which reads it as whitespace.
+ * Newline-delimited input handled in bounded turns. `drain(budget)` handles lines until `budget` work units are spent
+ * (one per line or chunk, one more per KiB of a line handed on) and reports whether input is left. It never holds
+ * more than `max` bytes of a line: a line that passes `max` before its newline is reported to `dropped` (with
+ * `started` true once per line) and discarded up to its newline. Held pieces are copied, so none pins a larger chunk.
  */
-function splitLines(max: number, onLine: (line: string) => void): (chunk: Buffer) => void {
+function lineReader(
+  max: number,
+  sink: { line(line: Buffer): void; dropped(bytes: number, started: boolean): void },
+): { push(chunk: Buffer): void; drain(budget: number): boolean } {
+  const pending: Buffer[] = [];
   let held: Buffer[] = [];
   let length = 0;
   let discarding = false;
-  return (chunk) => {
-    let start = 0;
-    for (let end = chunk.indexOf(0x0a, start); ; end = chunk.indexOf(0x0a, start)) {
-      const piece = chunk.subarray(start, end === -1 ? chunk.length : end);
-      if (!discarding && length + piece.length > max) {
+  return {
+    push: (chunk) => void pending.push(chunk),
+    drain(budget) {
+      while (pending.length && budget > 0) {
+        const chunk = pending[0]!;
+        const end = chunk.indexOf(0x0a);
+        const piece = end === -1 ? chunk : chunk.subarray(0, end);
+        if (discarding) sink.dropped(piece.length, false);
+        else if (length + piece.length > max) {
+          sink.dropped(length + piece.length, true);
+          held = [];
+          length = 0;
+          discarding = true;
+        }
+        if (end === -1) {
+          pending.shift();
+          if (!discarding && piece.length) {
+            held.push(Buffer.from(piece));
+            length += piece.length;
+          }
+          budget -= 1;
+          continue;
+        }
+        if (end + 1 < chunk.length) pending[0] = chunk.subarray(end + 1);
+        else pending.shift();
+        const line = discarding ? undefined : held.length ? Buffer.concat([...held, piece]) : piece;
         held = [];
         length = 0;
-        discarding = true;
+        discarding = false;
+        budget -= 1 + (line ? line.length >> 10 : 0);
+        if (line) sink.line(line);
       }
-      if (end === -1) {
-        if (!discarding && piece.length) {
-          held.push(Buffer.from(piece));
-          length += piece.length;
-        }
-        return;
-      }
-      const line = discarding ? undefined : Buffer.concat([...held, piece]).toString('utf8');
-      held = [];
-      length = 0;
-      discarding = false;
-      start = end + 1;
-      if (line !== undefined) onLine(line);
-    }
+      return pending.length > 0;
+    },
   };
 }
 

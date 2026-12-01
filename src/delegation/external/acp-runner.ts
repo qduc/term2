@@ -204,23 +204,14 @@ function startRun(
     if (launch.confined) {
       if (path.join(runDirectory, `claude-socks-${'0'.repeat(16)}.sock`).length > 107)
         throw new Error(`The state directory path is too long for srt's proxy sockets: ${options.stateDirectory}`);
-      const policyOptions = {
-        ...options.policy(launch),
-        profile: options.profile,
-        cwd: launch.cwd,
-        write: launch.write,
-      };
-      await prepareProfilePaths(options.profile, policyOptions.home ?? os.homedir());
+      const base = { ...options.policy(launch), profile: options.profile, cwd: launch.cwd, write: launch.write };
+      await prepareProfilePaths(options.profile, base.home ?? os.homedir());
       const compose = (granted: readonly string[]) =>
-        privateRuns(
-          composeContainmentPolicy({ ...policyOptions, grantedDomains: granted }),
-          runsDirectory,
-          runDirectory,
-        );
-      const policy = compose(policyOptions.grantedDomains ?? []);
+        privateRuns(composeContainmentPolicy({ ...base, grantedDomains: granted }), runsDirectory, runDirectory);
+      const policy = compose(base.grantedDomains ?? []);
       // Before the spawn, a grant's write throws, and the grant is reported as not applied.
       const write = (line: string) => void (child!.stdio[CONTROL_FD] as Writable).write(line);
-      grants = createGrantChannel({ granted: policyOptions.grantedDomains ?? [], policy: compose, write });
+      grants = createGrantChannel({ granted: base.grantedDomains ?? [], policy: compose, write });
       // The private `runs/` (N2) and the state files are only private while no run can write them.
       const exposing = writableRootContaining(policy, options.stateDirectory);
       if (exposing)
@@ -267,6 +258,8 @@ function startRun(
       await states.record(runId, state);
     }
     launched.resolve();
+    // srt gone: a grant's write fails (EPIPE) instead of throwing into the process, and the grant is not applied.
+    child.stdio[CONTROL_FD]?.on('error', () => grants?.close());
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
       const lines = (stderrPartial + chunk).split('\n');

@@ -4,9 +4,13 @@
  * Agent SDK 0.3.333 (Appendix A). Claude Code updates itself, so these are re-checked by the Appendix B recipe.
  */
 import path from 'node:path';
-import type { ExternalApproval, ExternalStop, ExternalToolKind } from '../../session/external/external-agent-port.js';
-import type { ProjectionShape } from './approval-bridge.js';
-import type { ContainmentProfile } from './containment.js';
+import type {
+  ExternalApproval,
+  ExternalStop,
+  ExternalToolKind,
+} from '../../../session/external/external-agent-port.js';
+import type { ProjectionShape } from '../approval-bridge.js';
+import type { ContainmentProfile } from '../containment.js';
 
 /** The oldest Claude Code the probes covered; older ones are refused. Newer ones run with a warning. */
 export const CLAUDE_MIN_VERSION = '2.1.333';
@@ -228,9 +232,8 @@ export function claudePolicyTool(approval: ExternalApproval): string | undefined
   return 'Agent';
 }
 
-export const CLAUDE_SIGN_IN_HINT =
-  'Claude Code is not signed in. Run `claude` once in a terminal to sign in, then try again.';
-export const CLAUDE_REFRESH_HINT =
+const CLAUDE_SIGN_IN_HINT = 'Claude Code is not signed in. Run `claude` once in a terminal to sign in, then try again.';
+const CLAUDE_REFRESH_HINT =
   'Claude Code’s login expires soon, and a contained run cannot refresh it. Run `claude` once in a terminal to refresh your login, then try again.';
 
 /** What `claude auth status --json` reports (F22): no token, only the login's kind and expiry. */
@@ -243,7 +246,7 @@ export type ClaudeAuthStatus = {
 };
 
 /** A login closer to expiry than this cannot be refreshed in containment and is refused before launch (§5.6). */
-export const CLAUDE_LOGIN_MARGIN_MS = 15 * 60_000;
+const CLAUDE_LOGIN_MARGIN_MS = 15 * 60_000;
 
 /** Why this login may not run a contained role; undefined when it may (D-C2, D-C5). */
 export function claudeLoginProblem(status: ClaudeAuthStatus, now = Date.now()): string | undefined {

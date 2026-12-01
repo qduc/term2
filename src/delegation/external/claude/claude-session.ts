@@ -26,10 +26,14 @@ import {
   type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { ChildProcess } from 'node:child_process';
-import type { ExternalApproval, ExternalQuestion, ExternalStop } from '../../session/external/external-agent-port.js';
-import type { AgentConnection, ConnectIo, PromptOutcome } from './contained-process.js';
-import { Deferred, EventQueue } from './contained-process.js';
-import { redactAgentTokens, redactTokensDeep } from './token-redaction.js';
+import type {
+  ExternalApproval,
+  ExternalQuestion,
+  ExternalStop,
+} from '../../../session/external/external-agent-port.js';
+import type { AgentConnection, ConnectIo, PromptOutcome } from '../contained-process.js';
+import { Deferred, EventQueue } from '../../../shared/lib/async-primitives.js';
+import { redactAgentTokens, redactTokensDeep } from '../token-redaction.js';
 import {
   CLAUDE_TOOL_ALIASES,
   classifyClaudeEnd,

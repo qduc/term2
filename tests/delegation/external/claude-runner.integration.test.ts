@@ -13,8 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { claudeProjectSlug } from '../../../src/delegation/external/claude-code.js';
-import { createClaudeRunner } from '../../../src/delegation/external/claude-runner.js';
+import { claudeProjectSlug, createClaudeRunner } from '../../../src/delegation/external/claude/index.js';
 import { probeContainment } from '../../../src/delegation/external/containment.js';
 import type {
   ExternalAgentEvent,
@@ -345,12 +344,15 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
   it('folds a steer sent during a call into the running turn and settles it with that turn', async () => {
     const w = await world();
     let steered: Promise<void> | undefined;
-    let run!: ExternalAgentRun;
+    const started: { run?: ExternalAgentRun } = {};
     const h = host(() => {
-      steered ??= run.steer('also check the tests');
+      steered ??= started.run!.steer('also check the tests');
       return { decision: 'approve', by: 'person' };
     });
-    run = w.start([{ tool: 'Read', input: { file_path: 'README.md' } }, { say: 'Done with both.' }], h);
+    const run = (started.run = w.start(
+      [{ tool: 'Read', input: { file_path: 'README.md' } }, { say: 'Done with both.' }],
+      h,
+    ));
     const events = await readUntil(run, (event) => event.type === 'prompt_ended' && event.prompt === 2);
     await steered;
     await run.close();

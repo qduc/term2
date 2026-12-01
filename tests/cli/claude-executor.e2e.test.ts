@@ -14,7 +14,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeProjectSlug } from '../../src/delegation/external/claude-code.js';
+import { claudeProjectSlug } from '../../src/delegation/external/claude/index.js';
 import { probeContainment } from '../../src/delegation/external/containment.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { getProviderIds } from '../../src/model/providers/index.js';
@@ -170,7 +170,8 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
   });
   await session.waitForOutput('/ commands │ @ paths │ ! shell', 60_000);
   session.write('delegate it');
-  // sleep-ok: the text and Enter must arrive as two reads (as in antigravity-executor.e2e.test.ts).
+  // sleep-ok: the text and Enter must arrive as two reads (in one, Enter is taken as text, as in
+  // background-approval-stop.e2e.test.ts); 200 ms keeps them apart under load.
   await new Promise((resolve) => setTimeout(resolve, 200));
   session.write('\r');
   const agentEvents = () =>

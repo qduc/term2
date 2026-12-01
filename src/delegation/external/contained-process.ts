@@ -52,7 +52,6 @@ import {
 } from './containment-sweep.js';
 import { describeRestoredLink, guardedLinks, type RestoredLink } from './link-guard.js';
 import { Deferred, EventQueue } from '../../shared/lib/async-primitives.js';
-export { Deferred, EventQueue };
 
 const READY_TIMEOUT_MS = 60_000;
 const CANCEL_SETTLE_MS = 10_000;

@@ -9,14 +9,14 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { ExternalAgentEvent, ExternalStop } from '../../session/external/external-agent-port.js';
-import type { ISettingsService } from '../../shared/service-interfaces.js';
-import type { DoctorCheck } from './antigravity-doctor.js';
-import { compareVersions } from './antigravity.js';
+import type { ExternalAgentEvent, ExternalStop } from '../../../session/external/external-agent-port.js';
+import type { ISettingsService } from '../../../shared/service-interfaces.js';
+import type { DoctorCheck } from '../antigravity-doctor.js';
+import { compareVersions } from '../antigravity.js';
 import { CLAUDE_MIN_VERSION, CLAUDE_TESTED_VERSION, claudeLoginProblem } from './claude-code.js';
 import { claudeAuthStatus, claudeReadiness, createClaudeCodeRunner } from './claude-launch.js';
-import { probeContainment } from './containment.js';
-import { agentVersion, resolveCommand } from './external-launch.js';
+import { probeContainment } from '../containment.js';
+import { agentVersion, resolveCommand } from '../external-launch.js';
 
 const LIVE_TIMEOUT_MS = 120_000;
 

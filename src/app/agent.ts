@@ -18,11 +18,8 @@ import type { BackgroundShellRegistryPort } from '../tools/shell/background-shel
 import type { BackgroundShellOutputBundle } from '../tools/shell/background-shell-watches.js';
 import { createAskMentorToolDefinition } from '../tools/agent/ask-mentor.js';
 import { createAskUserToolDefinition } from '../tools/agent/ask-user.js';
-import {
-  createRunSubagentToolDefinition,
-  type ExternalExecutorId,
-  type ForegroundRunSubagentParams,
-} from '../tools/agent/run-subagent.js';
+import { createRunSubagentToolDefinition, type ForegroundRunSubagentParams } from '../tools/agent/run-subagent.js';
+import type { ExternalExecutorId } from '../tools/agent/run-subagent.js';
 import { createListModelsToolDefinition } from '../tools/agent/list-models.js';
 import {
   createGetSubagentResultToolDefinition,
@@ -656,10 +653,8 @@ export const getAgentDefinition = (
   ) {
     tools.push(createGetSubagentResultToolDefinition(getSubagentResult, getSubagentStatus));
     tools.push(createGetSubagentStatusToolDefinition(getSubagentStatus));
-    // Steering reaches a background external run, which only Antigravity runs so far.
-    tools.push(
-      createSendMessageToolDefinition(sendSubagentMessage, Boolean(externalExecutors?.includes('antigravity'))),
-    );
+    const steersExternal = externalExecutors?.includes('antigravity') === true; // only agy runs in the background
+    tools.push(createSendMessageToolDefinition(sendSubagentMessage, steersExternal));
     tools.push(createCancelRunToolDefinition(cancelSubagentRun));
   }
 

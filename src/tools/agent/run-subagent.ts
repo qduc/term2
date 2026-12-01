@@ -113,13 +113,12 @@ export type ForegroundRunSubagentParams = {
   /** Offered only with an external executor; absent means native. */
   executor?: 'native' | ExternalExecutorId;
 };
-/** The external agents `run_subagent` can offer as its `executor` (delegation/external). */
+/** The external agents `run_subagent` can offer as `executor`; with only Antigravity, its description is unchanged. */
 export type ExternalExecutorId = 'antigravity' | 'claude';
 const EXECUTOR_PARTS: Readonly<Record<ExternalExecutorId, string>> = {
   antigravity: '"antigravity" runs explorer, reviewer or worker (background only) on Google Antigravity',
   claude: '"claude" runs explorer or reviewer (foreground only) on Claude Code',
 };
-/** With only Antigravity offered, exactly the description it always had. */
 const executorDescription = (offered: readonly ExternalExecutorId[]): string =>
   `${offered.map((id) => EXECUTOR_PARTS[id]).join('; ')}; default "native".`;
 export type RunSubagentParams =

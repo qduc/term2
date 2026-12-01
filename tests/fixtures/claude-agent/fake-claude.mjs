@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process, setTimeout, clearTimeout */
+/* global process */
 /**
  * A scripted Claude Code CLI standing in for `claude` in repository tests
  * (docs/plans/subagents/claude-code-external-agent.md §8, Phase 5a). It speaks the stream-json protocol the real Agent
@@ -110,7 +110,9 @@ function toolResult(id, content, isError, accepted) {
     parent_tool_use_id: null,
     session_id: sessionId,
     uuid: randomUUID(),
-    ...(accepted ? { tool_result_meta: [{ id, permission_decision: { decision: 'accept', source: 'user_temporary' } }] } : {}),
+    ...(accepted
+      ? { tool_result_meta: [{ id, permission_decision: { decision: 'accept', source: 'user_temporary' } }] }
+      : {}),
   });
 }
 
@@ -187,7 +189,16 @@ async function runStep(step, index) {
   }
   const name = step.ask ? 'AskUserQuestion' : step.hold ? 'Bash' : step.tool;
   const input = step.ask
-    ? { questions: [{ question: step.ask.question, header: 'Q', options: step.ask.options.map((label) => ({ label, description: label })), multiSelect: false }] }
+    ? {
+        questions: [
+          {
+            question: step.ask.question,
+            header: 'Q',
+            options: step.ask.options.map((label) => ({ label, description: label })),
+            multiSelect: false,
+          },
+        ],
+      }
     : step.hold
     ? { command: 'sleep 600', description: 'hold' }
     : step.input;
@@ -255,7 +266,8 @@ async function runTurn(text) {
 async function drain() {
   while (queue.length && !turn) {
     const message = queue.shift();
-    const text = typeof message.message.content === 'string' ? message.message.content : JSON.stringify(message.message.content);
+    const text =
+      typeof message.message.content === 'string' ? message.message.content : JSON.stringify(message.message.content);
     let scripted = false;
     if (!scenario) {
       const match = /^scenario:script ([\s\S]*)$/.exec(text.trim());
@@ -299,7 +311,10 @@ lines.on('line', (line) => {
       return;
     }
     if (body.subtype === 'interrupt') {
-      send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: { still_queued: [] } } });
+      send({
+        type: 'control_response',
+        response: { subtype: 'success', request_id: message.request_id, response: { still_queued: [] } },
+      });
       interruptWaiter?.();
       return;
     }

@@ -46,7 +46,7 @@ import { probeContainment } from './containment.js';
 import { createNetworkGrants } from './network-grants.js';
 import { noteQuotaExhausted, quotaCooldown } from './quota-cooldown.js';
 import { BRIDGE_SCRIPT, bridgeServerName } from './term2-bridge.js';
-import { createClaudeExecutor } from './claude-launch.js';
+import { createClaudeExecutor } from './claude/index.js';
 
 const VERSION_TIMEOUT_MS = 10_000;
 const VERSION_CACHE_MS = 10 * 60_000;

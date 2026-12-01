@@ -5,11 +5,11 @@
  * launch to its profile (the workspace's transcript directory is the only writable part of `~/.claude`), the role's
  * tools and the environment.
  */
-import type { ExternalAgentLaunch, ExternalAgentRunner } from '../../session/external/external-agent-port.js';
-import { createContainedRunner, type ContainedRunnerOptions } from './contained-process.js';
+import type { ExternalAgentLaunch, ExternalAgentRunner } from '../../../session/external/external-agent-port.js';
+import { createContainedRunner, type ContainedRunnerOptions } from '../contained-process.js';
 import { claudeContainment, claudeEnv, claudeRoleTools } from './claude-code.js';
 import { connectClaudeSession } from './claude-session.js';
-import { noteQuotaExhausted } from './quota-cooldown.js';
+import { noteQuotaExhausted } from '../quota-cooldown.js';
 
 /** The variables the Agent SDK 0.3.333 adds to the process environment (F3); any other it passes is dropped. */
 const SDK_ENV = new Set([

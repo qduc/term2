@@ -399,9 +399,8 @@ function commandWriteTargets(command: string): string[] {
 
 type FieldType = 'string' | 'number' | 'boolean';
 /**
- * One input shape an agent was seen to send for a request kind. `name`, when set, must equal the request's tool name
- * (Claude Code's names are exact; agy's titles are free text). `accepts` refines a value a type alone cannot pin
- * (Claude's `run_in_background` is projected only when false).
+ * One input shape an agent was seen to send for a request kind. `name`, when set, must equal the tool name (Claude
+ * Code's are exact; agy's titles are free text); `accepts` refines a value a type cannot pin (`run_in_background`).
  */
 export type ProjectionShape = {
   readonly kind: ExternalApproval['kind'];
@@ -411,7 +410,6 @@ export type ProjectionShape = {
   readonly accepts?: (raw: Record<string, unknown>) => boolean;
   readonly project: (raw: Record<string, unknown>) => Projection;
 };
-type Shape = ProjectionShape;
 
 /**
  * The input shapes agy 1.5.21 sends (E9, pinned live): only a request of that kind whose keys are exactly a shape's
@@ -419,7 +417,7 @@ type Shape = ProjectionShape;
  * second spelling of the path or command, a kind agy was not seen to send) is unprojected, which only a person answers:
  * a decoy key must not let the native decision judge one call while the agent runs another.
  */
-const SHAPES: readonly Shape[] = [
+const SHAPES: readonly ProjectionShape[] = [
   {
     kind: 'execute',
     required: { CommandLine: 'string' },
@@ -467,7 +465,7 @@ const SHAPES: readonly Shape[] = [
   },
 ];
 
-function matches(shape: Shape, approval: ExternalApproval, raw: Record<string, unknown>): boolean {
+function matches(shape: ProjectionShape, approval: ExternalApproval, raw: Record<string, unknown>): boolean {
   if (shape.kind !== approval.kind || (shape.name !== undefined && shape.name !== approval.name)) return false;
   const keys = Object.keys(raw);
   const typed = (name: string, type: FieldType) => typeof raw[name] === type;
@@ -482,7 +480,7 @@ function matches(shape: Shape, approval: ExternalApproval, raw: Record<string, u
 /** The projection, or why there is none (the input's kind and keys, which the caller logs once per shape). */
 function projectRequest(
   approval: ExternalApproval,
-  shapes: readonly Shape[],
+  shapes: readonly ProjectionShape[],
 ): { projection?: Projection; unmatched?: string } {
   const raw = approval.rawInput;
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {

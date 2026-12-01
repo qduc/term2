@@ -16,18 +16,18 @@ import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import type { ItemId } from '../../model/index.js';
-import type { DirectNestedAuthority } from '../../session/branches.js';
-import type { ExternalAgentLaunch, ExternalAgentRunner } from '../../session/external/external-agent-port.js';
-import { getAgentsInstructions } from '../../session/prompts/environment.js';
-import { buildVersion } from '../../shared/utils/output/build-version.js';
-import type { NestedRunRequest } from '../../tools/index.js';
-import { getProjectAllowReadStore } from '../../tools/shell/sandbox/denied-read-stores.js';
-import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
-import { loadRoleDefinition } from '../subagents/role-loader.js';
-import type { SubagentDefinition } from '../subagents/types.js';
-import { createApprovalBridge } from './approval-bridge.js';
-import { compareVersions } from './antigravity.js';
+import type { ItemId } from '../../../model/index.js';
+import type { DirectNestedAuthority } from '../../../session/branches.js';
+import type { ExternalAgentLaunch, ExternalAgentRunner } from '../../../session/external/external-agent-port.js';
+import { getAgentsInstructions } from '../../../session/prompts/environment.js';
+import { buildVersion } from '../../../shared/utils/output/build-version.js';
+import type { NestedRunRequest } from '../../../tools/index.js';
+import { getProjectAllowReadStore } from '../../../tools/shell/sandbox/denied-read-stores.js';
+import { SUBAGENT_ROLES } from '../../../tools/subagents/types.js';
+import { loadRoleDefinition } from '../../subagents/role-loader.js';
+import type { SubagentDefinition } from '../../subagents/types.js';
+import { createApprovalBridge } from '../approval-bridge.js';
+import { compareVersions } from '../antigravity.js';
 import {
   CLAUDE_MAX_SLUG,
   CLAUDE_MIN_VERSION,
@@ -42,9 +42,9 @@ import {
   type ClaudeAuthStatus,
 } from './claude-code.js';
 import { createClaudeRunner } from './claude-runner.js';
-import { ENV_ALLOWLIST } from './contained-process.js';
-import { probeContainment } from './containment.js';
-import { createExternalAsker } from './external-asker.js';
+import { ENV_ALLOWLIST } from '../contained-process.js';
+import { probeContainment } from '../containment.js';
+import { createExternalAsker } from '../external-asker.js';
 import {
   agentVersion,
   defaultStateDirectory,
@@ -52,7 +52,7 @@ import {
   systemAppend,
   type ExternalExecutorOptions,
   type ExternalLaunchInput,
-} from './external-launch.js';
+} from '../external-launch.js';
 
 const AUTH_TIMEOUT_MS = 10_000;
 
@@ -98,7 +98,7 @@ export function claudeAuthStatus(command: string): Promise<ClaudeAuthStatus> {
 }
 
 /** Directories the CLI reads itself from: where the command and its resolved binary live, and srt's own helpers. */
-export function claudeBinaryReads(command: string): string[] {
+function claudeBinaryReads(command: string): string[] {
   const reads = new Set([path.dirname(command)]);
   try {
     reads.add(path.dirname(realpathSync(command)));

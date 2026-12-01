@@ -1,7 +1,7 @@
 import { stdout } from 'node:process';
 import { buildEnvOverrides } from '../../config/settings/settings-env.js';
 import { diagnoseAntigravity } from '../../delegation/external/antigravity-doctor.js';
-import { diagnoseClaude } from '../../delegation/external/claude-doctor.js';
+import { diagnoseClaude } from '../../delegation/external/claude/index.js';
 import { UsageError } from '../cli-args.js';
 import { createSettingsService } from '../settings.js';
 

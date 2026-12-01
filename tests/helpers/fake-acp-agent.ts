@@ -45,21 +45,31 @@ export async function fakeAgentWorld(prefix = 'term2-fake-acp-'): Promise<FakeAg
   await mkdir(dataDirectory, { recursive: true });
   await mkdir(workspace, { recursive: true });
   const logFile = path.join(dataDirectory, 'fake-acp.log');
+  // Every run started here is closed on dispose, so a failed test leaves no process or scratch directory behind.
+  const runs: ExternalAgentRun[] = [];
   return {
     root,
     home,
     workspace,
     stateDirectory,
     logFile,
-    runner: () =>
-      createAcpRunner({
+    runner: () => {
+      const runner = createAcpRunner({
         profile: ANTIGRAVITY_CONTAINMENT,
         argv: () => [process.execPath, FAKE_ACP_AGENT],
         policy: () => ({ home }),
         stateDirectory,
         env: { FAKE_ACP_LOG: logFile },
         clientVersion: 'integration',
-      }),
+      });
+      return {
+        start: (launch, host) => {
+          const run = runner.start(launch, host);
+          runs.push(run);
+          return run;
+        },
+      };
+    },
     launch: (prompt, overrides = {}) => ({
       agentId: 'antigravity',
       role: 'agent',
@@ -78,7 +88,10 @@ export async function fakeAgentWorld(prefix = 'term2-fake-acp-'): Promise<FakeAg
             .filter(Boolean)
             .map((line) => JSON.parse(line) as Record<string, unknown>)
         : [],
-    dispose: () => rm(root, { recursive: true, force: true }),
+    dispose: async () => {
+      await Promise.all(runs.map((run) => run.close().catch(() => undefined)));
+      await rm(root, { recursive: true, force: true });
+    },
   };
 }
 
@@ -142,6 +155,12 @@ export function pidsWithArgv(argv: readonly string[]): number[] {
 export async function recordedLauncher(stateDirectory: string): Promise<number> {
   await eventually(() => recordedLaunchers(stateDirectory).length === 1, 'the launcher PID to be recorded', 5_000);
   return recordedLaunchers(stateDirectory)[0]!;
+}
+
+/** The PID of the fixture's `setsid sleep <marker>` grandchild, once it has exec'd `sleep`. */
+export async function grandchildPid(marker: string): Promise<number> {
+  await eventually(() => pidsWithArgv(['sleep', marker]).length === 1, `the grandchild sleep ${marker}`, 5_000);
+  return pidsWithArgv(['sleep', marker])[0]!;
 }
 
 /** The launcher PIDs recorded in the runner's state files (one per live contained run). */

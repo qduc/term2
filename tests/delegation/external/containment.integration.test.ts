@@ -16,6 +16,7 @@ import {
   approvingHost,
   eventually,
   fakeAgentWorld,
+  grandchildPid,
   pidsWithArgv,
   readUntil,
   recordedLauncher,
@@ -94,7 +95,7 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
         .runner()
         .start(w.launch(`scenario:grandchild ${argument}`), approvingHost(new AbortController().signal));
       const marker = spawnedMarker(await readUntil(run, (event) => event.type === 'text'));
-      const [grandchild] = pidsWithArgv(['sleep', marker]);
+      const grandchild = await grandchildPid(marker);
       const launcher = await recordedLauncher(w.stateDirectory);
       expect(grandchild).toBeGreaterThan(0);
       expect(launcher).toBeGreaterThan(0);
@@ -198,7 +199,7 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
       });
       holder.on('exit', (code) => reject(new Error(`holder exited ${code}: ${stderr}`)));
     });
-    const [grandchild] = pidsWithArgv(['sleep', marker]);
+    const grandchild = await grandchildPid(marker);
     const launcher = await recordedLauncher(w.stateDirectory);
     const [scratch] = runStates(w.stateDirectory).map((state) => state.scratch!);
     expect(existsSync(scratch!)).toBe(true);

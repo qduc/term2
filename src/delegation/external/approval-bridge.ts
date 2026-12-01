@@ -12,15 +12,18 @@
  *    `create_file`, `search_replace`, `apply_patch`, `read_file`, `grep`), so `approval-route.ts` and the reviewer
  *    read tool names and inputs they already know. A request that does not parse into one, and every request of a
  *    supervised run, is unprojected: `antigravity.<name>` with `requiresExplicitUser`, which only a person answers.
- * 3. **Workspace reads.** A projected `read_file` or `grep` whose path resolves inside the workspace is approved by
- *    policy, as native reads are; agy's strict profile asks for every read.
- * 4. **Always.** A projected request the mode would bypass natively is approved here, before any interaction exists,
- *    as native tool policy does; that is what keeps a background Always run alive.
+ * 3. **Native decision.** A projected request gets the decision the session's own tool would make for the same call
+ *    (`native`, the session tool registry's approval: the same parse, policy, Always bypass and `needsApproval` a
+ *    native call goes through). What native runs without asking is approved by policy; what native asks about is
+ *    raised; what native refuses is refused. A contained `shell` is judged by the session's shell, sandboxed when the
+ *    session's sandbox is on; with it off the native decision asks for at least as much.
+ * 4. **No native tool.** A projected request the session has no tool for (or whose input the tool rejects) is
+ *    approved only by the Always bypass, as native tool policy would; otherwise it is raised.
  * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode.
  *
- * Every request carries `presentation.origin`, a display-only field, so every surface can say who is asking.
+ * Every request carries `presentation.origin` and `presentation.agentName`, display-only fields, so every surface can
+ * say who is asking.
  */
-import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'unbash';
 import type { InteractionDecision } from '../../engine/index.js';
@@ -50,9 +53,20 @@ export type ApprovalBridgeOptions = {
   readonly mode: () => AutoApproveMode | undefined;
   readonly home: string;
   readonly env: NodeJS.ProcessEnv;
-  /** Info-level record of a request approved without an interaction (a workspace read, or the Always bypass). */
+  /**
+   * The approval the session's own tool would need for a projected call; undefined when the session has no such
+   * tool or the input does not parse. Absent: no native decision (step 4 applies).
+   */
+  readonly native?: (toolName: string, input: Record<string, unknown>) => Promise<NativeApproval | undefined>;
+  /** Info-level record of a request approved without an interaction (by the native decision or the Always bypass). */
   readonly logBypass: (data: Record<string, unknown>) => void;
 };
+
+/** The native approval a projected call would need (agent-core's `ApprovalRequirement`, read structurally). */
+export type NativeApproval =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'ask' | 'question' }
+  | { readonly kind: 'deny'; readonly reason: string };
 
 /** A native tool call an agent request is equivalent to. */
 export type Projection = { readonly toolName: string; readonly input: Record<string, unknown>; readonly what: string };
@@ -66,21 +80,26 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
       const decision = await context.refuse(interaction, floor);
       return { decision: 'reject', by: 'policy', reason: floor, ...(stopped(decision) ? { stop: true as const } : {}) };
     }
-    // A native read_file or grep inside the workspace never asks; under agy's strict profile every read asks, and
-    // raising it would show a workspace read as one outside it, to a person and to the reviewer.
-    if (projection && isWorkspaceRead(projection, approval.cwd || options.cwd, options.home)) {
-      options.logBypass({
-        rule: 'workspace read',
-        agentCallId: approval.agentCallId,
-        toolName: projection.toolName,
-        what: projection.what,
-      });
-      return { decision: 'approve', by: 'policy' };
+    const native = projection ? await nativeDecision(options, projection) : undefined;
+    if (native?.kind === 'deny') {
+      const decision = await context.refuse(interaction, native.reason);
+      return {
+        decision: 'reject',
+        by: 'policy',
+        reason: native.reason,
+        ...(stopped(decision) ? { stop: true as const } : {}),
+      };
     }
     const mode = options.mode();
-    if (projection && shouldBypassToolApproval(projection.toolName, mode)) {
+    const rule =
+      native?.kind === 'none'
+        ? 'native'
+        : !native && projection && shouldBypassToolApproval(projection.toolName, mode)
+        ? 'always'
+        : undefined;
+    if (projection && rule) {
       options.logBypass({
-        rule: 'always',
+        rule,
         agentCallId: approval.agentCallId,
         toolName: projection.toolName,
         what: projection.what,
@@ -89,6 +108,19 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
     }
     return decided(await context.interact(interaction), mode, approval);
   };
+}
+
+/** The native decision; a failure to decide raises the request, as a native approval error would ask. */
+async function nativeDecision(
+  options: ApprovalBridgeOptions,
+  projection: Projection,
+): Promise<NativeApproval | undefined> {
+  if (!options.native) return undefined;
+  try {
+    return (await options.native(projection.toolName, projection.input)) ?? undefined;
+  } catch {
+    return { kind: 'ask' };
+  }
 }
 
 function stopped(decision: InteractionDecision): boolean {
@@ -116,7 +148,7 @@ function interactionFor(
   projection: Projection | undefined,
   options: ApprovalBridgeOptions,
 ): DirectTaskInteractionInput {
-  const origin = { origin: options.origin };
+  const origin = { origin: options.origin, agentName: options.agentName };
   if (projection)
     return {
       kind: 'approval',
@@ -184,20 +216,6 @@ function floorViolation(
       return `${target} is ${options.agentName}'s own configuration or customisation, which a Term2 run may not change`;
   }
   return undefined;
-}
-
-/** A projected read or search whose path, symlinks resolved, is inside the workspace. */
-function isWorkspaceRead(projection: Projection, cwd: string, home: string): boolean {
-  if (projection.toolName !== 'read_file' && projection.toolName !== 'grep') return false;
-  const target = projection.input.path;
-  if (typeof target !== 'string') return false;
-  try {
-    const root = realpathSync(cwd);
-    return within(realpathSync(path.resolve(cwd, expandUserPath(target, home))), root);
-  } catch {
-    // A path that does not exist (or cannot be resolved) is raised as usual.
-    return false;
-  }
 }
 
 function within(target: string, root: string): boolean {

@@ -8,7 +8,7 @@
  * change while Term2 runs). The runner's own guards are in acp-runner.ts.
  */
 import { execFile } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,13 +30,14 @@ import {
   ANTIGRAVITY_ROLES,
   ANTIGRAVITY_TESTED_VERSION,
   antigravityArgv,
+  antigravityLogFile,
   antigravitySessionMeta,
   antigravityThoughtLevel,
   classifyAntigravityEnd,
   compareVersions,
   writeAntigravityProfile,
 } from './antigravity.js';
-import { createApprovalBridge } from './approval-bridge.js';
+import { createApprovalBridge, type ApprovalBridgeOptions } from './approval-bridge.js';
 import { probeContainment } from './containment.js';
 
 const VERSION_TIMEOUT_MS = 10_000;
@@ -62,6 +63,8 @@ export type ExternalLaunchInput = {
   readonly mode: 'foreground' | 'background';
   readonly workspace: Workspace;
   readonly remote: boolean;
+  /** The session's own approval for a projected call (approval-bridge.ts step 3). */
+  readonly native?: ApprovalBridgeOptions['native'];
 };
 
 export type AntigravityReadiness =
@@ -114,13 +117,16 @@ function agentVersion(command: string): Promise<string> {
 /**
  * The runner's state directory. srt's proxy sockets live in `<state>/runs/<16 hex>/`, and a socket path must fit in
  * 107 bytes (acp-runner.ts refuses a longer one). The default data directory fits only a home of at most 8
- * characters (`/home/qduc` already overflows by 2), so it falls back to a per-user directory under /tmp, created
- * private (0700) by the runner.
+ * characters (`/home/qduc` already overflows by 2), so it falls back to a per-user directory under /tmp. The runner
+ * creates it and everything it makes beneath it 0700, and refuses one that another user owns, that is a symbolic
+ * link or that has another mode (containment-sweep.ts `privateDirectory`).
  */
-function defaultStateDirectory(): string {
+function defaultStateDirectory(): { stateDirectory: string; privateRoot?: string } {
   const preferred = path.join(envPaths('term2').data, 'external-agents');
   const longest = preferred.length + '/runs/'.length + 16 + `/claude-socks-${'0'.repeat(16)}.sock`.length;
-  return longest <= 107 ? preferred : path.join('/tmp', `term2-${os.userInfo().uid}`, 'external-agents');
+  if (longest <= 107) return { stateDirectory: preferred };
+  const privateRoot = path.join('/tmp', `term2-${os.userInfo().uid}`);
+  return { stateDirectory: path.join(privateRoot, 'external-agents'), privateRoot };
 }
 
 /** Whether agy can run a role here, and how: checked at each launch and by `term2 doctor antigravity`. */
@@ -179,17 +185,7 @@ export function createAntigravityRunner(
   return createAcpRunner({
     profile: ANTIGRAVITY_CONTAINMENT,
     // agy writes its log inside its own data directory, the only place outside the workspace a run may write.
-    argv: () =>
-      antigravityArgv(
-        command,
-        path.join(
-          home,
-          '.gemini',
-          'antigravity-cli',
-          'log',
-          `term2-${Date.now()}-${randomBytes(3).toString('hex')}.log`,
-        ),
-      ),
+    argv: () => antigravityArgv(command, antigravityLogFile(home)),
     policy: (launch) => ({
       readPolicy: settings.get('sandbox.readPolicy'),
       allowReadExtra: [
@@ -200,7 +196,7 @@ export function createAntigravityRunner(
       ],
       home,
     }),
-    stateDirectory: options.stateDirectory ?? defaultStateDirectory(),
+    ...(options.stateDirectory ? { stateDirectory: options.stateDirectory } : defaultStateDirectory()),
     env: settings.get('externalAgents.antigravity.env') ?? {},
     sessionMeta: (launch) => antigravitySessionMeta(launch.systemAppend),
     clientVersion: buildVersion,
@@ -273,6 +269,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         cwd,
         confined: readiness.confined,
         mode: () => settings.get('shell.autoApproveMode'),
+        ...(input.native ? { native: input.native } : {}),
         home,
         env: process.env,
         logBypass: (data) => logger.info('Antigravity request approved by policy without asking', data),

@@ -472,7 +472,11 @@ function adaptTool(definition: AnyToolDefinition, options: SourceToolOptions, ow
 export function createSourceToolRegistry(
   definitions: readonly AnyToolDefinition[],
   base: Omit<SourceToolOptions, 'offered'>,
-): ToolRegistry & { adaptTool(definition: AnyToolDefinition): Tool; dispose(): void } {
+): ToolRegistry & {
+  adaptTool(definition: AnyToolDefinition): Tool;
+  nativeApproval(name: string, raw: unknown, context: ToolContext): Promise<ApprovalRequirement | undefined>;
+  dispose(): void;
+} {
   const owners = new Set<NestedApprovalOwner>();
   const tools = new Map<string, Tool>();
   const options: SourceToolOptions = { ...base, offered: definitions };
@@ -490,6 +494,13 @@ export function createSourceToolRegistry(
       // Adaptation does not add authority to the fixed base offering. The native
       // request capability owns which of these tools enters its actual registry.
       return adaptTool(definition, options, owners);
+    },
+    // An external agent's projected call gets this session's decision (approval-bridge.ts); no tool or input
+    // that does not parse is no decision, never the `none` an invalid native call gets before execute fails.
+    async nativeApproval(name, raw, context) {
+      const tool = tools.get(name);
+      const input = tool?.parse(raw);
+      return tool && invalidInput(input) === undefined ? tool.approval(input, context) : undefined;
     },
     dispose() {
       for (const owner of owners) owner.close();

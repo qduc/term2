@@ -439,7 +439,7 @@ Quotas refresh every 5 hours, up to a weekly limit, on Pro and Ultra
                           acp-runner.ts          process lifecycle, env allowlist, shutdown ladder, logs; implements the port
                           acp-session.ts         ONLY SDK importer: initialize/new/resume/config/prompt/cancel/steer,
                                                  update + permission + elicitation translation
-                          approval-bridge.ts     ExternalApproval → floors → native projection → Always bypass or interaction
+                          approval-bridge.ts     ExternalApproval → floors → native projection → native decision or interaction
                           term2-mcp-bridge.mjs   stdio MCP server agy spawns in-sandbox (Phase 4)
                           antigravity.ts         constants: argv, version range, hosts, profile, write floors
                   │ implements the port
@@ -741,12 +741,32 @@ following, in order:
    - **The exact input shapes** for each agy tool are pinned by E9, during
      Phase 2's live smoke tests. A request whose input does not parse into
      the projection is treated as unprojected.
-3. **Apply Always before raising anything.** When the mode is Always and the
-   projected tool name passes `shouldBypassToolApproval`, the driver answers
-   `allow_once` directly. This is what native tool policy does, so no
-   interaction is raised, which in turn keeps background Always runs alive.
-   The approval goes into the run log at info level. Unprojected requests
-   are never bypassed.
+3. **Give a projected request the native decision.** The projected call gets
+   exactly the decision the session's own tool would make for the same native
+   call: `run_subagent`'s launching context and the session tool registry's
+   `nativeApproval` (`source-tools.ts`), which runs the same parse, approval
+   policy, Always bypass and tool `needsApproval` a native call goes through.
+   - What native runs without asking is approved by policy (`allow_once`) and
+     logged at info level; what native asks about is raised (step 4); what
+     native refuses is refused, counted like a floor hit.
+   - A contained `shell` is judged by the session's shell: with the sandbox
+     on, a sandboxed command runs without asking in every mode (`ls -la`,
+     `rm` outside the workspace alike, since containment confines it), so
+     agy's does too; with it off, native asks for a mutating command, so
+     agy's asks too. Workspace reads and edits run without asking and outside
+     ones ask, as natively; session read grants apply.
+   - Floors (step 1) run first, so the native decision never sees a
+     credential, protected-write or agy-config path.
+   - A projected request the session has no tool for, or whose input the tool
+     rejects, gets no native decision: Always bypasses it
+     (`shouldBypassToolApproval`), as native tool policy would, and every
+     other mode raises it. Unprojected requests never reach this step.
+   - Owner decision (follow-up review of Phase 2): before this, every
+     projected request outside Always was raised, so a live Unattended run
+     spent its refusal limit on `ls -la`. Proven by
+     `tests/cli/antigravity-native-parity.e2e.test.ts`: the same commands and
+     paths, native sandboxed and agy contained, decide alike in all four
+     modes.
 4. **Otherwise raise the interaction** with `context.interact(request,
    unattendedOnly)`, exactly as the native branch does (`branches.ts:96-108`).
    The arbiter then routes it:
@@ -757,7 +777,7 @@ following, in order:
    | Assisted | The reviewer, then a person | The run fails on this call, as a native background child does |
    | Unattended | The reviewer, or refused | The reviewer, or refused |
 
-   | Always (unprojected only; projected requests never get here) | A person decides | The run fails on this call |
+   | Always (unprojected, or projected where native would ask: a floor-adjacent write) | A person decides | The run fails on this call |
 
    Unprojected requests carry an explicit-user hard gate. The route checks
    that gate before Always's bypass (`approval-route.ts:114-116`), so a
@@ -1255,19 +1275,27 @@ follows:
 - **An agy reviewer runs in the foreground** even when background runs are
   wired (natively the reviewer is background-only), because it is read-only.
 - **The web surface** gets the `enabled` setting (with a confirmation); its
-  approval card does not yet name Antigravity (the web descriptor's agent name
-  is not rendered).
+  approval card names the asker ("Asked by Antigravity (explorer)") from the
+  request's `presentation.agentName`.
 - **A foreground refusal-limit stop** reaches the root model as
   `Status: interrupted` without the refusal list, as a native foreground run's
   does; the list is in the task's turn notice.
 - **Skills.** On the owner's machine `~/.gemini/antigravity-cli/skills` is a
   symlink to the owner's skills, so Term2 prepares only `plugins`.
-- **Workspace reads are approved by policy.** Under `strict`, agy asks for
-  every read, workspace files included. Raised as `read_file`, such a read was
-  shown as a read *outside* the workspace, to the person and to the reviewer
-  (which refused it in Unattended). A projected `read_file` or `grep` whose
-  real path is inside the workspace is now approved without asking, as a
-  native read is.
+- **Projected requests get the native decision** (§4.4 step 3). Under
+  `strict`, agy asks for every action, workspace reads included; raising
+  them all showed workspace reads as outside reads and spent the Unattended
+  refusal limit on `ls -la`. The first fix approved workspace reads only; the
+  follow-up reuses the session tool's own approval for every projected call.
+- **Floor refusals name the floor and the path** ("Refused by Term2's
+  approval policy: … Reason: <path> is on Term2's credential floor …"), not
+  unattended approval, in every mode.
+- **State hygiene.** The startup sweep removes `runs/<id>` directories whose
+  owner (recorded in the directory, under the sweep's lock) or launcher is
+  dead; the `/tmp/term2-<uid>` fallback and everything Term2 creates beneath
+  it are made 0700 and refused, with the reason, unless owned by the user,
+  0700 and not a link; Term2 keeps its newest 20 `term2-*.log` files in agy's
+  log directory.
 
 **Phase 2 found (live, agy 1.5.21, E9).** Request inputs: commands
 `{CommandLine, WaitMsBeforeAsync, toolSummary}`; reads `{Path}`; writes

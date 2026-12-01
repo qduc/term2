@@ -19,6 +19,7 @@ import type { NestedSubagentResult } from '../../tools/subagents/types.js';
 import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
 import { DirectSubagentSessions } from './subagent-sessions.js';
 import { createExternalExecutor, type ExternalExecutor } from '../external/external-launch.js';
+import type { NativeApproval } from '../external/approval-bridge.js';
 import { agentSpecDefinition } from './agent-spec-definition.js';
 import { SUBAGENT_RUN_NAME_PATTERN, SubagentRegistryError } from '../../tools/subagents/launch-contract.js';
 import { pinWorkerWorktree } from '../subagents/worker-worktree.js';
@@ -71,6 +72,8 @@ export type DirectSubagentToolsOptions = {
   readonly advisoryClient?: ISubagentClient;
   /** External executors (Antigravity); built from settings when absent. */
   readonly external?: ExternalExecutor;
+  /** The session tool's own approval for a call; an external agent's projected requests get it (approval-bridge.ts). */
+  readonly nativeApproval?: (name: string, input: unknown, context: ToolContext) => Promise<NativeApproval | undefined>;
 };
 
 // Named source roles grant workspace reads independently of the parent's prompt
@@ -376,10 +379,18 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
   };
   // An external agent runs the role in its own process (external/README.md): no Term2 tool graph, no pool draw.
   const prepareExternal = async (params: Launch, mode: 'foreground' | 'background') => {
-    current();
+    const context = current();
     const remote = options.executionContext.isRemote();
     const workspace = Object.freeze({ ...options.workspace, root: options.executionContext.getCwd() });
-    const { request, authority, definition } = await external.prepare({ launch: params, mode, workspace, remote });
+    // The launching call's context outlives the foreground run that decides with it.
+    const native = async (name: string, input: unknown) => options.nativeApproval?.(name, input, context);
+    const { request, authority, definition } = await external.prepare({
+      launch: params,
+      mode,
+      workspace,
+      remote,
+      native,
+    });
     current();
     authorities.set(request, authority);
     preparedEvidence.set(request, { filesChanged: [], toolCounts: new Map(), maxTurns: definition.maxTurns });

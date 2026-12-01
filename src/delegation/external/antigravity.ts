@@ -4,6 +4,7 @@
  * Probed on agy 1.5.20–1.5.21 (Appendix A). agy updates itself, so these are re-checked by the Appendix B recipe.
  */
 import { randomBytes } from 'node:crypto';
+import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ExternalStop } from '../../session/external/external-agent-port.js';
@@ -67,6 +68,30 @@ export const ANTIGRAVITY_CONTAINMENT: ContainmentProfile = {
     },
   },
 };
+
+/**
+ * Guard: log retention. Each run gets its own `--log-file`, so the logs Term2 names accumulate in agy's data
+ * directory. Keep the newest ANTIGRAVITY_LOGS_KEPT (this run's included): enough to debug the last several runs,
+ * which is what the logs are read for. Only names Term2 gives (`term2-<ms>-<6 hex>.log`, regular files) are removed;
+ * agy's own logs and anything else are left. A false positive loses an older run's log, nothing a run needs.
+ */
+const ANTIGRAVITY_LOGS_KEPT = 20;
+const TERM2_LOG = /^term2-(\d+)-[0-9a-f]{6}\.log$/;
+
+/** A new log file path for one run, after pruning Term2's older logs there; pruning never fails the launch. */
+export function antigravityLogFile(home: string): string {
+  const directory = path.join(home, '.gemini', 'antigravity-cli', 'log');
+  try {
+    const ours = readdirSync(directory)
+      .map((name) => ({ name, at: Number(TERM2_LOG.exec(name)?.[1]) }))
+      .filter((entry) => Number.isFinite(entry.at) && lstatSync(path.join(directory, entry.name)).isFile())
+      .sort((a, b) => b.at - a.at || b.name.localeCompare(a.name));
+    for (const old of ours.slice(ANTIGRAVITY_LOGS_KEPT - 1)) unlinkSync(path.join(directory, old.name));
+  } catch {
+    // No directory yet (agy creates it), or a file that vanished: nothing to prune.
+  }
+  return path.join(directory, `term2-${Date.now()}-${randomBytes(3).toString('hex')}.log`);
+}
 
 /** The agent's argv inside containment. */
 export function antigravityArgv(command: string, logFile: string): string[] {

@@ -11,7 +11,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
@@ -74,6 +74,8 @@ export type AcpRunnerOptions = {
   readonly policy: (launch: ExternalAgentLaunch) => Omit<ContainmentPolicyOptions, 'profile' | 'cwd' | 'write'>;
   /** Where each run's policy and placeholder record live; stale records are swept when the runner is created. */
   readonly stateDirectory: string;
+  /** A shared-filesystem directory holding `stateDirectory` that must stay private to this user (containment-sweep.ts). */
+  readonly privateRoot?: string;
   /** Agent-specific `_meta` for the session (the system-prompt extension). */
   readonly sessionMeta?: (launch: ExternalAgentLaunch) => Readonly<Record<string, unknown>> | undefined;
   readonly env?: Readonly<Record<string, string>>;
@@ -87,7 +89,7 @@ export type AcpRunnerOptions = {
 };
 
 export function createAcpRunner(options: AcpRunnerOptions): ExternalAgentRunner {
-  const states = new ContainedRunStates(options.stateDirectory);
+  const states = new ContainedRunStates(options.stateDirectory, undefined, options.privateRoot);
   // Runs whose launcher died with an earlier Term2 left their placeholders; no such launcher can still be alive.
   const swept = states.sweepStale().catch(() => []);
   return { start: (launch, host) => startRun(options, states, swept, launch, host) };
@@ -178,7 +180,7 @@ function startRun(
   const launchProcess = async (): Promise<void> => {
     await swept;
     stillWanted();
-    await mkdir(runDirectory, { recursive: true, mode: 0o700 });
+    await states.createRun(runId);
     const argv = [...options.argv(launch)];
     const env: Record<string, string> = {};
     for (const key of ENV_ALLOWLIST) if (process.env[key] !== undefined) env[key] = process.env[key]!;

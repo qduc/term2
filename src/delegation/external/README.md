@@ -69,8 +69,14 @@ reply, and a sign-in failure as a bare `-32000`).
 The default state directory is `<Term2 data>/external-agents`; when that path
 would make srt's socket paths longer than 107 bytes (any home longer than 8
 characters), `external-launch.ts` uses `/tmp/term2-<uid>/external-agents`,
-which the runner creates 0700. A killed Term2 leaves its run's `runs/<id>`
-directory behind; nothing sweeps it yet.
+created with every directory beneath it 0700 (`ContainedRunStates`
+`privateRoot`); one that another user owns, that is a symbolic link or that has
+another mode is refused, and the launch fails with the reason. Each run's
+`runs/<id>` is created under the sweep's lock with an `owner` file (the PID);
+the startup sweep removes one whose state is not live or, with no state, whose
+owner is dead. Each launch keeps Term2's newest 20 `term2-*.log` files in
+agy's log directory (`antigravityLogFile`) and removes older ones of that name
+only.
 
 Permission answers pick the request's `allow_once` or `reject_once` option,
 never an `*_always` one. What to answer is the host's `approve`; this folder
@@ -128,11 +134,14 @@ answers each request in order (design §4.4):
    without case or underscores. agy 1.5.21 sends (live, E9): commands
    `{CommandLine, WaitMsBeforeAsync, toolSummary}`, reads `{Path}`, writes
    `{Content, Path, Overwrite?}`, edits `{Path, Target, Replacement}`.
-3. **Workspace reads.** A projected `read_file` or `grep` whose path, with
-   symlinks resolved, is inside the workspace is approved by policy and logged,
-   as a native read is: agy's strict profile asks for every read.
-4. **Always.** A projected request `shouldBypassToolApproval` would bypass is
-   approved by policy and logged; containment is the floor.
+3. **Native decision.** A projected request gets the decision the session's
+   own tool would make for the same call (`native`, wired from
+   `tool-surface.ts` to the session registry's `nativeApproval`: the same
+   parse, policy, Always bypass and `needsApproval`). `none` is approved by
+   policy and logged; `ask` is raised; `deny` is refused through `refuse`. A
+   contained shell is judged by the session's (sandboxed) shell.
+4. **No native tool.** A projected request the session has no tool for, or
+   whose input the tool rejects, is approved only by the Always bypass.
 5. **Interaction.** Otherwise a task interaction: projected requests carry the
    native tool name and input; an unprojected one (or any request of a
    supervised run) is `antigravity.<slug>` with `requiresExplicitUser`, which
@@ -140,8 +149,10 @@ answers each request in order (design §4.4):
    Unattended and `person` otherwise, so a person's deny ends the run and a
    policy or reviewer deny continues it.
 
-Every interaction carries `presentation.origin: "antigravity"`, which the TUI
-uses to name the asker ("Antigravity (explorer)").
+Every interaction carries `presentation.origin: "antigravity"` and
+`presentation.agentName: "Antigravity"`, which the TUI and the web approval card
+use to name the asker ("Antigravity (explorer)"). A policy refusal (floor or
+native deny) reads "Refused by Term2's approval policy: …", in every mode.
 
 ## Tests
 

@@ -188,9 +188,22 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
           .filter(Boolean)
           .map((line) => JSON.parse(line) as Record<string, unknown>)
       : [];
+  const conversations = path.join(root, 'conversations');
   return {
     home,
     toolResults,
+    /** The reasons of the agent's requests that closed with a refusal, from the conversation log. */
+    refusals: () =>
+      (fs.existsSync(conversations) ? fs.readdirSync(conversations, { recursive: true, encoding: 'utf8' }) : [])
+        .filter((name) => name.endsWith('.jsonl'))
+        .flatMap((name) => fs.readFileSync(path.join(conversations, name), 'utf8').split('\n').filter(Boolean))
+        .map((line) => JSON.parse(line) as { fact?: Record<string, unknown> } & Record<string, unknown>)
+        .map((entry) => entry.fact ?? entry)
+        .filter((fact) => fact['type'] === 'task_interaction_closed')
+        .flatMap((fact) => {
+          const decision = (fact['resolution'] as { decision?: { kind?: string; reason?: string } }).decision;
+          return decision?.kind === 'deny' && decision.reason ? [decision.reason] : [];
+        }),
     agentEvents,
     outcomes: () =>
       agentEvents().flatMap((event) => (event.event === 'script' ? [`${event.index}:${event.outcome}`] : [])),
@@ -203,14 +216,15 @@ const credential = (home: string) => path.join(home, '.gemini', 'antigravity-cli
 
 describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
   it(
-    'asks a person in Ask mode, refuses a credential read at the floor and continues',
+    'asks a person in Ask mode where native would, refuses a credential read at the floor and continues',
     { timeout: 120_000 },
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
       const steps: Step[] = [
         // Inside the workspace a read is approved without asking, as a native read is.
         { kind: 'read', title: 'Read README.md', rawInput: { Path: 'README.md' } },
-        { kind: 'execute', title: 'echo hi', rawInput: { CommandLine: 'echo hi', Cwd: '.' } },
+        // A read outside the workspace asks, as a native read_file there does; the person approves it.
+        { kind: 'read', title: 'Read hostname', rawInput: { Path: '/etc/hostname' } },
         // The floor expands `~` against Term2's HOME (a scratch directory here).
         { kind: 'read', title: 'Read token', rawInput: { AbsolutePath: TOKEN } },
         { say: 'Explored.' },
@@ -223,6 +237,10 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
       expect(world.outcomes()).toEqual(['0:allow', '1:allow', '2:deny']);
       expect(world.prompts()).toBe(2);
       expect(world.toolResults.join('\n')).toContain('Explored.');
+      // The floor refusal names the floor and the path, and is the policy's, not unattended approval's (Ask mode).
+      const [refusal] = world.refusals();
+      expect(refusal).toMatch(/^Refused by Term2's approval policy: /);
+      expect(refusal).toContain(`${credential(world.home)} is on Term2's credential floor`);
       expect(fs.existsSync(credential(world.home))).toBe(false);
     },
   );

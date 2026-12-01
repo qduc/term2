@@ -116,14 +116,14 @@ export class DirectBackgroundInteractions {
    * Unattended: open with the review and close by policy with a refusal the task's model reads. At the
    * limit the denial stops the task's run and carries the list of the task's refusals.
    */
-  #refuse(entry: Pending, review: ApprovalReviewResult, unreviewed?: string): void {
+  #refuse(entry: Pending, review: ApprovalReviewResult, unreviewed?: string, byPolicy = false): void {
     if (this.#pending.get(entry.request.requestId) !== entry) return;
     const taskId = entry.request.taskId;
     const state = this.#refusals.get(taskId) ?? {
       counter: new UnattendedRefusals(),
       executions: new Set<ExecutionId>(),
     };
-    const refused = state.counter.refuse(entry.request, review, unreviewed, true);
+    const refused = state.counter.refuse(entry.request, review, unreviewed, true, byPolicy);
     const decision: InteractionDecision = refused.denial;
     try {
       this.#accept({ type: 'task_interaction_opened', request: entry.request, review: refused.review });
@@ -206,7 +206,12 @@ export class DirectBackgroundInteractions {
           policyRefusal ??
           (!reviewing && acceptedRequest.kind === 'approval' ? this.#reviews?.refusal(acceptedRequest) : undefined);
         if (unreviewed !== undefined || (!reviewing && unattendedOnly))
-          this.#refuse(entry, { kind: 'not_reviewed', approved: false }, unreviewed ?? 'the approval route declined');
+          this.#refuse(
+            entry,
+            { kind: 'not_reviewed', approved: false },
+            unreviewed ?? 'the approval route declined',
+            policyRefusal !== undefined,
+          );
         else if (!reviewing) this.#accept({ type: 'task_interaction_opened', request: acceptedRequest });
         if (this.#pending.get(request.requestId) !== entry) return;
         signal.addEventListener('abort', onAbort, { once: true });

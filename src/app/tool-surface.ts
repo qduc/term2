@@ -132,6 +132,7 @@ export function createToolSurface(selection: ProfileSelection, options: ToolSurf
         checkInterceptors,
       }),
     targetInvocation,
+    nativeApproval: (name, input, context) => registry.nativeApproval(name, input, context),
     remoteUnavailable: SSH_LOCAL_ONLY_TOOLS,
     sessionBrowser,
     advisoryClient: createApprovalModelClient(

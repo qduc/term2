@@ -1,8 +1,7 @@
 /** Public views of accepted context facts. Private memory snapshots are not transcript text. */
-import type { DirectContextFact, DirectContextState } from '../session/context.js';
+import type { DirectContextFact } from '../session/context.js';
 import type { DirectGoalState } from '../session/goal.js';
-import type { DirectVerificationAttempt } from '../session/goal-verification.js';
-import type { WireEvent, WireGoal, WireSnapshot, WireVerification } from './wire.js';
+import type { WireEvent, WireGoal, WireSnapshot } from './wire.js';
 
 function publicGoal(goal: NonNullable<DirectGoalState['goal']>): WireGoal {
   return {
@@ -10,43 +9,6 @@ function publicGoal(goal: NonNullable<DirectGoalState['goal']>): WireGoal {
     text: goal.outcome,
     status: goal.status,
     ...(goal.successCriteria !== undefined ? { successCriteria: goal.successCriteria } : {}),
-  };
-}
-function publicVerification(attempt: DirectVerificationAttempt): WireVerification {
-  return {
-    attemptId: attempt.attemptId,
-    goalGeneration: attempt.goalGeneration,
-    revision: attempt.proposal.revision,
-    status:
-      attempt.outcome === 'complete'
-        ? 'passed'
-        : attempt.outcome === 'blocked'
-        ? 'blocked'
-        : attempt.outcome === 'repair'
-        ? 'failed'
-        : 'running',
-    ...(attempt.reason !== undefined ? { message: attempt.reason } : {}),
-    ...(attempt.report
-      ? {
-          report: {
-            outcome: attempt.report.outcome,
-            evidence: attempt.report.evidence,
-            checked: [...attempt.report.checked],
-            limitations: [...attempt.report.limitations],
-            verifierVersion: attempt.report.verifierVersion,
-          },
-        }
-      : {}),
-  };
-}
-export function publicContext(
-  context: DirectContextState,
-): Pick<WireSnapshot, 'goal' | 'goalGeneration' | 'verification'> {
-  const last = context.verification.at(-1);
-  return {
-    goal: context.goal.goal ? publicGoal(context.goal.goal) : null,
-    goalGeneration: context.goal.generation,
-    verification: last ? publicVerification(last) : null,
   };
 }
 /** Exactly one public frame for each native context fact this projection owns. Rollover and

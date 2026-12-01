@@ -109,7 +109,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
   }
   const resumedAtSeq = seq;
   let reopened = true;
-  const publicState = () => (reopened ? interruptedDirectState(state) : state);
+  const publicState = () => (reopened ? interruptedDirectState(state, 'reopen') : state);
 
   // Deferring delivery until append returns keeps callbacks outside the writer's
   // acceptance stack. Capture can still see the new state/cursor synchronously.
@@ -189,7 +189,8 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
 
   const recordFault = (error: unknown): void => {
     fault = { kind: 'provider', message: error instanceof Error ? error.message : String(error), retryable: false };
-    state = { ...interruptedDirectState(state), status: 'interrupted', runtimeError: fault };
+    const turnId = state.sessionFault?.turnId ?? state.activeTurnId;
+    state = { ...interruptedDirectState(state, 'writer_fault'), sessionFault: { turnId, error: fault } };
     publishState();
   };
   const drain = async (turn: Turn, admittedTurnId: TurnId): Promise<void> => {

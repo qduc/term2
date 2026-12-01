@@ -1,46 +1,14 @@
 /** Snapshot projection of the actual native facade. Missing later fields are not inferred from private state. */
 import type { DirectSessionState, DirectToolDisplay } from '../session/facade-types.js';
-import type { DirectDisplayTool, DirectPublicState } from '../session/state.js';
+import type { DirectDisplayTool } from '../session/state.js';
 import { isSubscriptionProvider } from '../model/cost/subscription-providers.js';
-import { settledNotifications } from './fold/reducer-notices.js';
-import {
-  DIRECT_PROTOCOL_VERSION,
-  type WireConfiguration,
-  type WireEvent,
-  type WireModel,
-  type WireSnapshot,
-} from './wire.js';
-import type { DirectContextState } from '../session/context.js';
-import { publicContext } from './context.js';
-import type { DirectTaskState } from '../session/background-types.js';
-import type { DirectQueueState } from '../session/queue-types.js';
+import { DIRECT_PROTOCOL_VERSION, type WireEvent, type WireSnapshot } from './wire.js';
 import { publicCommandReceipt } from './command-receipts.js';
-import { publicRequestCost } from './costs.js';
-import { publicBudgetRequest } from './budget.js';
-import { publicQueue } from './queue.js';
-import { publicTaskInteraction, withInterruptedTasks } from './tasks.js';
-import { contentText, publicContent, publicInteraction, publicJson, publicToolContent } from './public.js';
+import { withInterruptedTasks } from './tasks.js';
+import { contentText, publicContent, publicJson, publicToolContent } from './public.js';
 
-/** The concrete Session read model can report a poisoned writer without an accepted
- * turn_ended. Read its real additive field; never synthesize a durable fact/cursor.
- */
-export function runtimeDirectError(state: DirectSessionState & Partial<Pick<DirectPublicState, 'runtimeError'>>) {
-  const error = state.runtimeError;
-  return error ? { kind: error.kind, message: error.message, retryable: error.retryable } : null;
-}
 function toolStatus(tool: DirectToolDisplay & Partial<Pick<DirectDisplayTool, 'phase'>>) {
   return tool.phase ?? tool.status;
-}
-/** Exact public configuration fields; no native intent/profile/runtime graph. */
-function publicWireConfiguration(state: DirectSessionState): WireConfiguration & { readonly model: WireModel } {
-  const configuration = state.configuration?.configuration;
-  return {
-    model: configuration?.model
-      ? { provider: configuration.model.provider, model: configuration.model.model }
-      : { provider: state.model.provider, model: state.model.model },
-    ...(configuration?.reasoning !== undefined ? { reasoning: configuration.reasoning } : {}),
-    ...(configuration?.temperature !== undefined ? { temperature: configuration.temperature } : {}),
-  };
 }
 
 /** First element per key, matching Array.find for unique-or-duplicate keys. */
@@ -53,57 +21,58 @@ function firstById<T>(items: readonly T[], key: (item: T) => string): Map<string
   return byId;
 }
 
-/**
- * Per-turn detail the fold already holds, including reasoning on turns without
- * a user row (retry). A rotation starts all three afresh.
- */
-function turnDetail(
-  previous: WireSnapshot | undefined,
-  rotated: boolean,
-): Pick<WireSnapshot, 'reasoningBlocks' | 'liveReasoning' | 'turnUsage'> {
-  if (!previous || rotated) return {};
+/** Replay always begins empty. Every non-empty cut is folded from the accepted prefix. */
+export function emptyWireSnapshot({
+  id,
+  model: { provider, model },
+}: Pick<DirectSessionState, 'id' | 'model'>): WireSnapshot {
   return {
-    ...(previous.reasoningBlocks !== undefined ? { reasoningBlocks: previous.reasoningBlocks } : {}),
-    ...(previous.liveReasoning !== undefined ? { liveReasoning: previous.liveReasoning } : {}),
-    ...(previous.turnUsage !== undefined ? { turnUsage: previous.turnUsage } : {}),
+    protocolVersion: DIRECT_PROTOCOL_VERSION,
+    sessionId: id,
+    backingSessionId: id,
+    seq: 0,
+    status: 'idle',
+    model: { provider, model },
+    configuration: { model: { provider, model } },
+    activeTurnId: null,
+    messages: [],
+    tools: [],
+    branches: [],
+    unmatchedToolResults: [],
+    pendingInteractions: [],
+    pendingBudgets: [],
+    budgetObservations: [],
+    turnResults: [],
+    requestCosts: [],
+    commands: [],
+    notifications: { notices: [], deliveries: [] },
+    admissions: [],
+    usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+    reasoning: '',
+    reasoningIdentity: null,
+    retryEligibility: { turn: false, tool: false },
+    queue: [],
+    queueState: 'idle',
+    queuePauseReason: null,
+    submissions: [],
+    tasks: [],
+    cost: null,
+    goal: null,
+    goalGeneration: 0,
+    goalProposal: null,
+    verification: null,
+    notices: [],
+    lastError: null,
+    terminal: null,
+    timeline: [],
   };
 }
 
-/**
- * Host notifications as the fold publishes them. The host keeps delivered notices across a rollover; the fold drops
- * them at `session_rotated` (settledNotifications). A sync follows its replayed facts, so a notice or delivery the
- * folded previous cut lacks is one the fold dropped, not a new one; a successor captured without the rotation event
- * settles here instead. A pending notice the fold has not seen yet still shows.
- */
-function publicNotifications(
-  notifications: DirectSessionState['notifications'],
-  previous: WireSnapshot | undefined,
-  rotated: boolean,
-): WireSnapshot['notifications'] {
-  const all = structuredClone(notifications);
-  if (!previous) return all;
-  if (rotated) return settledNotifications(all);
-  const folded = new Set(previous.notifications?.deliveries.map((delivery) => delivery.clientRequestId));
-  const published = new Set(previous.notifications?.notices.map((notice) => notice.id));
-  const deliveries = all.deliveries.filter((delivery) => folded.has(delivery.clientRequestId));
-  const dropped = new Set(
-    all.deliveries.flatMap((delivery) => (folded.has(delivery.clientRequestId) ? [] : delivery.notificationIds)),
-  );
-  // Only a notice the fold dropped as delivered stays out; a pending one always shows.
-  return { notices: all.notices.filter((notice) => published.has(notice.id) || !dropped.has(notice.id)), deliveries };
-}
-
-export function snapshotDirectState(
-  state: DirectSessionState & {
-    readonly tasks?: readonly DirectTaskState[];
-    readonly queue?: DirectQueueState;
-    readonly context?: DirectContextState;
-  },
-  previous?: WireSnapshot,
-): WireSnapshot {
+/** Reconcile transcript detail and overlay runtime state after the accepted prefix, never derive its outcomes again. */
+export function snapshotDirectState(state: DirectSessionState, folded: WireSnapshot): WireSnapshot {
   // Lookups are by id once per snapshot; a find per item made every snapshot quadratic in history.
-  const previousMessages = firstById(previous?.messages ?? [], (message) => message.id);
-  const previousTools = firstById(previous?.tools ?? [], (tool) => tool.executionId);
+  const previousMessages = firstById(folded.messages, (message) => message.id);
+  const previousTools = firstById(folded.tools, (tool) => tool.executionId);
   const drafts = firstById(state.drafts, (draft) => draft.id);
   const messages = state.messages.map((item) => {
     const content = publicContent(item.content);
@@ -126,25 +95,15 @@ export function snapshotDirectState(
       text: contentText(content),
     };
   });
-  // A captured successor state can arrive without the live reset event (for example
-  // on reconnect). Its physical header changed, so foreground-only leftovers from
-  // the predecessor must not survive either.
-  const rotated = previous !== undefined && previous.backingSessionId !== state.backingSessionId;
-  const turnResults = rotated ? [] : previous?.turnResults ?? [];
-  const terminal = rotated ? null : previous?.terminal ?? null;
-  const tasks = withInterruptedTasks(previous?.tasks ?? [], state.tasks);
-  const taskById = firstById(tasks, (task) => task.id);
+  const { sessionFault, reopenedInterruption } = state;
+  const inactiveRuntime = state.status === 'closed' || sessionFault !== undefined || reopenedInterruption !== undefined;
+  // A captured availability cut may remove a wait but cannot manufacture a request or alter its accepted advice.
+  const available = inactiveRuntime && new Set(state.pendingInteractions.map(({ requestId }) => requestId as string));
+  const budgetIds = inactiveRuntime && new Set(state.pendingBudgets.map(({ requestId }) => requestId as string));
   return {
-    protocolVersion: DIRECT_PROTOCOL_VERSION,
-    sessionId: state.id,
-    seq: previous?.seq ?? null,
-    backingSessionId: state.backingSessionId,
-    status: state.status,
-    model: { provider: state.model.provider, model: state.model.model },
-    configuration: state.configuration
-      ? publicWireConfiguration(state)
-      : { ...previous?.configuration, model: { provider: state.model.provider, model: state.model.model } },
-    activeTurnId: state.status === 'idle' || state.status === 'closed' ? null : state.activeTurnId,
+    ...folded,
+    status: inactiveRuntime ? state.status : folded.status,
+    activeTurnId: inactiveRuntime ? null : folded.activeTurnId,
     messages,
     tools: state.tools.map((tool) => {
       const known = previousTools.get(tool.executionId);
@@ -163,60 +122,24 @@ export function snapshotDirectState(
         ...(tool.output !== undefined ? { output: tool.output } : {}),
       };
     }),
-    unmatchedToolResults: rotated ? [] : previous?.unmatchedToolResults ?? [],
-    pendingInteractions: [
-      ...new Map(
-        [
-          ...state.pendingInteractions.map(publicInteraction),
-          ...(state.tasks ?? []).flatMap((task) => {
-            const owner = taskById.get(task.taskId);
-            return owner ? task.pendingInteractions.map((request) => publicTaskInteraction(request, owner)) : [];
-          }),
-        ].map((request) => [request.requestId, request]),
-      ).values(),
-    ],
-    pendingBudgets: state.pendingBudgets.map(publicBudgetRequest),
-    budgetObservations: previous?.budgetObservations ?? [],
-    turnResults,
-    requestCosts: state.requestCosts.map(publicRequestCost),
+    pendingInteractions: available
+      ? folded.pendingInteractions.filter(({ requestId }) => available.has(requestId))
+      : folded.pendingInteractions,
+    pendingBudgets: budgetIds
+      ? folded.pendingBudgets?.filter(({ requestId }) => budgetIds.has(requestId))
+      : folded.pendingBudgets,
+    reviewingApprovals: inactiveRuntime ? undefined : folded.reviewingApprovals,
+    ...(inactiveRuntime ? { thinking: false, liveReasoning: undefined, retry: undefined } : {}),
     commands: state.commands.map(publicCommandReceipt),
-    notifications: publicNotifications(state.notifications, previous, rotated),
-    admissions: (state.queue ? state.queue.records.map((record) => record.admission) : state.admissions).map(
-      (admission) => ({ ...admission }),
-    ),
-    usage: { ...state.usage },
-    ...(state.lastUsage ? { lastUsage: { ...state.lastUsage } } : {}),
-    ...(state.lastSpeed ? { lastSpeed: { ...state.lastSpeed } } : {}),
-    ...(state.codexQuota ? { codexQuota: { ...state.codexQuota } } : {}),
-    ...(state.codexFiveHourQuota ? { codexFiveHourQuota: { ...state.codexFiveHourQuota } } : {}),
+    // Unlike usage, quota is a live observation captured by the running runtime, not replayed from the log.
+    codexQuota: state.codexQuota,
+    codexFiveHourQuota: state.codexFiveHourQuota,
     reasoning: state.reasoning,
-    reasoningIdentity: !rotated && previous?.reasoning === state.reasoning ? previous.reasoningIdentity ?? null : null,
-    ...turnDetail(previous, rotated),
-    retryEligibility: rotated
-      ? { turn: false, tool: false }
-      : previous?.retryEligibility ?? { turn: false, tool: false },
-    ...(state.queue
-      ? publicQueue(state.queue, turnResults)
-      : {
-          queue: previous?.queue ?? [],
-          queueState: previous?.queueState ?? 'idle',
-          queuePauseReason: previous?.queuePauseReason ?? null,
-          submissions: previous?.submissions ?? [],
-        }),
-    tasks,
-    cost: previous?.cost ?? null,
-    ...(state.context
-      ? publicContext(state.context)
-      : {
-          goal: previous?.goal ?? null,
-          goalGeneration: previous?.goalGeneration ?? 0,
-          verification: previous?.verification ?? null,
-        }),
-    goalProposal: previous?.goalProposal ?? null,
-    notices: previous?.notices ?? [],
-    ...(previous?.retry ? { retry: previous.retry } : {}),
-    lastError: runtimeDirectError(state) ?? terminal?.error ?? null,
-    terminal,
+    reasoningIdentity: folded.reasoning === state.reasoning ? folded.reasoningIdentity ?? null : null,
+    tasks: withInterruptedTasks(folded.tasks, state.tasks),
+    sessionFault,
+    reopenedInterruption,
+    lastError: sessionFault?.error ?? folded.lastError,
     timeline: state.timeline
       .filter(
         (entry): entry is typeof entry & { readonly kind: 'message' | 'tool' } =>

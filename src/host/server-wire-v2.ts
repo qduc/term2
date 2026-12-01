@@ -74,6 +74,14 @@ type ConfigureNonReceiptCode =
   | 'replay_unavailable'
   | 'not_admitting';
 
+/** Preserve the original two cursorless v2 frames for a writer fault, without emitting a native terminal. */
+export function* agentWireV2Events(event: WireEvent): Iterable<WireEvent> {
+  yield event;
+  if (event.type === 'error' && event.seq === null && event.payload.scope === 'session' && event.turnId !== null) {
+    yield { ...event, type: 'turn_ended', payload: { outcome: 'failed', error: event.payload.error } };
+  }
+}
+
 /** Project one public event. Accepted boundaries always carry their original seq/at; live-only
  * events never acquire a synthetic cursor. Non-public snapshot/state updates do not emit frames. */
 export function encodeAgentWireV2(
@@ -257,7 +265,7 @@ function exactChange(event: WireEvent, branch?: AgentWireV2Branch): AgentWireV2C
     case 'tool_called':
       return change({ type: 'tool_called', payload: event.payload }, branch);
     case 'error':
-      return change({ type: 'error', payload: event.payload }, branch);
+      return change({ type: 'error', payload: { error: event.payload.error } }, branch);
     case 'tool_progress':
       return change({ type: 'tool_progress', payload: event.payload }, branch);
     case 'tool_call_streaming_delta':

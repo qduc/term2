@@ -76,7 +76,9 @@ initial full rebuild. Warm listing reads no log bodies.
 ## Daemon and direct-store listings
 
 `DirectSessionStore.list()` and `listWorkspace()` use a separate compact projection, kept in the
-disposable sibling `<conversations-directory>.list-v1.json`. It stores list fields, not replay state.
+disposable sibling `<conversations-directory>.list-v2.json`. It stores list fields, not replay state.
+V2 invalidates older summaries that could report idle for sessions whose last
+root turn settled but whose background work had no observed outcome.
 The store checks native headers and the stat fingerprint of every physical segment before reusing a row,
 and resolves current workspace authority on every list. Changed lineages are strictly replayed without
 holding multiple transcripts in memory per worker. A missing cache requires one full rebuild; large

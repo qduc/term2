@@ -3,7 +3,7 @@
  * M3/M4 extend this facade when their actual domain capabilities land.
  */
 import type { InteractionDecision, InteractionRequest, InteractionRequestId, TurnId } from '../engine/index.js';
-import type { ContentPart, ModelError, ModelRef, Usage } from '../model/index.js';
+import type { ContentPart, ModelError, ModelRef } from '../model/index.js';
 import type { ExecutionId, Workspace } from '../tools/index.js';
 import type { DirectContextState } from './context.js';
 import type { DirectTaskState, DirectBackgroundProgress, DirectTaskControlResult } from './background-types.js';
@@ -116,6 +116,9 @@ export type DirectSessionState = {
   readonly configuration?: import('./configuration.js').DirectConfigurationState;
   readonly status: 'idle' | 'running' | 'awaiting_interaction' | 'interrupted' | 'closed';
   readonly activeTurnId: TurnId | null;
+  /** Runtime/cold-open overlays, never accepted terminal evidence. */
+  readonly sessionFault?: { readonly turnId: TurnId | null; readonly error: ModelError };
+  readonly reopenedInterruption?: { readonly turnId: TurnId | null };
   readonly drafts: readonly DirectDraft[];
   readonly reasoning: string;
   readonly terminal: {
@@ -133,9 +136,6 @@ export type DirectSessionState = {
   readonly tools: readonly DirectToolDisplay[];
   readonly pendingInteractions: readonly InteractionRequest[];
   readonly admissions: readonly DirectAdmission[];
-  readonly usage: Usage;
-  readonly lastUsage?: Usage;
-  readonly lastSpeed?: { readonly tps: number; readonly approximate: boolean };
   readonly codexQuota?: import('../model/index.js').CodexWeeklyQuota;
   readonly codexFiveHourQuota?: import('../model/index.js').CodexWeeklyQuota;
   readonly commands: import('./command-types.js').DirectCommandReceipts;
@@ -146,17 +146,6 @@ export type DirectSessionState = {
   readonly context: DirectContextState;
   readonly tasks: readonly DirectTaskState[];
   readonly queue: DirectQueueState;
-  readonly turnResults: readonly {
-    readonly turnId: TurnId;
-    readonly finalWindow?: import('./final.js').DirectFinalWindow;
-    readonly outcome: TurnOutcomeName;
-    readonly messages: readonly DirectMessage[];
-    readonly error?: ModelError;
-    readonly terminalCause?: string;
-    readonly notice?: string;
-    /** A turn or tool retry replaced history after this turn ended; the retrying turn carries the outcome. */
-    readonly retried?: true;
-  }[];
 };
 type DirectBranchArgumentOwner = {
   readonly kind: 'branch';

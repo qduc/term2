@@ -187,7 +187,7 @@ Every session summary returned by `session.list` or pushed on the session-list s
 ### 5.2 Lightweight Index & Crash-Recovery Normalization
 - The Host MUST maintain an in-memory session index seeded from store metadata on startup and updated incrementally on live transitions. Listing sessions or serving `session.list.subscribe` MUST NOT open/attach dormant sessions (no N+1 hydration).
 - The daemon can accept fresh sessions before loading stored history. When it first seeds the index (including after `SIGKILL`/crash), the seeder MUST normalize any persisted live-only status (`"running"`, `"awaiting_interaction"`) to `"interrupted"` and initialize `pendingInteractionCount = 0` and `activeBackgroundTaskCount = 0` before exposing stored entries.
-- When an uncleanly terminated session is later opened/attached, the Host MUST durably commit its terminal `"interrupted"` recovery facts BEFORE computing `session.snapshot` or serving `fromSeq` replay.
+- Opening or attaching an uncleanly terminated native Session MUST NOT append recovery facts. The snapshot (including the synchronization after a `fromSeq` replay tail) shows interrupted activity as a read-only overlay on the accepted cursor. Pending waits are unavailable, and a tool with an unobserved outcome is not marked finished. Any repair facts needed to start later work are accepted at that operation, not at attach.
 
 ### 5.3 Operations and Stream Events
 - **`session.list` (`C -> H`):** Params `{ limit?: PositiveInt (1..100, default 20), cursor?: string, workspaceId?: OpaqueId }` (v1.1 Unix `owner` adds optional `cwd?: ControlFreeString`, mutually exclusive with `workspaceId`, resolving canonical workspace identity WITHOUT admitting a workspace; rejected on `1.0` connections). Invalid/tampered `cursor` MUST return `invalid_request`. Returns `{ sessions: SessionListItem[], nextCursor: string | null }`.
@@ -290,7 +290,7 @@ All mutations in this section are serialized by the Host.
 ## 10. Failure, Recovery, and Security Invariants
 
 1. **Client Disconnect:** Closing a client connection MUST NOT cancel active turns, terminate background tasks, or close the Session.
-2. **Daemon Restart / Crash:** On reopen, any in-flight turn, pending tool call, or local background task lacking a terminal durable fact MUST be durably marked `"interrupted"` before snapshot/replay; nothing resumes automatically.
+2. **Daemon Restart / Crash:** Nothing resumes automatically. On reopen, in-flight turns and tasks without observed outcomes are shown as interrupted, not completed or failed; started tools without results are shown as unknown. The native Session has applied this read-only view since `3a23661f0` (`src/session/session.ts`), rather than writing the legacy `session_interrupted` fact. See §5.2 for the cursor and recovery-write boundary.
 3. **Execution Environment Drop (SSH / Future VM):** On transport loss, Host/Runtime MUST:
    - Fail active tool calls with `env_disconnected` and commit terminal tool-error facts (no dangling `tool_use`).
    - Stop the active turn cleanly in `"interrupted"` / error state rather than letting the model loop retries against a dead target.

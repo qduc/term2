@@ -23,7 +23,7 @@ import { present } from '../../web-client/lib/term2/present.ts';
  * snapshot, which the TUI relies on too) does not change accepted state that the fold already produced. At every
  * cut, a projection that folded updates 1..k is synchronized with the Session state built from the same facts;
  * the accepted part of its snapshot must not move. Fields that only rebuild from Session state are really
- * checked. For fold-owned settlement, use the independent native facts/read model as the oracle, and
+ * checked. For fold-owned settlement, use terminal facts and native messages at their cuts as the oracle, and
  * deliberately pass a stale capture to verify it cannot replace the fold's results.
  *
  * web.present-reuse: the browser's present() (web-client/lib/term2/present.ts) is deterministic, never mutates
@@ -468,28 +468,28 @@ function sessionStateAfter(updates) {
 /** JSON is what crosses the wire; compare the server's snapshot as the browser would receive it. */
 const asSent = (value) => JSON.parse(JSON.stringify(value));
 
-function assertAcceptedSettlement(visible, native, updates) {
+/** Read settled root facts directly, using native message state at each terminal, not the wire result. */
+function expectedRootResults(updates) {
+  const facts = updates.flatMap((update) => (update.type === 'fact' ? [update.fact] : []));
   const acceptedItems = new Set(
-    updates.flatMap((update) =>
-      update.type === 'fact' && update.fact.type === 'item' && update.fact.item.type === 'assistant_message'
-        ? [update.fact.item.id]
-        : [],
-    ),
+    facts.flatMap((fact) => (fact.type === 'item' && fact.item.type === 'assistant_message' ? [fact.item.id] : [])),
   );
-  assert.deepEqual(
-    asSent(
-      visible.turnResults.map(({ messages, finalText, ...terminal }) => ({
-        terminal,
-        ids: messages.map((message) => message.id),
-        finalText,
-      })),
-    ),
-    asSent(
-      native.turnResults.map(({ messages, ...terminal }) => ({
-        terminal,
+  // Generated retries always name the source; old logs are covered by the persisted host check.
+  const retried = new Set(
+    facts.flatMap((fact) => (fact.type === 'history_replaced' && fact.supersededTurnId ? [fact.supersededTurnId] : [])),
+  );
+  let native = initialDirectState(SESSION, WORKSPACE, MODEL);
+  return facts.flatMap((fact) => {
+    native = reduceDirectFact(native, fact);
+    if (fact.type !== 'turn_ended') return [];
+    const { type: _type, ...terminal } = fact;
+    const messages = native.messages.filter((message) => message.turnId === fact.turnId);
+    return [
+      {
+        terminal: { ...terminal, ...(retried.has(fact.turnId) ? { retried: true } : {}) },
         ids: messages.map((message) => message.id),
         finalText:
-          terminal.outcome === 'completed'
+          fact.outcome === 'completed'
             ? messages
                 .findLast(
                   (message) =>
@@ -498,8 +498,21 @@ function assertAcceptedSettlement(visible, native, updates) {
                 ?.content.map((part) => part.text)
                 .join('') ?? null
             : null,
+      },
+    ];
+  });
+}
+
+function assertAcceptedSettlement(visible, native, rootResults) {
+  assert.deepEqual(
+    asSent(
+      visible.turnResults.map(({ messages, finalText, ...terminal }) => ({
+        terminal,
+        ids: messages.map((message) => message.id),
+        finalText,
       })),
     ),
+    asSent(rootResults),
   );
   assert.equal(visible.terminal?.turnId, native.terminal?.turnId);
   const tasks = visible.tasks.filter((task) => task.result);
@@ -634,10 +647,11 @@ export const wireProperties = [
         for (const update of prefix) projection.update(update);
         const native = sessionStateAfter(prefix);
         const folded = acceptedPart(projection.snapshot);
-        assertAcceptedSettlement(projection.snapshot, native, prefix);
-        projection.synchronize({ ...native, turnResults: [], terminal: null, tasks: [] });
+        const rootResults = expectedRootResults(prefix);
+        assertAcceptedSettlement(projection.snapshot, native, rootResults);
+        projection.synchronize({ ...native, terminal: null, tasks: [] });
         const synced = projection.snapshot;
-        assertAcceptedSettlement(synced, native, prefix);
+        assertAcceptedSettlement(synced, native, rootResults);
         assert.deepEqual(acceptedPart(synced), folded, `synchronizing at cut ${cut} changed accepted state`);
         if (prefix.at(-1).type === 'fact' && prefix.at(-1).fact.type === 'history_replaced') {
           const turnsWithMessages = new Set(synced.messages.map((message) => message.turnId).filter(Boolean));

@@ -49,7 +49,7 @@ it('lists the same dormant session after restart and rechecks changed logs and c
     truncateSync(log.path, size);
     expect(await restarted.list()).toEqual(original);
 
-    writeFileSync(`${directory}.list-v1.json`, '[["unexpected", {}]]');
+    writeFileSync(`${directory}.list-v2.json`, '[["unexpected", {}]]');
     expect(await makeStore().list()).toEqual(original);
   } finally {
     rmSync(root, { recursive: true, force: true });

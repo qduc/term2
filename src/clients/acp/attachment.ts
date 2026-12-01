@@ -305,7 +305,13 @@ export class AcpAttachment {
       this.requests.get(event.payload.requestId)?.controller.abort();
       this.requests.delete(event.payload.requestId);
     }
-    if (event.type === 'turn_ended') {
+    const outcome =
+      event.type === 'turn_ended'
+        ? terminalOutcome(event.payload)
+        : !nested && event.type === 'error' && event.seq === null && event.payload.scope === 'session'
+        ? terminalOutcome({ outcome: 'failed', error: event.payload.error })
+        : null;
+    if (outcome) {
       for (const [id, task] of this.requests) {
         if (task.turnId === event.turnId) {
           task.controller.abort();
@@ -313,13 +319,13 @@ export class AcpAttachment {
         }
       }
     }
-    if (!nested && event.type === 'turn_ended') {
-      if (this.active && event.turnId === this.active.turnId) this.active.resolve(terminalOutcome(event.payload));
+    if (!nested && outcome) {
+      if (this.active && event.turnId === this.active.turnId) this.active.resolve(outcome);
       if (this.closeWaiter?.turnId === event.turnId) this.closeWaiter.resolve();
       if (this.foregroundTurnId === event.turnId) {
         this.foregroundTurnId = null;
         this.status = 'idle';
-        if (!this.active) await this.emit(idleUpdate(terminalOutcome(event.payload)));
+        if (!this.active) await this.emit(idleUpdate(outcome));
       }
     }
   }

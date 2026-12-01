@@ -114,6 +114,8 @@ export class ControlCompletions {
       if (event.type === 'interaction_opened') observation.outcome ??= { state: 'awaiting_approval' };
       if (event.type === 'turn_ended')
         observation.outcome = terminal(state, { turnId: event.turnId, ...event.payload });
+      if (event.type === 'error' && event.seq === null && event.payload.scope === 'session')
+        observation.outcome = { state: 'interrupted' };
     }
     for (const delivery of this.#deliveries) this.#update(delivery, state);
     this.#prune();

@@ -13,6 +13,7 @@ import type {
 } from '../../protocol/client-api/client-api-schema.js';
 import type { DirectHostLifecycleEvent, Principal } from '../in-process-direct-types.js';
 import { deriveSnapshotSummary } from '../server-projection.js';
+import { dormantSessionStatus } from '../../session/activity.js';
 import { decodeListCursor, encodeListCursor } from './session-list-cursor.js';
 
 export type SessionIndexRecord = {
@@ -102,11 +103,6 @@ type Subscriber = {
 function compareSessionListItems(a: ClientApiSessionListItem, b: ClientApiSessionListItem): number {
   if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
-function normalizeDormantStatus(status: WireStatus | undefined): WireStatus {
-  if (status === 'running' || status === 'awaiting_interaction') return 'interrupted';
-  return status ?? 'idle';
 }
 
 function isImmediateChange(prev: SessionIndexRecord | undefined, next: SessionIndexRecord): boolean {
@@ -228,7 +224,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
       id: summary.id,
       workspaceRoot: summary.workspace.root,
       ...(summary.binding ? { binding: summary.binding } : {}),
-      status: normalizeDormantStatus(summary.status),
+      status: dormantSessionStatus(summary.status),
       createdAt,
       updatedAt,
       latestSequence: summary.latestSequence ?? 0,
@@ -314,7 +310,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
           id: event.sessionId,
           workspaceRoot: event.workspace.root,
           ...(existing?.binding ?? bindingMeta?.binding ? { binding: existing?.binding ?? bindingMeta?.binding } : {}),
-          status: normalizeDormantStatus(summary.status),
+          status: dormantSessionStatus(summary.status, summary.activeBackgroundTaskCount > 0),
           createdAt: existing?.createdAt ?? bindingMeta?.createdAt ?? now,
           updatedAt: existing?.updatedAt ?? bindingMeta?.updatedAt ?? now,
           latestSequence: summary.latestSequence || existing?.latestSequence || 0,

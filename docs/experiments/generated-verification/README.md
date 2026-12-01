@@ -62,9 +62,11 @@ or obtain human agreement to defer them. Independently verify high-risk fixes.
   browser's bundle of the shared fold (`node scripts/build-web-fold.mjs` first); the
   browser state must equal the server snapshot after every frame. The second
   synchronizes the projection at every cut, including destructive history edits;
-  accepted state must not move. It checks settled turns and tasks against the
-  native facts/read model and then removes those fields from the captured native
-  state to prove that synchronization cannot replace accepted settlement. See
+  accepted state must not move. Its root oracle reads terminal and retry facts
+  plus native messages at each terminal's cut: the native facade no longer
+  derives a second turn-result history. It checks task settlement against the
+  native task read model, then removes terminal and task evidence from the capture
+  to prove that synchronization cannot replace accepted settlement. See
   `docs/plans/web-client/web-transcript-single-source-spec.md`, section 4.
 - `approval.decision-table` and `approval.arbiter-settle` (`--target approvals`)
   include `unattended`: nothing but a question waits for a person, hard gates,

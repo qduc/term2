@@ -286,6 +286,8 @@ export function createAgentAssertion({
     purpose === 'workspace_candidate_validate' ||
     purpose === 'workspace_candidate_browse' ||
     purpose === 'workspace_candidate_select' ||
+    purpose === 'workspace_ssh_hosts' ||
+    purpose === 'workspace_ssh_add' ||
     purpose === 'session_list' ||
     purpose === 'session_list_events' ||
     purpose === 'protocol_hello' ||

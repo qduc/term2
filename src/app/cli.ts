@@ -5,7 +5,7 @@ import { stdin, stdout, stderr } from 'node:process';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { getAllProviders, getProviderIds } from '../model/providers/index.js';
-import { installationVersion } from '../model/providers/fetch/logging-middleware.js';
+import { buildVersion } from '../shared/utils/output/build-version.js';
 import { LoggingService } from '../session/logging/logging-service.js';
 import { VALID_REASONING_EFFORTS, type ModelSettingsReasoningEffort } from '../model/models/reasoning-effort.js';
 import { isDroppedProfile } from './dropped-profiles.js';
@@ -393,7 +393,7 @@ async function main(args: readonly string[]): Promise<number> {
       stdout.write(helpText());
       return 0;
     case 'version':
-      stdout.write(`${installationVersion}\n`);
+      stdout.write(`${buildVersion}\n`);
       return 0;
     case 'sandbox-network':
       return runSandboxNetworkCommand(command.argv);

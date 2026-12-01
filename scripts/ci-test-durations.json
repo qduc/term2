@@ -101,6 +101,7 @@
     "tests/cli/bang-shell.e2e.test.ts": 1.8,
     "tests/cli/cancel-resume.e2e.test.ts": 21.8,
     "tests/cli/cancel-timing.e2e.test.ts": 8.8,
+    "tests/cli/claude-executor.e2e.test.ts": 50.6,
     "tests/cli/cli-tool-rows.e2e.test.ts": 2.2,
     "tests/cli/cli.e2e.test.ts": 9.7,
     "tests/cli/coalesced-enter.e2e.test.ts": 37.3,

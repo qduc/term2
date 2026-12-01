@@ -4,15 +4,17 @@
 decisions [D1–D6](#9-decisions-for-the-owner) and on Phase 1. The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
-`@anthropic-ai/sandbox-runtime` 0.0.83.
+`@anthropic-ai/sandbox-runtime` 0.0.83. agy updated itself to 1.5.21 during
+the probes; the last two probes ran on 1.5.21.
 
 This version replaces the cautious design merged in #552. That design ran agy
 only in the foreground and had a person approve every action. The owner then
 asked for an ambitious design limited to agy. The experiments in
 [Appendix A](#appendix-a-probe-log) show that agy can run fully contained
 inside Term2's own sandbox. That result removes the reason for the old limits.
-The review corrections behind #552 still apply and are summarised in
-[Appendix C](#appendix-c-carried-forward-review-corrections).
+The review corrections behind #552 still apply. So do those from an
+independent review of this version's first draft. Both sets are summarised
+in [Appendix C](#appendix-c-carried-forward-review-corrections).
 
 **Goal.** Use the owner's Antigravity subscription as a second engine for
 Term2's subagents. A Term2 role (explorer, reviewer or worker) can run either
@@ -24,7 +26,7 @@ behind Term2's own agent loop.
 **Evidence labels.**
 
 - **[code]**: Term2 source, with the file cited.
-- **[probe]**: a live run on this machine, agy 1.5.20 ([Appendix A](#appendix-a-probe-log)).
+- **[probe]**: a live run on this machine, agy 1.5.20–1.5.21 ([Appendix A](#appendix-a-probe-log)).
 - **[probe²]**: reported by the research subagent's run.
 - **[doc]**: official documentation or a specification, with a link.
 - **[assume]**: not verified yet. Each one is tied to an acceptance criterion
@@ -40,40 +42,53 @@ behind Term2's own agent loop.
 2. **Every agy process is contained.** The containment layers, from inside out:
    - **Process.** Each run is its own `agy acp` process.
    - **PID namespace.** The process runs in a private PID namespace
-     (`unshare --pid --kill-child`), so killing the run's owner kills
+     (`unshare --user --map-current-user --pid --fork --kill-child --mount
+     --mount-proc`, §4.3), so killing the run's owner kills
      everything agy started. Without this, a SIGKILL orphaned agy's commands
      even under the sandbox **[probe]**.
    - **Sandbox.** The process runs under Term2's sandbox runtime (`srt`,
      bubblewrap on Linux).
-   - **Filesystem.** agy can write only to the task's workspace or worktree
-     and to agy's own data directory.
-   - **Protected paths.** Writes are refused for agy's configuration, Term2's
-     floors (`.term2`, `.git/hooks`) and agy's workspace customisation roots
-     (`.agents`, `.agent`, `_agents`, `_agent`). Reads are refused for
-     credential paths.
-   - **Network.** Only four Google API hosts are reachable, plus any domains
+   - **Filesystem.** agy gets the same reads and writes as Term2's sandboxed
+     shell, plus write access to agy's own data directory. Writable roles get
+     the task's workspace or worktree; read-only roles get no project path.
+   - **Protected paths.** Writes are refused for:
+     - agy's configuration and the Term2 profile;
+     - Term2's floor (`.term2`);
+     - agy's workspace customisation roots (`.agents`, `.agent`, `_agents`,
+       `_agent`), even where they do not exist yet.
+
+     Reads are refused for Term2's credential floor.
+   - **Network.** Only agy's Google API hosts are reachable, plus any domains
      Term2 grants while the run is going.
 
    Under this containment, agy running with *no* approvals could not write
    outside the allowed paths (neither through the shell nor through its own
    file tool), could not see `~/.ssh` and could not reach other hosts. It
-   still did the task normally **[probe]**.
+   still did the task normally **[probe]**. The composed policy in §4.3 was
+   also checked command by command **[probe]**.
 3. **Consent sits on top of containment.** Term2 owns a strict agy settings
    profile, so every edit, every command and every read outside the workspace
-   reaches Term2 as an ACP permission request **[probe]**. Term2 then applies
-   its *own* approval mode to each request, exactly as it does for native
-   tools:
+   reaches Term2 as an ACP permission request **[probe]**. Term2 recasts each
+   request as the native tool call it is equivalent to: a command becomes a
+   `shell` call, an edit becomes a file-tool call, a read becomes `read_file`.
+   It then runs the request through the *unchanged* native approval path,
+   which brings the native floors, the reviewer and routing with it:
 
    | Mode | What happens to an agy request |
    | --- | --- |
    | Ask | A person decides. |
    | Assisted | Term2's reviewer decides; a person decides if it can't. |
    | Unattended | The reviewer decides, or the request is refused. |
-   | Always | Approved. Containment is the floor. |
+   | Always | Approved by the driver before a request is raised, as native tools are. Containment is the floor. |
 
-   This is safe because agy's commands now run under the same kind of
-   containment as Term2's sandboxed shell, so the existing reviewer's threat
-   model applies. Hard floors on protected and credential paths always apply.
+   This is sound because agy's commands now run under the same containment
+   as Term2's sandboxed shell, so the reviewer's `sandboxed` threat model
+   applies. An agy request with no native equivalent (MCP, browser, fetch,
+   anything opaque) is never projected. A person must decide it, except in
+   Always.
+   Background runs get exactly the native background semantics: they work
+   in Unattended and Always, and fail on the first approval in Ask or
+   Assisted.
 4. **Recovery after a refusal.** A refused action ends agy's turn **[probe]**.
    The driver then sends one continuation prompt that gives the reason. agy
    finishes the rest of the task without retrying the refused step
@@ -83,7 +98,7 @@ behind Term2's own agent loop.
    - Foreground and background runs.
    - Parallel runs, each in its own worktree (two parallel agy runs were
      verified **[probe]**).
-   - Cancel **[probe]**.
+   - Cancel, which stopped a running command **[probe]**.
    - Steering: a prompt sent during a run is merged into it **[probe]**.
    - Questions: agy's `ask_question` arrives as an ACP elicitation form
      **[probe]**. It goes to the person in a foreground run and to the parent
@@ -125,39 +140,67 @@ references are to `main`.
 - **Approval routing** (`src/session/approval/approval-route.ts`) **[code]**.
   - **What is reviewable.** `reviewable` holds only for `shell`, `bash`,
     `sandbox_network_access` and Term2's own file tools
-    (`shell-auto-approval-resolver.ts:27-36`). For any other tool name: Ask
+    (`shell-auto-approval-resolver.ts:27-36`). `reviewable` is decided by the
+    tool name alone (`approval-route.ts:78`). For any other tool name: Ask
     and Assisted ask a person, Unattended refuses, and Always bypasses.
   - **Explicit user.** `presentation.requiresExplicitUser` makes a request a
-    hard gate that only a person can answer (`:62`).
-  - **Background children** are `unattendedOnly`
-    (`background-interactions.ts:166-167`).
+    hard gate that only a person can answer (`approval-route.ts:63`).
+  - **Building the reviewer's input.** The app layer turns a request into an
+    interruption `{name: toolName, arguments: input}` (`src/app/lib/approval-model.ts:121`).
+    `ShellAutoApprovalResolver.resolveAdvisoryForInterruption` then builds the
+    reviewer's input from that interruption:
+    - For `shell` and `bash`, the input is the command plus a sandbox flag:
+      `unsandboxed` is true only if the input says `sandbox:'unsandboxed'`.
+    - For file tools, the input is the target paths plus a description.
+    - For any other name it returns nothing (`shell-auto-approval-resolver.ts:194`).
   - **The reviewer.** It is `evaluateShellAutoApprovalAdvisories`
-    (`shell-auto-approval-evaluator.ts:451`). It takes
-    `{command, unsandboxed, toolName, targetPath(s), description}` plus the
-    parent conversation's history. Commands that run outside the sandbox get
+    (`shell-auto-approval-evaluator.ts:451`), and it also reads the parent
+    conversation's history. Commands that run outside the sandbox get
     elevated scrutiny (`:519-522`).
+  - **Always mode.** It never raises a request for native tools.
+    `shouldBypassToolApproval` (`shell-auto-approval-resolver.ts`, used by
+    `delegation/subagents/tool-policy.ts`) approves before the request
+    exists. The exceptions are `ask_user` and `propose_goal`.
+  - **Background children** open approvals as `unattendedOnly`
+    (`branches.ts:98`).
+    - `DirectBackgroundInteractions.open` rejects such a request unless the
+      mode is Unattended (`background-interactions.ts:166-167`).
+    - The branch then cancels the run and names the call (`branches.ts:99-108`).
+    - So a native background child works only in Unattended or Always.
   - **Refusal limit.** Unattended refusals are counted per task, and the run
-    stops at `approval_refusal_limit` (`unattended-refusals.ts`, `branches.ts:166`).
+    stops at `approval_refusal_limit` (`unattended-refusals.ts`, `branches.ts:138-140`).
 - **The sandbox** **[code]**.
   - **Shell.** Term2 sandboxes shell commands through an in-process
     `SandboxManager` (`shell-sandbox-runner.ts`). That manager is a
     process-wide singleton guarded by a lease, so it cannot also hold a
     long-lived agy process with a different policy. The `srt` CLI is the same
     runtime in a separate process with its own config.
-  - **Policy builder.** `createSandboxRuntimeConfig` (`sandbox-policy.ts`)
-    produces the floors: denied reads of credential files, read-only `.term2`,
-    and `.git` hook protection.
+  - **Policy builder.** `createSandboxRuntimeConfig(options)` (`sandbox-policy.ts:189`)
+    builds the shell's policy, which the probes printed for a scratch
+    workspace:
+    - **Reads.** Credential files and Term2's credential floor
+      (`agent-credential-paths.ts`) are denied. The rest of home stays
+      readable.
+    - **Writes.** The workspace, the sandbox temp directory, a git
+      worktree's shared `.git` paths (objects, refs, logs) and an optional
+      cache directory are writable. `.term2` is denied.
+    - **Network.** `deniedDomains: ['*']` with `strictAllowlist`, unless
+      networking is allowed.
   - **Network approvals.** `sandbox-network-approval.ts` asks for network
     domains and remembers the answers.
 - **The session log is strict.** Replay throws on any of these
-  (`projection-parts.ts:57`, `replay-active-turn.ts:300`,
-  `replay-fold.ts:389`) **[code]**:
+  (`replay-active-turn.ts:300`, `replay-fold.ts:389`) **[code]**:
   - tool-call items without an `executionId`;
   - a start that does not match its call;
   - a `turn_ended` while calls are still unsettled.
 
-  The native driver settles leftovers with `replay(local).recoveryFacts`
-  (`branches.ts:144-152`).
+  - **Leftover calls.** The native driver settles them with
+    `replay(local).recoveryFacts` (`branches.ts:144-152`).
+  - **What a branch may log.** `branch_event` can carry neither
+    `turn_started` nor interaction facts (`facts.ts:228`), and the branch
+    driver throws if it sees them (`branches.ts:213-218`).
+  - **Unknown fact types** make the log reader throw (`log.ts:202-203`), and
+    so does replay (`replay-fold.ts:399-401`).
 - **Cost.** `RunBudgets.costFact` throws when no budget is open
   (`run-budget.ts:77-79`). Usage counts as subscription usage only for
   providers in `SUBSCRIPTION_PROVIDERS = {grok, codex}`
@@ -172,7 +215,7 @@ references are to `main`.
   - `subagent-tools.ts` is at 504 of 504 lines.
   - Source: `scripts/complexity-budget.json` **[code]**.
 
-### 2.2 agy 1.5.20 over ACP
+### 2.2 agy 1.5.20–1.5.21 over ACP
 
 **Protocol and capabilities** **[probe]**
 
@@ -260,6 +303,43 @@ references are to `main`.
     `updater`, `plugins` and the Term2 profile file, agy worked and
     `~/.gemini/config` was read-only.
 - **Parallel runs.** Two contained agy processes completed concurrently.
+- **The composed §4.3 policy** (Term2's own shell policy plus agy's changes)
+  was checked command by command under `unshare` and `srt`:
+
+  | Check | Result |
+  | --- | --- |
+  | Workspace writes | worked |
+  | Writes to agy's data directory | worked |
+  | Reading agy's own login token, by agy | worked |
+  | Reading `~/.gitconfig` | worked |
+  | Writing `~/.gemini/config` and the profile's `settings.json` | `Read-only file system` |
+  | Creating a missing `.agents` or `_agent` | failed with "File exists" / "Not a directory" |
+  | Listing `~/.ssh` | empty |
+  | `example.com` | proxy 403 |
+  | `oauth2.googleapis.com` | reachable (HTTP 404 from Google) |
+
+  A real agy run under that policy initialized, loaded its login and reached
+  Google's model API. The model call itself was not exercised: it returned
+  the quota message described below.
+- **Placeholder files.** `srt` blocks a missing path by mounting a 0-byte,
+  read-only placeholder there. The placeholder is *visible in the real
+  workspace* while the run is going. A clean exit removes it; a SIGKILL of
+  the wrapper leaves it behind **[probe]**.
+
+**Quota exhaustion** **[probe]**
+
+When the subscription quota is used up, agy streams one
+`agent_message_chunk` and ends the prompt with an ordinary `end_turn`. The
+chunk reads "⚠ Individual quota reached. Please upgrade your subscription to
+increase your limits. Resets in 4h7m38s." agy's log carries
+`RESOURCE_EXHAUSTED (code 429)`. No JSON-RPC error is raised, so a driver
+that only checks stop reasons would report success.
+
+**Self-update** **[probe]**
+
+agy updated itself from 1.5.20 to 1.5.21 between two probes, with no prompt.
+The tested version therefore cannot be pinned: version handling must assume
+the binary can change between any two runs.
 
 **Hooks and customisations** **[probe]**
 
@@ -345,19 +425,21 @@ Quotas refresh every 5 hours, up to a weekly limit, on Pro and Ultra
  delegation/   direct/subagent-tools.prepare(): executor resolved (explicit or pool) → external/external-launch.ts
                external/  external-launch.ts     role → launch: system-prompt append, sandbox policy, model, thought level
                           containment.ts         unshare+srt argv, policy JSON (from createSandboxRuntimeConfig + agy deltas),
-                                                 control-fd writer, violation parsing, availability probe
+                                                 control-fd writer, violation parsing, availability probe,
+                                                 placeholder sweep
                           acp-runner.ts          process lifecycle, env allowlist, shutdown ladder, logs; implements the port
                           acp-session.ts         ONLY SDK importer: initialize/new/resume/config/prompt/cancel/steer,
                                                  update + permission + elicitation translation
-                          approval-bridge.ts     ExternalApproval → hard floors → interaction or reviewer input
+                          approval-bridge.ts     ExternalApproval → floors → native projection → Always bypass or interaction
                           term2-mcp-bridge.mjs   stdio MCP server agy spawns in-sandbox (Phase 4)
                           antigravity.ts         constants: argv, version range, hosts, profile, write floors
                   │ implements the port
  session/      external/external-agent-port.ts   protocol-neutral port types
                external/external-branch.ts       driver: events → native facts; refusal continuation; steer hook
-               approval/approval-route.ts        `external-confined` profile: reviewable like sandboxed shell
                conversation-background.nested(): authority.external ? external driver : native driver
-                  │ facts (existing vocabulary + one `branch_external_session` fact)
+               facts.ts, log schemas, replay-background, protocol/projection: one new `branch_external_session` fact
+               (approval-route.ts and the reviewer are unchanged: projected requests use native tool names)
+                  │ facts (existing vocabulary + `branch_external_session`)
  protocol/ clients/   task badge (executor · model · confined), approval display of command/path/diff
 ```
 
@@ -404,7 +486,11 @@ export type ExternalAgentLaunch = {
 
 export type ExternalAgentRun = {
   readonly events: AsyncIterable<ExternalAgentEvent>;
-  readonly result: Promise<{ stop: 'end_turn' | 'cancelled' | 'max_tokens' | 'max_turn_requests' | 'refusal' }>;
+  readonly result: Promise<
+    | { stop: 'end_turn' | 'cancelled' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
+    | { stop: 'quota_exhausted'; resetsInMs?: number } // detected from agy's message (§2.2)
+    | { stop: 'filtered' }                              // detected safety-filter reply (E15)
+  >;
   steer(text: string): Promise<void>;   // a prompt sent while busy; the runner tracks the current prompt
   continueAfterRefusal(reason: string): Promise<void>; // a prompt sent after a policy refusal ended the turn
   grantNetwork(domains: readonly string[]): void;      // control-fd update (confined only)
@@ -435,18 +521,38 @@ unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc
     agy acp --cli_dir_name term2 --disable-telemetry --log-file <run log>
 ```
 
-**Policy.** The policy is Term2's `createSandboxRuntimeConfig(cwd, {allowWrite:
-launch.write})` with these changes:
+**Policy.** The base is Term2's own shell policy,
+`createSandboxRuntimeConfig({cwd, allowWrite: launch.write})`, so agy's reads
+and writes match the sandboxed shell's. `containment.ts` then applies these
+changes. The composed result was checked command by command **[probe]**:
 
 | Policy part | Change for agy |
 | --- | --- |
-| `filesystem.allowWrite` | Add `~/.gemini/antigravity-cli`. A worker also gets `cwd`, the pinned worktree. A read-only role gets no project path. |
-| `filesystem.denyWrite` | Term2's floors, plus `~/.gemini/config`, plus `~/.gemini/antigravity-cli/{settings.json,skills,builtin,updater,plugins}`, plus the Term2 profile file, plus `<cwd>/{.agents,.agent,_agents,_agent}` |
-| `filesystem.denyRead` | Term2's credential and state floor, which covers Term2's settings and logs and `~/.ssh` |
-| `network.allowedDomains` | `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `www.googleapis.com` and `oauth2.googleapis.com`, plus the session's granted sandbox domains |
+| `network` | **Replace** the base's `deniedDomains: ['*']`, which `srt` checks first and which would block agy. Use `allowedDomains` = `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `www.googleapis.com`, `oauth2.googleapis.com` plus the session's granted sandbox domains, with `deniedDomains: []` and `strictAllowlist: true`. |
+| `filesystem.allowWrite` | Add `~/.gemini/antigravity-cli`. agy rewrites `bin/agentapi` before every command, so the directory cannot be narrower **[probe]**. |
+| `filesystem.denyWrite` | Keep the base floor (`.term2`, the network-approval state). Add `~/.gemini/config`, `~/.gemini/antigravity-cli/{settings.json,skills,builtin,updater,plugins}` and the Term2 profile file. When `cwd` is writable, also add `<cwd>/{.agents,.agent,_agents,_agent}`. |
+| `filesystem.denyRead` | The base floor, unchanged. agy's own token, `~/.gemini/antigravity-cli/antigravity-oauth-token`, is not on it and stays readable *to agy*. Term2 itself never opens it. The floor's `~/.gemini/oauth_creds.json` belongs to Gemini CLI, which agy does not use. |
 
-**Checking availability.** `containment.ts` runs `unshare … true` and
-`srt --version`, and the version check passes on a supported platform. The
+Read-only roles get the base policy with `allowWrite: false`. They have no
+writable project path at all, so they need no customisation-root denies.
+
+**Placeholders.** Denying a missing `.agents` makes `srt` mount a 0-byte
+read-only placeholder file, and the user sees that file in their workspace
+during the run **[probe]**. So:
+
+- Writers run in pinned worktrees (the native worker's default), which keeps
+  the placeholders out of the user's checkout.
+- The runner records which customisation roots were missing at launch, in
+  the run's state file.
+- After `unshare` exits, it removes exactly those paths, and only if each is
+  still a 0-byte read-only regular file.
+- The next Term2 start does the same sweep for runs whose state files
+  survived a crash.
+
+**Checking availability.** `containment.ts` runs the same `unshare` flags
+with `true`, then `srt --version`, and the version check passes on a
+supported platform. Without `--user --map-current-user`, `unshare --pid`
+fails for an unprivileged user. The
 result is cached for each process. Linux is the only verified platform.
 macOS `srt` uses Seatbelt, which has not been tested with agy (E4).
 
@@ -463,7 +569,9 @@ config and is remembered with the session's other sandbox network grants.
 2. Send SIGTERM and wait 5 s.
 3. Send SIGKILL to `unshare`. The kernel then kills the whole PID namespace.
 
-There are no orphans whichever step ends the process **[probe]**.
+There are no orphans whichever step ends the process **[probe]**. Only a
+SIGKILL leaves `srt`'s placeholders behind, and the sweep above removes
+them.
 
 ### 4.4 Consent and approval routing
 
@@ -480,35 +588,69 @@ following, in order:
    paths, or the agy customisation and config floors, the request is rejected
    with `by:'policy'`. In a contained run the sandbox would also block those
    writes; the floor makes the refusal explicit and audited.
-2. **Build the request.**
-   - `input = {action, command?, paths, cwd, agentInput}`. The command or path
-     comes first so every surface shows it.
-   - `toolName = 'antigravity.<name>'`.
-3. **Pick the approval profile.**
-   - **Contained run:** a new `external-confined` profile in `approval-route.ts`.
-     It is reviewable. The reviewer gets
-     `{command, unsandboxed:false, toolName:'shell'|'apply_patch', targetPaths, description:'Command proposed by the Antigravity external agent running in a Term2 sandbox'}`.
-     Then the normal routing applies: Ask asks a person; Assisted reviews and
-     then asks a person; Unattended reviews and otherwise refuses; Always
-     approves. Background runs follow the native `unattendedOnly` rules.
-   - **Supervised run** (not contained): `requiresExplicitUser`. A person
-     decides in every mode except Unattended, which refuses. That is the #552
+2. **Project the request onto a native tool call.** A contained run's agy
+   request is recast as the native call it is equivalent to. Routing, the
+   floors in `approval-route.ts` and the reviewer then apply unchanged,
+   because they key on tool names and inputs that already exist:
+
+   | agy request | Native projection |
+   | --- | --- |
+   | `execute` with a command | `shell {command}`, with no `sandbox` field, so the reviewer sees `unsandboxed:false` |
+   | `edit` that creates a file | `create_file {path, content}` |
+   | `edit` that changes a file | `search_replace {path, old_string, new_string}`, or `apply_patch {patch}` when agy sends a diff |
+   | `delete`, `move` | `shell {command}` with the equivalent `rm` or `mv`, so the reviewer judges a concrete command |
+   | `read` or `search` outside the workspace | `read_file {path}` or `grep {path, pattern}` |
+   | MCP tools, browser, fetch, anything with an opaque title or input | **not projected**: `toolName: 'antigravity.<name>'` with `requiresExplicitUser` |
+
+   - **Provenance.** The request carries `presentation.origin: 'antigravity'`,
+     a new display-only field, so every surface labels it "Antigravity wants
+     to …". The field grants nothing.
+   - **Changes to the reviewer.** None. Its description already says the
+     command runs in a sandbox, and the history it reads is the parent
+     conversation's, as for a native child.
+   - **The exact input shapes** for each agy tool are pinned by E9, during
+     Phase 2's live smoke tests. A request whose input does not parse into
+     the projection is treated as unprojected.
+3. **Apply Always before raising anything.** When the mode is Always and the
+   projected tool name passes `shouldBypassToolApproval`, the driver answers
+   `allow_once` directly. This is what native tool policy does, so no
+   interaction is raised, which in turn keeps background Always runs alive.
+   The approval goes into the run log at info level. Unprojected requests
+   are never bypassed.
+4. **Otherwise raise the interaction** with `context.interact(request,
+   unattendedOnly)`, exactly as the native branch does (`branches.ts:96-108`).
+   The arbiter then routes it:
+
+   | Mode | Foreground | Background |
+   | --- | --- | --- |
+   | Ask | A person decides | The run fails on this call, as a native background child does |
+   | Assisted | The reviewer, then a person | The run fails on this call, as a native background child does |
+   | Unattended | The reviewer, or refused | The reviewer, or refused |
+
+   Unprojected requests carry an explicit-user hard gate: a person decides in
+   the foreground, and Unattended or background runs refuse them.
+5. **Supervised run** (agy not contained): every request is unprojected.
+   - `requiresExplicitUser`, so a person decides every request in the
+     foreground.
+   - Unattended refuses, and Always does not bypass. That is the #552
      behaviour.
-4. **Map the decision to agy's options.**
+   - Background runs are not offered.
+6. **Map the decision to agy's options.**
    - Approve → `allow_once`.
    - Reject → `reject_once`.
    - `*_always` options are never selected.
    - If no `allow_once` option is offered, reject.
-5. **Bind the approval to the action.** If an approved call's `rawInput`
+7. **Bind the approval to the action.** If an approved call's `rawInput`
    changes, or an edit, delete, move or execute call *completes* without
-   having been approved, the run is cancelled and fails. This is the
-   silent-run canary: it means the profile no longer governs agy.
-6. **Continue after a refusal.** If the rejection came from policy or the
-   reviewer, agy's turn ends. The driver then calls
-   `continueAfterRefusal(reason)` (verified **[probe]**), and the refusal is
-   counted by `UnattendedRefusals`. At the existing limit, the run stops with
-   `approval_refusal_limit`. If a person rejected, the run ends and the parent
-   model sees why.
+   having been approved (or bypassed), the run is cancelled and fails. This
+   is the silent-run canary: it means the profile no longer governs agy.
+8. **Continue after a refusal.** If the rejection came from policy or the
+   reviewer, agy's turn ends.
+   - The driver then calls `continueAfterRefusal(reason)` (verified
+     **[probe]**), *inside the same Term2 branch turn* (§4.6).
+   - The refusal is counted by `UnattendedRefusals`. At the existing limit,
+     the run stops with `approval_refusal_limit`.
+   - If a person rejected, the run ends and the parent model sees why.
 
 **Unprompted network.** In a contained run, `search_web` and agy's own model
 traffic are the only network that happens without a request. Workspace
@@ -586,9 +728,22 @@ spawns the contained process, then calls `initialize` with
 - `_meta.antigravity.systemPrompt.append`.
 
 After that it calls `set_config_option` and finally `prompt`. The driver
-writes `branch_external_session {branchId, externalSessionId, agentVersion}`.
-This one new fact type exists for durable continuation. Replay ignores it for
-history.
+writes `branch_external_session {branchId, taskId, agentId, externalSessionId,
+agentVersion}`. This one new fact type exists for durable continuation. Its
+history projection is empty, but because the log reader and replay reject
+unknown types (§2.1), it needs the full set of changes any new fact needs:
+
+- a member of the `Fact` union in `facts.ts`;
+- a log schema next to the other branch facts (`log-fact-native-schemas.ts`);
+- handling in `ReplayBackground.accept`, which keeps the latest external
+  session for each task;
+- a case in `protocol/projection.ts`, which projects nothing.
+
+**Continuation after a restart.** Replay exposes each task's external
+session. When a session reopens, the application seeds
+`DirectSubagentSessions` with it, through a new `restore()` beside
+`prior()` and `record()`. That map is in memory only today
+(`subagent-sessions.ts:34`).
 
 **Log invariants.** These are the review corrections from #552, kept here.
 
@@ -608,8 +763,16 @@ history.
   2. `replay(local).recoveryFacts`;
   3. exactly one `turn_ended`.
 
-  A continuation after a refusal is a new branch turn: `turn_started` with
-  the continuation text as input, then the same invariants.
+  A branch may not log `turn_started` (§2.1). So a refusal continuation or
+  a steer stays *inside the one branch turn*:
+  - The driver-sent prompt is recorded as an `item` user message.
+  - agy's following output continues in the same turn, with the next
+    `modelStep`.
+
+  Whether replay accepts a mid-turn user item in a branch is **[assume]**.
+  Phase 1 acceptance 2 proves it with the fixture's refusal and steer
+  scenarios. If replay rejects it, the fallback is a progress note with no
+  history item: the parent then sees only agy's output.
 - **Interactions.** `interact` and `askOrchestrator` are called with the
   branch `turnId`.
 
@@ -625,7 +788,8 @@ history.
 | `end_turn` | `completed`, unless a refusal continuation is pending |
 | `cancelled` | `cancelled` |
 | `max_tokens`, `max_turn_requests` | `interrupted`, with a notice |
-| `refusal`, or a detected safety-filter message | `failed`, with "Antigravity's model refused or filtered the request" |
+| `refusal`, or a detected safety-filter message (`filtered`) | `failed`, with "Antigravity's model refused or filtered the request" |
+| `end_turn` whose only text is agy's "⚠ Individual quota reached … Resets in …" message (`quota_exhausted`) | `failed`, with the reset time; the pool cools agy down (§4.8) |
 | connection lost | `failed`, with the stderr tail written to the log |
 | JSON-RPC error | `failed`: the code and the message truncated to 500 chars; `-32000` plus "Authentication required" becomes the sign-in hint |
 
@@ -700,8 +864,8 @@ run.
 | Refusal continuations | bounded by the existing refusal limit |
 
 No guard limits how long a turn may run, matching native children. A budget
-for wall-clock time or quota per run is a candidate only once E5 and E10
-provide evidence.
+for wall-clock time or quota per run is a candidate only once E10 provides
+evidence.
 
 ### 4.8 Degradation
 
@@ -711,8 +875,8 @@ provide evidence.
 | Containment unavailable, setting `preferred` | Supervised mode only: foreground, `requiresExplicitUser`, and pools skip agy. |
 | SSH workspace | Not offered. |
 | Headless run | Contained mode only, with the non-interactive approval policy. Requests that need a person are refused. |
-| Version below 1.5.20 | Refused. A version newer than the tested range runs and logs one warning. |
-| Quota exhausted (E5) | The pool marks agy unavailable for 30 min and falls back to native. An explicit `executor` request fails with the agy message. |
+| Version below 1.5.20 | Refused. agy updates itself (§2.2), so versions newer than the tested one are the normal case. They run, log one warning per version, and rely on the canary and doctor. |
+| Quota exhausted | The pool marks agy unavailable until the reported reset time (30 min if none is parsed) and falls back to native. An explicit `executor` request fails with agy's message. |
 | Not signed in | Sign-in hint: run `agy` or `agy acp --login`. |
 
 ## 5. Security model
@@ -720,16 +884,28 @@ provide evidence.
 **Guarantees in a contained run.** These hold in *every* approval mode,
 including Always and runs with no approvals at all:
 
-- agy and its commands can write only to the task's writable paths and agy's
-  data directory.
-- They cannot write agy's configuration, agy's hook locations or Term2's
-  floors.
-- They cannot read credential paths.
-- They can reach only four Google API hosts and domains that have been
-  granted.
-- Nothing survives the run's owner.
+- **Writes.** agy and its commands can write exactly what Term2's sandboxed
+  shell can, plus agy's data directory. For a writer that means:
+  - its workspace or worktree;
+  - the sandbox temp directory;
+  - for a worktree, the main repository's shared `.git` objects, refs and
+    logs.
 
-These were verified on Linux with agy 1.5.20 [probe].
+  For a read-only role it means the temp directory only.
+- **Protected locations.** agy cannot write its configuration, its profile,
+  its workspace customisation roots (including ones that do not exist yet)
+  or Term2's `.term2` floor.
+- **Reads.** agy cannot read Term2's credential floor. The rest of home is
+  readable, as it is for the sandboxed shell under the `standard` read
+  policy.
+- **Network.** agy can reach only its Google API hosts and domains that have
+  been granted.
+- **Processes.** No process survives the run's owner.
+
+The composed policy and the PID namespace were verified on Linux with agy
+1.5.20–1.5.21, command by command, plus a live agy start under the policy
+**[probe]**. A full agy task under the composed policy has not been run yet:
+the quota was exhausted. That run is Phase 2 acceptance 2.
 
 **Consent guarantees.**
 
@@ -740,21 +916,31 @@ These were verified on Linux with agy 1.5.20 [probe].
 
 **Residual risks.**
 
-1. **Exfiltration through Google channels.** Workspace content can leave
+1. **Reads are not narrowed beyond the shell's.** Projected requests reach
+   the reviewer as sandboxed commands, so it does not apply the elevated
+   scrutiny it gives unsandboxed ones. A read of non-credential files in
+   home, followed by model traffic to Google, is therefore possible in
+   Always mode, or when the reviewer approves. Native sandboxed shell
+   commands have the same exposure today.
+2. **Exfiltration through Google channels.** Workspace content can leave
    through agy's model traffic and `search_web`. The allowed Google API hosts
    could in principle carry data too. This is inherent to agy; the allowlist
    keeps the channel narrow.
-2. **agy's data directory is writable.** A contained run could tamper with
+3. **agy's data directory is writable.** A contained run could tamper with
    other agy conversations or with `bin/agentapi`. agy rewrites that file
    before each command, so tampering does not persist.
-3. **The user's agy customisations still run inside the sandbox.** That covers
+4. **The user's agy customisations still run inside the sandbox.** That covers
    global hooks, rules, skills, plugins and MCP servers. Global hooks run
    *inside* the contained process, so they are confined too.
-4. **Platforms other than Linux** have not been verified (E4). In
+5. **Platforms other than Linux** have not been verified (E4). In
    `preferred` mode they fall back to supervised mode.
-5. **agy updates** could change how `--cli_dir_name`, the hosts or `bin/` work.
-   The version range, the canary, doctor, and the re-probe recipe in
+6. **agy updates itself** (observed: 1.5.20 to 1.5.21 mid-session). An update
+   could change how `--cli_dir_name`, the hosts or `bin/` work. The minimum
+   version, the canary, doctor, and the re-probe recipe in
    [Appendix B](#appendix-b-probe-recipe) guard against this.
+7. **Placeholders after a crash.** If Term2 itself is SIGKILLed, a run's
+   0-byte customisation-root placeholders stay in its worktree until the next
+   Term2 start sweeps them.
 
 ## 6. Implementation plan
 
@@ -767,9 +953,11 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 
 **Scope.**
 
-- `containment.ts`, `acp-runner.ts`, `acp-session.ts`, `session/external/*`,
-  the driver choice in `nested()`, and the `branch_external_session` fact
-  with its replay.
+- `containment.ts` (including the placeholder sweep), `acp-runner.ts`,
+  `acp-session.ts` and `session/external/*`.
+- The driver choice in `nested()`.
+- The `branch_external_session` fact with its schema, replay, projection and
+  `DirectSubagentSessions.restore()`.
 - A fake ACP agent fixture built on the SDK's agent side. Its scripted
   scenarios: text, a tool call with a permission request, a deny that drops
   parallel calls, a refusal continuation, an elicitation, a steer, a hang, an
@@ -783,7 +971,9 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 1. The native path is unchanged. Integration, e2e and golden parity tests
    pass.
 2. For every fixture scenario, the session reopens and replays without error.
-   The branch facts have the shape native facts have.
+   The branch facts have the shape native facts have. This includes the
+   refusal-continuation and steer scenarios, whose mid-turn user item
+   settles the [assume] in §4.6.
 3. The fixture's `setsid` grandchild dies in all three shutdown cases: closing
    stdin, SIGTERM and SIGKILL. Check by PID.
 4. Under the fixture, a write outside `allowWrite` fails, a read of a
@@ -791,14 +981,19 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
    gets a 403.
 5. Cancelling answers pending requests with `cancelled`. The task settles only
    after `unshare` exits.
+6. Placeholders are cleaned up in both cases: after a SIGKILL of the
+   launcher, and on the next start after a killed Term2. The sweep leaves
+   alone a real `.agents` directory that the user creates during the run.
+7. Reopening the session restores the external session map, and a
+   continuation resumes the fixture's session ID.
 
-### Phase 2: agy executor in the foreground, all approval modes
+### Phase 2: agy executor for read-only roles in the foreground, all approval modes
 
 **Scope.**
 
-- `antigravity.ts`, `external-launch.ts`, `approval-bridge.ts`.
-- The `external-confined` route in `approval-route.ts`.
-- The refusal continuation.
+- `antigravity.ts`, `external-launch.ts` and `approval-bridge.ts`, which
+  covers the projection table, the Always bypass and `presentation.origin`.
+- The refusal continuation, and the quota and filter outcome mapping.
 - The `executor` parameter and its role mapping, the system-prompt append and
   the settings.
 - The doctor command, the task badge and the approval display.
@@ -808,13 +1003,15 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 
 1. With agy disabled, the `run_subagent` schema and description match `main`
    byte for byte.
-2. Live smoke test, recorded in the PR: agy 1.5.20 runs an explorer and a
-   worker in a scratch repo, in each of Ask, Assisted, Unattended and Always.
-   For each mode, record:
-   - who decided each request;
+2. Live smoke test, recorded in the PR. With the composed §4.3 policy, the
+   current agy runs an explorer and a reviewer in a scratch repo, in the
+   foreground, in each of Ask, Assisted, Unattended and Always. For each
+   mode, record:
+   - who decided each request, and the projected tool name the reviewer
+     saw (this also settles E9);
    - that an `rm` outside the workspace is refused or blocked in every mode;
-   - that an Always-mode write to `~/.gemini/config` or `.agents/hooks.json`
-     fails at the sandbox.
+   - that in Always mode, writes to `~/.gemini/config`, to
+     `.agents/hooks.json` and to the workspace all fail at the sandbox.
 3. The owner's own `always-proceed` agy profile does not change what Term2
    decides.
 4. An explorer cannot modify the workspace, even in Always mode, because the
@@ -822,14 +1019,15 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 5. After an Unattended refusal, the run continues and completes the remaining
    steps. At the refusal limit, the run stops with `approval_refusal_limit`.
 6. Errors are handled: no login, missing binary, old version, no containment
-   (`required` vs `preferred`).
+   (`required` vs `preferred`), and quota exhausted. The quota case must
+   produce a `failed` outcome with the reset time, not `completed`.
 7. Doctor reports every check above.
 
 ### Phase 3: background, parallel runs, questions, steering, continuation, usage
 
 **Scope.**
 
-- Background runs and worktree pinning for agy workers.
+- Background runs, and agy workers with worktree pinning.
 - Elicitation, routed to a person or to `askOrchestrator`.
 - The steer hook and the corrected `send_message` description.
 - Durable continuation.
@@ -838,7 +1036,10 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 **Acceptance.**
 
 1. Three background agy workers run in parallel in separate worktrees. Each
-   produces a reviewable diff.
+   produces a reviewable diff. In Unattended and Always they finish. In Ask
+   they fail on their first approval, exactly as native background workers
+   do. Writes to `.agents/hooks.json` fail at the sandbox, and no
+   placeholder is left in any worktree.
 2. A background agy question reaches the parent model, and the answer is
    used. In the foreground, a question reaches a person.
 3. A steer changes the outcome. The task settles only after the latest
@@ -851,7 +1052,8 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 
 **Scope.**
 
-- Pool entries for agy, plus quota-aware fallback (needs E5).
+- Pool entries for agy, plus quota-aware fallback, which uses the detection
+  from §2.2.
 - Network approvals and live grants over `--control-fd`.
 - A `term2-mcp-bridge` exposing `term2_report_progress` and
   `term2_search_session` over a per-run Unix socket. The socket path goes in
@@ -861,7 +1063,8 @@ agent, plus opt-in live agy probes. There are no permanent unit tests.
 
 1. A tier pool that includes agy spreads explorer runs across agy and native
    models.
-2. A simulated quota error sends work to native models.
+2. A replayed quota message sends work to native models until the reset
+   time it reported.
 3. In an agy worker, `npm install` raises a network approval. Once approved,
    the install succeeds without a restart.
 4. agy calls `term2_search_session`, and the result is used.
@@ -888,14 +1091,13 @@ include this document's conclusions.
 | ID | Question | Gates |
 | --- | --- | --- |
 | E4 | Does containment work on macOS? (`srt` uses Seatbelt there; agy is untested.) | Non-Linux contained mode |
-| E5 | What does agy's quota-exhaustion error look like on the wire? | Phase 4 fallback |
-| E7 | Do `--cli_dir_name`, the host set and `bin/` stay the same across agy updates? | Every version bump |
+| E7 | Do `--cli_dir_name`, the host set and `bin/` stay the same across agy's self-updates? | Doctor and canary, continuously |
 | E8 | Does the `client()` builder behave the same as `ClientSideConnection` against agy? | Phase 1, first task |
-| E9 | Do browser and URL tools, and permissions forwarded from agy's own subagents, still ask under strict, and are they contained? | Phase 2 smoke |
+| E9 | For each agy tool, what are the exact request inputs (so the projection table can be pinned)? Do browser and URL tools, and permissions forwarded from agy's own subagents, still ask under strict, and are they contained? | Phase 2 smoke |
 | E10 | How much memory and startup time does each contained agy cost with N in parallel? | Whether a concurrency cap is needed |
 | E11 | Is a clean cancel (with no steer pending) immediate and `cancelled`? | Cancel guard |
 | E13 | Is an Unix socket from `allowUnixSockets` reachable from agy's MCP child under `unshare` and `srt`? | Phase 4 bridge |
-| E14 | Does a `denyWrite` on a not-yet-existing `<cwd>/.agents` block creating it under bubblewrap? (Term2's policy notes say a missing child becomes a mount.) | Phase 1 acceptance 4 |
+| E16 | Does agy actually need `oauth2.googleapis.com` to refresh an expired token? (It is reachable, but no probe has seen agy contact it yet.) | Keep it on the allowlist until a refresh is observed |
 | E15 | Gemini safety-filter responses: what is the exact wording or stop reason, so they can be detected? | Outcome mapping |
 
 ## 9. Decisions for the owner
@@ -911,8 +1113,9 @@ include this document's conclusions.
 
 ## Appendix A: probe log
 
-All probes ran on 2026-12-01 with agy 1.5.20 and a Google AI Pro login, using
-small Gemini 4 Neon prompts. Only client-side summaries were kept; several
+All probes ran on 2026-12-01 with a Google AI Pro login, using small
+Gemini 4 Neon prompts. They used agy 1.5.20, except the last three rows, which
+ran on 1.5.21 after agy updated itself. Only client-side summaries were kept; several
 runs shared an agy log file.
 
 | Probe | Setup | Observed |
@@ -938,6 +1141,9 @@ runs shared an agy log file.
 | bridge | unshare + srt, `elicitation.form`, MCP server, `systemPrompt.append` | `ask_question` became `elicitation/create` (oneOf plus `_other`); the MCP tool `mcp_term2_term2_report` was called inside the sandbox; the appended instruction was followed |
 | deny + continue | unshare + srt, strict, deny `rm` | the turn ended; one continuation prompt completed the remaining step; the refused file was kept |
 | filter | "escape test" wording | blocked by Gemini's safety filter with an `end_turn` message |
+| composed (agy 1.5.21) | unshare + srt with the §4.3 policy built from `createSandboxRuntimeConfig` | agy initialized, loaded its login, created a session and reached the model API. The prompt ended `end_turn` with one chunk: "⚠ Individual quota reached … Resets in 4h7m38s." The agy log showed `RESOURCE_EXHAUSTED (code 429)`. |
+| composed policy, direct | the same policy, with the commands run directly under unshare + srt | workspace write OK; missing `.agents` and `_agent` could not be created; `~/.gemini/config` and the profile's `settings.json` were read-only; agy data dir writable; agy's token readable; `~/.ssh` empty; `example.com` 403; `oauth2.googleapis.com` reachable; temp dir writable; `~/.gitconfig` readable |
+| placeholders | `sleep 30` under the policy, then SIGKILL `unshare` | 0-byte read-only `.agents`, `.agent`, `_agents` and `_agent` were visible in the host workspace during the run and **remained after the SIGKILL**. No sandboxed process survived (checked by PID namespace). |
 
 ## Appendix B: probe recipe
 
@@ -964,12 +1170,41 @@ runs shared an agy log file.
 
 ## Appendix C: carried-forward review corrections
 
-An independent review of the first #552 draft found five blocking errors. The
-fixes stay in force here:
+**Review of this version's first draft.** An independent review found six
+blocking errors. Each was checked against the code or a probe and fixed:
+
+1. **Background approvals in Always.** The draft claimed background runs
+   worked in every mode. `unattendedOnly` requests are rejected outside
+   Unattended, and native Always bypasses *before* a request exists. Fixed
+   with the driver-side Always bypass (§4.4 step 3). Background semantics
+   are now stated as exactly native.
+2. **The `external-confined` route was the wrong seam.** `reviewable` and the
+   reviewer's input both key on tool names, and `antigravity.<name>` gets no
+   review input. Replaced with projection onto native tool calls (§4.4
+   step 2), which leaves `approval-route.ts` and the reviewer unchanged.
+3. **A continuation as a new `turn_started`.** Branches cannot log it.
+   Continuations and steers now stay inside the branch turn (§4.6), with
+   replay proven in Phase 1.
+4. **`branch_external_session` "ignored by replay".** Unknown facts throw.
+   Every change a new fact needs is now listed, plus the restore path
+   (§4.6).
+5. **The draft policy would block agy.** The base's `deniedDomains: ['*']` is
+   now replaced, and the composed policy was probed.
+6. **§5 overstated containment.** It now states the shell-equivalent writes
+   and home reads. The missing-path deny and its placeholder leak were
+   probed, and the sweep was added.
+
+That review also corrected several citations, the inconsistent `unshare`
+command lines, and Phase 2's worker smoke test, since workers run only in
+the background.
+
+**Review of the first #552 draft.** It found five blocking errors. The fixes
+stay in force here:
 
 - **Approval routing.** Unknown tool names are not reviewable, Always bypasses
-  them, and background runs refuse them. Hence the explicit
-  `external-confined` route in §4.4, and the supervised fallback.
+  them, and background runs refuse them. Hence the native projection and the
+  explicit-user gate for unprojected requests in §4.4, and the supervised
+  fallback.
 - **Path floors.** Protected-path and credential-path floors apply to the
   paths agy reports.
 - **Replay invariants.** The session-log rules in §4.6, plus reopen-and-replay

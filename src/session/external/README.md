@@ -19,8 +19,9 @@ Types only; nothing here names a protocol, a sandbox or a vendor.
   `continueAfterRefusal`, `grantNetwork`, `close()` (resolves after the
   process has exited).
 - `ExternalAgentEvent`: `text`, `thought`, `tool_seen` (a repeat is an update),
-  `tool_done`, `usage`, `sandbox_violation`, `session`, and `prompt_ended`
-  (the newest prompt's `ExternalStop`).
+  `tool_done`, `usage`, `sandbox_violation`, `waiting` (the run has not
+  started and waits on something outside it; shown as progress), `session`,
+  and `prompt_ended` (the newest prompt's `ExternalStop`).
 - `ExternalNestedAuthority`, the `external` field of `DirectNestedAuthority`:
   `runner`, `launch`, `approve` (the approval seam, given the branch's
   `interact` and whether it runs in the background), optional `ask`

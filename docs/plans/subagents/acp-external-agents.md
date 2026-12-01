@@ -467,6 +467,7 @@ export type ExternalAgentEvent =
   | { type: 'tool_done'; agentCallId: string; ok: boolean; output: string; paths: string[] }
   | { type: 'usage'; inputTokens: number; outputTokens: number; cachedReadTokens: number; thoughtTokens: number }
   | { type: 'sandbox_violation'; kind: 'network' | 'filesystem'; target: string }
+  | { type: 'waiting'; message: string }                 // before launch, e.g. admission (§4.3)
   | { type: 'session'; externalSessionId: string; agentVersion: string; tier?: string }
   | { type: 'prompt_ended'; result: ExternalStop };   // the newest prompt ended (Phase 1: replaces `result`)
 
@@ -569,6 +570,10 @@ run's `allowWrite`, so one run could reach another's proxy socket. `srt`'s own
 - The run id is 16 hex characters, so the socket paths stay within `sun_path`
   (108 bytes); a state directory too long for them fails the launch with that
   reason.
+- This isolation holds only while the state directory lies outside every
+  writable root: a run that could write it could undo the deny on `runs/` or
+  forge state files. The runner checks it at launch and refuses to start a run
+  whose policy has a writable root containing the state directory **[test]**.
 
 **Phase 1 found.** `setpriv --pdeathsig KILL` (it execs `unshare`, so the PID
 is the same) makes `unshare` die with the Term2 process that spawned it. Without
@@ -634,8 +639,12 @@ live `bwrap` still uses silently disables that run's deny. So:
     lock, as do both sweeps, so no sweep can remove a placeholder between a
     run's check and its record. The wait is bounded at 15 minutes and is
     cancellable; on expiry the run fails with the paths and the fix (create
-    them; for agy, run it once outside Term2). Runs whose denies all exist
-    still run in parallel **[test]**.
+    them; for agy, run it once outside Term2). While it waits, the run emits a
+    `waiting` event, which the driver shows as progress ("Waiting for another
+    antigravity run to release …"). Runs whose denies all exist still run in
+    parallel **[test]**. A run cancelled while it waits closes at once, while
+    the holder still runs **[test]** (the re-verification's R1: the poll
+    ignored the abort until the signal was passed as `{ signal }`).
 - **Workspace roots, checked in code.** A read-only role has no writable
   `cwd`: `composeContainmentPolicy` adds the customisation-root denies only
   when `write` is set (`containment.ts`), and `srt`'s own `cwd` denies need a

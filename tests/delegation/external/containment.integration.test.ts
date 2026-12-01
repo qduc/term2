@@ -9,6 +9,8 @@ import { createRequire } from 'node:module';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, watch } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createAcpRunner } from '../../../src/delegation/external/acp-runner.js';
+import { ANTIGRAVITY_CONTAINMENT } from '../../../src/delegation/external/antigravity.js';
 import { probeContainment } from '../../../src/delegation/external/containment.js';
 import { SANDBOX_TEMP_DIR } from '../../../src/shared/utils/shell/temp-dir.js';
 import type { ExternalAgentEvent } from '../../../src/session/external/external-agent-port.js';
@@ -16,6 +18,7 @@ import {
   alive,
   approvingHost,
   eventually,
+  FAKE_ACP_AGENT,
   fakeAgentWorld,
   grandchildPid,
   pidsWithArgv,
@@ -297,6 +300,53 @@ describe.skipIf(process.platform !== 'linux')('contained runs sharing one agy ho
     expect(lstatSync(settings).size).toBe(0);
     await second.close();
     expect(existsSync(settings)).toBe(false);
+  }, 30_000);
+
+  it('ends a run cancelled while it waits for admission at once, while the holder still runs (R1)', async () => {
+    const w = await world();
+    loggedInHome(w);
+    unlinkSync(path.join(w.home, '.gemini', 'antigravity-cli', 'settings.json'));
+    const holder = w
+      .runner()
+      .start(w.launch('scenario:later', { write: false }), approvingHost(new AbortController().signal));
+    await readUntil(holder, (event) => event.type === 'prompt_ended');
+    const [holderLauncher] = recordedLaunchers(w.stateDirectory);
+    const controller = new AbortController();
+    const waiting = w.runner().start(w.launch('scenario:later', { write: false }), approvingHost(controller.signal));
+    const waited = await readUntil(waiting, (event) => event.type === 'waiting');
+    expect(waited.at(-1)).toMatchObject({ type: 'waiting' });
+    controller.abort();
+    expect((await readUntil(waiting, (event) => event.type === 'prompt_ended')).at(-1)).toEqual({
+      type: 'prompt_ended',
+      result: { stop: 'cancelled' },
+    });
+    // Before the fix the admission poll ignored the abort, so this close() waited for the holder (or 15 min).
+    const startedAt = Date.now();
+    await waiting.close();
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    console.info(`[containment] R1: cancelled waiter closed in ${Date.now() - startedAt} ms`);
+    expect(alive(holderLauncher!)).toBe(true);
+    expect(recordedLaunchers(w.stateDirectory)).toEqual([holderLauncher]);
+    await holder.close();
+  }, 30_000);
+
+  it('refuses to launch when a writable root contains the state directory', async () => {
+    const w = await world();
+    const run = createAcpRunner({
+      profile: ANTIGRAVITY_CONTAINMENT,
+      argv: () => [process.execPath, FAKE_ACP_AGENT],
+      policy: () => ({ home: w.home }),
+      stateDirectory: path.join(w.workspace, 'state'),
+      clientVersion: 'integration',
+    }).start(w.launch('scenario:text'), approvingHost(new AbortController().signal));
+    const events = await readUntil(run, (event) => event.type === 'prompt_ended');
+    await run.close();
+    expect(events.at(-1)).toMatchObject({ type: 'prompt_ended', result: { stop: 'error' } });
+    const ended = events.at(-1);
+    expect(ended?.type === 'prompt_ended' && ended.result.stop === 'error' && ended.result.message).toMatch(
+      /writable root .* contains the state directory/,
+    );
+    expect(w.log()).toEqual([]);
   }, 30_000);
 
   it.each([0, 5, 10, 20])(

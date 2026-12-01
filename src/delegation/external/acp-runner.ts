@@ -40,6 +40,7 @@ import {
   ContainedRunStates,
   placeholderCandidates,
   placeholderDenies,
+  writableRootContaining,
   writableRoots,
   type ContainedRunState,
 } from './containment-sweep.js';
@@ -182,6 +183,10 @@ function startRun(
       policyOptions = { ...options.policy(launch), profile: options.profile, cwd: launch.cwd, write: launch.write };
       await prepareProfilePaths(options.profile, policyOptions.home ?? os.homedir());
       const policy = privateRuns(composeContainmentPolicy(policyOptions), runsDirectory, runDirectory);
+      // The private `runs/` (N2) and the state files are only private while no run can write them.
+      const exposing = writableRootContaining(policy, options.stateDirectory);
+      if (exposing)
+        throw new Error(`The writable root ${exposing} contains the state directory ${options.stateDirectory}`);
       const policyPath = path.join(runDirectory, 'policy.json');
       await writeFile(policyPath, JSON.stringify(policy), { mode: 0o600 });
       mkdirSync(scratch, { recursive: true, mode: 0o700 });
@@ -199,6 +204,11 @@ function startRun(
           scratch,
         }),
         AbortSignal.any([host.signal, closer.signal]),
+        (held) =>
+          events.push({
+            type: 'waiting',
+            message: `Waiting for another ${launch.agentId} run to release ${held.join(', ')}`,
+          }),
       );
       ({ command, args } = containedCommand(policyPath, argv));
     } else {

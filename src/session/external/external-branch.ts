@@ -306,6 +306,9 @@ export function createExternalBranchDriver(options: {
             // Phase 4 turns a network violation into a network approval; until then it is progress only.
             context.progress(`Sandbox blocked ${event.kind} access: ${event.target}\n`, 'tool_progress');
             return;
+          case 'waiting':
+            context.progress(`${event.message}\n`, 'tool_progress');
+            return;
         }
       };
 

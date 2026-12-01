@@ -78,6 +78,12 @@ export function placeholderDenies(policy: SandboxRuntimeConfig, cwd: string): st
   ].filter((deny) => roots.some((root) => isAtOrUnder(deny, root)));
 }
 
+/** The writable root of `policy` that contains `target` (by real path), if any. */
+export function writableRootContaining(policy: SandboxRuntimeConfig, target: string): string | undefined {
+  const resolved = real(target);
+  return writableRoots(policy).find((root) => isAtOrUnder(resolved, root));
+}
+
 /** Every path that is missing now and on which srt could mount a placeholder for this policy and cwd. */
 export function placeholderCandidates(policy: SandboxRuntimeConfig, cwd: string): PlaceholderCandidate[] {
   const denies = placeholderDenies(policy, cwd);
@@ -150,8 +156,10 @@ export class ContainedRunStates {
     denies: readonly string[],
     build: () => ContainedRunState,
     signal: AbortSignal,
+    onWait?: (held: readonly string[]) => void,
   ): Promise<ContainedRunState> {
     const deadline = Date.now() + this.admissionWaitMs;
+    let told = false;
     for (;;) {
       const outcome = await this.#locked(async () => {
         const held = [...(await this.#others()).values()]
@@ -164,13 +172,15 @@ export class ContainedRunStates {
         return { state };
       }, signal);
       if (outcome.state) return outcome.state;
+      if (!told) onWait?.(outcome.held);
+      told = true;
       if (Date.now() >= deadline)
         throw new Error(
           `Waited ${Math.round(this.admissionWaitMs / 60_000)} min for another contained run to release ` +
             `${outcome.held.join(', ')}. Each is missing, and the other run's sandbox holds a placeholder on it that ` +
             'this run would share; create it (for agy, run agy once outside Term2) so runs no longer wait.',
         );
-      await delay(ADMISSION_POLL_MS, signal);
+      await delay(ADMISSION_POLL_MS, undefined, { signal });
     }
   }
 
@@ -226,7 +236,7 @@ export class ContainedRunStates {
         () => 0,
       );
       if (age > STALE_LOCK_MS) await rmdir(lock).catch(() => undefined);
-      else await delay(10, signal);
+      else await delay(10, undefined, { signal });
     }
     try {
       return await work();

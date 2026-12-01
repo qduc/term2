@@ -43,6 +43,8 @@ export type ExternalAgentEvent =
       readonly thoughtTokens: number;
     }
   | { readonly type: 'sandbox_violation'; readonly kind: 'network' | 'filesystem'; readonly target: string }
+  /** The run has not started yet and is waiting for something outside it; shown as progress. */
+  | { readonly type: 'waiting'; readonly message: string }
   | {
       readonly type: 'session';
       readonly externalSessionId: string;

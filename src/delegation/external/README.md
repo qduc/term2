@@ -36,7 +36,9 @@ returns `{ start(launch, host) }`. A run:
   the sandboxed shell's scratch root.
 - When `launch.confined`, creates the profile's missing `prepare` paths, then
   waits (up to 15 min, cancellable) while another live run holds a
-  placeholder one of its denies would share; see Placeholders.
+  placeholder one of its denies would share, reporting a `waiting` event once;
+  see Placeholders. It refuses to start if a writable root of its policy
+  contains `stateDirectory`, whose privacy the sockets and state rely on.
 - When `launch.confined`, starts
   `setpriv --pdeathsig KILL -- unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc -- node srt -s policy.json --control-fd 3 -- <argv>`.
   The PID namespace takes the agent's whole tree with it, `setsid` children

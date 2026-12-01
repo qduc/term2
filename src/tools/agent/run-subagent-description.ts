@@ -3,7 +3,10 @@
  * is the main agent's only delegation guidance, so it carries both when to
  * delegate and how to write the task. It is product behavior.
  */
-export function getRunSubagentDescription(backgroundEnabled: boolean): string {
+export function getRunSubagentDescription(
+  backgroundEnabled: boolean,
+  externalExecutors?: readonly 'antigravity'[],
+): string {
   return (
     'Delegate a bounded task to a subagent (agent_spec for a custom agent, role for a preset); it works in its own context and returns a summary. ' +
     (backgroundEnabled
@@ -21,6 +24,9 @@ export function getRunSubagentDescription(backgroundEnabled: boolean): string {
     'Isolated worker edits: `git worktree add .worktrees/<slug> -b <slug>`, then pass the basename or branch as `worktree`.' +
     (backgroundEnabled
       ? '\n\n"running" means launched: end the turn and wait for the notification; do not relaunch or call get_subagent_result first.'
-      : '\n\nIndependent explorer and librarian calls in one response may run in parallel; keep worker and dependent calls serial.')
+      : '\n\nIndependent explorer and librarian calls in one response may run in parallel; keep worker and dependent calls serial.') +
+    (externalExecutors?.includes('antigravity')
+      ? '\n\n`executor: "antigravity"` runs an explorer or reviewer on Google Antigravity, another coding agent with its own tools and quota, in the foreground; it cannot change files. Use it when the user asks for Antigravity or to spread work across agents.'
+      : '')
   );
 }

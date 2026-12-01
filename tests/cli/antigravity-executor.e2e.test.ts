@@ -1,0 +1,307 @@
+/**
+ * The Antigravity executor through the built CLI (docs/plans/subagents/acp-external-agents.md §6 Phase 2): a loopback
+ * root model calls `run_subagent` with `executor: "antigravity"`, and the scripted ACP agent
+ * (tests/fixtures/acp-agent/fake-acp-agent.mjs) stands in for `agy` behind the real containment launcher. Each case
+ * checks who decided each of the agent's requests (the fixture logs the outcome it was sent) and what the root model
+ * was told.
+ *
+ * The credential and outside paths in the scripts are data: the fixture only reports them as tool calls and never
+ * touches them, and HOME is a scratch directory.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { probeContainment } from '../../src/delegation/external/containment.js';
+import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
+import { getProviderIds } from '../../src/model/providers/index.js';
+import { createTestChildEnv, spawnTerminal, testCliPath, type TerminalSession } from '../helpers/terminal-e2e.js';
+
+const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
+const builtCli = testCliPath(path.join(projectRoot, 'dist', 'src', 'app', 'cli.js'));
+const fixture = path.join(projectRoot, 'tests', 'fixtures', 'acp-agent', 'fake-acp-agent.mjs');
+
+type Step = { say: string; end?: true } | { kind: string; title: string; rawInput: unknown };
+type Mode = 'off' | 'unattended' | 'always';
+
+let session: TerminalSession | null = null;
+let server: http.Server | null = null;
+let root = '';
+
+afterEach(async () => {
+  session?.dispose();
+  session = null;
+  server?.closeAllConnections();
+  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+  server = null;
+  if (root) fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  root = '';
+});
+
+/** The root model: one `run_subagent` call on the first request, "NOTED" after; the tool results it was sent. */
+function startProvider(steps: readonly Step[]): Promise<{ baseUrl: string; toolResults: string[] }> {
+  const toolResults: string[] = [];
+  let posts = 0;
+  server = http.createServer((req, res) => {
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [] }));
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      const messages = (JSON.parse(body).messages ?? []) as { role: string; content?: unknown }[];
+      for (const message of messages) if (message.role === 'tool') toolResults.push(String(message.content));
+      posts += 1;
+      const args = {
+        execution: 'foreground',
+        role: 'explorer',
+        executor: 'antigravity',
+        task: `scenario:script ${JSON.stringify(steps)}`,
+      };
+      const delta =
+        posts === 1
+          ? {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_agy',
+                  type: 'function',
+                  function: { name: 'run_subagent', arguments: JSON.stringify(args) },
+                },
+              ],
+            }
+          : { role: 'assistant', content: 'NOTED' };
+      const id = `chatcmpl-${posts}`;
+      const frames = [
+        { id, choices: [{ delta }] },
+        { id, choices: [{ delta: {}, finish_reason: posts === 1 ? 'tool_calls' : 'stop' }] },
+      ];
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`${frames.map((frame) => `data: ${JSON.stringify(frame)}\n`).join('\n')}\ndata: [DONE]\n\n`);
+    });
+  });
+  return new Promise((resolve) => {
+    server!.listen(0, '127.0.0.1', () => {
+      const address = server!.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      resolve({ baseUrl: `http://127.0.0.1:${port}/v1`, toolResults });
+    });
+  });
+}
+
+/** Start the TUI with agy enabled (a wrapper that answers `--version` and runs the fixture) and submit one prompt. */
+type RunOptions = {
+  /** What the wrapper's `--version` prints. */
+  readonly version?: string;
+  /** The configured command; defaults to the wrapper. */
+  readonly command?: string;
+  readonly confinement?: 'required' | 'preferred';
+  /** A failing `setpriv` first on PATH, so the containment probe fails. */
+  readonly noContainment?: boolean;
+};
+
+async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {}) {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-agy-executor-')));
+  const home = path.join(root, 'home');
+  const dataDirectory = path.join(home, '.gemini', 'antigravity-cli');
+  fs.mkdirSync(dataDirectory, { recursive: true });
+  const workspace = path.join(root, 'w');
+  fs.mkdirSync(workspace);
+  const tmp = path.join(root, 'tmp');
+  fs.mkdirSync(tmp);
+  const agentLog = path.join(dataDirectory, 'fake-acp.log');
+  const wrapper = path.join(root, 'agy');
+  fs.writeFileSync(
+    wrapper,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${options.version ?? '1.5.21'}; exit 0; fi\nexec '${
+      process.execPath
+    }' '${fixture}'\n`,
+    { mode: 0o755 },
+  );
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  if (options.noContainment)
+    fs.writeFileSync(path.join(bin, 'setpriv'), '#!/bin/sh\necho "setpriv: disabled by the test" >&2\nexit 1\n', {
+      mode: 0o755,
+    });
+  const { baseUrl, toolResults } = await startProvider(steps);
+  const env = createTestChildEnv({
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+    HOME: home,
+    TMPDIR: tmp,
+    TEMP: tmp,
+    TMP: tmp,
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    XDG_STATE_HOME: path.join(home, '.local', 'state'),
+    XDG_CACHE_HOME: path.join(home, '.cache'),
+    // Short: the runner's state directory holds srt's proxy sockets, whose paths must fit in 107 bytes.
+    XDG_DATA_HOME: path.join(root, 'd'),
+    XDG_RUNTIME_DIR: path.join(root, 'runtime'),
+    TERM2_CONFIG_DIR: path.join(home, '.term2'),
+    TERM2_CACHE_DIR: path.join(home, '.cache', 'term2'),
+    TERM2_CONVERSATIONS_DIR: path.join(root, 'conversations'),
+    DISABLE_LOGGING: '1',
+    CI: 'false',
+  });
+  const settingsDir = resolveSettingsDirectory({ homeDir: home, env });
+  fs.mkdirSync(settingsDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(settingsDir, 'settings.json'),
+    JSON.stringify({
+      agent: { retryAttempts: 0, disabledProviders: getProviderIds() },
+      providers: [{ name: 'mockprov', type: 'openai-compatible', baseUrl, apiKey: 'test-key' }],
+      sandbox: { enabled: false },
+      shell: { autoApproveMode: mode },
+      externalAgents: {
+        antigravity: {
+          enabled: true,
+          command: options.command ?? wrapper,
+          confinement: options.confinement ?? 'required',
+          env: { FAKE_ACP_LOG: agentLog },
+        },
+      },
+    }),
+  );
+  session = spawnTerminal('node', [builtCli, '-m', 'mockprov/mock-alpha'], {
+    cwd: workspace,
+    env,
+    cols: 120,
+    rows: 40,
+  });
+  await session.waitForOutput('/ commands │ @ paths │ ! shell', 60_000);
+  session.write('delegate it');
+  // sleep-ok: the text and Enter must arrive as two reads (in one, Enter is taken as text, as in
+  // background-approval-stop.e2e.test.ts); 200 ms keeps them apart under load.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  session.write('\r');
+  const agentEvents = () =>
+    fs.existsSync(agentLog)
+      ? fs
+          .readFileSync(agentLog, 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+      : [];
+  return {
+    home,
+    toolResults,
+    agentEvents,
+    outcomes: () =>
+      agentEvents().flatMap((event) => (event.event === 'script' ? [`${event.index}:${event.outcome}`] : [])),
+    prompts: () => agentEvents().filter((event) => event.event === 'prompt').length,
+  };
+}
+
+const TOKEN = '~/.gemini/antigravity-cli/antigravity-oauth-token';
+const credential = (home: string) => path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+
+describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
+  it(
+    'asks a person in Ask mode, refuses a credential read at the floor and continues',
+    { timeout: 120_000 },
+    async () => {
+      expect(await probeContainment()).toMatchObject({ available: true });
+      const steps: Step[] = [
+        { kind: 'execute', title: 'echo hi', rawInput: { CommandLine: 'echo hi', Cwd: '.' } },
+        // The floor expands `~` against Term2's HOME (a scratch directory here).
+        { kind: 'read', title: 'Read token', rawInput: { AbsolutePath: TOKEN } },
+        { say: 'Explored.' },
+      ];
+      const world = await run('off', steps);
+      await session!.waitForOutput('Allow once', 60_000);
+      expect(session!.getVisibleOutput()).toContain('Antigravity (explorer)');
+      session!.write('\r');
+      await session!.waitForOutput('NOTED', 60_000);
+      expect(world.outcomes()).toEqual(['0:allow', '1:deny']);
+      expect(world.prompts()).toBe(2);
+      expect(world.toolResults.join('\n')).toContain('Explored.');
+      expect(fs.existsSync(credential(world.home))).toBe(false);
+    },
+  );
+
+  it('continues an Unattended run after a refusal and completes the rest', { timeout: 120_000 }, async () => {
+    const world = await run('unattended', [
+      { kind: 'read', title: 'Read token', rawInput: { AbsolutePath: TOKEN } },
+      { say: 'Continued after the refusal.' },
+    ]);
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(world.outcomes()).toEqual(['0:deny']);
+    expect(world.prompts()).toBe(2);
+    expect(world.toolResults.join('\n')).toContain('Continued after the refusal.');
+  });
+
+  it('stops an Unattended run at the refusal limit', { timeout: 120_000 }, async () => {
+    const read = { kind: 'read', title: 'Read token', rawInput: { AbsolutePath: TOKEN } };
+    const world = await run('unattended', [read, read, read, read, { say: 'Never reached.' }]);
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(world.outcomes()).toEqual(['0:deny', '1:deny', '2:deny']);
+    const result = world.toolResults.join('\n');
+    expect(result).not.toContain('Never reached.');
+    // The refusal limit interrupts the run; a native foreground run's result reads the same (its notice is the
+    // task's, not the tool result's).
+    expect(result).toContain('Status: interrupted');
+  });
+
+  it('bypasses a projected request in Always but still refuses the floor', { timeout: 120_000 }, async () => {
+    const world = await run('always', [
+      {
+        kind: 'execute',
+        title: 'rm outside',
+        rawInput: { CommandLine: 'rm -rf /tmp/term2-agy-e2e-outside-dir', Cwd: '.' },
+      },
+      { kind: 'edit', title: 'Edit config', rawInput: { TargetFile: '~/.gemini/config', CodeContent: 'x' } },
+      { say: 'Tried both.' },
+    ]);
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(world.outcomes()).toEqual(['0:allow', '1:deny']);
+    // Nobody answers prompts here: a request that asked a person would have held the run, so NOTED shows none did.
+    expect(world.toolResults.join('\n')).toContain('Tried both.');
+  });
+
+  it('fails a quota-exhausted run with its reset time', { timeout: 120_000 }, async () => {
+    const world = await run('off', [{ say: '⚠ Individual quota reached. Resets in 4h7m38s', end: true }]);
+    await session!.waitForOutput('NOTED', 60_000);
+    const result = world.toolResults.join('\n');
+    expect(result).toMatch(/quota/i);
+    expect(result).toContain('248 min');
+  });
+
+  it.each([
+    ['a missing binary', { command: '/nonexistent/agy' }, 'was not found'],
+    ['an old version', { version: '1.4.9' }, 'older than 1.5.20'],
+    ['no containment under "required"', { noContainment: true }, 'cannot be contained on this machine'],
+  ] as const)('refuses to launch with %s', { timeout: 120_000 }, async (_name, options, reason) => {
+    const world = await run('off', [{ say: 'Never started.' }], options);
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(world.toolResults.join('\n')).toContain(reason);
+    expect(world.prompts()).toBe(0);
+  });
+
+  it(
+    'falls back to a supervised run under "preferred": a person decides every request',
+    { timeout: 120_000 },
+    async () => {
+      const world = await run(
+        'always',
+        [{ kind: 'execute', title: 'echo hi', rawInput: { CommandLine: 'echo hi' } }, { say: 'Ran.' }],
+        {
+          noContainment: true,
+          confinement: 'preferred',
+        },
+      );
+      // Even in Always, an unprojected request is a hard gate a person answers.
+      await session!.waitForOutput('Allow once', 60_000);
+      expect(session!.getVisibleOutput()).toContain('Antigravity (explorer)');
+      expect(session!.getVisibleOutput()).toContain('antigravity.echo_hi');
+      session!.write('\r');
+      await session!.waitForOutput('NOTED', 60_000);
+      expect(world.outcomes()).toEqual(['0:allow']);
+      expect(world.toolResults.join('\n')).toContain('Ran.');
+    },
+  );
+});

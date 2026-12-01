@@ -212,6 +212,16 @@ export const TOOL_ITEMS: SettingItem[] = [
     keywords: ['workflow', 'parallel', 'concurrent', 'script'],
     description: `Let the agent run small scripts that coordinate several read-only agents at once. ${RESTART}`,
   },
+  {
+    id: 'externalAgents.antigravity.enabled',
+    section: 'tools',
+    groupId: 'agent-behavior',
+    source: 'server',
+    kind: 'boolean',
+    label: 'Antigravity subagents',
+    keywords: ['antigravity', 'agy', 'gemini', 'external agent', 'executor'],
+    description: `Let read-only subagents run on Antigravity (agy) in a contained sandbox. Check it with term2 doctor antigravity. ${RESTART}`,
+  },
 ];
 
 /** One row per helper tier: its models below, its reasoning effort (when it has one) on the right. */
@@ -397,6 +407,7 @@ export const PARITY_DEFAULTS: Record<string, unknown> = {
   'agent.backgroundCheckIn.enabled': true,
   'agent.backgroundCheckIn.intervalMs': 300_000,
   enable_agent_workflow: false,
+  'externalAgents.antigravity.enabled': false,
   'agent.smartModel': undefined,
   'agent.smartReasoningEffort': undefined,
   'agent.balancedModel': undefined,

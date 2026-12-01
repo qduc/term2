@@ -34,6 +34,11 @@ export type ContainmentProfile = {
    * whether or not they exist, so a contained run cannot plant one that a later, uncontained run would load.
    */
   readonly workspaceRoots: readonly string[];
+  /**
+   * The agent's own login files. The agent process reads them itself, so containment leaves them readable, but no
+   * tool request may name them: the approval bridge refuses one at its floor, in every mode.
+   */
+  readonly ownCredentials?: readonly string[];
   /** Protected paths created before a run when they are missing (directories, and files with their content). */
   readonly prepare?: {
     readonly directories: readonly string[];

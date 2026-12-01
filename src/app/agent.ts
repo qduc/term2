@@ -176,6 +176,8 @@ export const getAgentDefinition = (
       context?: unknown,
       details?: unknown,
     ) => Promise<SubagentRunHandle>;
+    /** External executors run_subagent offers (delegation/external); absent keeps its native schema. */
+    externalExecutors?: readonly 'antigravity'[];
     getSubagentResult?: (
       params: GetSubagentResultParams,
       context?: unknown,
@@ -257,6 +259,7 @@ export const getAgentDefinition = (
     askMentor,
     runSubagent,
     runSubagentAsync,
+    externalExecutors,
     getSubagentResult,
     getSubagentStatus,
     sendSubagentMessage,
@@ -631,6 +634,7 @@ export const getAgentDefinition = (
           : undefined,
         runSubagentAsync: asyncSubagentEnabled ? runSubagentAsync : undefined,
         configureCheckIn: setTaskCheckInPolicy,
+        ...(externalExecutors?.length ? { externalExecutors } : {}),
       }),
     );
   }

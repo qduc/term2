@@ -102,10 +102,10 @@ function tools(client, sessionId) {
         status,
         content: text ? [{ type: 'content', content: { type: 'text', text } }] : [],
       }),
-    async permission(toolCallId, kind, title, rawInput) {
+    async permission(toolCallId, kind, title, rawInput, locations) {
       const response = await client.request('session/request_permission', {
         sessionId,
-        toolCall: { toolCallId, kind, title, rawInput, status: 'pending' },
+        toolCall: { toolCallId, kind, title, rawInput, status: 'pending', ...(locations ? { locations } : {}) },
         options: [
           { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
           { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
@@ -275,7 +275,41 @@ const SCENARIOS = {
   },
 };
 
+/**
+ * `scenario:script <json>`: the JSON array is the agent's plan, one entry per step. A `{ say, end? }` step sends text
+ * (and ends the turn with `end`); any other step is a tool call `{ kind, title, rawInput, locations? }` that asks
+ * permission first. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
+ */
+async function runScript(io, session) {
+  while (session.cursor < session.steps.length) {
+    const index = session.cursor++;
+    const step = session.steps[index];
+    if (step.say !== undefined) {
+      await io.say(step.say);
+      if (step.end) return { stopReason: 'end_turn' };
+      continue;
+    }
+    const id = `s${index}`;
+    await io.call(id, step.kind, step.title, step.rawInput, 'pending', step.locations ?? []);
+    const outcome = await io.permission(id, step.kind, step.title, step.rawInput, step.locations);
+    log({ event: 'script', index, kind: step.kind, outcome });
+    if (outcome !== 'allow' && outcome !== 'always') {
+      await io.finish(id, 'failed', 'Rejected.');
+      return { stopReason: outcome === 'cancelled' ? 'cancelled' : 'end_turn' };
+    }
+    await io.finish(id, 'completed', `step ${index} done`);
+  }
+  await io.say('Script done.');
+  return { stopReason: 'end_turn', usage };
+}
+SCENARIOS.script = (io, session, argument) => {
+  session.steps = JSON.parse(argument);
+  session.cursor = 0;
+  return runScript(io, session);
+};
+
 const FOLLOW_UPS = {
+  script: (io, session) => runScript(io, session),
   /** `scenario:later` answers its first prompt and runs the probe on the next, with that prompt as its argument. */
   later(io, session, text) {
     return SCENARIOS.probe(io, session, text);

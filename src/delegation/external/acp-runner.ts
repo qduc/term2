@@ -79,6 +79,11 @@ export type AcpRunnerOptions = {
   readonly env?: Readonly<Record<string, string>>;
   readonly clientVersion: string;
   readonly readyTimeoutMs?: number;
+  /**
+   * Reads an agent-specific outcome out of how a prompt ended and the text it streamed since it was sent (agy's
+   * quota message is an ordinary `end_turn`; its sign-in failure a `-32000` error). Absent: the stop as reported.
+   */
+  readonly classifyEnd?: (stop: ExternalStop, text: string) => ExternalStop;
 };
 
 export function createAcpRunner(options: AcpRunnerOptions): ExternalAgentRunner {
@@ -111,6 +116,8 @@ function startRun(
   let policyOptions: ContainmentPolicyOptions | undefined;
   let stderrTail = '';
   let latest = 0;
+  // The text streamed since the newest prompt was sent, for `classifyEnd`; bounded, since only a short reply is read.
+  let promptText = '';
   let inFlight: Promise<unknown> = Promise.resolve();
   let ended = false;
   let closing: Promise<ExternalAgentExit> | undefined;
@@ -127,13 +134,14 @@ function startRun(
     if (ended) return;
     ended = true;
     if (cancelTimer) clearTimeout(cancelTimer);
-    events.push({ type: 'prompt_ended', result });
+    events.push({ type: 'prompt_ended', result: options.classifyEnd?.(result, promptText) ?? result });
   };
   // Only the newest prompt's end is reported: a steer supersedes the prompt before it, which ends early.
   const send = (text: string): Promise<void> => {
     if (!acp) return Promise.reject(new Error('The external agent is not ready'));
     const ticket = (latest += 1);
     ended = false;
+    promptText = '';
     const session = acp;
     inFlight = session.prompt(text).then(
       (result) => {
@@ -236,7 +244,10 @@ function startRun(
     });
     child.on('exit', (code, signal) => exited.resolve({ code, signal }));
     acp = connectAcpSession(child.stdin!, child.stdout!, launch.cwd, {
-      event: (event) => events.push(event),
+      event: (event) => {
+        if (event.type === 'text' && promptText.length < 4000) promptText += event.delta;
+        events.push(event);
+      },
       approve: (request) => host.approve(request),
       ask: (question) => host.ask(question),
     });

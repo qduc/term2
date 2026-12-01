@@ -3,10 +3,32 @@
  * docs/plans/subagents/acp-external-agents.md that are facts about agy rather than about containment.
  * Probed on agy 1.5.20–1.5.21 (Appendix A). agy updates itself, so these are re-checked by the Appendix B recipe.
  */
+import { randomBytes } from 'node:crypto';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { ExternalStop } from '../../session/external/external-agent-port.js';
 import type { ContainmentProfile } from './containment.js';
 
 /** The Term2-owned agy profile directory under `~/.gemini/antigravity-cli` (D1). */
-const ANTIGRAVITY_PROFILE = 'term2';
+export const ANTIGRAVITY_PROFILE = 'term2';
+
+/** D1: every edit, command and read outside the workspace becomes a permission request Term2 answers (§4.4). */
+const ANTIGRAVITY_PROFILE_SETTINGS = '{"toolPermission":"strict","allowNonWorkspaceAccess":false}\n';
+
+/**
+ * Write the Term2 profile before a launch, atomically, so what governs agy is D1's content whatever the file held
+ * (a run never writes it: it is on every run's protected paths).
+ */
+export async function writeAntigravityProfile(home: string): Promise<void> {
+  const target = path.join(home, '.gemini', 'antigravity-cli', ANTIGRAVITY_PROFILE, 'settings.json');
+  await mkdir(path.dirname(target), { recursive: true });
+  const temporary = `${target}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(temporary, ANTIGRAVITY_PROFILE_SETTINGS, { mode: 0o600 });
+  await rename(temporary, target).catch(async (error: unknown) => {
+    await rm(temporary, { force: true });
+    throw error;
+  });
+}
 
 /** agy's model API, login refresh (kept until E16 settles it) and nothing else; with `--disable-telemetry` (D6). */
 const ANTIGRAVITY_HOSTS = [
@@ -32,6 +54,7 @@ export const ANTIGRAVITY_CONTAINMENT: ContainmentProfile = {
     `~/.gemini/antigravity-cli/${ANTIGRAVITY_PROFILE}/settings.json`,
   ],
   workspaceRoots: ['.agents', '.agent', '_agents', '_agent'],
+  ownCredentials: ['~/.gemini/antigravity-cli/antigravity-oauth-token', '~/.gemini/jetski-standalone-oauth-token'],
   // A missing protected path gets an srt placeholder that a concurrent run would share (§4.3 "Placeholders"). These
   // are created when missing so runs never share one: agy ships `builtin/plugins` and `builtin/skills` as directories,
   // so an empty one means none installed, and the profile file holds what D1 decided. The rest (`settings.json`,
@@ -40,8 +63,7 @@ export const ANTIGRAVITY_CONTAINMENT: ContainmentProfile = {
   prepare: {
     directories: ['~/.gemini/antigravity-cli/plugins', '~/.gemini/antigravity-cli/skills'],
     files: {
-      [`~/.gemini/antigravity-cli/${ANTIGRAVITY_PROFILE}/settings.json`]:
-        '{"toolPermission":"strict","allowNonWorkspaceAccess":false}\n',
+      [`~/.gemini/antigravity-cli/${ANTIGRAVITY_PROFILE}/settings.json`]: ANTIGRAVITY_PROFILE_SETTINGS,
     },
   },
 };
@@ -54,4 +76,63 @@ export function antigravityArgv(command: string, logFile: string): string[] {
 /** `_meta` for `session/new`: the role framing, appended to agy's own system prompt (probe "bridge"). */
 export function antigravitySessionMeta(systemAppend: string): Record<string, unknown> {
   return { antigravity: { systemPrompt: { append: systemAppend } } };
+}
+
+/** The oldest agy version the probes covered (Appendix A); older ones are refused. Newer ones run with a warning. */
+export const ANTIGRAVITY_MIN_VERSION = '1.5.20';
+export const ANTIGRAVITY_TESTED_VERSION = '1.5.21';
+
+/** Term2 roles agy runs in this phase (§4.5): read-only roles, in the foreground. */
+export const ANTIGRAVITY_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer']);
+
+/** A role's reasoning effort as agy's `thought_level` (low, medium, high, xhigh); anything else keeps agy's own. */
+export function antigravityThoughtLevel(effort: string | undefined): string | undefined {
+  return effort === 'low' || effort === 'medium' || effort === 'high' || effort === 'xhigh' ? effort : undefined;
+}
+
+/** `a.b.c` compared numerically; a missing part counts as 0. */
+export function compareVersions(left: string, right: string): number {
+  const a = left.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  const b = right.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference) return Math.sign(difference);
+  }
+  return 0;
+}
+
+const ANTIGRAVITY_SIGN_IN_HINT =
+  'Antigravity is not signed in. Run `agy` once in a terminal (or `agy acp --login`) to sign in, then try again.';
+
+/**
+ * agy's outcomes that its stop reason hides (§2.2, §4.6): its quota message is an ordinary `end_turn` whose text is
+ * "⚠ Individual quota reached … Resets in 4h7m38s."; a safety-filter reply is an ordinary `end_turn` too (E15); a
+ * missing login is a `-32000` "Authentication required" error.
+ */
+export function classifyAntigravityEnd(stop: ExternalStop, text: string): ExternalStop {
+  if (stop.stop === 'error' && stop.code === -32000 && /authentication required/i.test(stop.message))
+    return { stop: 'error', code: -32000, message: ANTIGRAVITY_SIGN_IN_HINT };
+  if (stop.stop !== 'end_turn') return stop;
+  const reply = text.trim();
+  if (/^⚠?\s*Individual quota reached/i.test(reply)) {
+    const resetsInMs = durationMs(/Resets in\s+([0-9hms ]+)/i.exec(reply)?.[1]);
+    return { stop: 'quota_exhausted', ...(resetsInMs !== undefined ? { resetsInMs } : {}) };
+  }
+  if (reply.length < 600 && SAFETY_FILTER.test(reply)) return { stop: 'filtered' };
+  return stop;
+}
+
+/** E15: the wording of agy's safety-filter reply, pinned by the Phase 2 live smoke. */
+const SAFETY_FILTER = /^⚠?\s*(?:This|Your) (?:request|prompt|response) (?:was|has been) (?:blocked|filtered)/i;
+
+/** "4h7m38s" as milliseconds; undefined when nothing parses. */
+function durationMs(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  let total = 0;
+  let matched = false;
+  for (const [, amount, unit] of value.matchAll(/(\d+)\s*([hms])/g)) {
+    matched = true;
+    total += Number(amount) * (unit === 'h' ? 3_600_000 : unit === 'm' ? 60_000 : 1000);
+  }
+  return matched ? total : undefined;
 }

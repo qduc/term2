@@ -52,6 +52,7 @@ export type Command =
   | { readonly kind: 'version' }
   | { readonly kind: 'discord-help' }
   | { readonly kind: 'sandbox-network'; readonly argv: readonly string[] }
+  | { readonly kind: 'doctor'; readonly argv: readonly string[] }
   | { readonly kind: 'login'; readonly provider: 'grok' | 'codex' }
   | { readonly kind: 'list-models'; readonly search: string | null; readonly refresh: boolean }
   | { readonly kind: 'list-conversations'; readonly options: SessionOptions }
@@ -137,7 +138,7 @@ const FLAGS: readonly Flag[] = [
 const FLAG_BY_NAME = new Map(FLAGS.flatMap((flag) => flag.names.map((name) => [name, flag] as const)));
 const longName = (flag: Flag): string => flag.names.find((name) => name.startsWith('--')) ?? flag.names[0]!;
 
-const SUBCOMMANDS = new Set(['serve', 'acp', 'daemon', 'control', 'discord', 'sandbox-network']);
+const SUBCOMMANDS = new Set(['serve', 'acp', 'daemon', 'control', 'discord', 'sandbox-network', 'doctor']);
 const CONTROL_COMMANDS = new Set(['list', 'status', 'get', 'submit', 'steer', 'interrupt', 'wait-turn']);
 
 export const CONTROL_USAGE =
@@ -243,6 +244,9 @@ export const helpText = (): string => `
     $ term2 sandbox-network allow <host> <port>
     $ term2 sandbox-network revoke <host> <port>
     $ term2 sandbox-network listen <allow|revoke>
+
+  External agent checks
+    $ term2 doctor antigravity [--no-live]   binary, version, containment, profile, login and network (a PONG run)
 
   Gateway launcher (term2 serve)
     Runs the local web gateway until SIGINT/SIGTERM.
@@ -388,6 +392,7 @@ function parseSubcommand(name: string, rest: readonly string[], globalFlagsSeen:
     return { kind: 'daemon', args: parsed.args };
   }
   if (name === 'sandbox-network') return { kind: 'sandbox-network', argv: rest };
+  if (name === 'doctor') return { kind: 'doctor', argv: rest };
   if (name === 'control') return { kind: 'control', valid: CONTROL_COMMANDS.has(rest[0] ?? ''), argv: rest };
   if (rest.length === 1 && (rest[0] === '--help' || rest[0] === '-h')) return { kind: 'discord-help' };
   return { kind: 'discord', argv: rest };

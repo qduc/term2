@@ -110,7 +110,11 @@ export type ForegroundRunSubagentParams = {
   task?: string;
   agent_spec?: AgentSpec;
   worktree?: string;
+  /** Offered only with an external executor; absent means native. */
+  executor?: 'native' | 'antigravity';
 };
+const EXECUTOR_DESCRIPTION =
+  '"antigravity" runs explorer or reviewer on Google Antigravity, foreground only; default "native".';
 export type RunSubagentParams =
   | ({ execution: 'foreground' } & ForegroundRunSubagentParams & {
         name?: string;
@@ -122,6 +126,7 @@ export type RunSubagentParams =
       role?: (typeof BACKGROUND_ROLES)[number] | 'agent';
       task?: string;
       agent_spec?: AgentSpec;
+      executor?: 'native' | 'antigravity';
       name?: string;
       continue_run_id?: string;
       worktree?: string;
@@ -142,6 +147,7 @@ export type RunSubagentToolCallbacks = {
       name?: string;
       continue_run_id?: string;
       worktree?: string;
+      executor?: 'antigravity';
     },
     context?: unknown,
     details?: unknown,
@@ -150,12 +156,24 @@ export type RunSubagentToolCallbacks = {
     target: { kind: 'shell' | 'subagent'; id: string },
     options: { enabled?: boolean; intervalMs?: number },
   ) => void;
+  /** External executors this session offers; absent or empty leaves the schema and description unchanged. */
+  externalExecutors?: readonly 'antigravity'[];
 };
 
 function createRunSubagentSchema(
-  { runSubagent, runSubagentAsync }: RunSubagentToolCallbacks,
+  { runSubagent, runSubagentAsync, externalExecutors }: RunSubagentToolCallbacks,
   agentSpecField: z.ZodTypeAny = runSubagentSchema.shape.agent_spec,
 ) {
+  // Offered only with an enabled external executor, so a session without one sees exactly the native schema.
+  const executorField: Record<string, z.ZodTypeAny> =
+    runSubagent && externalExecutors?.length
+      ? {
+          executor: z
+            .enum(['native', ...externalExecutors])
+            .optional()
+            .describe(EXECUTOR_DESCRIPTION),
+        }
+      : {};
   if (runSubagentAsync) {
     return z
       .object({
@@ -165,6 +183,7 @@ function createRunSubagentSchema(
         agent_spec: agentSpecField,
         ...worktreeField,
         ...backgroundFields,
+        ...executorField,
       })
       .strict()
       .superRefine(checkOneShape);
@@ -178,6 +197,7 @@ function createRunSubagentSchema(
         task: z.string().optional().describe(SUBAGENT_TASK_DESCRIPTION),
         agent_spec: agentSpecField,
         ...worktreeField,
+        ...executorField,
       })
       .strict()
       .superRefine(checkOneShape);
@@ -336,7 +356,10 @@ export function createRunSubagentToolDefinition(
 
   return {
     name: 'run_subagent',
-    description: getRunSubagentDescription(Boolean(resolvedCallbacks.runSubagentAsync)),
+    description: getRunSubagentDescription(
+      Boolean(resolvedCallbacks.runSubagentAsync),
+      resolvedCallbacks.runSubagent ? resolvedCallbacks.externalExecutors : undefined,
+    ),
     parameters,
     canonicalParameters: shapes.schema,
     parallelSafe: (params: unknown) => {
@@ -360,8 +383,11 @@ export function createRunSubagentToolDefinition(
     details: unknown,
     launch: { started: boolean },
   ): Promise<string> {
-    // Beside background, foreground is offered only to roles that cannot write files.
+    // An external executor runs read-only roles only; the launcher refuses anything else with the reason.
+    const external = params.executor === 'antigravity';
+    // Beside background, foreground is offered only to roles that cannot write files (an external read-only role).
     if (
+      !external &&
       resolvedCallbacks.runSubagentAsync &&
       params.execution === 'foreground' &&
       (params.agent_spec || !WAITABLE_ROLES.includes(params.role as (typeof WAITABLE_ROLES)[number]))
@@ -397,6 +423,7 @@ export function createRunSubagentToolDefinition(
             task: params.agent_spec?.goal ?? params.task,
             ...(params.agent_spec ? { agent_spec: params.agent_spec } : {}),
             ...(params.worktree ? { worktree: params.worktree } : {}),
+            ...(external ? { executor: 'antigravity' as const } : {}),
           },
           context,
           details,
@@ -434,6 +461,7 @@ export function createRunSubagentToolDefinition(
           name: params.name ?? undefined,
           continue_run_id: params.continue_run_id ?? undefined,
           ...(params.worktree ? { worktree: params.worktree } : {}),
+          ...(external ? { executor: 'antigravity' as const } : {}),
         },
         context,
         details,

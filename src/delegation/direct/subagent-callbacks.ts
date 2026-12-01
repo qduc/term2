@@ -47,6 +47,8 @@ export type Launch = {
   mentorModel?: { provider: string; model: string; reasoningEffort?: string };
   /** run_code's successful AgentSpec boundary definition; legacy launches it without resolving again. */
   resolvedDefinition?: ResolvedAgentDefinition;
+  /** Who runs the role: Term2's own engine (absent) or an external agent (external/README.md). */
+  executor?: 'native' | 'antigravity';
 };
 export type ExecutionEvidence = {
   readonly filesChanged: readonly string[];

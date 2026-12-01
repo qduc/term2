@@ -160,10 +160,19 @@ export class DirectBackgroundInteractions {
     );
   }
 
-  /** Open one exact occurrence, and wait without blocking other tasks or turns. */
-  open(request: DirectTaskInteraction, signal: AbortSignal, unattendedOnly = false): Promise<InteractionDecision> {
+  /**
+   * Open one exact occurrence, and wait without blocking other tasks or turns. With `policyRefusal` the request is
+   * refused by policy at once, without a review, and counted like an unattended refusal (§4.4 step 1 of
+   * docs/plans/subagents/acp-external-agents.md).
+   */
+  open(
+    request: DirectTaskInteraction,
+    signal: AbortSignal,
+    unattendedOnly = false,
+    policyRefusal?: string,
+  ): Promise<InteractionDecision> {
     if (signal.aborted) return Promise.reject(directTaskAbortError());
-    if (unattendedOnly && (request.kind !== 'approval' || !this.#reviews?.unattended()))
+    if (policyRefusal === undefined && unattendedOnly && (request.kind !== 'approval' || !this.#reviews?.unattended()))
       return Promise.reject(new Error('Background task cannot wait for approval.'));
     if (this.#used.has(request.requestId)) return Promise.reject(new Error('Interaction request ID already used.'));
     const acceptedRequest = structuredClone(request);
@@ -187,13 +196,15 @@ export class DirectBackgroundInteractions {
       try {
         // A reviewable or headless-policy request stays unopened until settled or a person steps in.
         const reviewing =
+          policyRefusal === undefined &&
           (acceptedRequest.kind === 'approval' || this.#reviews?.isHeadless()) &&
           this.#reviews?.begin(acceptedRequest, {
             settle: (_request, review, decision) => this.#settleReview(entry, review, decision),
             refuse: (_request, review) => this.#refuse(entry, review),
           });
         const unreviewed =
-          !reviewing && acceptedRequest.kind === 'approval' ? this.#reviews?.refusal(acceptedRequest) : undefined;
+          policyRefusal ??
+          (!reviewing && acceptedRequest.kind === 'approval' ? this.#reviews?.refusal(acceptedRequest) : undefined);
         if (unreviewed !== undefined || (!reviewing && unattendedOnly))
           this.#refuse(entry, { kind: 'not_reviewed', approved: false }, unreviewed ?? 'the approval route declined');
         else if (!reviewing) this.#accept({ type: 'task_interaction_opened', request: acceptedRequest });

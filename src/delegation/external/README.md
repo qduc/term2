@@ -8,9 +8,10 @@ design and its rationale are
 [docs/plans/subagents/acp-external-agents.md](../../../docs/plans/subagents/acp-external-agents.md);
 this file states the interface the code keeps.
 
-**Status.** Phase 1: built and tested, but nothing in the product creates a
-runner yet. Phase 2's `external-launch.ts` will build the nested authority for
-`run_subagent`. Until then the files are on the reachability allowlist.
+**Status.** Phase 2: `run_subagent` offers `executor: "antigravity"` for the
+read-only roles (explorer, reviewer) in the foreground, in every approval mode,
+when `externalAgents.antigravity.enabled` is set and the workspace is local.
+Background runs, questions, steering, continuation and usage are Phase 3.
 
 ## Files
 
@@ -20,11 +21,14 @@ runner yet. Phase 2's `external-launch.ts` will build the nested authority for
 | `acp-session.ts` | `connectAcpSession`, `AcpFailure` | The only importer of `@agentclientprotocol/sdk` here. Translates ACP to port events and back; decides nothing. |
 | `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `prepareProfilePaths`, `probeContainment`, `ContainmentProfile` | The launch argv and the composed `srt` policy, the profile's prepared paths, the control-channel line, and the availability probe. |
 | `containment-sweep.ts` | `ContainedRunStates`, `placeholderCandidates`, `placeholderDenies`, `writableRoots` | Admits a run only while no live run holds a placeholder it would share, records which paths may receive one, and removes them after a run, or on the next start after a crash. |
-| `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration, argv and system-prompt `_meta`. |
+| `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta`, `ANTIGRAVITY_ROLES`, `ANTIGRAVITY_PROFILE`, `writeAntigravityProfile`, `ANTIGRAVITY_MIN_VERSION`, `ANTIGRAVITY_TESTED_VERSION`, `compareVersions`, `antigravityThoughtLevel`, `classifyAntigravityEnd` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration and own login files, argv, system-prompt `_meta`, the Term2 profile (`strict`, no non-workspace access; written atomically before each launch), the version range, the role and effort mapping, and how a turn's end reads (sign-in required, quota with its reset time, safety filter). |
+| `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection` | Every permission request: floor, projection onto the native tool, Always bypass, or a task interaction. See Approval bridge. |
+| `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `ExternalExecutor` | What `run_subagent` calls: whether the executor is offered, and `prepare(input)`, which validates the launch (role, foreground, local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
+| `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 
 ## Runner contract
 
-`createAcpRunner({profile, argv, policy, stateDirectory, env?, sessionMeta?, clientVersion, readyTimeoutMs?})`
+`createAcpRunner({profile, argv, policy, stateDirectory, env?, sessionMeta?, clientVersion, readyTimeoutMs?, classifyEnd?})`
 returns `{ start(launch, host) }`. A run:
 
 - Inherits only `PATH HOME USER LOGNAME SHELL LANG LC_* TERM TZ TERM2_TEST_OWNER`
@@ -57,6 +61,15 @@ returns `{ start(launch, host) }`. A run:
   directory or process. It resolves only after the launcher has exited, then
   sweeps the run's placeholders and ends `events`. It is idempotent.
 - `grantNetwork(domains)` writes the recomposed policy to the control channel.
+
+`classifyEnd(stop, text)` lets the agent's facts reread a prompt's end with
+the text streamed since that prompt (agy reports a quota stop as an ordinary
+reply, and a sign-in failure as a bare `-32000`).
+
+The default state directory is `<Term2 data>/external-agents`; when that path
+would make srt's socket paths longer than 107 bytes (a home longer than about
+13 characters), `external-launch.ts` uses `/tmp/term2-<uid>/external-agents`,
+which the runner creates 0700.
 
 Permission answers pick the request's `allow_once` or `reject_once` option,
 never an `*_always` one. What to answer is the host's `approve`; this folder
@@ -92,10 +105,45 @@ that run's launcher exits. The sweeps take the same lock. A profile's `prepare`
 paths (agy: empty `plugins` and `skills`, the Term2 profile file) are created
 when missing so that runs sharing agy's data directory never wait on them.
 
+## Approval bridge
+
+`createApprovalBridge({agentName, origin, profile, cwd, confined, mode, home, env, logBypass})`
+answers each request in order (design §4.4):
+
+1. **Floor.** The paths a request names (its locations, path-like input keys,
+   and for a command the `rm`/`rmdir`/`unlink`/`mv` arguments and write
+   redirects found by `unbash`) are resolved against the run's `cwd` with `~`
+   expanded. Term2's credential floor (`agentCredentialPaths`) and the
+   profile's `ownCredentials` are refused for every kind; for anything but a
+   read or search, so are Term2's protected writes, the profile's
+   `protectedWrites` and its workspace roots. A floor hit goes through the
+   approval context's `refuse`, so it is recorded and counted toward the
+   task's refusal limit in every mode; the Always bypass never sees it.
+2. **Projection** (contained runs only): `execute` → `shell {command}`,
+   `delete` → `shell rm -- …`, `move` → `shell mv -- …`, `edit` →
+   `apply_patch`, `search_replace {path, replacements:[{search_content,
+   replace_content}]}` or `create_file {path, content}`, `read` →
+   `read_file {path}`, `search` → `grep {path, pattern}`. Input keys match
+   without case or underscores (`CommandLine`, `AbsolutePath`, …).
+3. **Always.** A projected request `shouldBypassToolApproval` would bypass is
+   approved by policy and logged; containment is the floor.
+4. **Interaction.** Otherwise a task interaction: projected requests carry the
+   native tool name and input; an unprojected one (or any request of a
+   supervised run) is `antigravity.<slug>` with `requiresExplicitUser`, which
+   only a person answers (Unattended refuses it). `by` is `reviewer` in
+   Unattended and `person` otherwise, so a person's deny ends the run and a
+   policy or reviewer deny continues it.
+
+Every interaction carries `presentation.origin: "antigravity"`, which the TUI
+uses to name the asker ("Antigravity (explorer)").
+
 ## Tests
 
 `tests/delegation/external/containment.integration.test.ts` (containment,
 shutdown, cancel, placeholders) and
 `tests/session/external/external-branch.integration.test.ts` (the session
 branch) run the scripted agent `tests/fixtures/acp-agent/fake-acp-agent.mjs`
-under the real launcher. Linux only.
+under the real launcher. `tests/cli/antigravity-executor.e2e.test.ts` runs the
+built CLI with a wrapper standing in for `agy` (the same fixture): the bridge in
+Ask, Unattended and Always, the refusal limit, and the quota mapping. Linux
+only.

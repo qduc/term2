@@ -549,6 +549,21 @@ const DebugSettingsSchema = z.object({
   debugBashTool: z.boolean().optional().default(false),
 });
 
+/** External agents that can run subagent roles (docs/plans/subagents/acp-external-agents.md §4.5). */
+const AntigravitySettingsSchema = z.object({
+  enabled: z.boolean().default(false).describe('Offer Google Antigravity (agy) as a subagent executor'),
+  command: z.string().min(1).default('agy').describe('The Antigravity CLI binary; Term2 supplies its arguments'),
+  defaultModel: z.string().min(1).default('gemini-4-neon').describe('The Antigravity model a role runs on'),
+  confinement: z
+    .enum(['required', 'preferred'])
+    .default('required')
+    .describe('required: offer Antigravity only where it can be contained; preferred: fall back to supervised runs'),
+  env: z.record(z.string(), z.string()).default({}).describe('Extra environment variables for the agy process'),
+});
+const ExternalAgentsSettingsSchema = z.object({
+  antigravity: AntigravitySettingsSchema.default(AntigravitySettingsSchema.parse({})),
+});
+
 const SSHSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   host: z.string().optional(),
@@ -711,6 +726,7 @@ const SettingsObjectSchema = z.object({
   tools: ToolsSettingsSchema.optional(),
   debug: DebugSettingsSchema.optional(),
   ssh: SSHSettingsSchema.optional(),
+  externalAgents: ExternalAgentsSettingsSchema.optional().default(ExternalAgentsSettingsSchema.parse({})),
   webSearch: WebSearchSettingsSchema.optional(),
   memory: MemorySettingsSchema.optional().default(MemorySettingsSchema.parse({})),
   hooks: HooksSettingsSchema.optional().default(HooksSettingsSchema.parse({})),
@@ -735,6 +751,7 @@ export interface SettingsData {
   tools: z.infer<typeof ToolsSettingsSchema>;
   debug: z.infer<typeof DebugSettingsSchema>;
   ssh: z.infer<typeof SSHSettingsSchema>;
+  externalAgents: z.infer<typeof ExternalAgentsSettingsSchema>;
   webSearch: z.infer<typeof WebSearchSettingsSchema>;
   memory: z.infer<typeof MemorySettingsSchema>;
   hooks: z.infer<typeof HooksSettingsSchema>;
@@ -893,6 +910,15 @@ export interface SettingsWithSources {
     username: SettingWithSource<string | undefined>;
     remoteDir: SettingWithSource<string | undefined>;
   };
+  externalAgents: {
+    antigravity: {
+      enabled: SettingWithSource<boolean>;
+      command: SettingWithSource<string>;
+      defaultModel: SettingWithSource<string>;
+      confinement: SettingWithSource<'required' | 'preferred'>;
+      env: SettingWithSource<Record<string, string>>;
+    };
+  };
   webSearch: {
     provider: SettingWithSource<string | undefined>;
     tavily: SettingWithSource<{ apiKey?: string } | undefined>;
@@ -1043,6 +1069,11 @@ export const SETTING_KEYS = {
   SSH_PORT: 'ssh.port',
   SSH_USERNAME: 'ssh.username',
   SSH_REMOTE_DIR: 'ssh.remoteDir',
+  ANTIGRAVITY_ENABLED: 'externalAgents.antigravity.enabled',
+  ANTIGRAVITY_COMMAND: 'externalAgents.antigravity.command',
+  ANTIGRAVITY_DEFAULT_MODEL: 'externalAgents.antigravity.defaultModel',
+  ANTIGRAVITY_CONFINEMENT: 'externalAgents.antigravity.confinement',
+  ANTIGRAVITY_ENV: 'externalAgents.antigravity.env',
   WEB_SEARCH_PROVIDER: 'webSearch.provider',
   WEB_SEARCH_TAVILY_API_KEY: 'webSearch.tavily.apiKey',
   WEB_SEARCH_EXA_API_KEY: 'webSearch.exa.apiKey',
@@ -1338,6 +1369,9 @@ export const DEFAULT_SETTINGS: SettingsData = {
   ssh: {
     enabled: false,
     port: 22,
+  },
+  externalAgents: {
+    antigravity: { enabled: false, command: 'agy', defaultModel: 'gemini-4-neon', confinement: 'required', env: {} },
   },
   webSearch: {
     provider: 'tavily',

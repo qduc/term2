@@ -398,6 +398,8 @@ async function main(args: readonly string[]): Promise<number> {
       return 0;
     case 'sandbox-network':
       return runSandboxNetworkCommand(command.argv);
+    case 'doctor':
+      return (await import('./lib/cli-doctor.js')).runDoctorCommand(command.argv);
     case 'discord-help':
       stdout.write(DISCORD_HELP);
       return 0;

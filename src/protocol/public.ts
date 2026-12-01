@@ -109,7 +109,14 @@ export function publicTerminal(terminal: WireTerminal): WireTerminal {
   return {
     outcome: terminal.outcome,
     ...(terminal.error
-      ? { error: { kind: terminal.error.kind, message: terminal.error.message, retryable: terminal.error.retryable } }
+      ? {
+          error: {
+            kind: terminal.error.kind,
+            message: terminal.error.message,
+            retryable: terminal.error.retryable,
+            ...(terminal.error.retryAfterMs !== undefined ? { retryAfterMs: terminal.error.retryAfterMs } : {}),
+          },
+        }
       : {}),
     ...(terminal.terminalCause !== undefined ? { terminalCause: terminal.terminalCause } : {}),
     ...(terminal.notice !== undefined ? { notice: terminal.notice } : {}),

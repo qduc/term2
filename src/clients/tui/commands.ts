@@ -134,6 +134,8 @@ export async function cancelForegroundWithSteers(
   expectedTurnId?: string,
 ): Promise<{
   readonly message: string;
+  /** Accepted and aborted cancels are routine. The composer drops those lines. Refusals stay visible. */
+  readonly routine: boolean;
   readonly returnedSteers: readonly {
     readonly messageId: string;
     readonly clientRequestId: string;
@@ -145,12 +147,13 @@ export async function cancelForegroundWithSteers(
     ...(expectedTurnId ? { expectedTurnId, discardQueue: false, returnSteers: true } : {}),
   });
   if (!result.ok) throw new WireCommandFailure(result.code, result.message);
-  if (result.kind === 'accepted') return { message: 'Cancellation requested.', returnedSteers: [] };
+  if (result.kind === 'accepted') return { message: 'Cancellation requested.', routine: true, returnedSteers: [] };
   if (result.kind !== 'abort') throw new Error(`Unexpected cancellation response: ${result.kind}`);
   if (result.result.kind === 'aborted') {
     const returnedSteers = result.result.returnedSteers ?? [];
     return {
       message: `Cancellation requested for ${result.result.turnId}; cleanup may still be running.`,
+      routine: true,
       returnedSteers,
     };
   }
@@ -158,6 +161,7 @@ export async function cancelForegroundWithSteers(
     message: `Cancellation ${result.result.kind.replace('_', ' ')}${
       result.result.reason ? `: ${result.result.reason}` : '.'
     }`,
+    routine: false,
     returnedSteers: [],
   };
 }

@@ -117,6 +117,7 @@ export function SubagentPoolMenuSession({ frame, active, controller, interaction
         nicknameLabels={pool.nicknameLabels}
         loading={pool.modelLoading}
         warning={pool.modelWarning}
+        catalogUnavailable={pool.catalogUnavailable}
         scrollOffset={pool.modelScrollOffset}
         canSwitchProvider={true}
       />

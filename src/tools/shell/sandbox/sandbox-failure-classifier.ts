@@ -110,3 +110,32 @@ export function classifySandboxFailure({
 
   return null;
 }
+
+/** One line of a command, capped so a huge script cannot flood the tool result. */
+function oneLine(command: string): string {
+  const flat = command.replace(/[\r\n]+/g, ' ').trim();
+  return flat.length > 2000 ? `${flat.slice(0, 2000)}…` : flat;
+}
+
+/**
+ * The model-facing account of one sandbox decision. The command, whether it
+ * ran sandboxed, what was blocked and the exit status are this invocation's
+ * facts. The hint is the recovery sentence, not a substitute for them.
+ */
+export function sandboxCommandReport(input: {
+  command: string;
+  sandboxed: boolean;
+  blocked: string;
+  /** Null when the command was not run. */
+  exitCode: number | null;
+  hint: string;
+}): string {
+  const status = input.exitCode === null ? 'not run' : `exit ${input.exitCode}`;
+  return [
+    `Error: ${input.hint}`,
+    `command: ${oneLine(input.command)}`,
+    `sandboxed: ${input.sandboxed ? 'yes' : 'no'}`,
+    `blocked: ${input.blocked}`,
+    `status: ${status}`,
+  ].join('\n');
+}

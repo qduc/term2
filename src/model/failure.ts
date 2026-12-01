@@ -74,19 +74,26 @@ export function toModelFailure(error: unknown, signal?: AbortSignal, scope?: Fai
     !exhausted &&
     !['cancelled', 'authentication', 'context_overflow', 'invalid_request'].includes(kind) &&
     (isModelError(error) ? error.retryable : upstream.retryable || isNetworkProtocolError(described));
+  const retryAfterMs =
+    upstream.retryAfterMs !== undefined
+      ? upstream.retryAfterMs
+      : isModelError(error) && error.retryAfterMs !== undefined
+      ? error.retryAfterMs
+      : undefined;
   const portable: ModelError = {
     kind,
-    // Legacy replaces the provider's capacity text with its own recovery sentence.
-    message:
-      kind === 'context_overflow'
-        ? `provider_context_overflow: ${isModelError(error) ? message : PROVIDER_CONTEXT_OVERFLOW}`
-        : message,
+    // The hint is chosen from the typed status, error code, or re-login class.
+    // Clients display this message; they do not re-derive the remedy from prose.
+    message: recoveryMessage({
+      kind,
+      message,
+      overflow: isModelError(error),
+      code: providerCode(error),
+      status,
+      retryAfterMs,
+    }),
     retryable,
-    ...(upstream.retryAfterMs !== undefined
-      ? { retryAfterMs: upstream.retryAfterMs }
-      : isModelError(error) && error.retryAfterMs !== undefined
-      ? { retryAfterMs: error.retryAfterMs }
-      : {}),
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
   };
   if (exhausted || kind === 'cancelled' || kind === 'authentication' || kind === 'context_overflow')
     return new ModelFailure(portable, error);
@@ -142,6 +149,60 @@ function typedDispatchFailure(error: unknown): Error | undefined {
     if (current instanceof UnsentWebSocketRequestError || current instanceof AmbiguousModelOutcomeError) return current;
     seen.add(current);
     current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+const QUOTA_CODES = new Set(['insufficient_quota', 'insufficient_balance']);
+
+/** The hint stored on the failure. Typed fields decide it; the provider sentence is the fallback. */
+function recoveryMessage(input: {
+  kind: ModelError['kind'];
+  message: string;
+  overflow: boolean;
+  code?: string;
+  status?: number;
+  retryAfterMs?: number;
+}): string {
+  if (input.kind === 'context_overflow') {
+    return `provider_context_overflow: ${input.overflow ? input.message : PROVIDER_CONTEXT_OVERFLOW}`;
+  }
+  if (input.code === 'insufficient_quota') {
+    return 'The model provider account has insufficient quota. Check your provider plan and billing.';
+  }
+  if (input.status === 402 || input.code === 'insufficient_balance') {
+    return 'The model provider rejected the request due to insufficient balance. Check your provider billing.';
+  }
+  if (input.code === 'model_not_found') {
+    return 'The model provider does not recognize the selected model. Check the model id.';
+  }
+  if (input.kind === 'rate_limit') return rateLimitMessage(input.message, input.retryAfterMs);
+  return input.message;
+}
+
+/** Append the typed retry-after when the producer sentence does not already state it. */
+function rateLimitMessage(message: string, retryAfterMs?: number): string {
+  if (retryAfterMs === undefined || !Number.isFinite(retryAfterMs) || retryAfterMs < 0) return message;
+  if (/retry-after=\d|Retry after \d/i.test(message)) return message;
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  return `${message} Retry after ${seconds} seconds.`;
+}
+
+/**
+ * A provider error code carried on the thrown value or its cause. Network
+ * errnos are not provider codes. The message is not consulted.
+ */
+function providerCode(error: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current);
+    const value = current as { code?: unknown; error?: { code?: unknown }; cause?: unknown };
+    const code = typeof value.code === 'string' ? value.code : value.error?.code;
+    if (typeof code === 'string' && code.length > 0 && !/^[A-Z][A-Z0-9_]*$/.test(code)) return code;
+    if (typeof code === 'string' && QUOTA_CODES.has(code)) return code;
+    if (code === 'model_not_found') return code;
+    current = value.cause;
   }
   return undefined;
 }

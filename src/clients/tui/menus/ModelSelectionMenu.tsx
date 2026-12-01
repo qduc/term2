@@ -35,6 +35,8 @@ type Props = {
   loading?: boolean;
   error?: string | null;
   warning?: string | null;
+  /** True when the catalog request failed and loaded no models. */
+  catalogUnavailable?: boolean;
   scrollOffset?: number;
   maxHeight?: number;
   canSwitchProvider?: boolean;
@@ -71,6 +73,7 @@ const ModelSelectionMenu: FC<Props> = ({
   loading = false,
   error = null,
   warning = null,
+  catalogUnavailable = false,
   scrollOffset = 0,
   maxHeight = 10,
   canSwitchProvider = true,
@@ -229,6 +232,8 @@ const ModelSelectionMenu: FC<Props> = ({
             </Text>
           ) : isFavoritesTab && !query ? (
             <Text color={theme.textSubtle}>No favorites yet — press Ctrl+F on a model to add one.</Text>
+          ) : catalogUnavailable ? (
+            <Text color={theme.warning}>The model catalog could not be loaded.</Text>
           ) : (
             <Text color={theme.textSubtle}>No models match "{query || '*'}"</Text>
           )

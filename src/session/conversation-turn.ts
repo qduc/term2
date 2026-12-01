@@ -572,6 +572,13 @@ function withFallbackNotice(
   return notice ? { ...ended, notice: ended.notice ? `${ended.notice}\n\n${notice}` : notice } : ended;
 }
 
+/** Drop an empty rewritten notice so an auth failure is not stored twice. */
+function terminalNoticeField(result: TurnResult): { notice: string } | Record<string, never> {
+  if (!('notice' in result) || !result.notice) return {};
+  const notice = terminalNotice(result);
+  return notice ? { notice } : {};
+}
+
 export function terminalFact(turnId: TurnId, result: TurnResult): Extract<Fact, { type: 'turn_ended' }> {
   const terminalCause = 'terminalCause' in result ? runTerminationCause(result.terminalCause) : undefined;
   return {
@@ -580,6 +587,6 @@ export function terminalFact(turnId: TurnId, result: TurnResult): Extract<Fact, 
     outcome: result.kind,
     ...(result.kind === 'failed' ? { error: result.error } : {}),
     ...(terminalCause !== undefined ? { terminalCause } : {}),
-    ...('notice' in result && result.notice ? { notice: terminalNotice(result) } : {}),
+    ...terminalNoticeField(result),
   };
 }

@@ -59,3 +59,16 @@ export function useModelCatalog({
 
   return { catalogs, loading, warning };
 }
+
+/** A warning with no loaded models is a failed catalog, not an empty search. */
+export function isCatalogUnavailable(
+  catalogs: ReadonlyMap<string, readonly unknown[]>,
+  warning: string | null,
+  loading: boolean,
+): boolean {
+  if (loading || !warning) return false;
+  for (const models of catalogs.values()) {
+    if (models.length > 0) return false;
+  }
+  return true;
+}

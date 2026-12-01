@@ -1716,11 +1716,11 @@ fs.createWriteStream = (filename, options) => {
         fs.rmSync(tempHome, { recursive: true, force: true });
       }
 
-      // With no credentials configured, the listing errand itself reports "no
-      // models available" (exit 1) rather than the flag-conflict error this
-      // change introduces — proving the two failure modes stay distinct.
+      // The home has a provider whose catalog fetch fails. That is a failed
+      // catalog, not an empty one, and it is not the flag-conflict error.
       expect(stderr).not.toContain('cannot be combined');
-      expect(stdout + stderr).toContain('No models available.');
+      expect(stdout + stderr).toContain('The model catalog could not be loaded.');
+      expect(stdout + stderr).not.toContain('No models available.');
       expect(status).toBe(1);
     });
 
@@ -1774,11 +1774,12 @@ fs.createWriteStream = (filename, options) => {
         fs.rmSync(tempHome, { recursive: true, force: true });
       }
 
-      // With no credentials configured, this hits the same "no models available"
-      // outcome as plain --list-models, proving --refresh alongside --list-models
-      // does not trip the "--refresh can only be used with --list-models" check.
+      // Same failed catalog as plain --list-models, so --refresh alongside
+      // --list-models did not trip the "--refresh can only be used with
+      // --list-models" check.
       expect(stderr).not.toContain('can only be used with');
-      expect(stdout + stderr).toContain('No models available.');
+      expect(stdout + stderr).toContain('The model catalog could not be loaded.');
+      expect(stdout + stderr).not.toContain('No models available.');
       expect(status).toBe(1);
     });
   }

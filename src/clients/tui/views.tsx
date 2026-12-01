@@ -394,12 +394,16 @@ export function Activity({
       {/* Legacy prints the error after the retry and exhaustion lines that led to it. */}
       {state.lastError ? (
         <Text color={theme.danger}>
-          {/^(?:\d{3} )?WebSocket connection closed before a terminal response event\. \(code=1006(?:\s|\))/.test(
-            state.lastError,
-          )
-            ? 'Connection to the model dropped. /retry to try again.'
-            : // Legacy conversation-orchestrator appendBotError.
-              `Error: ${state.lastError}\n\nUse /retry turn to try again.`}
+          {
+            // Fallback for a legacy close whose code survives only inside the message.
+            // The close code is not a persisted field, so a new kind cannot name it.
+            /^(?:\d{3} )?WebSocket connection closed before a terminal response event\. \(code=1006(?:\s|\))/.test(
+              state.lastError,
+            )
+              ? 'Connection to the model dropped. /retry to try again.'
+              : // Legacy conversation-orchestrator appendBotError.
+                `Error: ${state.lastError}\n\nUse /retry turn to try again.`
+          }
         </Text>
       ) : null}
     </Box>

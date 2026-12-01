@@ -71,7 +71,14 @@ function publicTaskResult(result: DirectTaskResult): WireTaskResult {
     ...(text !== undefined ? { output: text } : {}),
     ...(counts !== undefined ? { toolUseCounts: counts } : {}),
     ...(result.kind === 'failed'
-      ? { error: { kind: result.error.kind, message: result.error.message, retryable: result.error.retryable } }
+      ? {
+          error: {
+            kind: result.error.kind,
+            message: result.error.message,
+            retryable: result.error.retryable,
+            ...(result.error.retryAfterMs !== undefined ? { retryAfterMs: result.error.retryAfterMs } : {}),
+          },
+        }
       : {}),
     ...(result.kind === 'interrupted' ? { reason: result.reason } : {}),
   };

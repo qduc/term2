@@ -21,6 +21,8 @@ export interface FormatShellExecutionOutputParams {
   timeoutSource?: 'invocation' | 'foreground_setting' | 'background_setting';
   /** Present when the executor stopped the command for a caller cancellation. */
   cancelled?: boolean;
+  /** Whether this invocation ran inside the sandbox. Omitted when the caller does not know. */
+  sandboxed?: boolean;
 }
 
 export interface FormatShellExecutionOutputResult {
@@ -189,27 +191,37 @@ export async function formatShellExecutionOutput({
   timeoutMs,
   timeoutSource,
   cancelled,
+  sandboxed,
 }: FormatShellExecutionOutputParams): Promise<FormatShellExecutionOutputResult> {
   // The spooled file is built (and its layout known) only once a stream actually needs trimming.
   let artifact: ReturnType<typeof buildArtifact> | undefined;
   const spooled = () =>
     (artifact ??= buildArtifact({ command, cwd, stdout, stderr, exitCode, timedOut, durationMs, cancelled }));
   const statusLine = cancelled ? 'cancelled' : timedOut ? 'timeout' : `exit ${exitCode ?? 'null'}`;
+  const sandboxLine = sandboxed === undefined ? '' : `sandboxed: ${sandboxed ? 'yes' : 'no'}`;
+  // The sandbox line is part of the model-visible result, so it comes out of the
+  // stream budget. Status lines were already inside that budget's slack.
+  const streamCharacterLimit =
+    maxOutputLength === undefined || sandboxLine === ''
+      ? maxOutputLength
+      : Math.max(0, maxOutputLength - sandboxLine.length - 1);
   const runtimeLine = typeof durationMs === 'number' ? `Runtime: ${durationMs}ms` : '';
   const terminationNote = buildTerminationNote({ timedOut, cancelled, timeoutMs, timeoutSource });
 
   const render = (ranges: boolean) => {
     const place = (first: 'stdoutFirstLine' | 'stderrFirstLine') =>
       ranges ? () => ({ firstLine: spooled().layout[first], totalLines: spooled().layout.totalLines }) : undefined;
-    const out = trimShellOutput(stdout, maxOutputLines, maxOutputLength, place('stdoutFirstLine'));
-    const err = trimShellOutput(stderr, maxOutputLines, maxOutputLength, place('stderrFirstLine'));
+    const out = trimShellOutput(stdout, maxOutputLines, streamCharacterLimit, place('stdoutFirstLine'));
+    const err = trimShellOutput(stderr, maxOutputLines, streamCharacterLimit, place('stderrFirstLine'));
     const combinedOutput = [out.text.trimEnd(), err.text.trimEnd()].filter(Boolean).join('\n').trimEnd();
     const emptyOutputNote = combinedOutput === '' && !timedOut && !cancelled && exitCode === 0 ? '(No output)' : '';
     return {
       truncated: out.text !== stdout || err.text !== stderr,
       exact: out.exact && err.exact,
       body: (note: string) =>
-        [statusLine, runtimeLine, terminationNote, combinedOutput, emptyOutputNote, note].filter(Boolean).join('\n'),
+        [statusLine, sandboxLine, runtimeLine, terminationNote, combinedOutput, emptyOutputNote, note]
+          .filter(Boolean)
+          .join('\n'),
     };
   };
 

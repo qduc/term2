@@ -5,6 +5,7 @@ import { BOUNDARY_REGEX, scoreSubsequence } from '../shared/utils/subsequence-fi
 import { getProvider } from './providers/index.js';
 import type { ProviderDefinition } from './providers/registry.js';
 import { getModelContextWindow } from './providers/model-catalog/catalog.js';
+import { describeError } from './error-helpers.js';
 import type { ILoggingService, ISettingsService } from '../shared/service-interfaces.js';
 
 export type ModelInfo = {
@@ -342,23 +343,19 @@ export async function fetchModels(
 
     return models;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    let detailedError = message;
-    if (error instanceof Error && error.cause) {
-      const causeMessage = error.cause instanceof Error ? error.cause.message : String(error.cause);
-      if (causeMessage && causeMessage !== message) {
-        detailedError = `${message} (cause: ${causeMessage})`;
-      }
-    }
-
+    // One label. describeError keeps a re-login sentence and unwraps a generic
+    // wrapper; it does not join two authentication sentences into one line.
+    const described = describeError(error);
+    if (error instanceof Error && described && described !== error.message) error.message = described;
+    const cause =
+      error instanceof Error && error.cause !== undefined && error.cause !== error
+        ? describeError(error.cause)
+        : undefined;
     loggingService.warn('Failed to fetch models', {
       provider,
-      error: detailedError,
+      error: described,
+      ...(cause && cause !== described ? { cause } : {}),
     });
-
-    if (error instanceof Error && error.cause) {
-      error.message = detailedError;
-    }
 
     throw error;
   }

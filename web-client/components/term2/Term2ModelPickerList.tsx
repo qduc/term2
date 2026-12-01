@@ -177,6 +177,7 @@ export function VirtualModelList({
   currentModelId,
   favoriteSet,
   loadingModels,
+  modelsError = null,
   totalModelCount,
   hasGroupedModels,
   effectiveTab,
@@ -198,6 +199,8 @@ export function VirtualModelList({
   currentModelId: string;
   favoriteSet: ReadonlySet<string>;
   loadingModels: boolean;
+  /** Catalog request failed. Distinct from a loaded list that happens to be empty. */
+  modelsError?: string | null;
   totalModelCount: number;
   hasGroupedModels: boolean;
   effectiveTab: PickerTab;
@@ -311,7 +314,11 @@ export function VirtualModelList({
       )}
       {!loadingModels && !hasGroupedModels && (
         <div className="px-2.5 py-5 text-center text-xs text-muted-foreground">
-          {effectiveTab === 'favorites' ? (
+          {modelsError && totalModelCount === 0 ? (
+            <p role="alert" className="text-destructive">
+              Couldn’t load models.
+            </p>
+          ) : effectiveTab === 'favorites' ? (
             <p>No favorite models yet. Click the star next to any model to pin it here.</p>
           ) : totalModelCount === 0 ? (
             <div className="space-y-2">

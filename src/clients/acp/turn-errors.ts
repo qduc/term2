@@ -30,8 +30,33 @@ const kindMessages = {
   rate_limit: 'The model provider rate limit was reached. Wait before trying again.',
 } as const;
 
-/** Classify public failures using fixed messages so provider text and private response data stay local. */
+/**
+ * A known kind already carries the hint written where the failure was classified.
+ * Prose matching below is only for an untyped legacy error whose kind is still
+ * `provider` (or missing) and whose message is a raw status line or quota sentence.
+ */
+function knownKind(error: WireError): boolean {
+  return error.kind !== 'provider' && Object.hasOwn(kindMessages, error.kind);
+}
+
+function withRetryAfter(message: string, retryAfterMs?: number): string {
+  if (retryAfterMs === undefined || !Number.isFinite(retryAfterMs) || retryAfterMs < 0) return message;
+  if (/retry-after=\d|Retry after \d/i.test(message)) return message;
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  return `${message} Retry after ${seconds} seconds.`;
+}
+
 function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
+  if (error && knownKind(error)) {
+    const message = error.kind === 'rate_limit' ? withRetryAfter(error.message, error.retryAfterMs) : error.message;
+    return {
+      code: -32603,
+      message: message || kindMessages[error.kind as keyof typeof kindMessages],
+      data: { kind: error.kind, retryable: error.retryable === true },
+    };
+  }
+
+  // Legacy fallback: the persisted kind does not say which remedy applies.
   const status = error?.message.match(/^(\d{3})(?:\s|:|$)/)?.[1];
   let kind = error ? 'provider' : 'internal';
   let message = error
@@ -39,10 +64,7 @@ function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
     : 'Term2 could not complete the turn. See Term2 logs for details.';
   let retryable = error?.retryable === true;
 
-  if (error?.kind === 'context_overflow') {
-    kind = error.kind;
-    message = kindMessages.context_overflow;
-  } else if (error && (status === '402' || /\binsufficient[_ -](?:balance|credits)\b/i.test(error.message))) {
+  if (error && (status === '402' || /\binsufficient[_ -](?:balance|credits)\b/i.test(error.message))) {
     [kind, message] = statusMessages['402'];
     retryable = false;
   } else if (status && Object.hasOwn(statusMessages, status)) {
@@ -51,9 +73,6 @@ function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
     kind = 'insufficient_quota';
     message = 'The model provider account has insufficient quota. Check your provider plan and billing.';
     retryable = false;
-  } else if (error && Object.hasOwn(kindMessages, error.kind)) {
-    kind = error.kind;
-    message = kindMessages[error.kind as keyof typeof kindMessages];
   } else if (error?.message === 'Streamed response ended without a finish reason') {
     kind = 'incomplete_response';
     message = 'The model provider ended the response before it was complete.';

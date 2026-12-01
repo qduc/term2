@@ -46,7 +46,7 @@ import {
 import { DETAILED_DENIED_READ_INSTRUCTION } from '../shell/sandbox/denied-read-detector.js';
 import type { DeniedReadInfo } from '../shell/sandbox/denied-read-detector.js';
 import { getProjectAllowReadStore } from '../shell/sandbox/denied-read-stores.js';
-import { classifySandboxFailure } from '../shell/sandbox/sandbox-failure-classifier.js';
+import { classifySandboxFailure, sandboxCommandReport } from '../shell/sandbox/sandbox-failure-classifier.js';
 import { resolveActiveEnforcement } from '../../config/profiles/index.js';
 import {
   createDockerHostControl,
@@ -935,6 +935,9 @@ export function createShellToolDefinition(deps: {
       const correlationId = randomUUID();
       const startedAt = Date.now();
       let sandboxed = false;
+      // One id per execution. The runtime's denial key is the first 100 characters
+      // of whatever we pass, so the command text itself would merge distinct commands.
+      const sandboxCommandId = randomUUID();
       let networkApproval: ReturnType<typeof beginForegroundSandboxNetworkApproval>;
       let cacheDirectory: string | undefined;
       let sandboxLeaseRelease: SandboxLeaseRelease | undefined;
@@ -1107,7 +1110,9 @@ export function createShellToolDefinition(deps: {
                 readSession,
               }),
             );
-            return readSession ? READ_SESSION_SHELL_UNAVAILABLE_ERROR : sandboxFailure(sandboxAvailability);
+            return readSession
+              ? READ_SESSION_SHELL_UNAVAILABLE_ERROR
+              : sandboxFailure(sandboxAvailability, optimizedCommand);
           }
         }
 
@@ -1139,11 +1144,16 @@ export function createShellToolDefinition(deps: {
             if (lease.kind === 'busy') {
               const fields = { command: optimizedCommand.substring(0, 100), timeout, timeoutSource, waitedMs, mode };
               loggingService.warn('Shell sandbox busy; command not run', withExecutionCorrelation(fields));
-              return (
-                `Error: The shell sandbox is busy with another sandboxed command, and waiting for it used up this ` +
-                `command's ${timeout} ms timeout. The command was not run. Retry after the other command finishes, ` +
-                'or with a larger timeout_ms.'
-              );
+              return sandboxCommandReport({
+                command: optimizedCommand,
+                sandboxed: false,
+                blocked: 'sandbox busy',
+                exitCode: null,
+                hint:
+                  `The shell sandbox is busy with another sandboxed command, and waiting for it used up this ` +
+                  `command's ${timeout} ms timeout. The command was not run. Retry after the other command finishes, ` +
+                  'or with a larger timeout_ms.',
+              });
             }
             sandboxLeaseRelease = lease.release;
             executionTimeout = lease.remainingMs;
@@ -1182,6 +1192,7 @@ export function createShellToolDefinition(deps: {
               signal,
               lease: sandboxLeaseRelease,
               tmpDir: sandboxTmpDir,
+              commandId: sandboxCommandId,
             });
             commandToRun = wrapped.command;
             sandboxed = true;
@@ -1199,7 +1210,7 @@ export function createShellToolDefinition(deps: {
                 readSession,
               }),
             );
-            return readSession ? READ_SESSION_SHELL_UNAVAILABLE_ERROR : sandboxFailure();
+            return readSession ? READ_SESSION_SHELL_UNAVAILABLE_ERROR : sandboxFailure(undefined, optimizedCommand);
           }
           return undefined;
         };
@@ -1244,7 +1255,7 @@ export function createShellToolDefinition(deps: {
           const stdout = result.stdout ?? '';
           const rawStderr = result.stderr ?? '';
           const annotatedStderr = sandboxed
-            ? await shellSandboxRunner.annotateFailure(optimizedCommand, rawStderr, result.exitCode)
+            ? await shellSandboxRunner.annotateFailure(optimizedCommand, rawStderr, result.exitCode, sandboxCommandId)
             : rawStderr;
 
           const readPolicy = settingsService.get('sandbox.readPolicy');
@@ -1275,7 +1286,16 @@ export function createShellToolDefinition(deps: {
                 denialRecorded: Boolean(sessionId),
               }),
             );
-            return { output: `Error: ${DOCKER_HOST_CONTROL_RETRY_INSTRUCTION}`, status: 'failed' };
+            return {
+              output: sandboxCommandReport({
+                command,
+                sandboxed: true,
+                blocked: 'Docker daemon',
+                exitCode: result.exitCode ?? null,
+                hint: DOCKER_HOST_CONTROL_RETRY_INSTRUCTION,
+              }),
+              status: 'failed',
+            };
           }
 
           if (sandboxFailure?.type === 'denied_read') {
@@ -1298,8 +1318,13 @@ export function createShellToolDefinition(deps: {
                 }),
               );
               return {
-                output:
-                  'Error: Sandbox blocked a read access. Background jobs cannot request permission after launch; rerun this command in the foreground to choose an allow option.',
+                output: sandboxCommandReport({
+                  command,
+                  sandboxed: true,
+                  blocked: `read of ${sandboxFailure.deniedRead.path}`,
+                  exitCode: result.exitCode ?? null,
+                  hint: 'Sandbox blocked a read access. Background jobs cannot request permission after launch; rerun this command in the foreground to choose an allow option.',
+                }),
                 status: 'failed',
               };
             }
@@ -1318,7 +1343,16 @@ export function createShellToolDefinition(deps: {
                 command: optimizedCommand.substring(0, 100),
               }),
             );
-            return { output: `Error: ${DETAILED_DENIED_READ_INSTRUCTION}`, status: 'failed' };
+            return {
+              output: sandboxCommandReport({
+                command,
+                sandboxed: true,
+                blocked: `read of ${sandboxFailure.deniedRead.path}`,
+                exitCode: result.exitCode ?? null,
+                hint: DETAILED_DENIED_READ_INSTRUCTION,
+              }),
+              status: 'failed',
+            };
           }
 
           const stderr = sandboxFailure ? `${sandboxFailure.stderr}\n\n${SANDBOX_ESCAPE_INSTRUCTION}` : annotatedStderr;
@@ -1403,6 +1437,7 @@ export function createShellToolDefinition(deps: {
             maxOutputLength: background || transferred ? backgroundMaxOutputLength : foregroundMaxOutputLength,
             maxOutputLines,
             durationMs: Date.now() - startedAt,
+            sandboxed,
           });
 
           return {

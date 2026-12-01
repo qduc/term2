@@ -84,8 +84,8 @@ behind Term2's own agent loop.
    This is sound because agy's commands now run under the same containment
    as Term2's sandboxed shell, so the reviewer's `sandboxed` threat model
    applies. An agy request with no native equivalent (MCP, browser, fetch,
-   anything opaque) is never projected. A person must decide it, except in
-   Always.
+   anything opaque) is never projected. A person must decide it in every
+   mode, Always included, and a background run fails on it.
    Background runs get exactly the native background semantics: they work
    in Unattended and Always, and fail on the first approval in Ask or
    Assisted.
@@ -521,14 +521,27 @@ unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc
     agy acp --cli_dir_name term2 --disable-telemetry --log-file <run log>
 ```
 
-**Policy.** The base is Term2's own shell policy,
-`createSandboxRuntimeConfig({cwd, allowWrite: launch.write})`, so agy's reads
-and writes match the sandboxed shell's. `containment.ts` then applies these
+**Policy.** The base is Term2's own shell policy. It is built with the same
+read inputs `src/tools/system/shell.ts:1158-1171` passes, so agy's reads and
+writes match the sandboxed shell's:
+
+```ts
+createSandboxRuntimeConfig({
+  cwd,
+  allowWrite: launch.write,
+  readPolicy: settings.get('sandbox.readPolicy'),
+  allowReadExtra: [...settings.get('sandbox.allowReadExtra'), ...sessionReadGrants, '~/.gemini'],
+});
+```
+
+`~/.gemini` goes on `allowReadExtra` because under `readPolicy: 'strict'`
+home is unreadable by default, and agy needs its own data, login token and
+configuration. `containment.ts` then applies these
 changes. The composed result was checked command by command **[probe]**:
 
 | Policy part | Change for agy |
 | --- | --- |
-| `network` | **Replace** the base's `deniedDomains: ['*']`, which `srt` checks first and which would block agy. Use `allowedDomains` = `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `www.googleapis.com`, `oauth2.googleapis.com` plus the session's granted sandbox domains, with `deniedDomains: []` and `strictAllowlist: true`. |
+| `network` | **Replace only the domain lists.** The base's `deniedDomains: ['*']` is checked first by `srt` and would block agy. Use `allowedDomains` = `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `www.googleapis.com`, `oauth2.googleapis.com` plus the session's granted sandbox domains, with `deniedDomains: []` and `strictAllowlist: true`. Keep the base's `allowLocalBinding` and `allowUnixSockets`, adding the Phase 4 bridge socket to the latter. |
 | `filesystem.allowWrite` | Add `~/.gemini/antigravity-cli`. agy rewrites `bin/agentapi` before every command, so the directory cannot be narrower **[probe]**. |
 | `filesystem.denyWrite` | Keep the base floor (`.term2`, the network-approval state). Add `~/.gemini/config`, `~/.gemini/antigravity-cli/{settings.json,skills,builtin,updater,plugins}` and the Term2 profile file. When `cwd` is writable, also add `<cwd>/{.agents,.agent,_agents,_agent}`. |
 | `filesystem.denyRead` | The base floor, unchanged. agy's own token, `~/.gemini/antigravity-cli/antigravity-oauth-token`, is not on it and stays readable *to agy*. Term2 itself never opens it. The floor's `~/.gemini/oauth_creds.json` belongs to Gemini CLI, which agy does not use. |
@@ -536,18 +549,26 @@ changes. The composed result was checked command by command **[probe]**:
 Read-only roles get the base policy with `allowWrite: false`. They have no
 writable project path at all, so they need no customisation-root denies.
 
-**Placeholders.** Denying a missing `.agents` makes `srt` mount a 0-byte
-read-only placeholder file, and the user sees that file in their workspace
-during the run **[probe]**. So:
+**Placeholders.** For every deny path that does not exist, `srt` mounts a
+0-byte read-only placeholder. The user sees those files in their workspace
+during the run **[probe]**. That covers the policy's own denies (`.agents`,
+`.term2`) and `srt`'s built-in ones (`.mcp.json`, `.vscode`, `.claude/…`).
+`srt` unlinks them itself on a clean exit
+(`linux-sandbox-utils.js` ~:940). Unlinking a placeholder that another
+live `bwrap` still uses silently disables that run's deny. So:
 
 - Writers run in pinned worktrees (the native worker's default), which keeps
-  the placeholders out of the user's checkout.
-- The runner records which customisation roots were missing at launch, in
-  the run's state file.
-- After `unshare` exits, it removes exactly those paths, and only if each is
-  still a 0-byte read-only regular file.
+  the placeholders out of the user's checkout. Only one contained writer
+  runs per worktree; that is already true, because pinning is exclusive.
+- At launch the runner records, in the run's state file, every path that
+  was missing and could receive a placeholder. That is each `denyWrite` or
+  `denyRead` path under a writable root, with `srt`'s built-in names
+  included.
+- After `unshare` exits, it removes each such path that is still a 0-byte
+  read-only file or an empty read-only directory. It does this only when no
+  other live contained run has that writable root.
 - The next Term2 start does the same sweep for runs whose state files
-  survived a crash.
+  survived a crash. By then no run from the old process can still be alive.
 
 **Checking availability.** `containment.ts` runs the same `unshare` flags
 with `true`, then `srt --version`, and the version check passes on a
@@ -586,8 +607,13 @@ following, in order:
 
 1. **Hard floor.** If any path matches protected-write paths, credential
    paths, or the agy customisation and config floors, the request is rejected
-   with `by:'policy'`. In a contained run the sandbox would also block those
-   writes; the floor makes the refusal explicit and audited.
+   with `by:'policy'`.
+   - The paths checked are agy's reported `locations` plus, for commands, the
+     `rm` and `mv` targets that Term2's shell parser extracts.
+   - This step runs *before* the Always bypass, so it covers projected
+     `shell` calls, which the native protected-write gate never sees.
+   - In a contained run the sandbox would also block those writes; the floor
+     makes the refusal explicit and audited.
 2. **Project the request onto a native tool call.** A contained run's agy
    request is recast as the native call it is equivalent to. Routing, the
    floors in `approval-route.ts` and the reviewer then apply unchanged,
@@ -597,7 +623,7 @@ following, in order:
    | --- | --- |
    | `execute` with a command | `shell {command}`, with no `sandbox` field, so the reviewer sees `unsandboxed:false` |
    | `edit` that creates a file | `create_file {path, content}` |
-   | `edit` that changes a file | `search_replace {path, old_string, new_string}`, or `apply_patch {patch}` when agy sends a diff |
+   | `edit` that changes a file | `search_replace {path, replacements: [{search_content, replace_content}]}`, or `apply_patch {patch}` when agy sends a diff |
    | `delete`, `move` | `shell {command}` with the equivalent `rm` or `mv`, so the reviewer judges a concrete command |
    | `read` or `search` outside the workspace | `read_file {path}` or `grep {path, pattern}` |
    | MCP tools, browser, fetch, anything with an opaque title or input | **not projected**: `toolName: 'antigravity.<name>'` with `requiresExplicitUser` |
@@ -627,8 +653,14 @@ following, in order:
    | Assisted | The reviewer, then a person | The run fails on this call, as a native background child does |
    | Unattended | The reviewer, or refused | The reviewer, or refused |
 
-   Unprojected requests carry an explicit-user hard gate: a person decides in
-   the foreground, and Unattended or background runs refuse them.
+   | Always (unprojected only; projected requests never get here) | A person decides | The run fails on this call |
+
+   Unprojected requests carry an explicit-user hard gate. The route checks
+   that gate before Always's bypass (`approval-route.ts:114-116`), so a
+   person decides in the foreground in every mode except Unattended, which
+   refuses. A background run fails on them: `open` rejects the request
+   outside Unattended (`background-interactions.ts:166-167`), and
+   Unattended refuses it.
 5. **Supervised run** (agy not contained): every request is unprojected.
    - `requiresExplicitUser`, so a person decides every request in the
      foreground.
@@ -737,13 +769,25 @@ unknown types (§2.1), it needs the full set of changes any new fact needs:
 - a log schema next to the other branch facts (`log-fact-native-schemas.ts`);
 - handling in `ReplayBackground.accept`, which keeps the latest external
   session for each task;
-- a case in `protocol/projection.ts`, which projects nothing.
+- a case in `protocol/projection.ts`, which projects nothing;
+- a field on `ReplayedConversation` and a Session accessor for it;
+- a decision on `LOG_FORMAT_VERSION`. Recommendation: bump it, because an
+  older Term2 must refuse a log it cannot replay rather than fail midway.
 
 **Continuation after a restart.** Replay exposes each task's external
 session. When a session reopens, the application seeds
 `DirectSubagentSessions` with it, through a new `restore()` beside
-`prior()` and `record()`. That map is in memory only today
-(`subagent-sessions.ts:34`).
+`prior()` and `record()`.
+- **Where that map lives.** It is in memory only today
+  (`subagent-sessions.ts:34`), and private to the closure in
+  `subagent-tools.ts:135`. `createDirectSubagentTools` therefore returns a
+  `restore` handle, and the application calls it.
+- **`prior()`.** It accepts finished agy runs, workers included. That change
+  is in Phase 1's scope.
+- **Forks.** A forked conversation copies the facts, but not the right to
+  continue: two conversations resuming the same agy session would
+  interleave. `restore()` therefore skips entries whose `branchId` belongs to
+  the fork's source.
 
 **Log invariants.** These are the review corrections from #552, kept here.
 
@@ -765,14 +809,12 @@ session. When a session reopens, the application seeds
 
   A branch may not log `turn_started` (§2.1). So a refusal continuation or
   a steer stays *inside the one branch turn*:
-  - The driver-sent prompt is recorded as an `item` user message.
-  - agy's following output continues in the same turn, with the next
+  - The driver-sent prompt is recorded as an `item` user message, with no
     `modelStep`.
+  - agy's following output continues in the same turn.
 
-  Whether replay accepts a mid-turn user item in a branch is **[assume]**.
-  Phase 1 acceptance 2 proves it with the fixture's refusal and steer
-  scenarios. If replay rejects it, the fallback is a progress note with no
-  history item: the parent then sees only agy's output.
+  The reviewer confirmed that replay accepts a mid-turn user item in a
+  branch **[code]**. Phase 1 acceptance 2 still exercises it.
 - **Interactions.** `interact` and `askOrchestrator` are called with the
   branch `turnId`.
 
@@ -895,9 +937,10 @@ including Always and runs with no approvals at all:
 - **Protected locations.** agy cannot write its configuration, its profile,
   its workspace customisation roots (including ones that do not exist yet)
   or Term2's `.term2` floor.
-- **Reads.** agy cannot read Term2's credential floor. The rest of home is
-  readable, as it is for the sandboxed shell under the `standard` read
-  policy.
+- **Reads.** agy cannot read Term2's credential floor. Everything else
+  follows the user's `sandbox.readPolicy`, as for the sandboxed shell. Under
+  `standard`, the rest of home is readable. Under `strict`, home is
+  readable only for `~/.gemini` and the shell's own exceptions.
 - **Network.** agy can reach only its Google API hosts and domains that have
   been granted.
 - **Processes.** No process survives the run's owner.
@@ -1136,7 +1179,7 @@ runs shared an agy log file.
 | srt hosts | `srt -d` | 5 hosts seen; worked with 3 API hosts plus `oauth2` and `--disable-telemetry`; web search OK |
 | srt parallel | 2 contained processes | both completed |
 | srt crash | SIGKILL the `srt` wrapper | **still orphaned** `setsid` commands |
-| unshare + srt crash | `unshare --pid --kill-child --mount-proc` | **no orphan**, no agy left |
+| unshare + srt crash | `unshare --user --map-current-user --pid --fork --kill-child --mount --mount-proc` | **no orphan**, no agy left |
 | narrow policy | write `~/.gemini/antigravity-cli` only; deny `config` and others | blocking `bin` broke commands (`agentapi` is rewritten per command); with `bin` writable, the workspace and data dir were writable and `~/.gemini/config` was read-only |
 | bridge | unshare + srt, `elicitation.form`, MCP server, `systemPrompt.append` | `ask_question` became `elicitation/create` (oneOf plus `_other`); the MCP tool `mcp_term2_term2_report` was called inside the sandbox; the appended instruction was followed |
 | deny + continue | unshare + srt, strict, deny `rm` | the turn ended; one continuation prompt completed the remaining step; the refused file was kept |
@@ -1189,10 +1232,18 @@ blocking errors. Each was checked against the code or a probe and fixed:
    Every change a new fact needs is now listed, plus the restore path
    (§4.6).
 5. **The draft policy would block agy.** The base's `deniedDomains: ['*']` is
-   now replaced, and the composed policy was probed.
+   now replaced, and the composed policy was probed. A second pass added
+   the shell's `readPolicy` inputs, which are needed for `strict`.
 6. **§5 overstated containment.** It now states the shell-equivalent writes
    and home reads. The missing-path deny and its placeholder leak were
-   probed, and the sweep was added.
+   probed, and the sweep was added. The second pass widened the sweep to
+   cover every placeholder `srt` makes, and made it safe when runs are
+   concurrent.
+
+The second pass also corrected Always for unprojected requests, which a
+person still decides, and the `search_replace` input shape. It added the
+pre-bypass floor for projected commands, and the rest of the fact's
+plumbing: the replay field, the restore handle, forks and the log version.
 
 That review also corrected several citations, the inconsistent `unshare`
 command lines, and Phase 2's worker smoke test, since workers run only in

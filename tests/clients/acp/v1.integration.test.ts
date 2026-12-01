@@ -33,7 +33,7 @@ async function fixture(
     signal?: 'SIGINT' | 'SIGTERM';
     holdCatalog?: boolean;
     holdReply?: boolean;
-    providerFailure?: { status: number; message: string };
+    providerFailure?: { status: number; message: string; code?: string; retryAfter?: string };
     shell?: boolean;
     showReview?: boolean;
     shellCalls?: readonly ({ command: string; sandbox?: 'unsandboxed'; background?: boolean } | undefined)[];
@@ -73,9 +73,11 @@ async function fixture(
       requests.push(request);
       await replyReady;
       if (options.providerFailure && requests.length === 1) {
-        const { status, message } = options.providerFailure;
-        res.writeHead(status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message } }));
+        const { status, message, code, retryAfter } = options.providerFailure;
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        if (retryAfter) headers['retry-after'] = retryAfter;
+        res.writeHead(status, headers);
+        res.end(JSON.stringify({ error: { message, ...(code ? { code } : {}) } }));
         return;
       }
       const reviewing = options.approvalReviews !== undefined && !request.tools?.length;
@@ -254,6 +256,123 @@ describe.concurrent('ACP v1 built CLI compatibility for Air', () => {
         await expect(prompt()).resolves.toEqual({ stopReason: 'end_turn' });
       },
       { providerFailure: { status: 402, message: 'Insufficient balance. Request data: opaque-fixture-secret' } },
+    );
+  });
+
+  // Statuses whose body used to be copied into the ACP error. The sentence and
+  // data.kind are the ones main returned; the planted secret must not leave.
+  it.each([
+    [
+      400,
+      'invalid_request',
+      'The model provider rejected the request. Check the selected model and its settings.',
+      false,
+    ],
+    [
+      401,
+      'authentication',
+      'The model provider rejected the credentials. Check your provider credentials in Term2.',
+      false,
+    ],
+    [
+      402,
+      'insufficient_balance',
+      'The model provider rejected the request due to insufficient balance. Check your provider billing.',
+      false,
+    ],
+    [
+      403,
+      'permission_denied',
+      'The model provider denied access. Check whether your account can use the selected model.',
+      false,
+    ],
+    [
+      404,
+      'model_not_found',
+      'The model provider could not find the requested resource. Check the selected model and provider URL.',
+      false,
+    ],
+    [429, 'rate_limit', 'The model provider rate limit was reached. Wait before trying again.', true],
+  ] as const)(
+    'ACP status %s is a fixed sentence and does not leak the provider body',
+    async (status, kind, message, retryable) => {
+      await fixture(
+        async ({ context, workspace, updates }) => {
+          const { sessionId } = await context.request(acp.methods.agent.session.new, {
+            cwd: workspace,
+            mcpServers: [],
+          });
+          const failure = await context
+            .request(acp.methods.agent.session.prompt, {
+              sessionId,
+              prompt: [{ type: 'text', text: 'Send the scripted request' }],
+            })
+            .catch((error: unknown) => error);
+          expect(failure).toMatchObject({ code: -32603, message, data: { kind, retryable } });
+          expect(JSON.stringify(failure)).not.toContain('opaque-fixture-secret');
+          expect(JSON.stringify(updates)).not.toContain('opaque-fixture-secret');
+        },
+        { providerFailure: { status, message: 'Bad thing. Request data: opaque-fixture-secret' } },
+      );
+    },
+  );
+
+  it('ACP treats quota on HTTP 429 as insufficient quota, not a retryable rate limit', async () => {
+    await fixture(
+      async ({ context, workspace, updates }) => {
+        const { sessionId } = await context.request(acp.methods.agent.session.new, { cwd: workspace, mcpServers: [] });
+        const failure = await context
+          .request(acp.methods.agent.session.prompt, {
+            sessionId,
+            prompt: [{ type: 'text', text: 'Send the scripted request' }],
+          })
+          .catch((error: unknown) => error);
+        expect(failure).toMatchObject({
+          code: -32603,
+          message: 'The model provider account has insufficient quota. Check your provider plan and billing.',
+          data: { kind: 'insufficient_quota', retryable: false },
+        });
+        expect(JSON.stringify(failure)).not.toContain('opaque-fixture-secret');
+        expect(JSON.stringify(failure)).not.toContain('Retry after');
+        expect(JSON.stringify(updates)).not.toContain('opaque-fixture-secret');
+      },
+      {
+        providerFailure: {
+          status: 429,
+          code: 'insufficient_quota',
+          retryAfter: '20',
+          message: 'You exceeded your current quota. Request data: opaque-fixture-secret',
+        },
+      },
+    );
+  });
+
+  it('ACP treats a balance error on HTTP 429 as insufficient balance, not a rate limit', async () => {
+    await fixture(
+      async ({ context, workspace, updates }) => {
+        const { sessionId } = await context.request(acp.methods.agent.session.new, { cwd: workspace, mcpServers: [] });
+        const failure = await context
+          .request(acp.methods.agent.session.prompt, {
+            sessionId,
+            prompt: [{ type: 'text', text: 'Send the scripted request' }],
+          })
+          .catch((error: unknown) => error);
+        expect(failure).toMatchObject({
+          code: -32603,
+          message: 'The model provider rejected the request due to insufficient balance. Check your provider billing.',
+          data: { kind: 'insufficient_balance', retryable: false },
+        });
+        expect(JSON.stringify(failure)).not.toContain('opaque-fixture-secret');
+        expect(JSON.stringify(failure)).not.toContain('Retry after');
+        expect(JSON.stringify(updates)).not.toContain('opaque-fixture-secret');
+      },
+      {
+        providerFailure: {
+          status: 429,
+          retryAfter: '20',
+          message: 'Insufficient balance or no resource package. Please recharge. Request data: opaque-fixture-secret',
+        },
+      },
     );
   });
 

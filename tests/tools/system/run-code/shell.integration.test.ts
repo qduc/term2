@@ -382,8 +382,12 @@ describe('shell inside run_code through the wrapped tool graph', () => {
       const result = await h.run('return await tools.shell({command:"printf recovered"});');
       expect(h.seen).toHaveLength(1);
       expect(h.seen[0]!.presentation?.deniedRead).toMatchObject({ deniedPath: '/outside-script-shell/data.txt' });
-      if (answer === 'n') expect(result).not.toContain('recovered');
-      else expect(result).toContain('recovered');
+      // A refusal names the command in the report, so the word in the command is
+      // present. What must stay absent is the command's own output.
+      if (answer === 'n') {
+        expect(result).toContain('blocked: read of /outside-script-shell/data.txt');
+        expect(result).not.toContain('exit 0');
+      } else expect(result).toContain('recovered');
       expect(fixture.configs).toHaveLength(answer === 'allow-once' ? 2 : 1);
     },
   );

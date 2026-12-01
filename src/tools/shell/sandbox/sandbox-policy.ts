@@ -37,10 +37,21 @@ export interface ShellSandboxRunner {
       signal?: AbortSignal;
       lease?: SandboxLeaseRelease;
       tmpDir?: string;
+      /**
+       * Opaque per-invocation id. The runtime keys denials on the first 100
+       * characters of this id, so it must not be the command text.
+       */
+      commandId?: string;
     },
-  ): Promise<{ command: string; diagnostics?: string[] }>;
+  ): Promise<{ command: string; diagnostics?: string[]; commandId?: string }>;
   cleanupAfterCommand?(lease?: SandboxLeaseRelease): void | Promise<void>;
-  annotateFailure(command: string, stderr: string, exitCode?: number | null): string | Promise<string>;
+  annotateFailure(
+    command: string,
+    stderr: string,
+    exitCode?: number | null,
+    /** Same id passed to `wrap`. Lookups use it, not the command text. */
+    commandId?: string,
+  ): string | Promise<string>;
 }
 
 export type ScopedShellSandbox = {

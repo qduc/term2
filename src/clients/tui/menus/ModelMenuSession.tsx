@@ -209,6 +209,7 @@ export function ModelMenuSession({ frame, active, controller, interactions, serv
         loading={models.loading}
         error={models.error}
         warning={models.warning}
+        catalogUnavailable={models.catalogUnavailable}
         scrollOffset={models.scrollOffset}
         credentialRevision={models.credentialRevision}
         favoriteKeys={models.favoriteKeys}

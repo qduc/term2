@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useInputContext } from './input-context.js';
-import { useModelCatalog } from './use-model-catalog.js';
+import { isCatalogUnavailable, useModelCatalog } from './use-model-catalog.js';
 import { getModelSettingConfigForInput } from './model-settings.js';
 import {
   ModelCatalogSession,
@@ -436,6 +436,7 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
     loading,
     error: null,
     warning,
+    catalogUnavailable: isCatalogUnavailable(catalogs, warning, loading),
     provider,
     modelTab,
     switchModelTab,

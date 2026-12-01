@@ -192,6 +192,17 @@ export async function runListModels(deps: {
   const printable = filterModelGroups(groups, deps.search ?? '').filter((group) => group.models.length > 0);
   if (printable.length === 0) {
     const search = deps.search?.trim();
+    const loaded = groups.some((group) => group.error === undefined);
+    // A fetch that failed for every listed provider is not an empty catalog.
+    // No providers configured (no groups) is a real empty result.
+    if (!loaded && groups.length > 0) {
+      return {
+        exitCode: 1,
+        output: null,
+        error: 'The model catalog could not be loaded.',
+        warnings,
+      };
+    }
     return {
       exitCode: 1,
       output: null,

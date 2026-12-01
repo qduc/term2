@@ -574,12 +574,13 @@ function withFallbackNotice(
 
 export function terminalFact(turnId: TurnId, result: TurnResult): Extract<Fact, { type: 'turn_ended' }> {
   const terminalCause = 'terminalCause' in result ? runTerminationCause(result.terminalCause) : undefined;
+  const notice = 'notice' in result && result.notice ? terminalNotice(result) : '';
   return {
     type: 'turn_ended',
     turnId,
     outcome: result.kind,
     ...(result.kind === 'failed' ? { error: result.error } : {}),
     ...(terminalCause !== undefined ? { terminalCause } : {}),
-    ...('notice' in result && result.notice ? { notice: terminalNotice(result) } : {}),
+    ...(notice ? { notice } : {}),
   };
 }

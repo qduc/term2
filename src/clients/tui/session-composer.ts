@@ -148,8 +148,9 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
           attachments: wireAttachments(edit.restoreImages, edit.restoreOther, edit.restoreOriginal),
         });
       }
-      // The routine success line is noise for Esc and Ctrl+C (the Stopped marker shows it); refusals still show.
-      return result.message.startsWith('Cancellation requested') ? '' : result.message;
+      // Routine success is noise for Esc and Ctrl+C (the Stopped marker shows it). Refusals still show.
+      // `routine` is the cancel result's kind, not a prefix of the message.
+      return result.routine ? '' : result.message;
     })();
     pendingCancel.current = operation;
     const settled = operation.finally(() => {

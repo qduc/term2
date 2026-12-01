@@ -161,6 +161,7 @@ function StandaloneModelPickerApp({
         loading={models.loading}
         error={models.error}
         warning={models.warning}
+        catalogUnavailable={models.catalogUnavailable}
         scrollOffset={models.scrollOffset}
         canSwitchProvider={!models.providerScope}
         providerSwitchDisabledMessage={lockProvider ? `Provider fixed by --provider ${lockProvider}` : undefined}

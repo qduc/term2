@@ -30,6 +30,8 @@ export interface Term2ModelPickerProps {
   config: SessionConfigRecord;
   models: ModelSummary[];
   loadingModels: boolean;
+  /** Set when the catalog request failed. An empty model list is a different state. */
+  modelsError?: string | null;
   settings: SettingsProjection | null;
   disabled: boolean;
   busy: boolean;
@@ -50,6 +52,7 @@ export const Term2ModelPicker = memo(function Term2ModelPicker({
   config,
   models,
   loadingModels,
+  modelsError = null,
   settings,
   disabled,
   busy,
@@ -125,6 +128,7 @@ export const Term2ModelPicker = memo(function Term2ModelPicker({
             config={config}
             models={models}
             loadingModels={loadingModels}
+            modelsError={modelsError}
             settings={settings}
             providerLabels={providerLabels}
             effortValue={effortValue}
@@ -153,6 +157,7 @@ function ModelPickerPanel({
   config,
   models,
   loadingModels,
+  modelsError = null,
   settings,
   providerLabels,
   effortValue,
@@ -174,6 +179,7 @@ function ModelPickerPanel({
   config: SessionConfigRecord;
   models: ModelSummary[];
   loadingModels: boolean;
+  modelsError?: string | null;
   settings: SettingsProjection | null;
   providerLabels: ReadonlyMap<string, string>;
   effortValue: string;
@@ -422,6 +428,7 @@ function ModelPickerPanel({
         currentModelId={config.modelId}
         favoriteSet={favoriteSet}
         loadingModels={loadingModels}
+        modelsError={modelsError}
         totalModelCount={models.length}
         hasGroupedModels={groupedModels.length > 0}
         effectiveTab={effectiveTab}

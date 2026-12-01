@@ -1,5 +1,6 @@
 import type { IdleStateUpdate } from '@agentclientprotocol/sdk/experimental/v2';
 import type { WireError, WireTerminal } from '../../protocol/wire.js';
+import { isTerm2ReloginNotice } from '../../shared/lib/relogin-notices.js';
 import { errorMessage, type AcpLogger, type PromptOutcome } from './contract.js';
 
 const statusMessages = {
@@ -30,8 +31,26 @@ const kindMessages = {
   rate_limit: 'The model provider rate limit was reached. Wait before trying again.',
 } as const;
 
-/** Classify public failures using fixed messages so provider text and private response data stay local. */
+const quotaSentence = 'The model provider account has insufficient quota. Check your provider plan and billing.';
+const balanceSentence = statusMessages['402'][1];
+
+/** The producer appends one of these sentences. Matching the trailer is the code, not a regex over it. */
+function authoredTrailer(message: string, sentence: string): boolean {
+  return message === sentence || message.endsWith(`\n${sentence}`);
+}
+
+/**
+ * Classify public failures using fixed messages so provider text and private
+ * response data stay local. The persisted error has no status or provider code,
+ * so a leading HTTP status and a sentence this process appended are the typed
+ * facts. Prose regexes run only when neither is present.
+ */
 function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
+  // Term2's own re-login sentences, which start with a fixed lead. A provider body is never returned.
+  if (error?.kind === 'authentication' && isTerm2ReloginNotice(error.message)) {
+    return { code: -32603, message: error.message, data: { kind: 'authentication', retryable: false } };
+  }
+
   const status = error?.message.match(/^(\d{3})(?:\s|:|$)/)?.[1];
   let kind = error ? 'provider' : 'internal';
   let message = error
@@ -42,14 +61,28 @@ function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
   if (error?.kind === 'context_overflow') {
     kind = error.kind;
     message = kindMessages.context_overflow;
-  } else if (error && (status === '402' || /\binsufficient[_ -](?:balance|credits)\b/i.test(error.message))) {
-    [kind, message] = statusMessages['402'];
+  } else if (error && authoredTrailer(error.message, quotaSentence)) {
+    // Appended from code insufficient_quota. It wins over a 429 status prefix.
+    kind = 'insufficient_quota';
+    message = quotaSentence;
+    retryable = false;
+  } else if (error && authoredTrailer(error.message, balanceSentence)) {
+    // Appended from status 402 or code insufficient_balance. It wins over a 429 prefix.
+    kind = 'insufficient_balance';
+    message = balanceSentence;
     retryable = false;
   } else if (status && Object.hasOwn(statusMessages, status)) {
+    // Live statuses, including 402, are classified from the status. Not from a regex over our sentence.
     [kind, message] = statusMessages[status as keyof typeof statusMessages];
+    if (status === '402') retryable = false;
+  } else if (error && /\binsufficient[_ -](?:balance|credits)\b/i.test(error.message)) {
+    // Untyped legacy prose only. Z.AI reports an empty balance as HTTP 429 with no error code.
+    [kind, message] = statusMessages['402'];
+    retryable = false;
   } else if (error && /\b(?:insufficient[_ -]quota|exceeded your current quota)\b/i.test(error.message)) {
+    // Untyped legacy prose only. A code-authored quota sentence was handled above.
     kind = 'insufficient_quota';
-    message = 'The model provider account has insufficient quota. Check your provider plan and billing.';
+    message = quotaSentence;
     retryable = false;
   } else if (error && Object.hasOwn(kindMessages, error.kind)) {
     kind = error.kind;

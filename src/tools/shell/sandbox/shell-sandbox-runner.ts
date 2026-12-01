@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { SandboxManager as RuntimeSandboxManager, SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
@@ -6,6 +7,7 @@ import {
   SANDBOX_TEMP_DIR,
   scratchDirectoryHint,
 } from '../../../shared/utils/shell/temp-dir.js';
+import { sandboxCommandReport } from './sandbox-failure-classifier.js';
 import {
   createSandboxRuntimeConfig,
   type SandboxAvailability,
@@ -54,14 +56,22 @@ async function withRuntimeTempDir<T>(tmpDir: string, operation: () => Promise<T>
 }
 
 /** Distinguish missing runtime prerequisites from a command denied by a working sandbox. */
-export function sandboxFailure(availability?: Exclude<SandboxAvailability, { type: 'available' }>): string {
+export function sandboxFailure(
+  availability: Exclude<SandboxAvailability, { type: 'available' }> | undefined,
+  command: string,
+): string {
   const problem = availability
-    ? `Shell sandbox unavailable (${availability.type})${'reason' in availability ? `: ${availability.reason}` : ''}.`
-    : 'Shell sandbox initialization failed. Check Term2 logs for details.';
-  return (
-    `Error: ${problem} The command was not run. Resolve the sandbox issue before retrying the sandboxed command. ` +
-    'If policy and interactive approval allow it, a one-shot run with sandbox="unsandboxed" may be requested; user approval is required.'
-  );
+    ? `Shell sandbox unavailable (${availability.type})${'reason' in availability ? `: ${availability.reason}` : ''}`
+    : 'Shell sandbox initialization failed. Check Term2 logs for details';
+  return sandboxCommandReport({
+    command,
+    sandboxed: false,
+    blocked: problem,
+    exitCode: null,
+    hint:
+      `${problem}. The command was not run. Resolve the sandbox issue before retrying the sandboxed command. ` +
+      'If policy and interactive approval allow it, a one-shot run with sandbox="unsandboxed" may be requested; user approval is required.',
+  });
 }
 
 /** Denials every sandboxed shell produces that never explain a failure. */
@@ -143,8 +153,11 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
       signal?: AbortSignal;
       lease?: SandboxLeaseRelease;
       tmpDir?: string;
+      /** Opaque per-invocation id. The runtime keys denials on its first 100 characters. */
+      commandId?: string;
     },
-  ): Promise<{ command: string; diagnostics?: string[] }> {
+  ): Promise<{ command: string; diagnostics?: string[]; commandId: string }> {
+    const commandId = options.commandId ?? randomUUID();
     const operation = async () => {
       const tmpDir = options.tmpDir ?? resolveWorkspaceSandboxTempDir(options.cwd);
       const config = options.config;
@@ -167,16 +180,18 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
       await this.#initialize(options.cwd, config, tmpDir, options.lease?.networkScope);
       const SandboxManager = await sandboxManager();
       const wrapped = await withRuntimeTempDir(tmpDir, () =>
-        // Violations are looked up by the command the caller annotates, not the executed
-        // string: with the setup prefix the runtime's 100-character key never matched it.
+        // The runtime truncates the attribution key to 100 characters. An opaque
+        // id keeps two commands that share a prefix from inheriting each other's
+        // denials. commandText is the real command, for ignore patterns and reports.
         SandboxManager.wrapWithSandbox(`${setup} ${command}`, undefined, undefined, options.signal, {
-          commandId: command,
+          commandId,
+          commandText: command,
           // The patched runtime's built-in project protections must not follow the daemon's cwd.
           mandatoryDenyRoot: options.cwd,
         }),
       );
       const diagnostics = SandboxManager.getLinuxGlobPatternWarnings?.() ?? [];
-      return { command: wrapped, diagnostics };
+      return { command: wrapped, diagnostics, commandId };
     };
     const holdsActiveLease =
       options.lease?.token !== undefined && options.lease.token === AnthropicShellSandboxRunner.#activeLeaseToken;
@@ -247,11 +262,19 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
     return this.#withManagerLock(cleanup);
   }
 
-  async annotateFailure(command: string, stderr: string, exitCode?: number | null): Promise<string> {
+  async annotateFailure(
+    command: string,
+    stderr: string,
+    exitCode?: number | null,
+    commandId?: string,
+  ): Promise<string> {
     // Only a failed command is annotated: every sandboxed shell logs a few harmless denials, and an
     // annotation makes the failure classifier report the command as blocked by the sandbox.
+    // Look up by the opaque id from wrap. The command text is a 100-character key and collides.
     const annotated =
-      loadedManager && exitCode !== 0 ? await annotateWithViolations(loadedManager, command, stderr) : stderr;
+      loadedManager && exitCode !== 0
+        ? await annotateWithViolations(loadedManager, commandId ?? command, stderr)
+        : stderr;
     // A write to plain /tmp fails on the sandbox's read-only mount; say where scratch files go instead.
     const hint = /Read-only file system/.test(stderr) ? scratchDirectoryHint(`${command}\n${stderr}`) : undefined;
     return hint ? `${annotated}\n${hint}` : annotated;

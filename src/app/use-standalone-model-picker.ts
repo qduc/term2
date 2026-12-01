@@ -21,6 +21,7 @@ import {
 } from '../model/models/model-tabs.js';
 import { filterUnifiedModels, mergeUnifiedModels } from '../model/models/unified-model-catalog.js';
 import type { NicknameDraftState } from '../clients/tui/menus/use-model-selection.js';
+import { isCatalogUnavailable } from '../clients/tui/menus/use-model-catalog.js';
 
 /**
  * Drives `ModelSelectionMenu` outside the composer's autocomplete machinery
@@ -386,6 +387,7 @@ export const useStandaloneModelPicker = (deps: {
     loading,
     error,
     warning,
+    catalogUnavailable: isCatalogUnavailable(catalogs, warning, loading),
     provider,
     modelTab,
     switchModelTab,

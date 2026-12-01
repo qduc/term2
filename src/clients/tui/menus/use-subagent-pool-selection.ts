@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
-import { useModelCatalog } from './use-model-catalog.js';
+import { isCatalogUnavailable, useModelCatalog } from './use-model-catalog.js';
 import { useInputContext } from './input-context.js';
 import type { MenuProviderSelectionItem as ProviderSelectionItem } from '../integration.js';
 import { useSelection } from './use-selection.js';
@@ -723,6 +723,7 @@ export function useSubagentPoolSelection(
     filteredModels,
     modelLoading,
     modelWarning,
+    catalogUnavailable: isCatalogUnavailable(catalogs, modelWarning, modelLoading),
     modelSelectedIndex,
     modelScrollOffset,
     selectItem,

@@ -123,6 +123,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             config={pickerConfig}
             models={models.data}
             loadingModels={models.loading}
+            modelsError={models.error}
             settings={settings}
             disabled={f.pickerDisabled}
             busy={configBusy}

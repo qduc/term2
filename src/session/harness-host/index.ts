@@ -36,6 +36,9 @@ const ANSWERED_KINDS = new Set(['provider', 'rate_limit', 'authentication']);
  * did arrive, so the lead is rewritten. A `network` or unclassified failure keeps the engine's wording.
  */
 function describeRetriesExhausted(notice: string, error: { readonly kind: string }): string {
+  // An authentication failure already has one label: the error message (re-login,
+  // credentials). The exhaustion notice would say the same failure again.
+  if (error.kind === 'authentication' && UNREACHED_LEAD.test(notice)) return '';
   if (!ANSWERED_KINDS.has(error.kind)) return notice;
   const match = UNREACHED_LEAD.exec(notice);
   if (!match) return notice;

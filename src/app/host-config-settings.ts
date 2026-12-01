@@ -248,6 +248,7 @@ export class DirectGlobalConfiguration {
     }
     const models: ModelCatalogEntry[] = [];
     const seen = new Set<string>();
+    let failed = 0;
     for (const provider of ids) {
       if (seen.has(provider)) continue;
       seen.add(provider);
@@ -270,8 +271,13 @@ export class DirectGlobalConfiguration {
           });
         }
       } catch {
-        /* Omit the provider. Do not return its error text; it can contain request material. */
+        // Omit the provider's error text; it can contain request material.
+        // Count the failure so an empty list is not reported as a successful catalog.
+        failed += 1;
       }
+    }
+    if (models.length === 0 && failed > 0) {
+      throw new DirectHostConfigError('model_catalog_unavailable', 'config');
     }
     return models;
   }

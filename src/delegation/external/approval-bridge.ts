@@ -33,7 +33,6 @@
  * Every request carries `presentation.origin` and `presentation.agentName`, display-only fields, so every surface can
  * say who is asking.
  */
-import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'unbash';
 import type { InteractionDecision } from '../../engine/index.js';
@@ -45,6 +44,7 @@ import type {
   ExternalApprover,
   ExternalDecision,
 } from '../../session/external/external-agent-port.js';
+import { expandBraces, pathForms } from '../../shared/lib/path-forms.js';
 import { extractWordText } from '../../tools/shell/command-safety/utils.js';
 import { agentCredentialPaths } from '../../tools/shell/sandbox/agent-credential-paths.js';
 import { protectedWriteForFileTool } from '../../tools/workspace/protected-write-paths.js';
@@ -222,6 +222,9 @@ function toolSlug(name: string): string {
 // ---------------------------------------------------------------------------------------------------------------
 // Floor
 
+/** A process's root, cwd, open files or mapped files as /proc shows them (any pid, `self`, `thread-self`, a task). */
+const PROC_VIEW = /^\/proc\/[^/]+\/(?:task\/[^/]+\/)?(?:root|cwd|fd|map_files)(?:\/|$)|^\/dev\/fd(?:\/|$)/;
+
 function floorViolation(
   approval: ExternalApproval,
   projection: Projection | undefined,
@@ -246,17 +249,21 @@ function floorViolation(
   ];
   // Each target as written and with symlinks in its existing part resolved: a workspace link to a floor is the floor.
   const targets = [
-    ...new Set(
-      named.filter(Boolean).flatMap((target) => withRealPath(path.resolve(cwd, expandUserPath(target, options.home)))),
-    ),
+    ...new Set(named.filter(Boolean).flatMap((target) => pathForms(expandUserPath(target, options.home), cwd))),
   ];
   const credentials = [
     ...agentCredentialPaths(options.home, options.env),
     ...(options.profile.ownCredentials ?? []).map((entry) => path.resolve(expandUserPath(entry, options.home))),
-  ].flatMap(withRealPath);
+  ].flatMap((entry) => pathForms(entry));
   // A search rooted at or above a credential path walks into it (`Grep ~`, `Glob ~/.claude/**`): resolved, not by text.
   const searchRoots =
-    approval.kind === 'search' ? [...targets, ...globRoot(projection, cwd, options.home).flatMap(withRealPath)] : [];
+    approval.kind === 'search'
+      ? [...targets, ...globRoot(projection, options.home).flatMap((root) => pathForms(root, cwd))]
+      : [];
+  // Another process's view of the filesystem cannot be resolved from Term2's process, so no floor can be checked there.
+  const viaProc = [...targets, ...searchRoots].find((target) => PROC_VIEW.test(target));
+  if (viaProc !== undefined)
+    return `${viaProc} reaches files through another process's view (/proc), which Term2's floor cannot check`;
   for (const target of targets) {
     if (credentials.some((entry) => within(target, entry)))
       return `${target} is on Term2's credential floor, which no external agent may touch`;
@@ -268,7 +275,7 @@ function floorViolation(
   if (approval.kind === 'read' || approval.kind === 'search') return undefined;
   const agentFloor = options.profile.protectedWrites
     .map((entry) => path.resolve(expandUserPath(entry, options.home)))
-    .flatMap(withRealPath);
+    .flatMap((entry) => pathForms(entry));
   const roots = new Set(options.profile.workspaceRoots);
   for (const target of targets) {
     if (protectedWriteForFileTool('create_file', { path: target }, cwd))
@@ -298,31 +305,21 @@ function namesAgentCredential(command: string, profile: ContainmentProfile): boo
   );
 }
 
-/** The path and the path with the symlinks in its longest existing prefix resolved (both, when they differ). */
-function withRealPath(target: string): string[] {
-  const tail: string[] = [];
-  for (let existing = target; ; ) {
-    try {
-      const real = path.join(realpathSync(existing), ...tail);
-      return real === target ? [target] : [target, real];
-    } catch {
-      const parent = path.dirname(existing);
-      if (parent === existing) return [target];
-      tail.unshift(path.basename(existing));
-      existing = parent;
-    }
-  }
-}
-
-/** A projected glob's fixed leading directories (`~/.claude/**` searches `~/.claude`), resolved against its path. */
-function globRoot(projection: Projection | undefined, cwd: string, home: string): string[] {
+/**
+ * A projected glob's fixed leading directories (`~/.claude/**` searches `~/.claude`), resolved against its path, one
+ * per brace alternative (`{/a/*,b}` searches `/a` and `.`); too many alternatives search `/`, which the floor refuses.
+ */
+function globRoot(projection: Projection | undefined, home: string): string[] {
   const pattern = projection?.toolName === 'glob' ? projection.input.pattern : undefined;
   if (typeof pattern !== 'string') return [];
-  const parts = expandUserPath(pattern, home).split('/');
-  const firstGlob = parts.findIndex((part) => /[*?[{]/.test(part));
-  const literal = parts.slice(0, firstGlob === -1 ? parts.length - 1 : firstGlob);
   const base = typeof projection?.input.path === 'string' ? expandUserPath(projection.input.path, home) : '.';
-  return [path.resolve(cwd, base, literal.join('/') || '.')];
+  return (expandBraces(pattern) ?? ['/']).map((alternative) => {
+    const parts = expandUserPath(alternative, home).split('/');
+    const firstGlob = parts.findIndex((part) => /[*?[{]/.test(part));
+    const literal = parts.slice(0, firstGlob === -1 ? parts.length - 1 : firstGlob).join('/');
+    // Unnormalised, so the floor walks `link/..` as the kernel does.
+    return path.isAbsolute(literal) ? literal : `${base}/${literal || '.'}`;
+  });
 }
 
 function within(target: string, root: string): boolean {

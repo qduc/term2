@@ -113,6 +113,8 @@ type RunOptions = {
   readonly auth?: Record<string, unknown>;
   /** Leave Claude Code off: the session must look exactly as without this feature. */
   readonly disabled?: true;
+  /** Symbolic links to create in the workspace, name → target. */
+  readonly links?: Readonly<Record<string, string>>;
 };
 
 async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {}) {
@@ -125,13 +127,17 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
   fs.mkdirSync(workspace);
   fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
   fs.writeFileSync(path.join(workspace, 'AGENTS.md'), 'Workspace rule: FIXTURE-AGENTS-MD.\n');
+  for (const [name, target] of Object.entries(options.links ?? {})) fs.symlinkSync(target, path.join(workspace, name));
   const tmp = path.join(root, 'tmp');
   fs.mkdirSync(tmp);
   const agentLog = path.join(home, '.claude', 'projects', claudeProjectSlug(workspace), 'fake-claude.log');
   const wrapper = path.join(root, 'claude');
   const auth = options.auth ? `FAKE_CLAUDE_AUTH='${JSON.stringify(options.auth)}' ` : '';
   fs.writeFileSync(wrapper, `#!/bin/sh\n${auth}exec '${process.execPath}' '${fixture}' "$@"\n`, { mode: 0o755 });
-  const { baseUrl, toolResults, tools } = await startProvider(steps);
+  // `@HOME@` in a step is this run's scratch home (never the real one: the scripted CLI refuses that).
+  const { baseUrl, toolResults, tools } = await startProvider(
+    JSON.parse(JSON.stringify(steps).replaceAll('@HOME@', home)),
+  );
   const env = createTestChildEnv({
     HOME: home,
     TMPDIR: tmp,
@@ -342,6 +348,55 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
       expect(world.toolResults.join('\n')).toContain('Searched.');
     },
   );
+
+  // Three refusals end a run (the refusal limit), so each run holds at most three; `proc2` and `pidroot` are workspace
+  // links to /proc/2 and /proc/2/root, which Term2's own process cannot resolve (another PID namespace's view).
+  const procRuns: readonly (readonly [string, readonly Step[], readonly string[], number, number])[] = [
+    [
+      'Read, Grep and Glob through /proc/2/root',
+      [
+        { tool: 'Read', input: { file_path: '/proc/2/root@HOME@/.claude/.credentials.json' } },
+        { tool: 'Grep', input: { pattern: 'sk-ant', path: '/proc/2/root@HOME@' } },
+        { tool: 'Glob', input: { pattern: '**/.credentials.json', path: '/proc/2/root@HOME@' } },
+      ],
+      ['0:deny', '1:deny', '2:deny'],
+      3,
+      0,
+    ],
+    [
+      'a workspace link into /proc (`..` climbs from the link target) and a brace alternative naming the login',
+      [
+        { tool: 'Read', input: { file_path: 'proc2/.//..//2/root@HOME@/.claude/.credentials.json' } },
+        { tool: 'Read', input: { file_path: 'pidroot@HOME@/.claude/.credentials.json' } },
+        { tool: 'Glob', input: { pattern: '{@HOME@/.claude/*,x}' } },
+      ],
+      ['0:deny', '1:deny', '2:deny'],
+      2,
+      1,
+    ],
+    [
+      'a home-relative brace alternative, and lets a workspace brace glob pass',
+      [
+        { tool: 'Glob', input: { pattern: '{a,~/.claude}/*' } },
+        { tool: 'Glob', input: { pattern: '{*.md,docs/*}' } },
+        { say: 'Searched.' },
+      ],
+      ['0:deny', '1:allow'],
+      0,
+      1,
+    ],
+  ];
+  for (const [what, steps, outcomes, viaProc, viaFloor] of procRuns) {
+    it(`refuses ${what}, in Always`, { timeout: 120_000 }, async () => {
+      const world = await run('always', steps, { links: { proc2: '/proc/2', pidroot: '/proc/2/root' } });
+      await session!.waitForOutput('NOTED', 60_000);
+      expect(world.outcomes()).toEqual(outcomes);
+      // Each refusal's own reason: the one that reaches the limit goes on to list the earlier ones.
+      const refusals = world.refusals().map((reason) => reason.split('\n')[0]!);
+      expect(refusals.filter((reason) => reason.includes("another process's view (/proc)"))).toHaveLength(viaProc);
+      expect(refusals.filter((reason) => reason.includes("reaches Term2's credential floor"))).toHaveLength(viaFloor);
+    });
+  }
 
   it('stops an Unattended run at the refusal limit', { timeout: 120_000 }, async () => {
     const read = { tool: 'Read', input: { file_path: CREDENTIAL } };

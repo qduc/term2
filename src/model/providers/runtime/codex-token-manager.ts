@@ -20,6 +20,11 @@ import {
   type SessionAccountStore,
 } from '../oauth-session-account.js';
 import { ProviderReauthenticationRequiredError } from '../common/provider-errors.js';
+import {
+  CODEX_IMPORTED_TOKEN_EXPIRED_OPENING,
+  CODEX_NOT_LOGGED_IN_OPENING,
+  CODEX_NO_REFRESH_TOKEN_OPENING,
+} from '../../../shared/lib/relogin-notices.js';
 
 // Re-exported so the provider's existing callers and tests keep one import site.
 export { getJwtExpiry } from '../jwt-claims.js';
@@ -197,7 +202,7 @@ export class CodexTokenManager {
     const tokens = this.load();
     if (!tokens) {
       throw new ProviderReauthenticationRequiredError(
-        'Not logged in to Codex. Run `term2 --codex-login` (or `npx @openai/codex login`) first, or set CHATGPT_LOCAL_HOME/CODEX_HOME.',
+        `${CODEX_NOT_LOGGED_IN_OPENING} (or \`npx @openai/codex login\`) first, or set CHATGPT_LOCAL_HOME/CODEX_HOME.`,
       );
     }
 
@@ -222,8 +227,8 @@ export class CodexTokenManager {
     if (!refreshToken) {
       throw new ProviderReauthenticationRequiredError(
         tokens.imported
-          ? 'The access token imported from the `codex` CLI has expired. Run `term2 --codex-login` so term2 holds its own credential.'
-          : 'Codex access token is expired or expiring soon, but no refresh token is stored. Run `term2 --codex-login` again.',
+          ? `${CODEX_IMPORTED_TOKEN_EXPIRED_OPENING} so term2 holds its own credential.`
+          : `${CODEX_NO_REFRESH_TOKEN_OPENING} again.`,
       );
     }
 

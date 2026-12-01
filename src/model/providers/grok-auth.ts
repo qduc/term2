@@ -17,6 +17,11 @@ import {
 } from './oauth-session-account.js';
 import type { SessionAccountStore } from './oauth-session-account.js';
 import { ProviderReauthenticationRequiredError } from './common/provider-errors.js';
+import {
+  GROK_IMPORTED_TOKEN_EXPIRED_OPENING,
+  GROK_NOT_LOGGED_IN_OPENING,
+  GROK_NO_REFRESH_TOKEN_OPENING,
+} from '../../shared/lib/relogin-notices.js';
 
 /**
  * Grok (xAI) OAuth 2.0 + PKCE login and token storage.
@@ -326,9 +331,7 @@ export class GrokTokenManager {
   private loadTokens(): GrokTokens {
     const tokens = this.load();
     if (!tokens) {
-      throw new ProviderReauthenticationRequiredError(
-        'Not logged in to Grok. Run `term2 --grok-login` (or `grok login`) first.',
-      );
+      throw new ProviderReauthenticationRequiredError(`${GROK_NOT_LOGGED_IN_OPENING} (or \`grok login\`) first.`);
     }
 
     return tokens;
@@ -341,8 +344,8 @@ export class GrokTokenManager {
     if (!tokens.refresh_token) {
       throw new ProviderReauthenticationRequiredError(
         tokens.imported
-          ? 'The access token imported from the `grok` CLI has expired. Run `term2 --grok-login` so term2 holds its own credential.'
-          : 'Grok access token expired and no refresh token is stored. Run `term2 --grok-login` again.',
+          ? `${GROK_IMPORTED_TOKEN_EXPIRED_OPENING} so term2 holds its own credential.`
+          : `${GROK_NO_REFRESH_TOKEN_OPENING} again.`,
       );
     }
 

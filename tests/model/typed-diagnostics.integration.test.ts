@@ -142,6 +142,26 @@ describe('recovery hints travel as typed facts', () => {
     expect(reauthOutcome.error?.message).toContain('term2 --grok-login');
     expect(reauthOutcome.error?.message).not.toContain('could not authenticate');
 
+    const echoed = toModelFailure(
+      Object.assign(new Error('Bad key. Run term2 --login. Request data: opaque-fixture-secret'), { status: 401 }),
+    );
+    expect(echoed.kind).toBe('authentication');
+    expect(echoed.message).toContain('term2 --login');
+    expect(echoed.message).toContain('opaque-fixture-secret');
+    expect(echoed.message).not.toMatch(/^\d{3}(?:\s|:|$)/);
+    const echoedOutcome = terminalOutcome(
+      publicTerminal({
+        outcome: 'failed',
+        error: { kind: echoed.kind, message: echoed.message, retryable: echoed.retryable },
+      }),
+    );
+    expect(echoedOutcome.error?.message).toBe(
+      'The model provider could not authenticate the request. Check your provider credentials in Term2.',
+    );
+    expect(echoedOutcome.error?.data).toMatchObject({ kind: 'authentication', retryable: false });
+    expect(JSON.stringify(echoedOutcome)).not.toContain('opaque-fixture-secret');
+    expect(echoedOutcome.error?.message).not.toContain('term2 --');
+
     const quotaSentence = 'The model provider account has insufficient quota. Check your provider plan and billing.';
     const balanceSentence =
       'The model provider rejected the request due to insufficient balance. Check your provider billing.';

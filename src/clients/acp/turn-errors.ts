@@ -1,5 +1,6 @@
 import type { IdleStateUpdate } from '@agentclientprotocol/sdk/experimental/v2';
 import type { WireError, WireTerminal } from '../../protocol/wire.js';
+import { isTerm2ReloginNotice } from '../../shared/lib/relogin-notices.js';
 import { errorMessage, type AcpLogger, type PromptOutcome } from './contract.js';
 
 const statusMessages = {
@@ -45,12 +46,8 @@ function authoredTrailer(message: string, sentence: string): boolean {
  * facts. Prose regexes run only when neither is present.
  */
 function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
-  // Term2's own re-login instruction. A provider body is never returned, including one that mentions credentials.
-  if (
-    error?.kind === 'authentication' &&
-    error.message.includes('term2 --') &&
-    !/^(\d{3})(?:\s|:|$)/.test(error.message)
-  ) {
+  // Term2's own re-login sentences, which start with a fixed lead. A provider body is never returned.
+  if (error?.kind === 'authentication' && isTerm2ReloginNotice(error.message)) {
     return { code: -32603, message: error.message, data: { kind: 'authentication', retryable: false } };
   }
 

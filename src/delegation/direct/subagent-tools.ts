@@ -3,12 +3,6 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { getCatalogModel } from '../../model/providers/model-catalog/catalog.js';
 import { resolveOutputAllocation } from '../../session/agent-runtime/model-context-policy.js';
-import { adaptLegacyDefinition } from '../runtime/legacy-adapter.js';
-import { resolveAgent } from '../../session/agent-runtime/agent-resolver.js';
-import { agentSpecToConfig } from '../../session/agent-runtime/agent-spec.js';
-import type { AgentSpec } from '../../session/agent-runtime/types.js';
-import { createRootBudget } from '../../session/agent-runtime/execution-budget.js';
-import type { ResolvedAgentDefinition } from '../../session/agent-runtime/resolved-agent.js';
 import type { ISubagentClient } from '../subagents/subagent-client-types.js';
 import { ToolApprovalPolicyRegistry } from '../../session/approval/tool-approval-policy-registry.js';
 import type { ExecutionContext } from '../../tools/execution-context.js';
@@ -24,6 +18,7 @@ import type { SubagentResult, SubagentDefinition, SubagentRunHandle } from '../s
 import type { NestedSubagentResult } from '../../tools/subagents/types.js';
 import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
 import { DirectSubagentSessions } from './subagent-sessions.js';
+import { agentSpecDefinition } from './agent-spec-definition.js';
 import { SUBAGENT_RUN_NAME_PATTERN, SubagentRegistryError } from '../../tools/subagents/launch-contract.js';
 import { pinWorkerWorktree } from '../subagents/worker-worktree.js';
 import type { AnyToolDefinition, ToolRegistry } from '../../tools/types.js';
@@ -74,40 +69,6 @@ export type DirectSubagentToolsOptions = {
   /** Legacy SubagentToolPolicy's advisory model client for a worker's YELLOW shell commands. */
   readonly advisoryClient?: ISubagentClient;
 };
-
-/** Legacy subagent-bridge toManagerDefinition: a resolved definition with its own root budget. */
-function managerDefinition(value: ResolvedAgentDefinition): SubagentDefinition {
-  const budget = createRootBudget({
-    maxChildren: value.limits.maxChildren,
-    maxDepth: value.limits.maxDepth,
-    maxConcurrency: value.limits.maxConcurrency,
-    maxTokens: value.limits.maxTokens,
-  });
-  return { ...adaptLegacyDefinition(value, budget), isRootExecution: true };
-}
-
-/** Legacy subagent-manager #resolveAgentSpec: run_subagent's own agent_spec, with no parent ceiling. */
-function resolveRunSubagentSpec(
-  spec: AgentSpec,
-  deps: Pick<Selection, 'settings' | 'logger'> & { skillsService?: SkillsService },
-): ResolvedAgentDefinition {
-  if (spec.budget) {
-    const unsupported = Object.keys(spec.budget).filter((key) => key !== 'maxTurns' && key !== 'maxTokens');
-    if (unsupported.length > 0)
-      throw new Error(`Unsupported AgentSpec budget fields in delegated runs: ${unsupported.join(', ')}`);
-    for (const key of ['maxTurns', 'maxTokens'] as const) {
-      const value = spec.budget[key];
-      if (value !== undefined && (!Number.isInteger(value) || value <= 0))
-        throw new Error(`AgentSpec budget.${key} must be a positive integer.`);
-    }
-  }
-  const definition = resolveAgent(agentSpecToConfig(spec), deps);
-  if (definition.resolutionErrors.length > 0)
-    throw new Error(
-      `Agent specification rejected: ${definition.resolutionErrors.map((error) => error.message).join('; ')}`,
-    );
-  return definition;
-}
 
 // Named source roles grant workspace reads independently of the parent's prompt
 // profile. AgentSpec children still inherit the parent's effective-tool ceiling.
@@ -168,11 +129,11 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
       task = params.task ?? params.agent_spec?.goal ?? '';
       authorizedPath = params.authorizedWorktreePath;
     } else if (params.agent_spec) {
-      // run_code's boundary already resolved a script child; run_subagent's own spec resolves once here.
-      const resolved =
-        params.resolvedDefinition ??
-        resolveRunSubagentSpec(params.agent_spec, { settings, logger, skillsService: options.skillsService });
-      definition = { ...managerDefinition(resolved), role: 'agent', isScriptGeneric: true };
+      definition = agentSpecDefinition(params.agent_spec, params.resolvedDefinition, {
+        settings,
+        logger,
+        skillsService: options.skillsService,
+      });
       task = params.agent_spec.goal;
       authorizedPath = params.authorizedWorktreePath;
     } else {

@@ -140,7 +140,10 @@ async function openHost(options: {
   return { host, sessions, live, other, logPath: sessions.metadata(live.sessionId).logPath };
 }
 
-function taskChange(event: WireEvent, change: 'task_started' | 'task_stop_requested' | 'task_finished'): boolean {
+function taskChange(
+  event: WireEvent,
+  change: 'task_started' | 'task_stop_requested' | 'task_finished',
+): event is Extract<WireEvent, { type: 'task_changed' }> {
   return event.type === 'task_changed' && event.payload.change === change;
 }
 
@@ -541,6 +544,7 @@ it('applies an edit of a still-queued follow-up while a retry waits for the runn
     // so the edited item is still queued; either way it is not the retry's text.
     expect(bodies.some((body) => body.includes('original FOLLOW-DURING-RETRY'))).toBe(false);
     const started = bodies.filter((body) => body.includes('FOLLOW-DURING-RETRY'));
+
     if (started.length === 0) {
       expect(texts(await live.until((_batch, state) => texts(state).includes('edited FOLLOW-DURING-RETRY')))).toEqual([
         'edited FOLLOW-DURING-RETRY',
@@ -558,5 +562,265 @@ it('applies an edit of a still-queued follow-up while a retry waits for the runn
     await running;
   } finally {
     releaseRoot.release();
+  }
+});
+
+function backgroundLaunch(childModel: { provider: string; model: string }): Tool {
+  return {
+    spec: { name: 'launch', description: 'Launch a background fixture child', inputSchema: { type: 'object' } },
+    parse: (input) => input,
+    approval: () => ({ kind: 'none' }),
+    async execute(_input, context) {
+      const result = await context.runNested({
+        mode: 'background',
+        role: 'fixture',
+        instructions: 'Child instructions',
+        items: [{ type: 'user_message', id: 'child-input' as ItemId, content: [{ type: 'text', text: 'One child' }] }],
+        toolNames: [],
+        model: childModel,
+        budget: { maxModelCalls: 5, maxToolCalls: 5 },
+      });
+      return { output: result.outcome.kind, isError: false };
+    },
+  };
+}
+
+it("leaves another client's background task running when this run fails", async () => {
+  const foreignHeld = gate();
+  const childModel = { provider: 'fixture', model: 'child' };
+  let roots = 0;
+  const opened = await openHost({
+    tool: backgroundLaunch(childModel),
+    stream: async function* (request) {
+      if (request.model.model === childModel.model) {
+        await foreignHeld.promise;
+        return;
+      }
+      if (JSON.stringify(request).includes('HEADLESS FAIL')) throw new Error('provider 400');
+      if (++roots === 1) {
+        yield {
+          type: 'item',
+          item: {
+            type: 'tool_call',
+            id: 'launch-item' as ItemId,
+            callId: 'launch-call' as ToolCallId,
+            toolName: 'launch',
+            input: {},
+          },
+        };
+      } else {
+        yield {
+          type: 'item',
+          item: {
+            type: 'assistant_message',
+            id: 'foreign-done' as ItemId,
+            content: [{ type: 'text', text: 'Foreign root is done' }],
+          },
+        };
+      }
+      yield { type: 'done', stopReason: 'end_turn' };
+    },
+  });
+  const started = gate();
+  const ended = gate();
+  let foreignTaskId: string | undefined;
+  const watching = (async () => {
+    for await (const batch of batchesOf(opened.other)) {
+      for (const event of batch.events) {
+        if (taskChange(event, 'task_started')) {
+          foreignTaskId = event.payload.task.id;
+          started.release();
+        }
+        if (event.type === 'turn_ended' && foreignTaskId !== undefined) ended.release();
+        if (
+          foreignTaskId !== undefined &&
+          taskChange(event, 'task_stop_requested') &&
+          event.payload.task.id === foreignTaskId
+        )
+          return 'stopped' as const;
+      }
+    }
+    return 'closed' as const;
+  })();
+  try {
+    const admitted = await opened.other.send({
+      type: 'submit',
+      requestId: 'foreign',
+      text: 'Start a FOREIGN helper',
+    });
+    expect(admitted).toMatchObject({ ok: true });
+    await started.promise;
+    await ended.promise;
+    const headless = runDirectHeadless(opened.live, {
+      prompt: 'HEADLESS FAIL',
+      io: silent,
+      output: 'plain',
+      closeConnection: false,
+      backgroundWaitTimeoutMs: 40,
+    });
+    const winner = await Promise.race([
+      headless.then((result) => ({ kind: 'returned' as const, result })),
+      watching.then((kind) => ({ kind, result: undefined })),
+    ]);
+    expect(
+      winner.kind,
+      "headless cancelled another client's background task or waited on it instead of returning",
+    ).toBe('returned');
+    if (winner.kind !== 'returned') return;
+    const facts = readFactLines(opened.logPath).map((line) => line.fact);
+    expect(facts.some((fact) => fact.type === 'task_stop_requested')).toBe(false);
+    expect(facts.some((fact) => fact.type === 'task_finished')).toBe(false);
+    expect(winner.result.outcome === 'failed' || winner.result.outcome === 'error').toBe(true);
+  } finally {
+    foreignHeld.release();
+    opened.other.close();
+    await watching.catch(() => undefined);
+  }
+});
+
+function capturedIo() {
+  const stderr: string[] = [];
+  return {
+    io: {
+      stdout: { write: (_text: string) => undefined },
+      stderr: {
+        write: (text: string) => {
+          stderr.push(text);
+        },
+      },
+    },
+    text: () => stderr.join(''),
+  };
+}
+
+it('returns within a bound when its own background task ignores cancellation', async () => {
+  const child = gate();
+  const childModel = { provider: 'fixture', model: 'child' };
+  let roots = 0;
+  const opened = await openHost({
+    tool: backgroundLaunch(childModel),
+    stream: async function* (request) {
+      if (request.model.model === childModel.model) {
+        await child.promise;
+        return;
+      }
+      if (++roots === 1) {
+        yield {
+          type: 'item',
+          item: {
+            type: 'tool_call',
+            id: 'launch-item' as ItemId,
+            callId: 'launch-call' as ToolCallId,
+            toolName: 'launch',
+            input: {},
+          },
+        };
+      } else {
+        yield {
+          type: 'item',
+          item: {
+            type: 'assistant_message',
+            id: 'root-done' as ItemId,
+            content: [{ type: 'text', text: 'The root is done' }],
+          },
+        };
+      }
+      yield { type: 'done', stopReason: 'end_turn' };
+    },
+  });
+  const io = capturedIo();
+  const stops: string[] = [];
+  const started = Date.now();
+  const headless = runDirectHeadless(opened.live, {
+    prompt: 'Start a helper',
+    io: io.io,
+    output: 'plain',
+    closeConnection: false,
+    backgroundWaitTimeoutMs: 40,
+    onEvent(event) {
+      if (event.type === 'task_changed' && event.payload.change === 'task_stop_requested')
+        stops.push(event.payload.task.id);
+    },
+  });
+  let timedOut = false;
+  try {
+    const winner = await Promise.race([
+      headless.then((result) => ({ kind: 'returned' as const, result })),
+      new Promise<{ readonly kind: 'timeout' }>((resolve) => {
+        setTimeout(() => {
+          timedOut = true;
+          resolve({ kind: 'timeout' });
+        }, 7000);
+      }),
+    ]);
+    expect(winner.kind, 'a task that ignores cancel held the run past the settlement bound').toBe('returned');
+    expect(Date.now() - started).toBeLessThan(7000);
+    expect(timedOut).toBe(false);
+    if (winner.kind !== 'returned') return;
+    expect(io.text()).toContain('task settlement is not confirmed');
+    expect(readFactLines(opened.logPath).some((line) => line.fact.type === 'task_finished')).toBe(false);
+    expect(stops.length).toBeGreaterThan(0);
+  } finally {
+    child.release();
+    await headless.catch(() => undefined);
+  }
+});
+
+it('says settlement is not confirmed when the event stream ends during its own task settlement', async () => {
+  const child = gate();
+  const childModel = { provider: 'fixture', model: 'child' };
+  let roots = 0;
+  const opened = await openHost({
+    tool: backgroundLaunch(childModel),
+    stream: async function* (request) {
+      if (request.model.model === childModel.model) {
+        await child.promise;
+        return;
+      }
+      if (++roots === 1) {
+        yield {
+          type: 'item',
+          item: {
+            type: 'tool_call',
+            id: 'launch-item' as ItemId,
+            callId: 'launch-call' as ToolCallId,
+            toolName: 'launch',
+            input: {},
+          },
+        };
+        yield { type: 'done', stopReason: 'end_turn' };
+        return;
+      }
+      throw new Error('provider 400');
+    },
+  });
+  const io = capturedIo();
+  const watching = (async () => {
+    for await (const batch of batchesOf(opened.other)) {
+      for (const event of batch.events) {
+        if (taskChange(event, 'task_stop_requested')) {
+          opened.live.close();
+          return;
+        }
+      }
+    }
+  })();
+  const started = Date.now();
+  const headless = runDirectHeadless(opened.live, {
+    prompt: 'Start a helper then fail',
+    io: io.io,
+    output: 'plain',
+    closeConnection: false,
+    backgroundWaitTimeoutMs: 40,
+  });
+  try {
+    const result = await headless;
+    expect(Date.now() - started, 'stream end waited out the settlement grace').toBeLessThan(2_000);
+    expect(io.text()).toContain('task settlement is not confirmed');
+    expect(result.outcome === 'failed' || result.outcome === 'error').toBe(true);
+  } finally {
+    child.release();
+    opened.live.close();
+    await watching.catch(() => undefined);
   }
 });

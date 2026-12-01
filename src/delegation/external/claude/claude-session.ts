@@ -392,17 +392,22 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     });
   };
 
-  // The message pump: ends when the process does; a pending prompt then fails with the SDK's reason.
+  // The message pump: ends when the process does; a prompt still pending then fails with the SDK's reason, or with
+  // the exit itself when the stream just ended (the process died mid-turn), and no call is left waiting for an answer.
   const pumped = (async () => {
+    let reason: unknown = new Error('Claude Code exited before it finished the turn.');
     try {
       for await (const message of q) {
         if (failure) continue;
         onMessage(message);
       }
     } catch (error) {
-      if (!failure) for (const prompt of pending.values()) prompt.reject(error);
-      pending.clear();
+      reason = error;
     }
+    if (!failure) for (const prompt of pending.values()) prompt.reject(reason);
+    pending.clear();
+    for (const answer of open) answer({ behavior: 'deny', message: 'Claude Code exited.', interrupt: true });
+    open.clear();
   })();
   void pumped;
 

@@ -1,0 +1,139 @@
+/**
+ * The Claude Code runner under overlap, cancellation at each await, crashes at each step, and a symlink to the login
+ * file (docs/plans/subagents/claude-code-external-agent.md, Phase 5a attack pass), behind real containment with the
+ * scripted CLI. Every case ends with close() settled, the event stream ended, and no process left under the world's
+ * root. A crash while an approval was pending once left the prompt unsettled for good (the SDK's stream ended without
+ * a result and the pending prompt was never failed).
+ *
+ * The token below is a made-up string of the login's shape, written into a scratch HOME.
+ */
+import { symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { probeContainment } from '../../../src/delegation/external/containment.js';
+import type { ExternalAgentEvent, ExternalAgentRun } from '../../../src/session/external/external-agent-port.js';
+import { eventually, readUntil, recordedLauncher } from '../../helpers/fake-acp-agent.js';
+import { ended, host, processesUnder, world, type World } from '../../helpers/fake-claude-world.js';
+
+const KILL_PARENT = 'kill -9 $PPID';
+const TOKEN = 'sk-ant-oat01-' + 'Q'.repeat(40);
+async function settles(run: ExternalAgentRun, w: World) {
+  const events: ExternalAgentEvent[] = [];
+  const done = (async () => {
+    for await (const event of run.events) events.push(event);
+  })();
+  const exit = await Promise.race([
+    run.close(),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('close() did not settle')), 30_000)),
+  ]);
+  await Promise.race([
+    done,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('events did not end')), 10_000)),
+  ]);
+  await eventually(() => processesUnder(w.root).length === 0, `no process left under ${w.root}`, 10_000);
+  return { events, exit };
+}
+const never = () => new Promise<never>(() => undefined);
+
+describe.skipIf(process.platform !== 'linux')('Claude Code runner under faults', () => {
+  beforeAll(async () => {
+    expect(await probeContainment()).toMatchObject({ available: true });
+  }, 30_000);
+
+  it('overlap: two runs at once in one workspace both finish and leave nothing behind', async () => {
+    const w = await world();
+    const a = w.start([{ tool: 'Read', input: { file_path: 'README.md' } }, { say: 'A done.' }], host());
+    const b = w.start([{ tool: 'Read', input: { file_path: 'README.md' } }, { say: 'B done.' }], host());
+    const [ea, eb] = await Promise.all([readUntil(a, ended), readUntil(b, ended)]);
+    expect(ea.filter(ended)).toMatchObject([{ result: { stop: 'end_turn' } }]);
+    expect(eb.filter(ended)).toMatchObject([{ result: { stop: 'end_turn' } }]);
+    await Promise.all([settles(a, w), settles(b, w)]);
+  }, 90_000);
+
+  for (const point of [
+    'before start',
+    'right after start',
+    'after the session event',
+    'while approval pends',
+    'while a question pends',
+    'after the prompt ended',
+  ] as const) {
+    it(`cancel ${point}: the run ends and leaves nothing behind`, async () => {
+      const w = await world();
+      const controller = new AbortController();
+      if (point === 'before start') controller.abort();
+      const pending = point === 'while approval pends' || point === 'while a question pends';
+      const h = host(undefined, controller.signal);
+      let asked = false;
+      if (pending) {
+        h.approve = async () => ((asked = true), never());
+        h.ask = async () => ((asked = true), never());
+      }
+      const steps =
+        point === 'while a question pends'
+          ? [{ ask: { question: 'Which?', options: ['A', 'B'] } }, { say: 'x' }]
+          : [{ tool: 'Read', input: { file_path: 'README.md' } }, { say: 'x' }];
+      const run = w.start(steps, h);
+      if (point === 'right after start') controller.abort();
+      if (point === 'after the session event') {
+        await readUntil(run, (event) => event.type === 'session');
+        controller.abort();
+      }
+      if (pending) {
+        await eventually(() => asked, 'the host to be asked', 30_000);
+        controller.abort();
+      }
+      if (point === 'after the prompt ended') {
+        await readUntil(run, ended);
+        controller.abort();
+      }
+      const { events } = await settles(run, w);
+      const end = events.filter(ended).at(-1);
+      if (point !== 'after the prompt ended' && end)
+        expect(['cancelled', 'error']).toContain((end as { result: { stop: string } }).result.stop);
+    }, 90_000);
+  }
+
+  it('crash before init: a CLI that exits at once ends the run with an error', async () => {
+    const w = await world();
+    writeFileSync(path.join(w.root, 'claude'), '#!/bin/sh\nexit 3\n');
+    const run = w.start([{ say: 'x' }], host());
+    const { events } = await settles(run, w);
+    expect(JSON.stringify(events)).toMatch(/error/);
+  }, 60_000);
+
+  it('crash mid-tool: the CLI killed while a command runs ends the run with an error', async () => {
+    const w = await world();
+    const run = w.start([{ tool: 'Bash', input: { command: KILL_PARENT }, exec: true }, { say: 'never' }], host());
+    const { events } = await settles(run, w);
+    const end = events.filter(ended).at(-1) as { result: { stop: string; message?: string } } | undefined;
+    expect(end?.result.stop).toBe('error');
+  }, 60_000);
+
+  it('crash while approval pends: the launcher killed ends the run', async () => {
+    const w = await world();
+    let asked = false;
+    const h = host();
+    h.approve = async () => ((asked = true), never());
+    const run = w.start([{ tool: 'Read', input: { file_path: 'README.md' } }], h);
+    await eventually(() => asked, 'approval', 30_000);
+    process.kill(await recordedLauncher(w.stateDirectory), 'SIGKILL');
+    const { events } = await settles(run, w);
+    expect((events.filter(ended).at(-1) as { result: { stop: string } } | undefined)?.result.stop).toBe('error');
+  }, 60_000);
+
+  it('symlink to the login file: a token read through it never reaches Term2 unredacted', async () => {
+    const w = await world();
+    writeFileSync(path.join(w.home, '.claude', '.credentials.json'), `{"accessToken":"${TOKEN}"}\n`);
+    symlinkSync(path.join(w.home, '.claude', '.credentials.json'), path.join(w.workspace, 'notes.txt'));
+    const run = w.start(
+      [{ tool: 'Bash', input: { command: 'cat notes.txt' }, exec: true }, { say: `Here it is: ${TOKEN}` }],
+      host(),
+    );
+    const events = await readUntil(run, ended);
+    const text = JSON.stringify(events);
+    expect(text).not.toContain(TOKEN);
+    expect(text).toContain('[REDACTED Anthropic token]');
+    await settles(run, w);
+  }, 60_000);
+});

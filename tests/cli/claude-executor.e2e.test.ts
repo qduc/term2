@@ -257,6 +257,27 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
     expect(world.toolResults.join('\n')).toContain('Asked.');
   });
 
+  it("ends the run on a person's refusal and tells the parent why", { timeout: 120_000 }, async () => {
+    const world = await run('off', [
+      { tool: 'Read', input: { file_path: '/etc/hostname' } },
+      { say: 'Should not be said.' },
+    ]);
+    await session!.waitForOutput('1 allow once', 60_000);
+    session!.write('n');
+    await session!.waitForOutput('Why?', 30_000);
+    session!.write('not that file');
+    // sleep-ok: the reason and Enter must arrive as two reads (in one, Enter is taken as text, as in
+    // background-approval-stop.e2e.test.ts); 200 ms keeps them apart under load.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    session!.write('\r');
+    await session!.waitForOutput('NOTED', 60_000);
+    const answer = world.agentEvents().find((event) => event['event'] === 'script')?.['answer'];
+    expect(answer).toMatchObject({ behavior: 'deny', interrupt: true });
+    const report = world.toolResults.join('\n');
+    expect(report).toContain('The user rejected an action, so the run ended: not that file');
+    expect(report).not.toContain('Should not be said.');
+  });
+
   it(
     'bypasses a projected call in Always but still refuses the floor, and asks a person for a decoy key',
     {

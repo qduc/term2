@@ -14,7 +14,9 @@ under "Phase N found", and
 [Phase 2](#phase-2-agy-executor-for-read-only-roles-in-the-foreground-all-approval-modes),
 [Phase 3](#phase-3-background-parallel-runs-questions-steering-continuation-usage)
 and [Phase 4](#phase-4-automatic-routing-network-grants-term2-bridge)
-list the departures. The design is
+list the departures. Claude Code as a second executor behind the same port is
+designed in [claude-code-external-agent.md](claude-code-external-agent.md)
+(Phase 5, not built). The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
 `@anthropic-ai/sandbox-runtime` 0.0.83. agy updated itself to 1.5.21 during

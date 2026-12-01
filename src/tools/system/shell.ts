@@ -43,16 +43,16 @@ import {
   getDefaultShellSandboxRunner,
   sandboxFailure,
 } from '../shell/sandbox/shell-sandbox-runner.js';
-import { DETAILED_DENIED_READ_INSTRUCTION } from '../shell/sandbox/denied-read-detector.js';
 import type { DeniedReadInfo } from '../shell/sandbox/denied-read-detector.js';
 import { getProjectAllowReadStore } from '../shell/sandbox/denied-read-stores.js';
-import { classifySandboxFailure, sandboxCommandReport } from '../shell/sandbox/sandbox-failure-classifier.js';
-import { resolveActiveEnforcement } from '../../config/profiles/index.js';
 import {
-  createDockerHostControl,
-  DOCKER_HOST_CONTROL_RETRY_INSTRUCTION,
-  type DockerHostControl,
-} from '../shell/sandbox/docker-host-control.js';
+  busySandboxReport,
+  classifySandboxFailure,
+  deniedReadSandboxReport,
+  dockerSandboxReport,
+} from '../shell/sandbox/sandbox-failure-classifier.js';
+import { resolveActiveEnforcement } from '../../config/profiles/index.js';
+import { createDockerHostControl, type DockerHostControl } from '../shell/sandbox/docker-host-control.js';
 import type { ShellAccessPort, NestedShellAccessPort } from '../access-port.js';
 import {
   type BackgroundShellJob,
@@ -935,9 +935,7 @@ export function createShellToolDefinition(deps: {
       const correlationId = randomUUID();
       const startedAt = Date.now();
       let sandboxed = false;
-      // One id per execution. The runtime's denial key is the first 100 characters
-      // of whatever we pass, so the command text itself would merge distinct commands.
-      const sandboxCommandId = randomUUID();
+      let sandboxCommandId: string | undefined;
       let networkApproval: ReturnType<typeof beginForegroundSandboxNetworkApproval>;
       let cacheDirectory: string | undefined;
       let sandboxLeaseRelease: SandboxLeaseRelease | undefined;
@@ -1144,16 +1142,7 @@ export function createShellToolDefinition(deps: {
             if (lease.kind === 'busy') {
               const fields = { command: optimizedCommand.substring(0, 100), timeout, timeoutSource, waitedMs, mode };
               loggingService.warn('Shell sandbox busy; command not run', withExecutionCorrelation(fields));
-              return sandboxCommandReport({
-                command: optimizedCommand,
-                sandboxed: false,
-                blocked: 'sandbox busy',
-                exitCode: null,
-                hint:
-                  `The shell sandbox is busy with another sandboxed command, and waiting for it used up this ` +
-                  `command's ${timeout} ms timeout. The command was not run. Retry after the other command finishes, ` +
-                  'or with a larger timeout_ms.',
-              });
+              return busySandboxReport(optimizedCommand, timeout);
             }
             sandboxLeaseRelease = lease.release;
             executionTimeout = lease.remainingMs;
@@ -1192,9 +1181,9 @@ export function createShellToolDefinition(deps: {
               signal,
               lease: sandboxLeaseRelease,
               tmpDir: sandboxTmpDir,
-              commandId: sandboxCommandId,
             });
             commandToRun = wrapped.command;
+            sandboxCommandId = wrapped.commandId;
             sandboxed = true;
             if (wrapped.diagnostics?.length) {
               loggingService.debug(
@@ -1286,19 +1275,11 @@ export function createShellToolDefinition(deps: {
                 denialRecorded: Boolean(sessionId),
               }),
             );
-            return {
-              output: sandboxCommandReport({
-                command,
-                sandboxed: true,
-                blocked: 'Docker daemon',
-                exitCode: result.exitCode ?? null,
-                hint: DOCKER_HOST_CONTROL_RETRY_INSTRUCTION,
-              }),
-              status: 'failed',
-            };
+            return { output: dockerSandboxReport(command, result.exitCode ?? null), status: 'failed' };
           }
 
           if (sandboxFailure?.type === 'denied_read') {
+            const deniedPath = sandboxFailure.deniedRead.path;
             if (!background && !transferred && postExecuteDeniedRead && typeof toolCallId !== 'string') {
               throw new HarnessInvariantError('Root shell denied-read handling requires an SDK tool call ID');
             }
@@ -1317,16 +1298,8 @@ export function createShellToolDefinition(deps: {
                   command: optimizedCommand.substring(0, 100),
                 }),
               );
-              return {
-                output: sandboxCommandReport({
-                  command,
-                  sandboxed: true,
-                  blocked: `read of ${sandboxFailure.deniedRead.path}`,
-                  exitCode: result.exitCode ?? null,
-                  hint: 'Sandbox blocked a read access. Background jobs cannot request permission after launch; rerun this command in the foreground to choose an allow option.',
-                }),
-                status: 'failed',
-              };
+              const report = deniedReadSandboxReport(command, deniedPath, result.exitCode ?? null, 'background');
+              return { output: report, status: 'failed' };
             }
             if (postExecuteDeniedRead) {
               deniedReadByCallId.set(toolCallId as string, sandboxFailure.deniedRead);
@@ -1343,16 +1316,8 @@ export function createShellToolDefinition(deps: {
                 command: optimizedCommand.substring(0, 100),
               }),
             );
-            return {
-              output: sandboxCommandReport({
-                command,
-                sandboxed: true,
-                blocked: `read of ${sandboxFailure.deniedRead.path}`,
-                exitCode: result.exitCode ?? null,
-                hint: DETAILED_DENIED_READ_INSTRUCTION,
-              }),
-              status: 'failed',
-            };
+            const report = deniedReadSandboxReport(command, deniedPath, result.exitCode ?? null, 'foreground');
+            return { output: report, status: 'failed' };
           }
 
           const stderr = sandboxFailure ? `${sandboxFailure.stderr}\n\n${SANDBOX_ESCAPE_INSTRUCTION}` : annotatedStderr;

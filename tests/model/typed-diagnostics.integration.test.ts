@@ -142,33 +142,84 @@ describe('recovery hints travel as typed facts', () => {
     expect(reauthOutcome.error?.message).toContain('term2 --grok-login');
     expect(reauthOutcome.error?.message).not.toContain('could not authenticate');
 
+    const quotaSentence = 'The model provider account has insufficient quota. Check your provider plan and billing.';
+    const balanceSentence =
+      'The model provider rejected the request due to insufficient balance. Check your provider billing.';
     const quota = toModelFailure(
       Object.assign(new OpenAICompatibleError('nope', 402, {}), { code: 'insufficient_quota' }),
     );
-    expect(quota.message).toBe(
-      'The model provider account has insufficient quota. Check your provider plan and billing.',
+    expect(quota.kind).toBe('provider');
+    expect(quota.retryable).toBe(false);
+    expect(quota.retryAfterMs).toBeUndefined();
+    expect(quota.message).toContain('nope');
+    expect(quota.message.endsWith(quotaSentence)).toBe(true);
+    const quotaOutcome = terminalOutcome(
+      publicTerminal({
+        outcome: 'failed',
+        error: { kind: quota.kind, message: quota.message, retryable: quota.retryable },
+      }),
     );
-    expect(quota.message).not.toContain('nope');
+    expect(quotaOutcome.error?.message).toBe(quotaSentence);
+    expect(quotaOutcome.error?.message).not.toContain('nope');
+    expect(quotaOutcome.error?.data).toMatchObject({ kind: 'insufficient_quota', retryable: false });
+
+    const openRouter = toModelFailure(
+      new OpenAICompatibleError('This request requires more credits, or fewer max_tokens.', 402, {}),
+    );
+    expect(openRouter.message).toContain('fewer max_tokens');
+    expect(openRouter.message.endsWith(balanceSentence)).toBe(true);
+    expect(openRouter.retryable).toBe(false);
 
     const missing = toModelFailure(
       Object.assign(new OpenAICompatibleError('The model nope does not exist', 404, {}), { code: 'model_not_found' }),
     );
     expect(missing.kind).toBe('invalid_request');
-    expect(missing.message).toBe('The model provider does not recognize the selected model. Check the model id.');
+    expect(missing.message).toBe('The model nope does not exist');
     const missingOutcome = terminalOutcome(
       publicTerminal({
         outcome: 'failed',
         error: { kind: missing.kind, message: missing.message, retryable: missing.retryable },
       }),
     );
-    expect(missingOutcome.error?.message).toContain('does not recognize the selected model');
-    expect(missingOutcome.error?.message).not.toContain('rejected the request');
+    expect(missingOutcome.error?.message).toBe(
+      'The model provider rejected the request. Check the selected model and its settings.',
+    );
+    expect(missingOutcome.error?.message).not.toContain('nope');
+
+    const bareMissing = toModelFailure(
+      Object.assign(new OpenAICompatibleError('no such resource', 404, {}), { code: 'model_not_found' }),
+    );
+    expect(bareMissing.message).toBe(
+      'no such resource\nThe model provider does not recognize the selected model. Check the model id.',
+    );
+    const prefixedMissing = terminalOutcome({
+      outcome: 'failed',
+      error: {
+        kind: 'invalid_request',
+        message: '404 Bad thing. Request data: opaque-fixture-secret',
+        retryable: false,
+      },
+    });
+    expect(prefixedMissing.error?.message).toBe(
+      'The model provider could not find the requested resource. Check the selected model and provider URL.',
+    );
+    expect(prefixedMissing.error?.data).toMatchObject({ kind: 'model_not_found', retryable: false });
+    expect(JSON.stringify(prefixedMissing)).not.toContain('opaque-fixture-secret');
+
+    const supported = toModelFailure(
+      Object.assign(new OpenAICompatibleError('The selected model is not supported.', 400, {}), {
+        code: 'model_not_found',
+      }),
+    );
+    expect(supported.message).toBe('The selected model is not supported.');
 
     const limited = toModelFailure(
       Object.assign(new Error('slow down'), { status: 429, headers: { 'retry-after': '12' } }),
     );
     expect(limited.kind).toBe('rate_limit');
+    expect(limited.retryable).toBe(true);
     expect(limited.retryAfterMs).toBe(12_000);
+    expect(limited.message).toContain('slow down');
     expect(limited.message).toContain('Retry after 12 seconds');
     const limitedTerminal = publicTerminal({
       outcome: 'failed',
@@ -180,7 +231,72 @@ describe('recovery hints travel as typed facts', () => {
       },
     });
     expect(limitedTerminal.error?.retryAfterMs).toBe(12_000);
-    expect(terminalOutcome(limitedTerminal).error?.message).toContain('Retry after 12 seconds');
+    expect(terminalOutcome(limitedTerminal).error?.message).toBe(
+      'The model provider rate limit was reached. Wait before trying again.',
+    );
+    expect(terminalOutcome(limitedTerminal).error?.message).not.toContain('slow down');
+    expect(terminalOutcome(limitedTerminal).error?.message).not.toContain('Retry after');
+  });
+
+  it('treats quota and balance on HTTP 429 as billing, and prefers a known code on the cause', () => {
+    const quotaSentence = 'The model provider account has insufficient quota. Check your provider plan and billing.';
+    const balanceSentence =
+      'The model provider rejected the request due to insufficient balance. Check your provider billing.';
+    const quota = toModelFailure(
+      Object.assign(
+        new OpenAICompatibleError('You exceeded your current quota. Request data: opaque-fixture-secret', 429, {
+          'retry-after': '20',
+        }),
+        { code: 'insufficient_quota' },
+      ),
+    );
+    expect(quota.kind).toBe('provider');
+    expect(quota.retryable).toBe(false);
+    expect(quota.retryAfterMs).toBeUndefined();
+    expect(quota.message).toContain('opaque-fixture-secret');
+    expect(quota.message).not.toContain('Retry after');
+    expect(quota.message.endsWith(quotaSentence)).toBe(true);
+    const quotaOutcome = terminalOutcome(
+      publicTerminal({
+        outcome: 'failed',
+        error: { kind: quota.kind, message: quota.message, retryable: quota.retryable },
+      }),
+    );
+    expect(quotaOutcome.error?.message).toBe(quotaSentence);
+    expect(quotaOutcome.error?.data).toMatchObject({ kind: 'insufficient_quota', retryable: false });
+    expect(JSON.stringify(quotaOutcome)).not.toContain('opaque-fixture-secret');
+    expect(quotaOutcome.error?.message).not.toContain('Retry after');
+
+    const balance = toModelFailure(
+      new OpenAICompatibleError(
+        'Insufficient balance or no resource package. Please recharge. Request data: opaque-fixture-secret',
+        429,
+        { 'retry-after': '20' },
+      ),
+    );
+    expect(balance.kind).toBe('provider');
+    expect(balance.retryable).toBe(false);
+    expect(balance.retryAfterMs).toBeUndefined();
+    expect(balance.message).toContain('Please recharge.');
+    expect(balance.message).not.toContain('Retry after');
+    expect(balance.message.endsWith(balanceSentence)).toBe(true);
+    const balanceOutcome = terminalOutcome(
+      publicTerminal({
+        outcome: 'failed',
+        error: { kind: balance.kind, message: balance.message, retryable: balance.retryable },
+      }),
+    );
+    expect(balanceOutcome.error?.message).toBe(balanceSentence);
+    expect(balanceOutcome.error?.data).toMatchObject({ kind: 'insufficient_balance', retryable: false });
+    expect(JSON.stringify(balanceOutcome)).not.toContain('opaque-fixture-secret');
+
+    const wrapper = Object.assign(new Error('wrapper'), { code: 'rate_limit_exceeded' });
+    wrapper.cause = Object.assign(new Error('hidden quota'), { code: 'insufficient_quota' });
+    const preferred = toModelFailure(wrapper);
+    expect(preferred.retryable).toBe(false);
+    expect(preferred.message).toContain('wrapper');
+    expect(preferred.message.endsWith(quotaSentence)).toBe(true);
+    expect(preferred.message).not.toContain('hidden quota');
   });
 
   it('still classifies a legacy untyped provider status line, and does not nest two auth labels', async () => {

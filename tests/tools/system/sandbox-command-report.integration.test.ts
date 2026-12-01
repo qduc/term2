@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,15 +61,22 @@ describe('sandbox reports name the command that was denied', () => {
   it('reports the denied read for that command, including the path, sandbox flag and exit status', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'term2-sandbox-report-'));
     const seen: { commandId?: string; command: string }[] = [];
+    const annotated: string[] = [];
     const runner: ShellSandboxRunner = {
       availability: async () => ({ type: 'available' }),
       wrap: async (command, options) => {
-        seen.push({ command, commandId: options.commandId });
+        expect(options.commandId).toBeUndefined();
+        const commandId = randomUUID();
+        seen.push({ command, commandId });
         return {
           command: `printf '%s\\n' 'cat: /home/secret-token-file: Permission denied' >&2; exit 7`,
+          commandId,
         };
       },
-      annotateFailure: (_command, stderr) => stderr,
+      annotateFailure: (_command, stderr, _exitCode, commandId) => {
+        if (commandId) annotated.push(commandId);
+        return stderr;
+      },
     };
     const tool = createShellToolDefinition({
       loggingService: logger(),
@@ -98,6 +106,7 @@ describe('sandbox reports name the command that was denied', () => {
     expect(seen[0]?.commandId).not.toBe(seen[1]?.commandId);
     expect(seen[0]?.commandId).not.toBe(seen[0]?.command);
     expect(seen[1]?.commandId).not.toBe(seen[1]?.command);
+    expect(annotated).toEqual([seen[0]?.commandId, seen[1]?.commandId]);
   });
 
   it('says when an approved unsandboxed command did not run in the sandbox', async () => {

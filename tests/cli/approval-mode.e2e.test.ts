@@ -1090,7 +1090,7 @@ it('shows a structured provider error as a message', { timeout: TIMEOUT_MS }, ()
     false,
     undefined,
     ['model_not_found'],
-    'does not recognize the selected model',
+    'The selected model is not supported.',
   ),
 );
 

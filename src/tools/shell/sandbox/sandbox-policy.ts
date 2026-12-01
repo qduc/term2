@@ -43,7 +43,7 @@ export interface ShellSandboxRunner {
        */
       commandId?: string;
     },
-  ): Promise<{ command: string; diagnostics?: string[] }>;
+  ): Promise<{ command: string; diagnostics?: string[]; commandId?: string }>;
   cleanupAfterCommand?(lease?: SandboxLeaseRelease): void | Promise<void>;
   annotateFailure(
     command: string,

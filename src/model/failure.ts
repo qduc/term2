@@ -53,11 +53,16 @@ export function toModelFailure(error: unknown, signal?: AbortSignal, scope?: Fai
   const typed = typedDispatchFailure(error);
   const evidence = recoveryEvidence(error, typed, scope, status);
   const described = describedFailure(error, typed, evidence);
+  const code = providerCode(error);
+  // A quota or balance fact is not a rate limit, even when the HTTP status is 429.
+  const billing = billingClass(code, status, message);
   const kind: ModelError['kind'] =
     signal?.aborted || isAbortLikeError(error)
       ? 'cancelled'
       : reauthentication || status === 401 || status === 403
       ? 'authentication'
+      : billing
+      ? 'provider'
       : isModelError(error)
       ? error.kind
       : status === 429
@@ -71,24 +76,25 @@ export function toModelFailure(error: unknown, signal?: AbortSignal, scope?: Fai
       : 'provider';
   const exhausted = isRetryRecoveryBudgetExhaustedError(error);
   const retryable =
+    !billing &&
     !exhausted &&
     !['cancelled', 'authentication', 'context_overflow', 'invalid_request'].includes(kind) &&
     (isModelError(error) ? error.retryable : upstream.retryable || isNetworkProtocolError(described));
-  const retryAfterMs =
-    upstream.retryAfterMs !== undefined
-      ? upstream.retryAfterMs
-      : isModelError(error) && error.retryAfterMs !== undefined
-      ? error.retryAfterMs
-      : undefined;
+  const retryAfterMs = billing
+    ? undefined
+    : upstream.retryAfterMs !== undefined
+    ? upstream.retryAfterMs
+    : isModelError(error) && error.retryAfterMs !== undefined
+    ? error.retryAfterMs
+    : undefined;
   const portable: ModelError = {
     kind,
-    // The hint is chosen from the typed status, error code, or re-login class.
-    // Clients display this message; they do not re-derive the remedy from prose.
+    // The provider sentence stays. A term2 remedy is appended from the typed status or code.
     message: recoveryMessage({
       kind,
       message,
       overflow: isModelError(error),
-      code: providerCode(error),
+      code,
       status,
       retryAfterMs,
     }),
@@ -153,9 +159,34 @@ function typedDispatchFailure(error: unknown): Error | undefined {
   return undefined;
 }
 
-const QUOTA_CODES = new Set(['insufficient_quota', 'insufficient_balance']);
+const QUOTA_SENTENCE = 'The model provider account has insufficient quota. Check your provider plan and billing.';
+const BALANCE_SENTENCE =
+  'The model provider rejected the request due to insufficient balance. Check your provider billing.';
+const MODEL_ID_HINT = 'The model provider does not recognize the selected model. Check the model id.';
+const PREFERRED_PROVIDER_CODES = new Set(['insufficient_quota', 'insufficient_balance', 'model_not_found']);
 
-/** The hint stored on the failure. Typed fields decide it; the provider sentence is the fallback. */
+/**
+ * Quota wins over both 402 and 429. A balance code or HTTP 402 is next.
+ * The prose match is only Z.AI's untyped shape: HTTP 429, no error code, and that sentence.
+ */
+function billingClass(
+  code: string | undefined,
+  status: number | undefined,
+  message: string,
+): 'quota' | 'balance' | undefined {
+  if (code === 'insufficient_quota') return 'quota';
+  if (code === 'insufficient_balance' || status === 402) return 'balance';
+  if (status === 429 && /\binsufficient[_ -](?:balance|credits)\b/i.test(message)) return 'balance';
+  return undefined;
+}
+
+function appendHint(message: string, hint: string): string {
+  if (!message) return hint;
+  if (message === hint || message.endsWith(`\n${hint}`)) return message;
+  return `${message}\n${hint}`;
+}
+
+/** Keep the provider sentence. Append a term2 remedy only when the sentence does not already say it. */
 function recoveryMessage(input: {
   kind: ModelError['kind'];
   message: string;
@@ -167,14 +198,12 @@ function recoveryMessage(input: {
   if (input.kind === 'context_overflow') {
     return `provider_context_overflow: ${input.overflow ? input.message : PROVIDER_CONTEXT_OVERFLOW}`;
   }
-  if (input.code === 'insufficient_quota') {
-    return 'The model provider account has insufficient quota. Check your provider plan and billing.';
-  }
-  if (input.status === 402 || input.code === 'insufficient_balance') {
-    return 'The model provider rejected the request due to insufficient balance. Check your provider billing.';
-  }
-  if (input.code === 'model_not_found') {
-    return 'The model provider does not recognize the selected model. Check the model id.';
+  const billing = billingClass(input.code, input.status, input.message);
+  if (billing === 'quota') return appendHint(input.message, QUOTA_SENTENCE);
+  if (billing === 'balance') return appendHint(input.message, BALANCE_SENTENCE);
+  // "The selected model is not supported" already names the model. Repeating the id hint hides the plan.
+  if (input.code === 'model_not_found' && !/\bmodel\b/i.test(input.message)) {
+    return appendHint(input.message, MODEL_ID_HINT);
   }
   if (input.kind === 'rate_limit') return rateLimitMessage(input.message, input.retryAfterMs);
   return input.message;
@@ -194,17 +223,17 @@ function rateLimitMessage(message: string, retryAfterMs?: number): string {
  */
 function providerCode(error: unknown): string | undefined {
   const seen = new Set<unknown>();
+  const found: string[] = [];
   let current: unknown = error;
   while (current && typeof current === 'object' && !seen.has(current)) {
     seen.add(current);
     const value = current as { code?: unknown; error?: { code?: unknown }; cause?: unknown };
     const code = typeof value.code === 'string' ? value.code : value.error?.code;
-    if (typeof code === 'string' && code.length > 0 && !/^[A-Z][A-Z0-9_]*$/.test(code)) return code;
-    if (typeof code === 'string' && QUOTA_CODES.has(code)) return code;
-    if (code === 'model_not_found') return code;
+    // Network errnos are all-caps. A wrapper's rate_limit_exceeded must not hide a known code on the cause.
+    if (typeof code === 'string' && code.length > 0 && !/^[A-Z][A-Z0-9_]*$/.test(code)) found.push(code);
     current = value.cause;
   }
-  return undefined;
+  return found.find((code) => PREFERRED_PROVIDER_CODES.has(code)) ?? found[0];
 }
 
 function statusOf(error: unknown): number | undefined {

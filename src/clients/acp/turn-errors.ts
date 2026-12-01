@@ -30,33 +30,30 @@ const kindMessages = {
   rate_limit: 'The model provider rate limit was reached. Wait before trying again.',
 } as const;
 
+const quotaSentence = 'The model provider account has insufficient quota. Check your provider plan and billing.';
+const balanceSentence = statusMessages['402'][1];
+
+/** The producer appends one of these sentences. Matching the trailer is the code, not a regex over it. */
+function authoredTrailer(message: string, sentence: string): boolean {
+  return message === sentence || message.endsWith(`\n${sentence}`);
+}
+
 /**
- * A known kind already carries the hint written where the failure was classified.
- * Prose matching below is only for an untyped legacy error whose kind is still
- * `provider` (or missing) and whose message is a raw status line or quota sentence.
+ * Classify public failures using fixed messages so provider text and private
+ * response data stay local. The persisted error has no status or provider code,
+ * so a leading HTTP status and a sentence this process appended are the typed
+ * facts. Prose regexes run only when neither is present.
  */
-function knownKind(error: WireError): boolean {
-  return error.kind !== 'provider' && Object.hasOwn(kindMessages, error.kind);
-}
-
-function withRetryAfter(message: string, retryAfterMs?: number): string {
-  if (retryAfterMs === undefined || !Number.isFinite(retryAfterMs) || retryAfterMs < 0) return message;
-  if (/retry-after=\d|Retry after \d/i.test(message)) return message;
-  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
-  return `${message} Retry after ${seconds} seconds.`;
-}
-
 function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
-  if (error && knownKind(error)) {
-    const message = error.kind === 'rate_limit' ? withRetryAfter(error.message, error.retryAfterMs) : error.message;
-    return {
-      code: -32603,
-      message: message || kindMessages[error.kind as keyof typeof kindMessages],
-      data: { kind: error.kind, retryable: error.retryable === true },
-    };
+  // Term2's own re-login instruction. A provider body is never returned, including one that mentions credentials.
+  if (
+    error?.kind === 'authentication' &&
+    error.message.includes('term2 --') &&
+    !/^(\d{3})(?:\s|:|$)/.test(error.message)
+  ) {
+    return { code: -32603, message: error.message, data: { kind: 'authentication', retryable: false } };
   }
 
-  // Legacy fallback: the persisted kind does not say which remedy applies.
   const status = error?.message.match(/^(\d{3})(?:\s|:|$)/)?.[1];
   let kind = error ? 'provider' : 'internal';
   let message = error
@@ -64,15 +61,35 @@ function turnError(error?: WireError): NonNullable<PromptOutcome['error']> {
     : 'Term2 could not complete the turn. See Term2 logs for details.';
   let retryable = error?.retryable === true;
 
-  if (error && (status === '402' || /\binsufficient[_ -](?:balance|credits)\b/i.test(error.message))) {
-    [kind, message] = statusMessages['402'];
+  if (error?.kind === 'context_overflow') {
+    kind = error.kind;
+    message = kindMessages.context_overflow;
+  } else if (error && authoredTrailer(error.message, quotaSentence)) {
+    // Appended from code insufficient_quota. It wins over a 429 status prefix.
+    kind = 'insufficient_quota';
+    message = quotaSentence;
+    retryable = false;
+  } else if (error && authoredTrailer(error.message, balanceSentence)) {
+    // Appended from status 402 or code insufficient_balance. It wins over a 429 prefix.
+    kind = 'insufficient_balance';
+    message = balanceSentence;
     retryable = false;
   } else if (status && Object.hasOwn(statusMessages, status)) {
+    // Live statuses, including 402, are classified from the status. Not from a regex over our sentence.
     [kind, message] = statusMessages[status as keyof typeof statusMessages];
-  } else if (error && /\b(?:insufficient[_ -]quota|exceeded your current quota)\b/i.test(error.message)) {
-    kind = 'insufficient_quota';
-    message = 'The model provider account has insufficient quota. Check your provider plan and billing.';
+    if (status === '402') retryable = false;
+  } else if (error && /\binsufficient[_ -](?:balance|credits)\b/i.test(error.message)) {
+    // Untyped legacy prose only. Z.AI reports an empty balance as HTTP 429 with no error code.
+    [kind, message] = statusMessages['402'];
     retryable = false;
+  } else if (error && /\b(?:insufficient[_ -]quota|exceeded your current quota)\b/i.test(error.message)) {
+    // Untyped legacy prose only. A code-authored quota sentence was handled above.
+    kind = 'insufficient_quota';
+    message = quotaSentence;
+    retryable = false;
+  } else if (error && Object.hasOwn(kindMessages, error.kind)) {
+    kind = error.kind;
+    message = kindMessages[error.kind as keyof typeof kindMessages];
   } else if (error?.message === 'Streamed response ended without a finish reason') {
     kind = 'incomplete_response';
     message = 'The model provider ended the response before it was complete.';

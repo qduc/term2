@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { SandboxManager as RuntimeSandboxManager, SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
@@ -155,7 +156,8 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
       /** Opaque per-invocation id. The runtime keys denials on its first 100 characters. */
       commandId?: string;
     },
-  ): Promise<{ command: string; diagnostics?: string[] }> {
+  ): Promise<{ command: string; diagnostics?: string[]; commandId: string }> {
+    const commandId = options.commandId ?? randomUUID();
     const operation = async () => {
       const tmpDir = options.tmpDir ?? resolveWorkspaceSandboxTempDir(options.cwd);
       const config = options.config;
@@ -182,14 +184,14 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
         // id keeps two commands that share a prefix from inheriting each other's
         // denials. commandText is the real command, for ignore patterns and reports.
         SandboxManager.wrapWithSandbox(`${setup} ${command}`, undefined, undefined, options.signal, {
-          commandId: options.commandId ?? command,
+          commandId,
           commandText: command,
           // The patched runtime's built-in project protections must not follow the daemon's cwd.
           mandatoryDenyRoot: options.cwd,
         }),
       );
       const diagnostics = SandboxManager.getLinuxGlobPatternWarnings?.() ?? [];
-      return { command: wrapped, diagnostics };
+      return { command: wrapped, diagnostics, commandId };
     };
     const holdsActiveLease =
       options.lease?.token !== undefined && options.lease.token === AnthropicShellSandboxRunner.#activeLeaseToken;

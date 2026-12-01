@@ -315,9 +315,15 @@ export function VirtualModelList({
       {!loadingModels && !hasGroupedModels && (
         <div className="px-2.5 py-5 text-center text-xs text-muted-foreground">
           {modelsError && totalModelCount === 0 ? (
-            <p role="alert" className="text-destructive">
-              Couldn’t load models.
-            </p>
+            <div className="space-y-2">
+              <p role="alert" className="text-destructive">
+                Couldn’t load models.
+              </p>
+              <p>{modelsError}</p>
+              <Button type="button" size="sm" onClick={onConnectProvider}>
+                Connect a provider
+              </Button>
+            </div>
           ) : effectiveTab === 'favorites' ? (
             <p>No favorite models yet. Click the star next to any model to pin it here.</p>
           ) : totalModelCount === 0 ? (

@@ -73,6 +73,8 @@ const command = fc.oneof(
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('retry') }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('branch') }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('continue_task') }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('bg_complete'), text }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('bg_deliver') }) },
   {
     weight: 4,
     arbitrary: fc.record({
@@ -97,6 +99,8 @@ export function sessionUpdates(commands) {
   let turnCount = 0;
   let turn = null; // { id, step, drafting, tools: [{ executionId, callId, toolName, started, finished }] }
   const branches = [];
+  const bgTasks = []; // { taskId, parentTurnId, finished }
+  const pendingNotices = []; // noticeId[]
   // Provider history items of each root turn, in order, for a rewind to keep.
   let history = [];
   const fact = (value) =>
@@ -261,6 +265,64 @@ export function sessionUpdates(commands) {
     if (c.kind === 'prompt') {
       if (turn && !turn.ended) step(turn, 'end', { outcome: 'completed' }, fact, turn.id);
       startTurn(c.text);
+      continue;
+    }
+    if (c.kind === 'bg_complete') {
+      ensureTurn();
+      const n = bgTasks.length + 1;
+      const taskId = `bg-shell-${n}`;
+      const noticeId = `task:${taskId}:finished`;
+      bgTasks.push({ taskId, parentTurnId: turn.id, finished: true });
+      fact({
+        type: 'task_started',
+        mode: 'background',
+        task: {
+          taskId,
+          sessionId: SESSION,
+          kind: 'shell',
+          label: `cmd-${n} ${c.text}`,
+          input: `cmd-${n} ${c.text}`,
+          parentTurnId: turn.id,
+          startedAt: seq,
+        },
+      });
+      fact({
+        type: 'task_finished',
+        taskId,
+        at: seq,
+        result: { kind: 'completed', value: `done-${n}` },
+      });
+      fact({
+        type: 'background_notice_enqueued',
+        notice: { id: noticeId, kind: 'completion', taskIds: [taskId], text: `done-${n}` },
+      });
+      pendingNotices.push(noticeId);
+      continue;
+    }
+    if (c.kind === 'bg_deliver') {
+      if (!pendingNotices.length) continue;
+      const notificationIds = pendingNotices.splice(0, pendingNotices.length);
+      if (turn && !turn.ended) {
+        // Mid-turn injection into the running turn.
+        fact({
+          type: 'background_notices_delivered',
+          clientRequestId: `inject_${seq + 1}`,
+          turnId: turn.id,
+          notificationIds,
+          injected: { messageId: `background:${seq + 1}`, text: 'delivered' },
+        });
+      } else {
+        // Idle drain into a new silent turn: delivery precedes turn_started.
+        turnCount += 1;
+        turn = { id: `turn-${turnCount}`, step: 1, drafting: false, tools: [], ended: false };
+        fact({
+          type: 'background_notices_delivered',
+          clientRequestId: `drain_${seq + 1}`,
+          turnId: turn.id,
+          notificationIds,
+        });
+        fact({ type: 'turn_started', turnId: turn.id, input: [] });
+      }
       continue;
     }
     if (c.kind === 'branch' || c.kind === 'continue_task') {
@@ -622,6 +684,88 @@ export const wireProperties = [
             );
             assert.ok(!misplaced, `reasoning ${item.id} is out of step order in ${turn.turnId} at update ${index}`);
           }
+        // Causal order for background completion notices:
+        //   - A task's completion card never renders before the turn that started it (nor above that turn's user message).
+        //   - A mid-turn injected delivery (delivery.after set) renders inside its turn after its anchor, never in completionNoticesBefore.
+        //   - A pre-turn delivery (delivery.after unset) renders in completionNoticesBefore when its turn is visible.
+        const flatOrder = [];
+        for (const turn of view.turns) {
+          for (const notice of turn.completionNoticesBefore ?? [])
+            flatOrder.push({ kind: 'completion_before', id: notice.id, turnId: turn.turnId });
+          if (turn.userMessageId)
+            flatOrder.push({ kind: 'row', key: `message:${turn.userMessageId}`, turnId: turn.turnId });
+          for (const item of turn.items ?? []) {
+            if (item.kind === 'completion')
+              flatOrder.push({ kind: 'completion_inline', id: item.notice.id, turnId: turn.turnId });
+            else if (item.kind === 'tool')
+              flatOrder.push({ kind: 'row', key: `tool:${item.executionId}`, turnId: turn.turnId });
+            else if (item.kind === 'text' || item.kind === 'user')
+              flatOrder.push({ kind: 'row', key: `message:${item.id}`, turnId: turn.turnId });
+          }
+        }
+        for (const notice of view.session?.tailCompletionNotices ?? [])
+          flatOrder.push({ kind: 'completion_tail', id: notice.id, turnId: null });
+        const turnFirstRow = new Map();
+        const rowPos = new Map();
+        flatOrder.forEach((entry, pos) => {
+          if (entry.kind === 'row') {
+            if (!turnFirstRow.has(entry.turnId)) turnFirstRow.set(entry.turnId, pos);
+            rowPos.set(entry.key, pos);
+          }
+        });
+        const deliveries = snapshot.notifications?.deliveries ?? [];
+        const visibleTurnIds = new Set(view.turns.map((turn) => turn.turnId));
+        for (const notice of snapshot.notifications?.notices ?? []) {
+          if (notice.kind !== 'completion') continue;
+          const delivery = deliveries.find((item) => item.notificationIds.includes(notice.id));
+          const renderedPos = flatOrder.findIndex(
+            (entry) =>
+              (entry.kind === 'completion_before' ||
+                entry.kind === 'completion_inline' ||
+                entry.kind === 'completion_tail') &&
+              entry.id === notice.id,
+          );
+          if (delivery?.after !== undefined) {
+            if (!visibleTurnIds.has(delivery.turnId)) {
+              assert.equal(
+                renderedPos,
+                -1,
+                `rewound mid-turn completion ${notice.id} leaked into transcript at update ${index}`,
+              );
+              continue;
+            }
+            const rendered = flatOrder[renderedPos];
+            assert.equal(
+              rendered?.kind,
+              'completion_inline',
+              `mid-turn completion ${notice.id} must render inline inside ${delivery.turnId}, got ${rendered?.kind} at update ${index}`,
+            );
+            assert.equal(rendered.turnId, delivery.turnId);
+            const anchorPos = rowPos.get(delivery.after);
+            if (anchorPos !== undefined) {
+              assert.ok(
+                renderedPos > anchorPos,
+                `mid-turn completion ${notice.id} rendered before its anchor ${delivery.after} at update ${index}`,
+              );
+            }
+          } else if (delivery && visibleTurnIds.has(delivery.turnId)) {
+            const rendered = flatOrder[renderedPos];
+            assert.equal(
+              rendered?.kind,
+              'completion_before',
+              `pre-turn completion ${notice.id} must render before ${delivery.turnId}, got ${rendered?.kind} at update ${index}`,
+            );
+            assert.equal(rendered.turnId, delivery.turnId);
+          }
+          const task = snapshot.tasks.find((item) => notice.taskIds.includes(item.id));
+          const parentStart = task?.parentTurnId ? turnFirstRow.get(task.parentTurnId) : undefined;
+          if (renderedPos >= 0 && parentStart !== undefined) {
+            assert.ok(
+              renderedPos > parentStart,
+              `completion ${notice.id} rendered before its parent turn ${task.parentTurnId} started at update ${index}`,
+            );
+          }
+        }
         const earlier = new Map(previousView.turns.map((turn) => [turn.turnId, turn]));
         // A state publication installs a whole new snapshot (new objects throughout): every turn may be rebuilt.
         if (update.type !== 'state')

@@ -470,6 +470,11 @@ export type WireNoticeDelivery = {
   readonly clientRequestId: string;
   readonly turnId: string;
   readonly notificationIds: readonly string[];
+  /**
+   * The timeline entry (`<kind>:<id>`) belonging to `turnId` that this delivery followed when accepted,
+   * when `turnId` already had rows (mid-turn injection). Absent for pre-turn deliveries (`drain` / `reopened`).
+   */
+  readonly after?: string;
 };
 export type WireNotifications = {
   readonly notices: readonly WireBackgroundNotice[];

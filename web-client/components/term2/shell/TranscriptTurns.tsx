@@ -1,22 +1,21 @@
 'use client';
 
-import { Check, ChevronRight, CircleAlert, Copy, Layers, RotateCcw } from 'lucide-react';
+import { Check, CircleAlert, Copy, RotateCcw } from 'lucide-react';
 import { Fragment, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
-import type { Term2SessionFacts, Term2TurnView } from '../../../lib/term2/types';
+import type { Term2TurnView } from '../../../lib/term2/types';
 import { Term2RetryReply, Term2UserMessage } from '../Term2MessageActions';
-import { Term2TurnTimeline } from '../Term2TurnTimeline';
+import { CompletionNoticeCard, Term2TurnTimeline } from '../Term2TurnTimeline';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { currentTag } from '../../../lib/term2/shell-machine';
 
 /** The conversation's turns. Each turn re-renders only when it, or what it reads, changes. */
 export function TranscriptTurns() {
   const turns = useSessionView((v) => v.turns);
-  const notifications = useSessionView((v) => v.session?.notifications);
-  const tasks = useSessionView((v) => v.session?.tasks);
+  const tailCompletions = useSessionView((v) => v.session?.tailCompletionNotices);
   const rolledOver = useSessionView((v) => v.session?.rolledOver === true);
   const [copiedTurn, setCopiedTurn] = useState<string | null>(null);
   const copyTurn = useCallback((turnId: string, text: string) => {
@@ -43,7 +42,9 @@ export function TranscriptTurns() {
       )}
       {turns.map((turn, turnIndex) => (
         <Fragment key={turn.turnId}>
-          <CompletionNotices notifications={notifications} tasks={tasks} beforeTurn={turn.turnId} />
+          {turn.completionNoticesBefore?.map((notice) => (
+            <CompletionNoticeCard key={notice.id} notice={notice} />
+          ))}
           <TranscriptTurn
             turn={turn}
             laterTurns={turns.length - 1 - turnIndex}
@@ -54,78 +55,11 @@ export function TranscriptTurns() {
           />
         </Fragment>
       ))}
-      <CompletionNotices notifications={notifications} tasks={tasks} visibleTurns={turns.map((turn) => turn.turnId)} />
+      {tailCompletions?.map((notice) => (
+        <CompletionNoticeCard key={notice.id} notice={notice} />
+      ))}
     </>
   );
-}
-
-/** Durable completion notices belong before the turn that received them, or at the tail until that turn appears. */
-function CompletionNotices({
-  notifications,
-  tasks,
-  beforeTurn,
-  visibleTurns,
-}: {
-  notifications: Term2SessionFacts['notifications'] | undefined;
-  tasks: Term2SessionFacts['tasks'] | undefined;
-  beforeTurn?: string;
-  visibleTurns?: string[];
-}) {
-  const notices = (notifications?.notices ?? []).filter((notice) => {
-    if (notice.kind !== 'completion') return false;
-    const delivery = notifications?.deliveries.find((item) => item.notificationIds.includes(notice.id));
-    return beforeTurn ? delivery?.turnId === beforeTurn : !delivery || !visibleTurns?.includes(delivery.turnId);
-  });
-  return notices.map((notice) => {
-    const task = tasks?.find((item) => notice.taskIds.includes(item.id));
-    const outcome = task?.result?.kind;
-    const failed = outcome === 'failed';
-    const status = failed ? 'failed' : outcome === 'completed' ? 'finished' : outcome ?? 'ended';
-    const title = `Background ${task?.kind === 'shell' ? 'shell' : 'task'} ${status}`;
-    const label = task?.label ?? task?.name ?? notice.taskIds[0];
-    const output = task?.result?.output;
-    const reason = task?.result?.error?.message ?? task?.result?.reason;
-    const Icon = failed ? CircleAlert : Layers;
-    const summary = (
-      <>
-        <Icon
-          aria-hidden
-          className={`h-4 w-4 shrink-0 ${failed ? 'text-red-600 dark:text-red-400' : ''}`}
-          strokeWidth={1.75}
-        />
-        <span>{title}</span>
-      </>
-    );
-    const rowClass =
-      '-ml-2 flex min-h-7 w-fit max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground';
-
-    if (!label && !output && !reason) {
-      return (
-        <div key={notice.id} className={rowClass}>
-          {summary}
-        </div>
-      );
-    }
-
-    return (
-      <details key={notice.id} className="group/background" aria-label="Background task completion">
-        <summary
-          className={`${rowClass} cursor-pointer list-none transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04] [&::-webkit-details-marker]:hidden`}
-        >
-          {summary}
-          <ChevronRight
-            aria-hidden
-            className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-open/background:rotate-90"
-          />
-        </summary>
-        <div className="mt-1 space-y-2 pl-6 text-xs">
-          {label && <pre className="whitespace-pre-wrap break-words text-muted-foreground">{label}</pre>}
-          {reason && reason !== output && <p className="whitespace-pre-wrap break-words">{reason}</p>}
-          {output && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">{output}</pre>}
-        </div>
-      </details>
-    );
-  });
 }
 
 const TranscriptTurn = memo(function TranscriptTurn({

@@ -8,6 +8,7 @@ import {
   COMPACTING,
   COMPACTION_NOTICE,
   compactionOutcome,
+  deliveryAnchor,
   ENDS_RETRY,
   retrying,
   settledNotifications,
@@ -214,7 +215,13 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
         ...state,
         notifications: {
           notices: state.notifications?.notices ?? [],
-          deliveries: [...(state.notifications?.deliveries ?? []), event.payload],
+          deliveries: [
+            ...(state.notifications?.deliveries ?? []),
+            {
+              ...event.payload,
+              ...(event.payload.after === undefined ? deliveryAnchor(state, event.payload.turnId) : {}),
+            },
+          ],
         },
       };
     case 'command_started':

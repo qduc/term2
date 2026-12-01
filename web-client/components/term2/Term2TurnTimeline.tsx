@@ -1,8 +1,8 @@
 'use client';
 
 import { memo, useState } from 'react';
-import { Brain, ChevronRight, Info } from 'lucide-react';
-import type { Term2Command, Term2TurnItem, Term2TurnView } from '../../lib/term2/types';
+import { Brain, ChevronRight, CircleAlert, Info, Layers } from 'lucide-react';
+import type { Term2Command, Term2CompletionNotice, Term2TurnItem, Term2TurnView } from '../../lib/term2/types';
 import { Term2Markdown } from './Term2Markdown';
 import { Term2ToolGroup } from './Term2ToolGroup';
 import { Term2UserContent } from './Term2UserContent';
@@ -21,7 +21,8 @@ type RenderSegment =
   | { kind: 'reasoning'; id: string; text: string; streaming?: boolean }
   | { kind: 'text'; id: string; text: string }
   | { kind: 'tools'; key: string; commands: Term2Command[] }
-  | { kind: 'notice'; id: string; text: string };
+  | { kind: 'notice'; id: string; text: string }
+  | { kind: 'completion'; notice: Term2CompletionNotice };
 
 /**
  * In concise mode, fold each run of consecutive tool calls into one segment. Reasoning is
@@ -81,6 +82,8 @@ function buildChronologicalSegments(turn: Term2TurnView): RenderSegment[] {
       } else if (entry.kind === 'notice') {
         if (!entry.text.trim()) continue;
         segments.push({ kind: 'notice', id: entry.id, text: entry.text });
+      } else if (entry.kind === 'completion') {
+        segments.push({ kind: 'completion', notice: entry.notice });
       }
     }
     const remainingTools = turn.commands.filter((cmd) => !usedTools.has(cmd.callId));
@@ -145,6 +148,52 @@ function ReasoningBlock({ text, streaming }: { text: string; streaming: boolean 
   );
 }
 
+/** Durable background task completion row; rendered where `present.ts` placed it on the timeline. */
+export function CompletionNoticeCard({ notice }: { notice: Term2CompletionNotice }) {
+  const failed = notice.status === 'failed';
+  const title = `Background ${notice.taskKind} ${notice.status}`;
+  const Icon = failed ? CircleAlert : Layers;
+  const summary = (
+    <>
+      <Icon
+        aria-hidden
+        className={`h-4 w-4 shrink-0 ${failed ? 'text-red-600 dark:text-red-400' : ''}`}
+        strokeWidth={1.75}
+      />
+      <span>{title}</span>
+    </>
+  );
+  const rowClass =
+    '-ml-2 flex min-h-7 w-fit max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground';
+
+  if (!notice.label && !notice.output && !notice.reason) {
+    return <div className={rowClass}>{summary}</div>;
+  }
+
+  return (
+    <details className="group/background" aria-label="Background task completion">
+      <summary
+        className={`${rowClass} cursor-pointer list-none transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04] [&::-webkit-details-marker]:hidden`}
+      >
+        {summary}
+        <ChevronRight
+          aria-hidden
+          className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-open/background:rotate-90"
+        />
+      </summary>
+      <div className="mt-1 space-y-2 pl-6 text-xs">
+        {notice.label && <pre className="whitespace-pre-wrap break-words text-muted-foreground">{notice.label}</pre>}
+        {notice.reason && notice.reason !== notice.output && (
+          <p className="whitespace-pre-wrap break-words">{notice.reason}</p>
+        )}
+        {notice.output && (
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">{notice.output}</pre>
+        )}
+      </div>
+    </details>
+  );
+}
+
 /** A calm runtime line (retry, compaction, history edit); amber when it reports a failure. */
 export function NoticeLine({ text }: { text: string }) {
   const failed = /fail/iu.test(text);
@@ -199,6 +248,10 @@ export const Term2TurnTimeline = memo(function Term2TurnTimeline({
         }
 
         if (segment.kind === 'notice') return <NoticeLine key={segment.id} text={segment.text} />;
+
+        if (segment.kind === 'completion') {
+          return <CompletionNoticeCard key={`completion:${segment.notice.id}`} notice={segment.notice} />;
+        }
 
         if (segment.kind === 'tools') {
           return (

@@ -4,6 +4,7 @@
  * `background_shell_notification` row) goes above the reply they start. Next delivers those notices as a
  * silent turn, so the rows are drawn from the delivery and the snapshot's tasks, placed before that turn.
  */
+import { settledNoticeAnchor } from '../../protocol/fold/reducer-notices.js';
 import type { JsonValue, WireSnapshot, WireTask } from '../../protocol/wire.js';
 import type { ToolView } from './state.js';
 
@@ -11,8 +12,13 @@ type Timeline = NonNullable<WireSnapshot['timeline']>;
 
 /** Same row, same object: memoised transcript consumers compare tool rows by identity. */
 const rows = new Map<string, { readonly key: string; readonly view: ToolView }>();
-const notificationRow = (turnId: string, toolName: string, args: Record<string, JsonValue>): ToolView => {
-  const id = `notice:${turnId}:${toolName}`;
+const notificationRow = (
+  turnId: string,
+  toolName: string,
+  args: Record<string, JsonValue>,
+  disambiguator?: string,
+): ToolView => {
+  const id = disambiguator ? `notice:${turnId}:${disambiguator}:${toolName}` : `notice:${turnId}:${toolName}`;
   const key = JSON.stringify(args);
   const known = rows.get(id);
   if (known?.key === key) return known.view;
@@ -71,15 +77,29 @@ export function noticeRows(
           ...failure(task),
         }),
       );
+    const disambiguator = delivery.after ? delivery.clientRequestId : undefined;
     const placedRows = [
-      ...(runs.length ? [notificationRow(delivery.turnId, 'background_subagent_notification', { runs })] : []),
-      ...(jobs.length ? [notificationRow(delivery.turnId, 'background_shell_notification', { jobs })] : []),
+      ...(runs.length
+        ? [notificationRow(delivery.turnId, 'background_subagent_notification', { runs }, disambiguator)]
+        : []),
+      ...(jobs.length
+        ? [notificationRow(delivery.turnId, 'background_shell_notification', { jobs }, disambiguator)]
+        : []),
     ];
     if (!placedRows.length) continue;
     tools.push(...placedRows);
     if (!timeline) continue;
-    const at = entries.findIndex((entry) => turnOf.get(`${entry.kind}:${entry.id}`) === delivery.turnId);
     const placed = placedRows.map((row) => ({ kind: 'tool' as const, id: row.id }));
+    if (delivery.after) {
+      const anchor = settledNoticeAnchor(delivery.after, snapshot.messages);
+      const anchorIndex = entries.findIndex((entry) => `${entry.kind}:${entry.id}` === anchor);
+      if (anchorIndex >= 0) {
+        entries = [...entries.slice(0, anchorIndex + 1), ...placed, ...entries.slice(anchorIndex + 1)];
+        continue;
+      }
+      if (!entries.some((entry) => turnOf.get(`${entry.kind}:${entry.id}`) === delivery.turnId)) continue;
+    }
+    const at = entries.findIndex((entry) => turnOf.get(`${entry.kind}:${entry.id}`) === delivery.turnId);
     entries = at < 0 ? [...entries, ...placed] : [...entries.slice(0, at), ...placed, ...entries.slice(at)];
   }
   return { tools, timeline: timeline ? entries : timeline };

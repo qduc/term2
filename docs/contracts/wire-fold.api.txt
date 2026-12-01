@@ -609,6 +609,7 @@ WireNativeCommandOutcome[kind=rolled_over].readonly sessionId: string
 WireNotice.readonly after?: string | undefined
 WireNotice.readonly kind: string
 WireNotice.readonly message: string
+WireNoticeDelivery.readonly after?: string | undefined
 WireNoticeDelivery.readonly clientRequestId: string
 WireNoticeDelivery.readonly notificationIds: ReadonlyArray<string>
 WireNoticeDelivery.readonly turnId: string

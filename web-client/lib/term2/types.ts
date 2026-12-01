@@ -460,12 +460,22 @@ export interface Term2SubagentCard {
   error?: string;
   commands: Term2Command[];
 }
+export interface Term2CompletionNotice {
+  readonly id: string;
+  readonly taskKind: 'shell' | 'task';
+  readonly status: 'finished' | 'failed' | 'cancelled' | 'interrupted' | 'ended';
+  readonly label?: string;
+  readonly output?: string;
+  readonly reason?: string;
+}
+
 export type Term2TurnItem =
   | { kind: 'user'; id: string; text: string; content?: readonly unknown[] }
   | { kind: 'reasoning'; id: string; text: string; streaming?: boolean; modelStep?: number }
   | { kind: 'text'; id: string; text: string; draft?: boolean; modelStep?: number }
   | { kind: 'tool'; executionId: string }
   | { kind: 'notice'; id: string; text: string } // retry/compaction/history line, where it was said
+  | { kind: 'completion'; notice: Term2CompletionNotice }; // mid-turn background completion, where it was injected
 export interface Term2TurnView {
   turnId: string;
   role: 'user' | 'assistant';
@@ -481,8 +491,10 @@ export interface Term2TurnView {
   reasoning: string;
   status: 'pending' | 'streaming' | 'completed' | 'failed' | 'aborted' | 'rejected' | 'unknown';
   commands: Term2Command[];
-  /** Chronological sequence of reasoning blocks, assistant text blocks, and tool executions. */
+  /** Chronological sequence of reasoning blocks, assistant text blocks, tool executions, and inline notices. */
   items?: Term2TurnItem[];
+  /** Durable background completion notices delivered before this turn started (`drain` / `reopened`). */
+  completionNoticesBefore?: readonly Term2CompletionNotice[];
   subagents?: Term2SubagentCard[];
   /** Transient turn-level note (retry/compaction); cleared on terminal events. */
   transientStatus?: string;

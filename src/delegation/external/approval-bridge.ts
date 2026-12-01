@@ -254,9 +254,16 @@ function floorViolation(
     ...agentCredentialPaths(options.home, options.env),
     ...(options.profile.ownCredentials ?? []).map((entry) => path.resolve(expandUserPath(entry, options.home))),
   ].flatMap(withRealPath);
+  // A search rooted at or above a credential path walks into it (`Grep ~`, `Glob ~/.claude/**`): resolved, not by text.
+  const searchRoots =
+    approval.kind === 'search' ? [...targets, ...globRoot(projection, cwd, options.home).flatMap(withRealPath)] : [];
   for (const target of targets) {
     if (credentials.some((entry) => within(target, entry)))
       return `${target} is on Term2's credential floor, which no external agent may touch`;
+  }
+  for (const root of searchRoots) {
+    if (credentials.some((entry) => within(entry, root)))
+      return `a search of ${root} reaches Term2's credential floor, which no external agent may touch`;
   }
   if (approval.kind === 'read' || approval.kind === 'search') return undefined;
   const agentFloor = options.profile.protectedWrites
@@ -305,6 +312,17 @@ function withRealPath(target: string): string[] {
       existing = parent;
     }
   }
+}
+
+/** A projected glob's fixed leading directories (`~/.claude/**` searches `~/.claude`), resolved against its path. */
+function globRoot(projection: Projection | undefined, cwd: string, home: string): string[] {
+  const pattern = projection?.toolName === 'glob' ? projection.input.pattern : undefined;
+  if (typeof pattern !== 'string') return [];
+  const parts = expandUserPath(pattern, home).split('/');
+  const firstGlob = parts.findIndex((part) => /[*?[{]/.test(part));
+  const literal = parts.slice(0, firstGlob === -1 ? parts.length - 1 : firstGlob);
+  const base = typeof projection?.input.path === 'string' ? expandUserPath(projection.input.path, home) : '.';
+  return [path.resolve(cwd, base, literal.join('/') || '.')];
 }
 
 function within(target: string, root: string): boolean {

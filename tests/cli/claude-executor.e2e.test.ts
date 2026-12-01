@@ -323,6 +323,26 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
     },
   );
 
+  it(
+    'refuses a search rooted at or above the login file in Always, by resolved root, and lets a workspace search pass',
+    {
+      timeout: 120_000,
+    },
+    async () => {
+      const world = await run('always', [
+        { tool: 'Grep', input: { pattern: 'sk-ant', path: '~' } },
+        { tool: 'Glob', input: { pattern: '~/.claude/**' } },
+        { tool: 'Grep', input: { pattern: 'hello' } },
+        { tool: 'Glob', input: { pattern: '*.md' } },
+        { say: 'Searched.' },
+      ]);
+      await session!.waitForOutput('NOTED', 60_000);
+      expect(world.outcomes()).toEqual(['0:deny', '1:deny', '2:allow', '3:allow']);
+      expect(world.refusals().join('\n')).toContain("reaches Term2's credential floor");
+      expect(world.toolResults.join('\n')).toContain('Searched.');
+    },
+  );
+
   it('stops an Unattended run at the refusal limit', { timeout: 120_000 }, async () => {
     const read = { tool: 'Read', input: { file_path: CREDENTIAL } };
     const world = await run('unattended', [read, read, read, read, { say: 'Never reached.' }]);

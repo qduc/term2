@@ -6,7 +6,6 @@
  * so an agy worker is asked, refused and allowed exactly where a native worker would be; a read-only role's are the
  * session's tools'. The executor (external/external-launch.ts) builds the run itself.
  */
-import { execFile } from 'node:child_process';
 import { resolveActiveEnforcement } from '../../config/profiles/active-profile.js';
 import { ToolApprovalPolicyRegistry } from '../../session/approval/tool-approval-policy-registry.js';
 import type { ExecutionContext } from '../../tools/execution-context.js';
@@ -20,10 +19,9 @@ import { SubagentToolFactory, SubagentToolPolicy } from '../subagents/tool-polic
 import type { SubagentDefinition } from '../subagents/types.js';
 import { pinWorkerWorktree } from '../subagents/worker-worktree.js';
 import type { AnyToolDefinition, ToolRegistry } from '../../tools/types.js';
+import { checkoutChanges, customisationWarning, snapshotCheckout } from './checkout-changes.js';
 import { backgroundReport, type ExecutionEvidence, type Launch } from './subagent-callbacks.js';
 import type { PriorSession } from './subagent-sessions.js';
-
-const GIT_STATUS_TIMEOUT_MS = 10_000;
 
 /** A source tool registry, as app/source-tools.ts builds it: the native decision and gate for a call. */
 export type DecidingRegistry = {
@@ -104,14 +102,20 @@ export async function prepareExternalSubagent(
     toolCounts: new Map(),
     ...(worktreePath ? { worktreePath } : {}),
   };
-  const baseline = writer ? await gitStatus(root) : undefined;
+  const baseline = writer ? await snapshotCheckout(root) : undefined;
   const report =
     mode === 'background'
       ? async (result: Parameters<NonNullable<ExternalLaunchInput['report']>>[0]) => {
           // The agent's calls are not Term2 tool executions; its accepted starts are the run's own counts. A worker's
           // changed files are what its run changed in the checkout, shell edits included.
           for (const { toolName, count } of result.toolUseCounts ?? []) evidence.toolCounts.set(toolName, count);
-          if (baseline) evidence.filesChanged = changedSince(baseline, await gitStatus(root));
+          if (baseline) {
+            const changes = checkoutChanges(baseline, await snapshotCheckout(root));
+            evidence.filesChanged = changes.filesChanged;
+            // Not reverted: the parent decides; the sandbox guards only the top-level roots (§5 residual risk 11).
+            const warning = customisationWarning('Antigravity', changes.customisation);
+            if (warning) evidence.warning = warning;
+          }
           return backgroundReport(role, evidence)(result);
         }
       : undefined;
@@ -179,33 +183,4 @@ function workerDecider(deps: ExternalSubagentDeps, task: string, executionContex
   const registry = deps.createRegistry(wrapped, { executionContext, policies });
   deps.retain(registry, policies);
   return registry;
-}
-
-/** `git status` as path → status; undefined outside a checkout (no changed-file evidence then). */
-function gitStatus(cwd: string): Promise<Map<string, string> | undefined> {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      ['status', '--porcelain=v1', '-z', '--untracked-files=all'],
-      { cwd, timeout: GIT_STATUS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
-      (error, stdout) => {
-        if (error) return resolve(undefined);
-        const entries = new Map<string, string>();
-        const parts = String(stdout).split('\0');
-        for (let index = 0; index < parts.length; index += 1) {
-          const entry = parts[index]!;
-          if (entry.length < 4) continue;
-          entries.set(entry.slice(3), entry.slice(0, 2));
-          // A rename or copy carries its source path next.
-          if (entry[0] === 'R' || entry[0] === 'C') index += 1;
-        }
-        resolve(entries);
-      },
-    );
-  });
-}
-
-function changedSince(before: Map<string, string> | undefined, after: Map<string, string> | undefined): string[] {
-  if (!before || !after) return [];
-  return [...after].filter(([file, status]) => before.get(file) !== status).map(([file]) => file);
 }

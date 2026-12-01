@@ -66,7 +66,9 @@ launcher's half: a continuation's task and agent session, a worker's pinned
 worktree and plan-mode refusal, the native decision and gate its projected
 requests get (a worker's from a native background worker's own tools, built
 for its workspace and never run; a read-only role's from the session
-registry's `sessionDecisions`), and a background run's report. It then calls
+registry's `sessionDecisions`), and a background run's report: a writer's
+changed files and a warning for any agent customisation file among them
+(`direct/checkout-changes.ts`, design §5 residual risk 11). It then calls
 `external/external-launch.ts`, which validates the launch and builds the
 external nested authority; the rest of the run (registration, evidence, the
 result) is the native path. Interface: `external/README.md`. An external run

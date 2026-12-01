@@ -59,6 +59,8 @@ export type ExecutionEvidence = {
   /** A background child's diff and validation capture, as legacy's execution-runner keeps them. */
   readonly diffDeltas?: Map<string, { added: number; deleted: number }>;
   readonly validation?: ValidationCapture;
+  /** A prominent warning for the parent (an external writer's customisation files), carried into the result. */
+  readonly warning?: string;
   /** The background result, settled once (its truncation saves one artifact). */
   settled?: Promise<SubagentResult>;
 };
@@ -242,6 +244,7 @@ async function projectBackgroundResult(
     ...(projected.status === 'failed' ? { finalText: '' } : await truncateResultText(projected.finalText)),
     ...(diffStat.length > 0 ? { diffStat } : {}),
     ...(validation ? { validation } : {}),
+    ...(evidence.warning ? { warning: evidence.warning } : {}),
   };
 }
 

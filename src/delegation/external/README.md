@@ -58,7 +58,11 @@ returns `{ start(launch, host) }`. A run:
   Otherwise (supervised mode) it starts `argv` bare.
 - Reports `session` once the ACP session is open (60 s deadline from spawn),
   then sends `launch.prompt`. `steer` and `continueAfterRefusal` send further
-  prompts; only the newest prompt's end is reported, as `prompt_ended`.
+  prompts; only the newest prompt's end is reported, as `prompt_ended`. A
+  `session/resume` the agent answers with JSON-RPC's internal error (-32603,
+  agy's answer for a session it no longer has) fails the launch with "The
+  agent no longer has session <id> (…); start a new run without
+  continue_run_id."
 - On `host.signal` abort: answers every pending permission or elicitation
   request `cancelled`, sends `session/cancel`, and reports `cancelled` when the
   prompt settles, or after 10 s.
@@ -135,12 +139,14 @@ answers each request in order (design §4.4):
    their root with a glob, expansion or recursive reader
    (`ownCredentialText`, best-effort); for anything but a read or search, so
    are Term2's protected writes, the profile's `protectedWrites` and its
-   workspace roots at any depth. A floor hit goes through the approval
+   workspace roots at any depth in the paths the floor reads (the sandbox
+   guards only the top-level roots; a nested one written another way is
+   reported after the run, design §5 residual risk 11). A floor hit goes through the approval
    context's `refuse`, so it is recorded and counted toward the task's refusal
    limit in every mode; the Always bypass never sees it.
 2. **Projection** (contained runs only, strict): only an input whose keys are
    exactly an E9 shape (agy 1.5.21, live) with those value types is projected:
-   `execute` `{CommandLine, WaitMsBeforeAsync?, toolSummary?}` → `shell
+   `execute` `{CommandLine, WaitMsBeforeAsync?, NotificationTimeoutSeconds?, toolSummary?}` → `shell
    {command}`; `read` `{Path}` → `read_file {path}`; `edit` `{Path, Content,
    Overwrite?}` → `create_file {path, content}`; `edit` `{Path, Target,
    Replacement}` → `search_replace`. Anything else (an extra or decoy key,

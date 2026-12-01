@@ -43,7 +43,8 @@ afterEach(async () => {
   root = '';
 });
 
-function cases(outside: string): Case[] {
+/** The cases; a background agent's commands carry the extra key agy 1.5.21 sends for them. */
+function cases(outside: string, background = false): Case[] {
   const shell = (name: string, command: string): Case => ({
     name,
     marker: command,
@@ -51,7 +52,12 @@ function cases(outside: string): Case[] {
     agent: {
       kind: 'execute',
       title: command,
-      rawInput: { CommandLine: command, WaitMsBeforeAsync: 5000, toolSummary: command },
+      rawInput: {
+        CommandLine: command,
+        WaitMsBeforeAsync: 5000,
+        ...(background ? { NotificationTimeoutSeconds: 300 } : {}),
+        toolSummary: command,
+      },
     },
   });
   const read = (name: string, target: string): Case => ({
@@ -443,7 +449,7 @@ async function runWorkers(mode: Mode) {
   fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
   fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
   fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside\n');
-  const all = cases(outside);
+  const all = cases(outside, true);
   const agentLog = path.join(home, '.gemini', 'antigravity-cli', 'fake-acp.log');
   const wrapper = path.join(root, 'agy');
   fs.writeFileSync(

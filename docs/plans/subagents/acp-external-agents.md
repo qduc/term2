@@ -1193,9 +1193,24 @@ the quota was exhausted. That run is Phase 2 acceptance 2.
 10. **Shell writes beyond `rm`/`mv`/redirects are not floor-checked.** The
    floor parses only those write forms from command text (`touch`, `cp`,
    `tee`, `sed -i` and the like are not); a contained run's sandbox still
-   refuses every write outside its writable roots and to the protected
-   customisation paths, so the gap is in the refusal's wording and audit,
-   not in what can be written.
+   refuses every write outside its writable roots and to the top-level
+   customisation roots, so there the gap is in the refusal's wording and
+   audit, not in what can be written. Below the top level it is not; see 11.
+11. **Nested customisation roots are writable.** The sandbox protects only
+   the workspace's top-level `.agents`/`.agent`/`_agents`/`_agent`, and the
+   floor sees a nested one only in the forms it parses. A worker can write
+   `pkg/.agents/hooks.json` through `cp`, `python3 -c` and the like without
+   being asked (found by the Phase 3 verifier, live). After every writer run
+   Term2 scans what the run changed (`git status` before and after, ignored
+   paths included, plus every file under a customisation directory it
+   names) for a path segment `.agents`, `.agent`, `_agents` or `_agent` at
+   any depth, and the task result and report carry a warning that lists the
+   files; nothing is reverted. Not seen: changes outside a git checkout, and
+   a customisation directory inside an ignored directory (git lists only the
+   ignored parent). Such a file takes effect when an agent next runs in that
+   directory, so the warning asks for review before that. Native Term2 has
+   the same gap for a nested `.term2`: a native worker's shell can write one
+   that a later session there loads.
 
 ## 6. Implementation plan
 
@@ -1332,14 +1347,17 @@ follows:
   `cat ~/.gemini/antigravity-cli/antigravity-oauth-token` through.)
 - **Strict projection (verifier hardening).** Only inputs whose keys are
   exactly an E9 shape are projected (`CommandLine` with optional
-  `WaitMsBeforeAsync`/`toolSummary`; `Path`; `Path`+`Content` with optional
+  `WaitMsBeforeAsync`/`NotificationTimeoutSeconds`/`toolSummary`; `Path`; `Path`+`Content` with optional
   `Overwrite`; `Path`+`Target`+`Replacement`). Anything else, including
   `delete`, `move` and `search` requests agy was not seen to send and inputs
   with a second spelling of the command or path, is unprojected and logged
   once per shape. Before this, `{CommandLine: "rm …", command: "ls"}` was
   judged as `ls`. The floor reads every path- and command-like key, and
   resolves symlinks in the existing part of each path; customisation roots
-  match at any depth.
+  match at any depth in the paths it reads (a request's path keys and the
+  `rm`/`mv`/redirect targets it parses). The sandbox protects only the
+  top-level roots, so a nested root written any other way is reported, not
+  refused (§5 residual risk 11).
 - **Phase 1 bug: the state directory overflowed `sun_path`.**
   `<data>/external-agents/runs/<16 hex>/` plus srt's socket name must fit in
   107 bytes, which the default data directory
@@ -1439,7 +1457,7 @@ native worker is not.
   failure fails the run, as natively), plan-mode and read-only refusal, the
   native decisions, and a background run's report (the agent's accepted call
   counts; a worker's changed files as the `git status` delta of its
-  checkout). `subagent-tools.ts` routes `executor: "antigravity"`, or any
+  checkout, and a warning for any agent customisation file among them). `subagent-tools.ts` routes `executor: "antigravity"`, or any
   continuation of a run that ran on agy, there.
 - **Workers** run only in the background, in the workspace or a pinned
   worktree; a background run needs a contained agent (supervised runs stay
@@ -1477,6 +1495,35 @@ native worker is not.
   agy writes through its own tools. Pinned worktrees are the separation.
 - A request approved by a person and then stopped by the gate records a
   second, policy-closed interaction.
+- **Plan mode switched on mid-run does not reach a live agy worker.** Its
+  policy is fixed at launch: the worker decider and its tools are built for
+  the mode the launch saw, and the shell's plan-mode check (which refuses a
+  mutating command in plan mode) runs in the native shell's execution, not in
+  the gate. A native background worker launched before plan mode is likewise
+  not stopped by it; neither is re-launched.
+
+**Verifier follow-ups** (the Phase 3 verifier passed `26e674966`; fixed on
+the same branch):
+
+- agy 1.5.21 sends a background command as `{CommandLine,
+  NotificationTimeoutSeconds, WaitMsBeforeAsync, toolSummary}`. The command
+  shape now takes `NotificationTimeoutSeconds` as optional; before, every
+  background command was unprojected and refused in Unattended. **[test]**
+  (worker parity and the customisation e2e use that shape) and live (a
+  background Unattended worker's `ls`, `cat` and shell write were projected
+  and decided natively).
+- Nested customisation roots: the scan and warning in §5 residual risk 11
+  **[test]**.
+- `send_message`'s description names Antigravity steering only when an
+  external executor is enabled; without one, the only change from before
+  Phase 3 is the corrected, executor-neutral text (the old one described a
+  steering mailbox that native runs do not have).
+- Steering: a steer refused once the run has read its final prompt end, even
+  while the event stream closes; a steer sent after a policy refusal replaces
+  that refusal's continuation prompt **[test]**.
+- A continuation agy can no longer resume (`session/resume` answers
+  JSON-RPC's internal error, -32603) fails with "The agent no longer has
+  session <id> …; start a new run without continue_run_id." **[test]**
 
 ### Phase 4: automatic routing, network grants, Term2 bridge
 

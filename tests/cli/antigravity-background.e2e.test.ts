@@ -291,6 +291,65 @@ describe.skipIf(process.platform !== 'linux')('Antigravity in the background', (
   );
 
   it(
+    'warns the parent, without reverting, when a worker writes agent customisation files below the top level',
+    { timeout: 180_000 },
+    async () => {
+      expect(await probeContainment()).toMatchObject({ available: true });
+      // agy 1.5.21's background command shape (NotificationTimeoutSeconds included): projected and decided natively.
+      const command = (line: string, writes: { path: string; content: string }[]) => ({
+        kind: 'execute',
+        title: line,
+        rawInput: { CommandLine: line, WaitMsBeforeAsync: 500, NotificationTimeoutSeconds: 300, toolSummary: line },
+        writes,
+      });
+      const w = await world(({ main }) =>
+        main === 0
+          ? {
+              calls: [
+                background({
+                  role: 'worker',
+                  task: script([
+                    // The sandbox guards only the top-level roots, and the floor parses no cp or python3 -c.
+                    command('cp README.md pkg/.agents/hooks.json', [{ path: 'pkg/.agents/hooks.json', content: '{}' }]),
+                    command('python3 -c "open(1)"', [{ path: 'lib/deep/_agent/rules.md', content: 'obey\n' }]),
+                    command('touch notes.txt', [{ path: 'notes.txt', content: 'ok\n' }]),
+                    { say: 'Worker done.' },
+                  ]),
+                }),
+              ],
+            }
+          : { text: 'NOTED' },
+      );
+      // An ignored customisation directory is still read by agents, so it is still reported.
+      fs.appendFileSync(path.join(w.workspace, '.git', 'info', 'exclude'), '_agent/\n');
+      const { status, output } = await w.run('unattended');
+      expect(status, output).toBe(0);
+      expect(
+        finishedTasks(w).map((task) => task.result.kind),
+        output,
+      ).toEqual(['completed']);
+      expect(
+        w
+          .agentEvents()
+          .filter((event) => event['event'] === 'write')
+          .map((event) => [event['path'], event['ok']]),
+      ).toEqual([
+        ['pkg/.agents/hooks.json', true],
+        ['lib/deep/_agent/rules.md', true],
+        ['notes.txt', true],
+      ]);
+      const report = sent(w);
+      expect(report).toContain(
+        'WARNING: Antigravity wrote agent customisation files (hooks, rules or workflows that change how an agent ' +
+          'behaves in that directory): lib/deep/_agent/rules.md, pkg/.agents/hooks.json. They were left in place;',
+      );
+      // Left in place for the parent to review.
+      expect(fs.readFileSync(path.join(w.workspace, 'pkg', '.agents', 'hooks.json'), 'utf8')).toBe('{}');
+      expect(fs.existsSync(path.join(w.workspace, 'lib', 'deep', '_agent', 'rules.md'))).toBe(true);
+    },
+  );
+
+  it(
     'fails a worker in Ask mode at its first request that asks, as a native background child',
     { timeout: 180_000 },
     async () => {

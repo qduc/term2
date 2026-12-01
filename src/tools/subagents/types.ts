@@ -100,6 +100,8 @@ export interface SubagentResult {
   /** Cumulative model-request cost records for the subagent run. */
   costRecords?: ModelRequestCost[];
   error?: string;
+  /** Something the parent must act on before relying on the run's changes; shown right after the status. */
+  warning?: string;
   /** Why a valid provider response still did not complete the logical run. */
   terminalCause?: RunTerminationCause;
   /** SDK nested run result used to propagate/resume delegated approvals. */

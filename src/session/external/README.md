@@ -56,7 +56,10 @@ model loop; it turns events into the native branch vocabulary:
 - The run settles only on the newest prompt's end: the driver counts the
   prompts it has sent and skips a `prompt_ended` for an older one, which a
   steer sent after that prompt ended but before the driver read its end
-  leaves queued.
+  leaves queued. Once it has read the newest prompt's end it refuses further
+  steers (`not_active`), even while the event stream closes; a steer sent
+  after a policy refusal resumes the agent itself, so that refusal gets no
+  continuation prompt of its own.
 - Usage: when `openBudget(turnId)` opens the branch's run budget under its
   parent's (`conversation-background.nested()`), each `usage` event becomes
   one `request_cost_recorded` through `acceptCost`, request ID

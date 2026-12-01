@@ -4,6 +4,7 @@
  * launches it through `runNested` with an `external` nested authority, as the Phase 2 executor will. Each scenario's
  * session is then reopened from its log by a fresh store, and its branch facts are checked for the native shape.
  */
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DirectSubagentSessions } from '../../../src/delegation/direct/subagent-sessions.js';
@@ -48,6 +49,30 @@ afterEach(async () => {
   for (const session of sessions.splice(0)) await session.close().catch(() => undefined);
   for (const world of worlds.splice(0)) await world.dispose();
 });
+
+/** A runner wrapper that holds the first prompt's end between the runner and the driver until `release()`. */
+function holdFirstEnd() {
+  let ended!: () => void;
+  const firstEnded = new Promise<void>((resolve) => (ended = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const runner = (inner: ExternalAgentRunner): ExternalAgentRunner => ({
+    start(launchSpec, host) {
+      const run = inner.start(launchSpec, host);
+      const events = (async function* () {
+        for await (const event of run.events) {
+          if (event.type === 'prompt_ended' && event.prompt === 1) {
+            ended();
+            await released;
+          }
+          yield event;
+        }
+      })();
+      return Object.assign(Object.create(run) as typeof run, { events });
+    },
+  });
+  return { runner, firstEnded, release };
+}
 
 /** A Session whose root model calls `launch` once per `launch <json>` user message, then answers "done". */
 function harness(world: FakeAgentWorld, options: Options = {}) {
@@ -448,27 +473,8 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     worlds.push(world);
     // Hold the first prompt's end between the runner and the driver, and steer in that window: the end is queued,
     // the driver has not read it (the Phase 1 verifier's race, made deterministic).
-    let ended!: () => void;
-    const firstEnded = new Promise<void>((resolve) => (ended = resolve));
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    const h = harness(world, {
-      runner: (inner) => ({
-        start(launchSpec, host) {
-          const run = inner.start(launchSpec, host);
-          const events = (async function* () {
-            for await (const event of run.events) {
-              if (event.type === 'prompt_ended' && event.prompt === 1) {
-                ended();
-                await released;
-              }
-              yield event;
-            }
-          })();
-          return Object.assign(Object.create(run) as typeof run, { events });
-        },
-      }),
-    });
+    const { runner, firstEnded, release } = holdFirstEnd();
+    const h = harness(world, { runner });
     const session = await h.store().create(h.workspace, h.model.ref);
     sessions.push(session);
     const finished = taskFinished(session);
@@ -490,6 +496,36 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     const task = all.find((fact) => fact.type === 'task_finished');
     expect(task).toMatchObject({ result: { kind: 'completed' } });
     expect(JSON.stringify(task)).toContain('Follow-up: Also check B');
+  }, 30_000);
+
+  it('sends no refusal continuation when a steer went out after the refusal', async () => {
+    const world = await fakeAgentWorld();
+    worlds.push(world);
+    // The refused first prompt has ended but the driver has not read it when the steer goes out: the steer resumes
+    // the agent, so the refusal's own continuation prompt would be a third, redundant prompt.
+    const { runner, firstEnded, release } = holdFirstEnd();
+    const h = harness(world, {
+      runner,
+      approve: async () => ({ decision: 'reject', by: 'policy', reason: 'deleting files is outside this role' }),
+    });
+    const session = await h.store().create(h.workspace, h.model.ref);
+    sessions.push(session);
+    const finished = taskFinished(session);
+    await launch(session, { prompt: 'scenario:refusal', mode: 'background' });
+    await firstEnded;
+    const [runId] = h.runIds;
+    await rootCall(session, `steer ${JSON.stringify({ target: runId, message: 'Leave the scratch file' })}`);
+    release();
+    await finished;
+    expect(h.steers).toEqual([{ ok: true, runId, status: 'running', delivery: 'steered' }]);
+    expect(
+      world
+        .log()
+        .filter((entry) => entry.event === 'prompt')
+        .map((entry) => entry.text),
+    ).toEqual([expect.stringContaining('scenario:refusal'), 'Leave the scratch file']);
+    const branch = expectNativeBranchShape(await reopen(h, session), runId!);
+    expect(texts(branch).filter((text) => text.startsWith('user: '))).toEqual(['user: Leave the scratch file']);
   }, 30_000);
 
   it('fails a run whose agent exits mid-turn, closing its open call', async () => {
@@ -645,6 +681,33 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
         .map((fact) => fact.type === 'branch_external_session' && fact.externalSessionId),
     ).toEqual([externalSessionId, externalSessionId]);
   }, 60_000);
+  it('fails a continuation the agent can no longer resume with an actionable error', async () => {
+    const world = await fakeAgentWorld();
+    worlds.push(world);
+    const h = harness(world);
+    const session = await h.store().create(h.workspace, h.model.ref);
+    sessions.push(session);
+    const first = taskFinished(session);
+    await launch(session, { prompt: 'scenario:text', mode: 'background' });
+    await first;
+    const [runId] = h.runIds;
+    const externalSessionId = world.log().find((entry) => entry.event === 'new')?.sessionId as string;
+    // The agent forgot the session (agy drops old ones): its resume answers JSON-RPC's internal error.
+    await rm(`${world.logFile}.memory.json`, { force: true });
+    const again = taskFinished(session);
+    await launch(session, { prompt: 'scenario:text', mode: 'background', continueRunId: runId! });
+    await again;
+    const branch = expectNativeBranchShape(facts(session), `${runId}#2`);
+    expect(turnEnded(branch)).toMatchObject({
+      outcome: 'failed',
+      error: {
+        message: expect.stringContaining(
+          `The agent no longer has session ${externalSessionId} (Internal error); start a new run without continue_run_id.`,
+        ),
+      },
+    });
+  }, 30_000);
+
   it('copies the external session record into a fork without the right to resume it', async () => {
     const world = await fakeAgentWorld();
     worlds.push(world);

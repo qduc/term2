@@ -372,6 +372,8 @@ export function createExternalBranchDriver(options: {
           if (finished || signal.aborted) return false;
           userItem(message);
           sent += 1;
+          // The steer resumes the agent itself, so a refusal before it needs no continuation prompt of its own.
+          pendingRefusal = undefined;
           // A steer that cannot go out ends with the run itself, which reports that failure as its last prompt.
           void started.steer(message).catch(() => undefined);
           return true;
@@ -400,6 +402,8 @@ export function createExternalBranchDriver(options: {
             continue;
           }
           result = event.result;
+          // Closing the event stream on `break` can yield; a steer in that window must be refused, not sent.
+          finished = true;
           break;
         }
       } catch (error) {

@@ -401,7 +401,8 @@ const SHAPES: readonly Shape[] = [
   {
     kind: 'execute',
     required: { CommandLine: 'string' },
-    optional: { WaitMsBeforeAsync: 'number', toolSummary: 'string' },
+    // A background command also carries NotificationTimeoutSeconds (agy 1.5.21, seen live in Phase 3).
+    optional: { WaitMsBeforeAsync: 'number', NotificationTimeoutSeconds: 'number', toolSummary: 'string' },
     project: (raw) => {
       const command = raw.CommandLine as string;
       return { toolName: 'shell', input: { command }, what: `run: ${command}` };

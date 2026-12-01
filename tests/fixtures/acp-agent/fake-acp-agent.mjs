@@ -62,6 +62,9 @@ const app = agent({ name: 'fake-acp-agent' })
     return { sessionId };
   })
   .onRequest('session/resume', ({ params }) => {
+    // Like agy, a session neither this process nor the memory file knows cannot be resumed.
+    if (!sessions.has(params.sessionId) && !(params.sessionId in recall()))
+      throw new Error(`Session ${params.sessionId} not found`);
     Object.assign(state(params.sessionId), { resumed: true, cwd: params.cwd });
     log({ event: 'resume', sessionId: params.sessionId, cwd: params.cwd });
     return {};

@@ -19,7 +19,9 @@ Types only; nothing here names a protocol, a sandbox or a vendor.
   tools may show and read; offered to contained runs only).
 - `ExternalAgentRun`: `events` (ends after the process exits), `steer`,
   `continueAfterRefusal`, `grantNetwork`, `close()` (resolves after the
-  process has exited).
+  process has exited, with `ExternalAgentExit`: exit code or signal, the
+  stderr tail, and `tampering`, one sentence per protected link the contained
+  run replaced and Term2 put back).
 - `ExternalAgentEvent`: `text`, `thought`, `tool_seen` (a repeat is an update),
   `tool_done`, `usage` (each prompt's, superseded ones included, with its
   prompt index), `sandbox_violation` (`kind`, grant `target`, and for a
@@ -100,7 +102,9 @@ background run whose approval cannot be answered fails with the native
 "a background run can't ask" error.
 
 Outcome mapping is `stopOutcome()`; it follows the design's table. A quota
-failure says the pools run on their native models until the reset.
+failure says the pools run on their native models until the reset. Whatever
+the outcome, an exit's `tampering` lines are appended to the turn's notice as
+`Warning: …`, so the task result and report carry them.
 
 Network grants (`network-requests.ts`): each violation target is shown once
 per run; a network one with a destination goes to `authority.external.network`

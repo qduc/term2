@@ -9,12 +9,16 @@
  * another live `bwrap` mounted silently disables that run's deny. For the same reason a run is admitted only while
  * no live run holds a placeholder one of its denies would share (`admit`): srt reuses a path that exists, and the
  * holder's clean exit would unlink it under the second run.
+ *
+ * The same record carries the run's guarded symbolic links (link-guard.ts): a protected path that is a link in a
+ * writable directory, which srt cannot protect, is checked after the run and put back if the run replaced it.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
+import { restoreLinks, type GuardedLink, type RestoredLink } from './link-guard.js';
 
 /** `file`: a leaf deny (srt binds /dev/null on a 0-byte file). `directory`: an ancestor of another deny. */
 export type PlaceholderCandidate = { readonly path: string; readonly kind: 'file' | 'directory' };
@@ -78,6 +82,17 @@ export function placeholderDenies(policy: SandboxRuntimeConfig, cwd: string): st
   ].filter((deny) => roots.some((root) => isAtOrUnder(deny, root)));
 }
 
+/**
+ * The write denies of a policy and cwd as written (links not resolved), srt's built-in cwd denies included: where a
+ * guarded link may sit on the way (link-guard.ts `guardedLinks`).
+ */
+export function writeDenies(policy: SandboxRuntimeConfig, cwd: string): string[] {
+  return [
+    ...policy.filesystem.denyWrite.map((value) => (typeof value === 'string' ? value : value.path)),
+    ...SRT_CWD_DENIES.map((name) => path.resolve(cwd, name)),
+  ];
+}
+
 /** The writable root of `policy` that contains `target` (by real path), if any. */
 export function writableRootContaining(policy: SandboxRuntimeConfig, target: string): string | undefined {
   const resolved = real(target);
@@ -112,7 +127,12 @@ export type ContainedRunState = {
   readonly candidates: readonly PlaceholderCandidate[];
   /** The run's own TMPDIR (`external-<id>`), removed with the state; a killed run leaves it behind. */
   readonly scratch?: string;
+  /** Protected symbolic links in a writable directory, as they were before any live run could change them. */
+  readonly links?: readonly GuardedLink[];
 };
+
+/** What the end of a run (or the sweep of a crashed one) undid: placeholders removed, replaced links put back. */
+export type RunCleanup = { readonly swept: string[]; readonly restored: RestoredLink[] };
 
 /** Whether a process is running; a zombie has exited. */
 function alive(pid: number | undefined): boolean {
@@ -176,6 +196,9 @@ export class ContainedRunStates {
    * while the second still runs: its deny is gone (the verifier's B1). Waiting instead of refusing keeps parallel runs
    * possible wherever their denies exist. The check and the record happen under one lock, as do the sweeps, so a run
    * is admitted either before another's sweep removes a placeholder or after its own record protects it.
+   *
+   * A guarded link a live run also guards keeps that run's record: it was taken before that run could replace the
+   * link, and this run's own look at it could already be the replacement.
    */
   async admit(
     id: string,
@@ -188,12 +211,17 @@ export class ContainedRunStates {
     let told = false;
     for (;;) {
       const outcome = await this.#locked(async () => {
-        const held = [...(await this.#others()).values()]
-          .filter(live)
+        const others = [...(await this.#others()).values()].filter(live);
+        const held = others
           .flatMap((other) => other.candidates.map((candidate) => candidate.path))
           .filter((placeholder) => denies.some((deny) => isAtOrUnder(deny, placeholder)));
         if (held.length) return { held: [...new Set(held)] };
-        const state = build();
+        const built = build();
+        const links = new Map((built.links ?? []).map((link) => [link.path, link]));
+        for (const other of others)
+          for (const link of other.links ?? [])
+            if (built.roots.some((root) => isAtOrUnder(path.dirname(link.path), root))) links.set(link.path, link);
+        const state: ContainedRunState = links.size ? { ...built, links: [...links.values()] } : built;
         await this.record(id, state);
         return { state };
       }, signal);
@@ -218,12 +246,16 @@ export class ContainedRunStates {
     await rename(`${file}.tmp`, file);
   }
 
-  /** Remove this run's state, then sweep its placeholders unless another live run shares a root. */
-  async finish(id: string, state: ContainedRunState): Promise<string[]> {
+  /**
+   * Remove this run's state, sweep its placeholders unless another live run shares a root, and put back any guarded
+   * link the run replaced. Called only once the run's launcher has exited, so nothing of the run is left to race.
+   */
+  async finish(id: string, state: ContainedRunState): Promise<RunCleanup> {
     await removeScratch(state);
     return this.#locked(async () => {
       await rm(this.#file(id), { force: true });
-      return this.#sweep(state, await this.#others());
+      const swept = await this.#sweep(state, await this.#others());
+      return { swept, restored: await this.#restore(state) };
     });
   }
 
@@ -231,15 +263,17 @@ export class ContainedRunStates {
    * Sweep runs whose launcher is gone (a killed Term2), then forget them, and remove the run directories (`runs/<id>`)
    * they left: one whose state is not live, or with no state, whose recorded owner is not running.
    */
-  async sweepStale(): Promise<string[]> {
+  async sweepStale(): Promise<RunCleanup> {
     return this.#locked(async () => {
       const states = await this.#others();
       const recorded = new Map(states);
       const swept: string[] = [];
+      const restored: RestoredLink[] = [];
       for (const [id, state] of states) {
         if (live(state)) continue;
         states.delete(id);
         swept.push(...(await this.#sweep(state, states)));
+        restored.push(...(await this.#restore(state)));
         await removeScratch(state);
         await rm(this.#file(id), { force: true });
       }
@@ -250,7 +284,7 @@ export class ContainedRunStates {
         if (state ? live(state) : alive(await runOwner(path.join(runs, id)))) continue;
         await rm(path.join(runs, id), { recursive: true, force: true }).catch(() => undefined);
       }
-      return swept;
+      return { swept, restored };
     });
   }
 
@@ -315,6 +349,16 @@ export class ContainedRunStates {
       if (await removePlaceholder(candidate)) removed.push(candidate.path);
     }
     return removed;
+  }
+
+  /** Replacements go to `quarantine/` in the state directory, which no run can write. */
+  async #restore(state: ContainedRunState): Promise<RestoredLink[]> {
+    if (!state.links?.length) return [];
+    const quarantine = path.join(this.directory, 'quarantine');
+    return restoreLinks(state.links, state.roots, async () => {
+      await this.#makeDirectory(quarantine);
+      return quarantine;
+    });
   }
 
   #file(id: string): string {

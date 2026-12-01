@@ -40,6 +40,7 @@ import {
   writeAntigravityProfile,
 } from './antigravity.js';
 import { createApprovalBridge, type ApprovalBridgeOptions } from './approval-bridge.js';
+import { describeRestoredLink } from './link-guard.js';
 import { probeContainment } from './containment.js';
 import { createNetworkGrants } from './network-grants.js';
 import { noteQuotaExhausted, quotaCooldown } from './quota-cooldown.js';
@@ -200,7 +201,9 @@ function systemAppend(role: string, roleFile: string, write: boolean, background
 
 /** The contained ACP runner for agy with the sandboxed shell's read inputs; one per surface (it sweeps on creation). */
 export function createAntigravityRunner(
-  options: Pick<ExternalExecutorOptions, 'settings' | 'home' | 'stateDirectory'>,
+  options: Pick<ExternalExecutorOptions, 'settings' | 'home' | 'stateDirectory'> & {
+    readonly logger?: ExternalExecutorOptions['logger'];
+  },
   command: string,
 ): ExternalAgentRunner {
   const { settings } = options;
@@ -231,6 +234,10 @@ export function createAntigravityRunner(
       if (end.stop === 'quota_exhausted') noteQuotaExhausted('antigravity', end);
       return end;
     },
+    onRestored: (restored) =>
+      options.logger?.warn('A contained Antigravity run replaced a protected link; Term2 put it back', {
+        links: restored.map(describeRestoredLink),
+      }),
   });
 }
 

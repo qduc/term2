@@ -46,8 +46,10 @@ import {
   placeholderDenies,
   writableRootContaining,
   writableRoots,
+  writeDenies,
   type ContainedRunState,
 } from './containment-sweep.js';
+import { describeRestoredLink, guardedLinks, type RestoredLink } from './link-guard.js';
 
 const READY_TIMEOUT_MS = 60_000;
 const CANCEL_SETTLE_MS = 10_000;
@@ -90,12 +92,21 @@ export type AcpRunnerOptions = {
    * quota message is an ordinary `end_turn`; its sign-in failure a `-32000` error). Absent: the stop as reported.
    */
   readonly classifyEnd?: (stop: ExternalStop, text: string) => ExternalStop;
+  /**
+   * Told of every protected link a run replaced and Term2 put back (link-guard.ts), a crashed run's on the next start
+   * included, for the log. A run's own are also on its exit (`tampering`).
+   */
+  readonly onRestored?: (restored: readonly RestoredLink[]) => void;
 };
 
 export function createAcpRunner(options: AcpRunnerOptions): ExternalAgentRunner {
   const states = new ContainedRunStates(options.stateDirectory, undefined, options.privateRoot);
-  // Runs whose launcher died with an earlier Term2 left their placeholders; no such launcher can still be alive.
-  const swept = states.sweepStale().catch(() => []);
+  // Runs whose launcher died with an earlier Term2 left their placeholders and possibly replaced links; no such
+  // launcher can still be alive.
+  const swept = states
+    .sweepStale()
+    .then((cleanup) => cleanup.restored.length && options.onRestored?.(cleanup.restored))
+    .catch(() => undefined);
   return { start: (launch, host) => startRun(options, states, swept, launch, host) };
 }
 
@@ -234,6 +245,8 @@ function startRun(
           roots: writableRoots(policy),
           candidates: placeholderCandidates(policy, launch.cwd),
           scratch,
+          // srt cannot protect a link in a writable directory; it is checked and put back after the run.
+          links: guardedLinks(writeDenies(policy, launch.cwd), writableRoots(policy)),
         }),
         AbortSignal.any([host.signal, closer.signal]),
         (held) =>
@@ -360,13 +373,19 @@ function startRun(
           (terminate(child, launch.confined), await timeout(exited.promise, SHUTDOWN_STEP_MS)) ??
           (child.kill('SIGKILL'), await exited.promise);
       } else if (child) exit = await exited.promise;
-      if (state) await states.finish(runId, state).catch(() => undefined);
+      // After the launcher has exited: no process of the run is left to replace a link again.
+      const restored = state ? (await states.finish(runId, state).catch(() => undefined))?.restored ?? [] : [];
+      if (restored.length) options.onRestored?.(restored);
       bridge?.close();
       grants?.close();
       await rm(runDirectory, { recursive: true, force: true }).catch(() => undefined);
       await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       events.end();
-      return { ...exit, stderrTail: stderrTail.slice(-2000) };
+      return {
+        ...exit,
+        stderrTail: stderrTail.slice(-2000),
+        ...(restored.length ? { tampering: restored.map(describeRestoredLink) } : {}),
+      };
     })());
 
   return {

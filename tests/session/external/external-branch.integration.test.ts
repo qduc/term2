@@ -4,6 +4,7 @@
  * launches it through `runNested` with an `external` nested authority, as the Phase 2 executor will. Each scenario's
  * session is then reopened from its log by a fresh store, and its branch facts are checked for the native shape.
  */
+import { mkdirSync, readlinkSync, symlinkSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -378,6 +379,29 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     expect(result.outcome).toEqual({ kind: 'completed' });
     expect(results(branch)).toEqual(['ok: hi']);
     expect(result.toolUseCounts).toEqual([{ toolName: 'echo hi', count: 1 }]);
+  }, 30_000);
+
+  it('warns in the result when the run replaced a protected link, which Term2 put back', async () => {
+    let link = '';
+    const { result } = await scenario('scenario:tamper .agents', {
+      // The workspace's `.agents` is a link to a shared directory before the run starts.
+      runner: (inner) => ({
+        start: (launch, host) => {
+          const shared = path.join(path.dirname(launch.cwd), 'shared-agents');
+          mkdirSync(shared);
+          link = path.join(launch.cwd, '.agents');
+          symlinkSync(shared, link);
+          return inner.start(launch, host);
+        },
+      }),
+    });
+    expect(result.outcome).toEqual({ kind: 'completed' });
+    expect(result.report).toMatch(
+      new RegExp(
+        `Warning: The contained run replaced protected path ${link} \\(a symbolic link to .*shared-agents\\) with a directory; Term2 restored the link and moved the replacement to `,
+      ),
+    );
+    expect(readlinkSync(link)).toMatch(/shared-agents$/);
   }, 30_000);
 
   it('ends on a person’s deny and closes the parallel call it dropped', async () => {

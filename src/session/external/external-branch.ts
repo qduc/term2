@@ -477,6 +477,11 @@ export function createExternalBranchDriver(options: {
         outcome = { kind: 'interrupted', terminalCause: 'approval_refusal_limit' };
         notice = refusalReport;
       } else ({ outcome, notice } = stopOutcome(result, exit, personRefusal));
+      // A protected link the run replaced (design §4.3 "Protected links") is reported whatever the outcome.
+      if (exit?.tampering?.length) {
+        const warning = `Warning: ${exit.tampering.join(' ')}`;
+        notice = notice ? `${notice}\n\n${warning}` : warning;
+      }
       const fact: DirectTurnFact = {
         type: 'turn_ended',
         turnId,

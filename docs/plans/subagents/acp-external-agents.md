@@ -675,6 +675,61 @@ live `bwrap` still uses silently disables that run's deny. So:
 - The next Term2 start does the same sweep for runs whose state files
   survived a crash. By then no run from the old process can still be alive.
 
+**Phase 5 found: protected links.** A deny on a symbolic link inside a
+writable directory does not protect the link. `srt` resolves a deny path
+before it mounts anything (bubblewrap mounts on what a link points at; 0.12+
+refuses a link destination outright), so it protects the link's *target*,
+or skips it when the target is read-only anyway, and the link stays an
+ordinary entry of agy's writable data directory. On the owner's machine
+`~/.gemini/antigravity-cli/skills` is a link to `~/.agents/skills`. A
+contained run renamed the link aside and planted its own `skills`
+directory, which a later, uncontained agy would load **[test]**. The same
+held for a link to a file (`settings.json` into dotfiles), for workspace
+`.agents` links, and for a link on the way to a deny (`.claude` before
+`.claude/commands`).
+
+What does hold, checked on the composed policy under the real launcher:
+an existing protected directory or file is bound read-only onto itself, and
+`srt` 0.0.83 also pins each directory between a deny and its writable root
+(`ancestorPinArgs`), so renaming or removing any of them fails with EBUSY,
+and a missing one gets a placeholder mount, EBUSY too. That covers
+`builtin`, `updater`, `plugins`, a real `skills`, `settings.json`, the
+profile directory `term2` and its file, and the workspace roots and
+`.term2` **[test]**. `~/.gemini/config` and `~/.gemini/skills` sit in a
+read-only directory (EROFS).
+
+Prevention was evaluated and is not possible for links: nothing in the
+stack can make a link a mount point; narrowing `allowWrite` to leave
+`antigravity-cli` itself read-only breaks agy, which writes state files,
+logs, `cli.log` and its token at the top level; refusing to launch when a
+protected path is a link would disable agy for the common dotfiles layout;
+and denying the resolved target is what `srt` already does. So links are
+detected and put back (`link-guard.ts`):
+
+- At admission the run records every symbolic link met while following each
+  write deny (chain links included) whose directory is at or under a
+  writable root, with its `readlink` text, in its state file. A link that a
+  live run already guards keeps that run's record: a run started after a
+  replacement would otherwise record the replacement as the original and
+  restore it when it ends **[test]**.
+- After the launcher exits, and on the next start for a crashed run, each
+  link that no longer reads the same is put back: what stands there is moved
+  (never deleted) into `quarantine/` in the state directory, or beside the
+  link as `.<name>.term2-quarantine-<time>` across filesystems, and the link
+  is re-created **[test]**. The run's result carries a warning naming the
+  path, the original target and where the replacement went; Term2 logs it
+  too. A link the user changed during the run is treated the same way, so
+  their change is moved aside and named in the warning, not lost.
+- `srt` pins the directories above a deny's *mount*, and a link's mount is
+  at its target, so a directory between the writable root and a link is
+  unpinned unless another deny lands under it. With both `.claude/commands`
+  and `.claude/agents` linked, the run renamed `.claude` away, links and
+  all, and made its own **[test]**. Each such directory's identity (device,
+  inode) is recorded with the link; a replaced one is named in the warning,
+  and the link is put back in the directory that now holds the name.
+- A live agy 1.5.21 in a scratch home with the linked layout started under
+  the policy and left the link alone (not signed in, so no task ran).
+
 **Checking availability.** `containment.ts` runs the same `unshare` flags
 with `true`, then `srt --version`, and the version check passes on a
 supported platform. Without `--user --map-current-user`, `unshare --pid`
@@ -1187,7 +1242,10 @@ including Always and runs with no approvals at all:
   For a read-only role it means the temp directory only.
 - **Protected locations.** agy cannot write its configuration, its profile,
   its workspace customisation roots (including ones that do not exist yet)
-  or Term2's `.term2` floor.
+  or Term2's `.term2` floor, and cannot rename, remove or replace any of
+  them that is a directory or file. One that is a symbolic link in a
+  writable directory can be replaced during the run; Term2 puts it back when
+  the run ends (residual risk 12).
 - **Reads.** agy cannot read Term2's credential floor. Everything else
   follows the user's `sandbox.readPolicy`, as for the sandboxed shell. Under
   `standard`, the rest of home is readable. Under `strict`, home is
@@ -1275,6 +1333,19 @@ the quota was exhausted. That run is Phase 2 acceptance 2.
    directory, so the warning asks for review before that. Native Term2 has
    the same gap for a nested `.term2`: a native worker's shell can write one
    that a later session there loads.
+12. **Protected links are restored, not protected.** A protected path that is
+   a symbolic link in a writable directory (agy's `skills` linked into
+   `~/.agents`, a workspace `.agents` link) can be replaced while the run
+   lasts. Term2 puts it back after the run, or on the next start after a
+   crash. Until then an agy started outside Term2 loads the replacement;
+   after a Term2 crash the window lasts until Term2 next creates the agy
+   runner. The link's target is protected throughout. A directory holding a
+   protected link that nothing else pins can be renamed away and recreated;
+   Term2 reports it and puts the link back, but the original directory stays
+   where the run moved it, and anything else the run put in the new one stays. Native Term2's
+   sandboxed shell goes through the same `srt` resolution, so a linked
+   `.term2` or `.claude` in its workspace should be replaceable the same way,
+   with no restore (inferred from `srt`'s code, not tested).
 
 ## 6. Implementation plan
 

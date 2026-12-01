@@ -86,9 +86,10 @@ export async function runDirectHeadless(
   let background: { deadline: number; nextDrainAt: number; drainRequestId: string | null } | null = null;
   let wakeBackground: (() => void) | null = null;
   let abortedInBackground = false;
-  let backgroundCancelled = false;
   let cancelSent = false;
   let abortedBeforeStart = false;
+  const pendingCancels: Promise<unknown>[] = [];
+  const cancelledTaskIds = new Set<string>();
 
   const presentation = createHeadlessOutput(options, sessionId);
   const { errorText } = presentation;
@@ -104,15 +105,25 @@ export async function runDirectHeadless(
     return result('budget_paused', 2);
   };
 
-  const cancelBackgroundWork = (): void => {
-    if (backgroundCancelled) return;
-    backgroundCancelled = true;
-    if (targetTurnId !== null) {
-      void connection.send({ type: 'cancel', expectedTurnId: targetTurnId }).catch(() => undefined);
+  /**
+   * Ask the session to stop this run's turn and every background task it still
+   * has. A task that appears later is included on the next call. The sends stay
+   * in flight until the caller has seen an accepted terminal for each task;
+   * closing the connection first drops the cancel and the receipt.
+   */
+  const requestSettlement = (): readonly Promise<unknown>[] => {
+    if (targetTurnId !== null && !cancelSent) {
+      cancelSent = true;
+      pendingCancels.push(connection.send({ type: 'cancel', expectedTurnId: targetTurnId }).catch(() => undefined));
     }
     for (const task of activeTasks()) {
-      void connection.send({ type: 'task_control', taskId: task.id, action: 'cancel' }).catch(() => undefined);
+      if (cancelledTaskIds.has(task.id)) continue;
+      cancelledTaskIds.add(task.id);
+      pendingCancels.push(
+        connection.send({ type: 'task_control', taskId: task.id, action: 'cancel' }).catch(() => undefined),
+      );
     }
+    return pendingCancels;
   };
 
   // The session appends `queue_settled` just after a turn's terminal event; returning on the terminal event
@@ -129,16 +140,6 @@ export async function runDirectHeadless(
 
   const finish = (): Promise<DirectHeadlessResult> => settledResult(result('completed', 0, presentation.finish()));
 
-  const failBackground = (message: string): DirectHeadlessResult => {
-    cancelBackgroundWork();
-    const outstanding = activeTasks();
-    const details = outstanding
-      .map((task) => `${task.kind ?? 'task'} ${task.name ?? task.label ?? task.id} [${task.id}] (${task.status})`)
-      .join(', ');
-    errorText(`${message}${details.length > 0 ? ` Outstanding: ${details}` : ''}`);
-    return result(abortedInBackground || options.signal?.aborted ? 'cancelled' : 'error', 1);
-  };
-
   // Old --json records are emitted only from exact native/public data. A missing
   // final window on an old/recovered terminal was already rebuilt read-only from
   // its accepted prefix when one exists; otherwise fail explicitly rather than
@@ -147,7 +148,7 @@ export async function runDirectHeadless(
   const onAbort = (): void => {
     if (background !== null) {
       abortedInBackground = true;
-      cancelBackgroundWork();
+      requestSettlement();
       wakeBackground?.();
       return;
     }
@@ -263,12 +264,76 @@ export async function runDirectHeadless(
       }
     };
 
+    const noteTask = (event: WireEvent): void => {
+      if (event.type === 'background_notice_enqueued') {
+        const notice = event.payload.notice;
+        notices.set(notice.id, notice);
+        if (notice.kind === 'completion') {
+          for (const taskId of notice.taskIds) expectedCompletion.delete(taskId);
+        }
+        return;
+      }
+      if (event.type === 'background_notices_delivered') {
+        for (const id of event.payload.notificationIds) delivered.add(id);
+        return;
+      }
+      if (event.type === 'task_changed') {
+        const task = event.payload.task;
+        const previous = tasks.get(task.id);
+        tasks.set(task.id, task);
+        if (
+          task.mode === 'background' &&
+          terminalTask(task.status) &&
+          previous?.status !== task.status &&
+          !completionNoticeFor(task.id)
+        ) {
+          expectedCompletion.add(task.id);
+        }
+      }
+    };
+
+    /**
+     * Cancellation is not settlement. Keep this connection open and read until
+     * every background task this run still has is accepted as terminal (a task
+     * that finishes while the cancel is in flight counts). A task that ignores
+     * its stop holds the run until it does finish; the process-level second
+     * interrupt remains the force exit.
+     */
+    const ensureTasksSettled = async (): Promise<void> => {
+      while (activeTasks().length > 0 || expectedCompletion.size > 0) {
+        await Promise.all(requestSettlement());
+        const next = await nextEvent();
+        pendingNext = null;
+        if (next.done) return;
+        const event = next.value;
+        if (event.sessionId !== sessionId) continue;
+        noteTask(event);
+        if (event.type === 'turn_ended' && event.turnId !== null && event.turnId === targetTurnId) {
+          lastTurnId = event.turnId;
+          endedTurns.add(event.turnId);
+          targetTurnId = null;
+        }
+      }
+    };
+
+    const failBackground = async (message: string): Promise<DirectHeadlessResult> => {
+      await ensureTasksSettled();
+      const outstanding = activeTasks();
+      const unconfirmed = outstanding.length > 0 || expectedCompletion.size > 0;
+      const text = unconfirmed ? message : message.replaceAll(' but task settlement is not confirmed', '');
+      const details = outstanding
+        .map((task) => `${task.kind ?? 'task'} ${task.name ?? task.label ?? task.id} [${task.id}] (${task.status})`)
+        .join(', ');
+      errorText(`${text}${details.length > 0 ? ` Outstanding: ${details}` : ''}`);
+      return settledResult(result(abortedInBackground || options.signal?.aborted ? 'cancelled' : 'error', 1));
+    };
+
     /** Drain real notice batches and wait for all background work, as old headless did. */
     const driveBackground = async (): Promise<DirectHeadlessResult | { readonly waitMs: number } | null> => {
       const phase = background;
       if (phase === null || targetTurnId !== null) return null;
       if (abortedInBackground || options.signal?.aborted) {
-        return failBackground(
+        return await failBackground(
           'Background work interrupted; cancellation was requested but task settlement is not confirmed.',
         );
       }
@@ -277,7 +342,7 @@ export async function runDirectHeadless(
       const active = activeTasks();
       if (pending.length === 0 && active.length === 0 && expectedCompletion.size === 0) return finish();
       if (now >= phase.deadline) {
-        return failBackground(
+        return await failBackground(
           `Background work did not finish within ${backgroundWaitTimeoutMs}ms; cancellation was requested but task settlement is not confirmed.`,
         );
       }
@@ -288,15 +353,15 @@ export async function runDirectHeadless(
         try {
           drained = await connection.send({ type: 'drain_background_notifications', requestId: drainRequestId });
         } catch (error) {
-          return failBackground(
+          return await failBackground(
             `Background notification drain failed: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
         if (!drained.ok) {
-          return failBackground(`Background notification drain was not admitted: ${drained.message}`);
+          return await failBackground(`Background notification drain was not admitted: ${drained.message}`);
         }
         if (drained.kind !== 'background_drain') {
-          return failBackground(`Unexpected background drain result: ${drained.kind}.`);
+          return await failBackground(`Unexpected background drain result: ${drained.kind}.`);
         }
         const result = drained.result;
         if (result.kind === 'started' || result.kind === 'duplicate') {
@@ -326,7 +391,7 @@ export async function runDirectHeadless(
     let ready: IteratorResult<WireEvent> | null = null;
     for (;;) {
       if (background !== null && (abortedInBackground || options.signal?.aborted)) {
-        return failBackground(
+        return await failBackground(
           'Background work interrupted; cancellation was requested but task settlement is not confirmed.',
         );
       }
@@ -341,7 +406,7 @@ export async function runDirectHeadless(
             continue;
           }
           if (waited.kind === 'wake') {
-            return failBackground(
+            return await failBackground(
               'Background work interrupted; cancellation was requested but task settlement is not confirmed.',
             );
           }
@@ -354,18 +419,18 @@ export async function runDirectHeadless(
         if (background !== null) {
           const remaining = background.deadline - Date.now();
           if (remaining <= 0) {
-            return failBackground(
+            return await failBackground(
               `Background work did not finish within ${backgroundWaitTimeoutMs}ms; cancellation was requested but task settlement is not confirmed.`,
             );
           }
           const waited = await waitEvent(remaining);
           if (waited.kind === 'timeout') {
-            return failBackground(
+            return await failBackground(
               `Background work did not finish within ${backgroundWaitTimeoutMs}ms; cancellation was requested but task settlement is not confirmed.`,
             );
           }
           if (waited.kind === 'wake') {
-            return failBackground(
+            return await failBackground(
               'Background work interrupted; cancellation was requested but task settlement is not confirmed.',
             );
           }
@@ -379,14 +444,14 @@ export async function runDirectHeadless(
       ready = null;
       if (next.done) {
         if (abortedInBackground || options.signal?.aborted) {
-          return failBackground(
+          return await failBackground(
             'Background work interrupted; cancellation was requested but task settlement is not confirmed.',
           );
         }
         if (background !== null) {
           if (pendingNotices().length === 0 && activeTasks().length === 0 && expectedCompletion.size === 0)
             return await finish();
-          return failBackground('Connection ended before background work settled.');
+          return await failBackground('Connection ended before background work settled.');
         }
         if (abortedBeforeStart || options.signal?.aborted) return result('cancelled', 1);
         errorText('Turn ended without a terminal event.');
@@ -401,34 +466,16 @@ export async function runDirectHeadless(
         presentation.event(event, targetTurnId);
         continue;
       }
-      if (event.type === 'background_notice_enqueued') {
-        const notice = event.payload.notice;
-        notices.set(notice.id, notice);
-        if (notice.kind === 'completion') {
-          for (const taskId of notice.taskIds) expectedCompletion.delete(taskId);
-        }
-        continue;
-      }
-      if (event.type === 'background_notices_delivered') {
-        for (const id of event.payload.notificationIds) delivered.add(id);
+      if (
+        event.type === 'background_notice_enqueued' ||
+        event.type === 'background_notices_delivered' ||
+        event.type === 'task_changed'
+      ) {
+        noteTask(event);
         continue;
       }
       if (event.type === 'interaction_opened') {
         if (!(await answer(event.payload.interaction))) return result('failed', 1);
-        continue;
-      }
-      if (event.type === 'task_changed') {
-        const task = event.payload.task;
-        const previous = tasks.get(task.id);
-        tasks.set(task.id, task);
-        if (
-          task.mode === 'background' &&
-          terminalTask(task.status) &&
-          previous?.status !== task.status &&
-          !completionNoticeFor(task.id)
-        ) {
-          expectedCompletion.add(task.id);
-        }
         continue;
       }
       if (event.type === 'budget_opened') {
@@ -472,12 +519,13 @@ export async function runDirectHeadless(
         const outcome = event.payload.outcome;
         const terminalCause = event.payload.terminalCause;
         if (background !== null && (abortedInBackground || options.signal?.aborted)) {
-          return failBackground(
+          return await failBackground(
             'Background work interrupted; cancellation was requested but task settlement is not confirmed.',
           );
         }
         if (outcome !== 'cancelled' && terminalCause !== undefined && BLOCKED_TERMINAL_CAUSES.has(terminalCause)) {
           presentation.blockedNotice(event.payload.notice, terminalCause);
+          await ensureTasksSettled();
           return await settledResult(result('blocked', 2, presentation.terminalText));
         }
         if (outcome === 'completed') {
@@ -490,6 +538,9 @@ export async function runDirectHeadless(
           background.drainRequestId = null;
           continue;
         }
+        // A cancelled, interrupted or failed turn can leave a background task it
+        // started. Stop those tasks and wait for their accepted terminals too.
+        await ensureTasksSettled();
         if (outcome === 'cancelled') return await settledResult(result('cancelled', 1));
         if (outcome === 'interrupted') {
           if (event.payload.error) errorText(event.payload.error.message, event.payload.error.kind);

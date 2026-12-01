@@ -612,6 +612,31 @@ describe('sandbox lease ordering', () => {
     expect(after.output).toContain('queue-moved');
   });
 
+  it('charges a partial sandbox wait against the command deadline instead of starting the full timeout after the wait', async () => {
+    const runner = exclusiveSandboxFixture();
+    const h = await harness({ sandboxRunner: runner });
+    const shell = h.registry.get('shell')!;
+    const context = h.context(new AbortController().signal);
+    const release = await runner.acquire!();
+    const marker = join(h.cwd, 'partial-wait.txt');
+    // The holder keeps the lease for 250ms. The command writes only after 750ms
+    // and its own budget is 900ms, so a charged wait leaves too little time and
+    // an uncharged wait lets the write land inside the original timeout.
+    setTimeout(release, 250);
+    const result = await shell.execute(
+      shell.parse({
+        command: `${process.execPath} -e ${quote(
+          `setTimeout(() => require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran'), 750)`,
+        )}`,
+        timeout_ms: 900,
+      }),
+      context,
+    );
+    expect(result.output).not.toContain('sandbox is busy');
+    expect(result.output).toContain('timeout');
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it('cancels a background job stopped while it waits for the sandbox, without running it', async () => {
     const runner = exclusiveSandboxFixture();
     const h = await harness({ sandboxRunner: runner });

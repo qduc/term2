@@ -1402,7 +1402,6 @@ export function createShellToolDefinition(deps: {
             maxOutputLength: background || transferred ? backgroundMaxOutputLength : foregroundMaxOutputLength,
             maxOutputLines,
             durationMs: Date.now() - startedAt,
-            sandboxed,
           });
 
           return {

@@ -109,7 +109,7 @@ describe('sandbox reports name the command that was denied', () => {
     expect(annotated).toEqual([seen[0]?.commandId, seen[1]?.commandId]);
   });
 
-  it('says when an approved unsandboxed command did not run in the sandbox', async () => {
+  it('does not put a sandbox line on an approved unsandboxed success', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'term2-sandbox-unsandboxed-'));
     const tool = createShellToolDefinition({
       loggingService: logger(),
@@ -122,7 +122,7 @@ describe('sandbox reports name the command that was denied', () => {
       },
     );
     expect(output).toContain('exit 0');
-    expect(output).toContain('sandboxed: no');
+    expect(output).not.toContain('sandboxed:');
     expect(output).toContain('unsandboxed-ok');
   });
 });

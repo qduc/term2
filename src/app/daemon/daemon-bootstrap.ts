@@ -250,8 +250,8 @@ type HandshakeAttempt = (
  * A daemon started by another term2 installation (an upgrade or downgrade) speaks a compatible
  * protocol but runs that installation's code. Before the flip an upgrade took effect at the
  * next launch; to keep that, an idle daemon is shut down and this client's own is started.
- * Idle means no turn, no background task and no other connected client, so nobody loses a
- * live session. The caller decides whether it can keep using a busy daemon.
+ * Status screens for turns, background tasks and other clients. Legacy whenIdle rechecks
+ * work but not attachments, so a client that attaches after the status check can disconnect.
  */
 async function replaceIdleDaemonOfOtherVersion(
   connected: ConnectedDaemonSocket,

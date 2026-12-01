@@ -72,14 +72,17 @@ client checks that its settings directory, provider credentials and endpoints
 credential homes such as `CODEX_HOME`, base URLs such as `OPENROUTER_BASE_URL`)
 and proxy, TLS and `NODE_OPTIONS` settings match the daemon's
 (`createLaunchEnvironmentProof` in `launch-environment.ts`). Relative credential
-paths are resolved in each process's working directory first. If they differ,
-the launch stops with "the running term2 daemon cannot verify this launch
-environment; stop it with `term2 daemon stop` and retry", without replacing the
-daemon or starting a turn; a daemon from a build that predates this check fails
-the same way. Stopping the daemon (or running that launch with `--in-process`)
-is left to you rather than done automatically, because a running daemon may hold
-another shell's active work and serving two accounts from one store was ruled
-out (worth-revisiting item 26). Other variables, such as `PATH`, `GITHUB_TOKEN`
+paths are resolved in each process's working directory first. If the daemon
+reports a mismatch, the launch stops without replacing the daemon or starting
+a turn. Use the matching shell, stop the daemon first, or use `--in-process`.
+
+If a daemon from another installed version cannot verify the proof, the next
+launch tries to replace it when its status shows no active work or other
+attached clients. The shutdown request rechecks active work but not attachments,
+so a client attaching between the status check and shutdown can still be
+disconnected. If replacement is unavailable, retry when the daemon is idle or
+stop it with `term2 daemon stop`. The replacement must verify the proof before
+the launch proceeds. Other variables, such as `PATH`, `GITHUB_TOKEN`
 or `VIRTUAL_ENV`, are not compared: the daemon's tools keep the values from the
 client that started it until the daemon restarts or idle-exits after ten minutes
 (worth-revisiting item 9).

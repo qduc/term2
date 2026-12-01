@@ -267,10 +267,13 @@ describe.skipIf(process.platform !== 'linux')('Antigravity routing, network gran
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
       const task = (label: string) => script([{ say: `${label} done.` }]);
-      // agy's quota reply is the whole of its answer.
-      const quota = script([{ say: '⚠ Individual quota reached. Resets in 0m12s', end: true }]);
+      // agy's quota reply is the whole of its answer. 6 s is long enough to cover the native draws that follow
+      // the report at once, and short enough to keep this case off the e2e shard's critical path.
+      const RESET_MS = 6_000;
+      const quota = script([{ say: '⚠ Individual quota reached. Resets in 0m6s', end: true }]);
       let natives = false;
       let again = false;
+      let reportedAt = 0;
       const w = await world(
         async (turn, messages) => {
           const latest = text(messages.at(-1)!);
@@ -278,13 +281,16 @@ describe.skipIf(process.platform !== 'linux')('Antigravity routing, network gran
           // Once the quota reply has been reported, agy is skipped.
           if (!natives && latest.includes('quota is exhausted')) {
             natives = true;
+            // The cool-down was set before the parent saw the report, so it ends before reportedAt + RESET_MS.
+            reportedAt = Date.now();
             return { calls: ['N2', 'N3'].map((label) => spawnRun({ role: 'explorer', task: task(label) })) };
           }
           if (natives && !again && /N[23] done/.test(latest)) {
             again = true;
             // Past the reported reset: agy is drawn again.
-            // sleep-ok: the cool-down is a clock, nothing signals its end; 13 s outlasts the reported 12 s reset.
-            await new Promise((resolve) => setTimeout(resolve, 13_000));
+            // sleep-ok: the cool-down is a clock, nothing signals its end; wait out what is left of the reported reset.
+            const left = reportedAt + RESET_MS + 1_000 - Date.now();
+            if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
             return { calls: ['A4', 'A5'].map((label) => spawnRun({ role: 'explorer', task: task(label) })) };
           }
           return { text: 'NOTED' };
@@ -301,7 +307,7 @@ describe.skipIf(process.platform !== 'linux')('Antigravity routing, network gran
       expect(agy).not.toContain('N3');
       expect(agy.slice(1)).toHaveLength(1);
       expect(['A4', 'A5']).toContain(agy[1]);
-      expect(sent(w)).toContain("The external agent's quota is exhausted: ⚠ Individual quota reached. Resets in 0m12s");
+      expect(sent(w)).toContain("The external agent's quota is exhausted: ⚠ Individual quota reached. Resets in 0m6s");
       expect(sent(w)).toContain("roles whose model pool includes this agent run on the pool's native models");
     },
   );

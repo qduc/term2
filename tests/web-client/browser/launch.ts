@@ -35,6 +35,8 @@ export type ModelStep =
     }
   | {
       readonly call: { readonly tool: string; readonly args: Record<string, unknown> };
+      /** Further calls in the same response, after `call`, so a turn can run them together. */
+      readonly calls?: readonly { readonly tool: string; readonly args: Record<string, unknown> }[];
       readonly reasoning?: string;
       readonly hold?: string;
       readonly usage?: StepUsage;
@@ -137,14 +139,12 @@ export async function startModelDouble(scripts: Record<string, readonly ModelSte
       const delta =
         'call' in step
           ? {
-              tool_calls: [
-                {
-                  index: 0,
-                  id: `call_${scripted.length}`,
-                  type: 'function',
-                  function: { name: step.call.tool, arguments: JSON.stringify(step.call.args) },
-                },
-              ],
+              tool_calls: [step.call, ...(step.calls ?? [])].map((call, index) => ({
+                index,
+                id: index === 0 ? `call_${scripted.length}` : `call_${scripted.length}_${index}`,
+                type: 'function' as const,
+                function: { name: call.tool, arguments: JSON.stringify(call.args) },
+              })),
             }
           : { role: 'assistant', content: step.text };
       const finish = [

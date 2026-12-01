@@ -791,3 +791,139 @@ test('a reply brings a reader who just sent into view, and leaves a reader who s
   await expectSameTranscriptAfterReload(page, await transcript(page));
   expect(app.model.unscripted()).toEqual([]);
 });
+
+test('rejecting a waiting unsandboxed shell leaves no running tool row, before or after reload', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'run this only if I approve';
+  const reply = 'Left it unrun.';
+  const app = await launch({
+    scripts: {
+      [prompt]: [
+        {
+          call: {
+            tool: 'shell',
+            args: { command: 'echo should-not-run', sandbox: 'unsandboxed', description: 'Print a line' },
+          },
+        },
+        { text: reply },
+      ],
+    },
+  });
+  const runningDot = page.locator('aside[aria-label="Chat history and folders"] [title="Running"]');
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  const approval = page.getByRole('region', { name: 'Run this command?' });
+  await expect(approval).toBeVisible();
+  // The turn is waiting on the person, so the composer keeps Send disabled and does not offer Stop.
+  await expect(page.getByRole('button', { name: 'Stop agent turn' })).toHaveCount(0);
+  await expect.poll(() => runningDot.count()).toBe(0);
+  await approval.getByRole('button', { name: 'Reject' }).click();
+  const turn = turns(page).first();
+  await expect(turn).toContainText(reply);
+  await expectNoRunningTurn(page);
+  await expect(approval).toHaveCount(0);
+  const toolRegion = turn.getByRole('region', { name: 'Tool calls' });
+  // The settled failure names the command. The live row is the same words plus an ellipsis.
+  await expect(toolRegion).toContainText('1 failed: Print a line');
+  await expect(toolRegion).not.toContainText('Print a line…');
+  await expect.poll(() => runningDot.count()).toBe(0);
+
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  const toolCalls = turns(page).first().getByRole('region', { name: 'Tool calls' });
+  await toolCalls.getByRole('button', { name: 'Ran 1 command' }).click();
+  await expect(toolCalls.getByRole('article', { name: /Tool shell (running|pending)/ })).toHaveCount(0);
+  await expect(toolCalls.getByRole('article', { name: /Tool shell (failed|unknown|aborted)/ })).toHaveCount(1);
+  await expect.poll(() => runningDot.count()).toBe(0);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('stopping a running unsandboxed shell leaves no running tool row, before or after reload', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'wait until I stop you';
+  const app = await launch({
+    scripts: {
+      [prompt]: [
+        {
+          call: {
+            tool: 'shell',
+            args: { command: 'sleep 30', sandbox: 'unsandboxed', description: 'Wait for stop' },
+          },
+        },
+      ],
+    },
+  });
+  const runningDot = page.locator('aside[aria-label="Chat history and folders"] [title="Running"]');
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  const approval = page.getByRole('region', { name: 'Run this command?' });
+  await expect(approval).toBeVisible();
+  await approval.getByRole('button', { name: 'Run unsandboxed once' }).click();
+  const toolCalls = turns(page).first().getByRole('region', { name: 'Tool calls' });
+  await expect(page.getByRole('button', { name: 'Stop agent turn' })).toBeVisible();
+  await expect(toolCalls).toContainText('Wait for stop');
+  await expect.poll(() => runningDot.count()).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Stop agent turn' }).click();
+  await expectNoRunningTurn(page);
+  await expect(approval).toHaveCount(0);
+  await expect(toolCalls).not.toContainText('Wait for stop');
+  await expect.poll(() => runningDot.count()).toBe(0);
+
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  const reloaded = turns(page).first().getByRole('region', { name: 'Tool calls' });
+  await reloaded.getByRole('button', { name: 'Ran 1 command' }).click();
+  await expect(reloaded.getByRole('article', { name: /Tool shell (running|pending)/ })).toHaveCount(0);
+  // The article is `Tool shell completed`: a stopped unsandboxed sleep is stored with exit 0.
+  // Accepting `completed` here would hide that. The shell status is not a one-condition fold change.
+  await expect.poll(() => runningDot.count()).toBe(0);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('two reads in one response keep their call order after a reload', async ({ page, launch }) => {
+  const prompt = 'read both files together';
+  const reply = 'Read both files.';
+  const app = await launch({
+    files: { 'a.txt': 'alpha\n', 'b.txt': 'beta\n' },
+    scripts: {
+      [prompt]: [
+        {
+          call: { tool: 'read_file', args: { path: 'a.txt' } },
+          calls: [{ tool: 'read_file', args: { path: 'b.txt' } }],
+        },
+        // The double picks a step by how many tool results follow the user message. Both reads
+        // finish before that request, so the continuation is index 2; index 1 covers a one-result request.
+        { text: reply, holdBefore: 'after-reads' },
+        { text: reply, holdBefore: 'after-reads' },
+      ],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await app.model.held('after-reads');
+  const toolCalls = turns(page).first().getByRole('region', { name: 'Tool calls' });
+  await toolCalls.getByRole('button', { name: 'Read 2 files' }).click();
+  const articles = toolCalls.getByRole('article');
+  await expect(articles).toHaveCount(2);
+  await expect(articles.nth(0).getByRole('button', { name: /a\.txt/ })).toBeVisible();
+  await expect(articles.nth(1).getByRole('button', { name: /b\.txt/ })).toBeVisible();
+  // Collapse before the reply settles. Reload mounts the group closed, so the compared snapshot must be closed too.
+  await toolCalls.getByRole('button', { name: 'Read 2 files' }).click();
+  app.model.release('after-reads');
+  await expect(turns(page).first()).toContainText(reply);
+  await expectNoRunningTurn(page);
+
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  const reloaded = turns(page).first().getByRole('region', { name: 'Tool calls' });
+  await reloaded.getByRole('button', { name: 'Read 2 files' }).click();
+  const reloadedArticles = reloaded.getByRole('article');
+  await expect(reloadedArticles).toHaveCount(2);
+  await expect(reloadedArticles.nth(0).getByRole('button', { name: /a\.txt/ })).toBeVisible();
+  await expect(reloadedArticles.nth(1).getByRole('button', { name: /b\.txt/ })).toBeVisible();
+  expect(app.model.unscripted()).toEqual([]);
+});

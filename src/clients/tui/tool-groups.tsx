@@ -45,27 +45,15 @@ function groupable(tool: ToolView): GroupableMessage {
 }
 
 /**
- * Legacy lists a run of consecutive calls in the order their rows appeared, so a call that waited on the user comes
- * once decided. Each run of tool entries is ordered by `shownAt`; everything else keeps its place.
+ * Transcript order is the accepted timeline. `shownAt` still gates rows that are waiting on a decision
+ * (`undecided`); it must not sort a run, or a call released after a later one was drawn lands in a
+ * different place live than it does on a cold reopen.
  */
 export function shownOrder<T extends { readonly kind: string; readonly id: string }>(
   timeline: readonly T[],
-  shownAt: ReadonlyMap<string, number> | undefined,
+  _shownAt?: ReadonlyMap<string, number>,
 ): readonly T[] {
-  if (!shownAt) return timeline;
-  const at = (entry: T) => shownAt.get(entry.id) ?? Number.MAX_SAFE_INTEGER;
-  const ordered: T[] = [];
-  let run: T[] = [];
-  for (const entry of [...timeline, undefined]) {
-    if (entry?.kind === 'tool') {
-      run.push(entry);
-      continue;
-    }
-    ordered.push(...run.sort((a, b) => at(a) - at(b)));
-    run = [];
-    if (entry) ordered.push(entry);
-  }
-  return ordered;
+  return timeline;
 }
 
 /**

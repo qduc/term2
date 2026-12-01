@@ -368,7 +368,7 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
         tools: state.tools
           .filter((tool) => !dropped(tool))
           .map((tool) =>
-            tool.turnId === fact.turnId && tool.status === 'started'
+            tool.turnId === fact.turnId && (tool.status === 'started' || tool.phase === 'called')
               ? { ...tool, status: 'unknown', phase: 'unknown' }
               : tool,
           ),
@@ -412,8 +412,10 @@ export function interruptedDirectState(state: DirectPublicState, reason: 'reopen
           }
         : task,
     ),
+    // `called` is stored as status `unknown` with phase `called`. A reopen that only
+    // rewrites `started` leaves that row queued on every client.
     tools: state.tools.map((tool) =>
-      tool.status === 'started' ? { ...tool, status: 'unknown', phase: 'unknown' } : tool,
+      tool.status === 'started' || tool.phase === 'called' ? { ...tool, status: 'unknown', phase: 'unknown' } : tool,
     ),
   };
 }

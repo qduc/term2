@@ -288,8 +288,8 @@ describe.skipIf(process.platform !== 'linux')('Antigravity routing, network gran
           if (natives && !again && /N[23] done/.test(latest)) {
             again = true;
             // Past the reported reset: agy is drawn again.
-            // sleep-ok: the cool-down is a clock, nothing signals its end; wait out what is left of the reported reset.
             const left = reportedAt + RESET_MS + 1_000 - Date.now();
+            // sleep-ok: the cool-down is a clock, nothing signals its end; 1 s past the reported reset outlasts it.
             if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
             return { calls: ['A4', 'A5'].map((label) => spawnRun({ role: 'explorer', task: task(label) })) };
           }

@@ -211,7 +211,7 @@ function startRun(
       const policy = compose(base.grantedDomains ?? []);
       // Before the spawn, a grant's write throws, and the grant is reported as not applied.
       const write = (line: string) => void (child!.stdio[CONTROL_FD] as Writable).write(line);
-      grants = createGrantChannel({ granted: base.grantedDomains ?? [], policy: compose, write });
+      grants = await createGrantChannel({ granted: base.grantedDomains ?? [], policy: compose, write });
       // The private `runs/` (N2) and the state files are only private while no run can write them.
       const exposing = writableRootContaining(policy, options.stateDirectory);
       if (exposing)

@@ -13,8 +13,11 @@
  * Guard (guard-design): srt answers within milliseconds of reading a line; a grant with no answer within
  * ACK_TIMEOUT_MS is reported as not applied (the run is likely gone), and it leaves the list of applied grants as it
  * was, so the next line written drops it again.
+ *
+ * srt's package is loaded when a run opens its channel, not at import: every CLI launch reaches this module, and
+ * loading the package there cost each launch ~90 ms (`--version` 0.23 s -> 0.17 s). Bench row R11 checks it.
  */
-import { SandboxRuntimeConfigSchema, type SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
+import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 import { controlLine } from './containment.js';
 
 const APPLIED = '[SandboxDebug] Config updated from control fd';
@@ -32,13 +35,14 @@ export type GrantChannel = {
   close(): void;
 };
 
-export function createGrantChannel(options: {
+export async function createGrantChannel(options: {
   /** Entries already in the launch policy. */
   readonly granted: readonly string[];
   /** The run's whole policy with `granted` as its granted domains. */
   readonly policy: (granted: readonly string[]) => SandboxRuntimeConfig;
   readonly write: (line: string) => void;
-}): GrantChannel {
+}): Promise<GrantChannel> {
+  const { SandboxRuntimeConfigSchema } = await import('@anthropic-ai/sandbox-runtime');
   let granted = [...options.granted];
   let queue: Promise<unknown> = Promise.resolve();
   let answer: ((applied: boolean) => void) | undefined;

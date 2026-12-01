@@ -13,7 +13,7 @@ import type { ExternalAgentEvent, ExternalStop } from '../../../session/external
 import type { ISettingsService } from '../../../shared/service-interfaces.js';
 import type { DoctorCheck } from '../antigravity-doctor.js';
 import { compareVersions } from '../antigravity.js';
-import { CLAUDE_MIN_VERSION, CLAUDE_TESTED_VERSION, claudeLoginProblem } from './claude-code.js';
+import { CLAUDE_MIN_VERSION, CLAUDE_TESTED_VERSION, claudeLoginProblem, claudeProjectSlug } from './claude-code.js';
 import { claudeAuthStatus, claudeReadiness, createClaudeCodeRunner } from './claude-launch.js';
 import { probeContainment } from '../containment.js';
 import { agentVersion, resolveCommand } from '../external-launch.js';
@@ -134,6 +134,11 @@ async function livePong(
     clearTimeout(timer);
     await run.close();
     await rm(cwd, { recursive: true, force: true });
+    // The check's own transcript directory: nothing will ever resume it.
+    await rm(path.join(home ?? os.homedir(), '.claude', 'projects', claudeProjectSlug(cwd)), {
+      recursive: true,
+      force: true,
+    });
   }
   const pong = /\bPONG\b/.test(text) && stop?.stop === 'end_turn';
   return [

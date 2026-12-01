@@ -49,6 +49,8 @@ export type Launch = {
   resolvedDefinition?: ResolvedAgentDefinition;
   /** Who runs the role: Term2's own engine (absent) or an external agent (external/README.md). */
   executor?: 'native' | 'antigravity';
+  /** Set by the launcher, never by the model: a tier pool's external agent entry drew this run (its model, effort). */
+  pooled?: { readonly model: string; readonly reasoningEffort?: string };
 };
 export type ExecutionEvidence = {
   readonly filesChanged: readonly string[];

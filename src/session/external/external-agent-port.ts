@@ -11,7 +11,8 @@ export type ExternalToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 
 /** How the latest prompt ended. The runner reports only the newest prompt's end; a superseded one is ignored. */
 export type ExternalStop =
   | { readonly stop: 'end_turn' | 'cancelled' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
-  | { readonly stop: 'quota_exhausted'; readonly resetsInMs?: number }
+  /** `message`: the agent's own words, which a failure repeats (an explicit request reads why from the agent). */
+  | { readonly stop: 'quota_exhausted'; readonly resetsInMs?: number; readonly message?: string }
   | { readonly stop: 'filtered' }
   /** The connection was lost or the agent answered with a protocol error. */
   | { readonly stop: 'error'; readonly message: string; readonly code?: number };
@@ -44,7 +45,16 @@ export type ExternalAgentEvent =
       readonly cachedReadTokens: number;
       readonly thoughtTokens: number;
     }
-  | { readonly type: 'sandbox_violation'; readonly kind: 'network' | 'filesystem'; readonly target: string }
+  /**
+   * Containment refused something. A network refusal names its `destination`; `target` is how a grant for it reads
+   * (`host:port`, the form `grantNetwork` takes).
+   */
+  | {
+      readonly type: 'sandbox_violation';
+      readonly kind: 'network' | 'filesystem';
+      readonly target: string;
+      readonly destination?: { readonly host: string; readonly port: number };
+    }
   /** The run has not started yet and is waiting for something outside it; shown as progress. */
   | { readonly type: 'waiting'; readonly message: string }
   | {
@@ -114,6 +124,25 @@ export type ExternalAgentHost = {
   readonly signal: AbortSignal;
   approve(request: ExternalApproval): Promise<ExternalDecision>;
   ask(question: ExternalQuestion): Promise<ExternalAnswer>;
+  /**
+   * The Term2 bridge (design §6 Phase 4), offered to a contained run only: a progress line the agent reports, shown
+   * as task progress, and a read-only search of the parent conversation. Absent: the run gets no bridge.
+   */
+  readonly bridge?: ExternalBridgeHost;
+};
+
+export type ExternalBridgeHost = {
+  progress(message: string): void;
+  searchSession(query: string, limit: number): ExternalSessionMatches;
+};
+/** Parent-conversation matches: user and assistant text only, best first, each a bounded snippet. */
+export type ExternalSessionMatches = {
+  readonly results: readonly {
+    readonly index: number;
+    readonly kind: 'user' | 'assistant';
+    readonly snippet: string;
+  }[];
+  readonly total: number;
 };
 
 export type ExternalAgentExit = {
@@ -178,4 +207,14 @@ export type ExternalNestedAuthority = {
   readonly launch: ExternalAgentLaunch;
   readonly approve: ExternalApprover;
   readonly ask?: ExternalAsker;
+  /**
+   * A destination the containment's proxy refused (a `sandbox_violation` of kind `network`): whether Term2 grants it,
+   * decided as a native sandboxed command's network approval is (contained runs only). True: the driver writes the
+   * grant to the run (`grantNetwork`) and tells the agent it may retry.
+   */
+  readonly network?: ExternalNetworkGrants;
 };
+export type ExternalNetworkGrants = (
+  destination: { readonly host: string; readonly port: number },
+  context: ExternalApprovalContext,
+) => Promise<boolean>;

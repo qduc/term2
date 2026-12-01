@@ -35,7 +35,10 @@ const MAX_SUBAGENT_POOL_ENTRIES = 8;
 const subagentPoolSchema = (description: string) =>
   z.array(SubagentPoolEntrySchema).max(MAX_SUBAGENT_POOL_ENTRIES).default([]).describe(description);
 
-export const TierModelPoolEntrySchema = ModelSelectionSchema;
+// An `antigravity` entry may carry its own effort (agy's thought level); a native entry takes its tier's.
+export const TierModelPoolEntrySchema = ModelSelectionSchema.extend({
+  reasoningEffort: z.enum(['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh']).optional(),
+});
 export type TierModelPoolSetting = z.infer<typeof TierModelPoolEntrySchema>[];
 const tierModelPoolSchema = (description: string) =>
   z.array(TierModelPoolEntrySchema).max(MAX_SUBAGENT_POOL_ENTRIES).optional().describe(description);
@@ -45,7 +48,7 @@ const AgentSettingsObjectSchema = z.object({
     'Bound provider and model selection for the main agent',
   ),
   smartModel: tierModelPoolSchema(
-    'Models for smart-tier helper agents (the hardest side tasks); subagent spawns round-robin the pool, other consumers use the first entry. Falls back to agent.modelSelection when unset.',
+    'Models for smart-tier helper agents (the hardest side tasks); subagent spawns round-robin the pool, other consumers use the first entry. Falls back to agent.modelSelection when unset. An entry with provider "antigravity" (model, optional reasoningEffort) sends explorer, reviewer and worker spawns to Antigravity while externalAgents.antigravity.enabled is set; other consumers skip it.',
   ),
   smartReasoningEffort: z
     .enum(['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
@@ -54,7 +57,7 @@ const AgentSettingsObjectSchema = z.object({
       'Reasoning effort for smart-tier helper agents (the hardest side tasks). Falls back to agent.reasoningEffort when unset.',
     ),
   balancedModel: tierModelPoolSchema(
-    'Models for balanced-tier helper agents (everyday side tasks); subagent spawns round-robin the pool, other consumers use the first entry. Falls back to agent.modelSelection when unset.',
+    'Models for balanced-tier helper agents (everyday side tasks); subagent spawns round-robin the pool, other consumers use the first entry. Falls back to agent.modelSelection when unset. An entry with provider "antigravity" (model, optional reasoningEffort) sends explorer, reviewer and worker spawns to Antigravity while externalAgents.antigravity.enabled is set; other consumers skip it.',
   ),
   balancedReasoningEffort: z
     .enum(['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
@@ -63,7 +66,7 @@ const AgentSettingsObjectSchema = z.object({
       'Reasoning effort for balanced-tier helper agents (everyday side tasks). Falls back to agent.reasoningEffort when unset.',
     ),
   cheapModel: tierModelPoolSchema(
-    'Models for cheap-tier helper agents (simple, high-volume side tasks); subagent spawns round-robin the pool, other consumers use the first entry. Falls back to agent.modelSelection when unset.',
+    'Models for cheap-tier helper agents (simple, high-volume side tasks); subagent spawns round-robin the pool, other consumers use the first entry. Falls back to agent.modelSelection when unset. An entry with provider "antigravity" (model, optional reasoningEffort) sends explorer, reviewer and worker spawns to Antigravity while externalAgents.antigravity.enabled is set; other consumers skip it.',
   ),
   cheapReasoningEffort: z
     .enum(['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'])

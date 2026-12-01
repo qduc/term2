@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TurnId } from '../../engine/index.js';
 import type { ExecutionId, NestedRunRequest, NestedRunResult } from '../../tools/index.js';
-import type { ItemId, ModelError, StopReason, ToolCallId } from '../../model/index.js';
+import type { Item, ItemId, ModelError, StopReason, ToolCallId } from '../../model/index.js';
 import type { ModelRequestCost } from '../../shared/cost/model-cost.js';
 import type { DirectBranchFact, DirectExternalSessionFact, DirectTurnFact, Fact } from '../facts.js';
 import type { DirectSubagentContext, DirectSubagentDriver } from '../subagent.js';
@@ -29,8 +29,11 @@ import type {
   ExternalStop,
   ExternalToolKind,
 } from './external-agent-port.js';
+import { createNetworkRequests } from './network-requests.js';
+import { bridgeHost } from './parent-search.js';
 import {
   capOutput,
+  networkGrantNotice,
   reasoningItem,
   refusalContinuation,
   stable,
@@ -66,6 +69,8 @@ export function createExternalBranchDriver(options: {
    */
   readonly openBudget?: (turnId: TurnId) => boolean;
   readonly acceptCost?: (turnId: TurnId, record: ModelRequestCost) => void;
+  /** The parent conversation as its model sees it, for the bridge's read-only search (parent-search.ts). */
+  readonly parentHistory?: () => readonly Item[];
 }): DirectSubagentDriver {
   const { external } = options.authority;
   return {
@@ -99,6 +104,10 @@ export function createExternalBranchDriver(options: {
       let personRefusal: string | undefined;
       let refusalStopped = false;
       let finished = false;
+      let run: ReturnType<ExternalNestedAuthority['runner']['start']> | undefined;
+      // Prompts this driver has sent; a `prompt_ended` for an older one was queued before a later steer went out, and
+      // the run settles only on the newest prompt's end (§4.6, the Phase 1 verifier's note).
+      let sent = 1;
       const calls = new Map<string, Call>();
       // Approved inputs by agent call ID, serialized; an update that changes one breaks the approval's binding.
       // Keyed apart from `calls`: a permission request reaches the host before the queued event announcing its call.
@@ -199,8 +208,39 @@ export function createExternalBranchDriver(options: {
         stop.abort();
       };
 
+      // An approval nobody may answer: a background child cannot ask, so the run fails on it (§4.4 step 4).
+      const unanswered = (toolName: string, error: unknown): void => {
+        if (signal.aborted) return;
+        if (background) settledOnInteraction ??= { kind: 'approval', toolName };
+        else failure ??= directTaskError(error);
+        stop.abort();
+      };
+      // A refused destination is decided as a native sandboxed command's (§4.3 "Network grants"). A grant is written to
+      // the run at once, which applies it to the next connection; the agent hears of it when its prompt ends, in the
+      // continuation prompt, rather than from a steer that would cut short whatever it is doing (seen live, agy 1.5.21).
+      const grantedTargets: string[] = [];
+      const network = createNetworkRequests({
+        grants: external.network,
+        context: {
+          background,
+          interact: (interaction) =>
+            context.interact({ ...interaction, turnId }, background).catch((error: unknown) => {
+              unanswered(interaction.toolName, error);
+              throw error;
+            }),
+          refuse: (interaction, reason) => context.interact({ ...interaction, turnId }, background, reason),
+        },
+        granted: (target) => {
+          if (finished || signal.aborted || !run) return;
+          run.grantNetwork([target]);
+          grantedTargets.push(target);
+        },
+      });
       const host: ExternalAgentHost = {
         signal,
+        ...(options.parentHistory && external.launch.confined
+          ? { bridge: bridgeHost(options.parentHistory, (line) => context.progress(line, 'tool_progress')) }
+          : {}),
         approve: async (approval) => {
           if (!background) context.observe({ kind: 'approval_requested' });
           let decision: ExternalDecision;
@@ -213,12 +253,7 @@ export function createExternalBranchDriver(options: {
                 context.interact({ ...interaction, turnId, executionId }, background, reason),
             });
           } catch (error) {
-            if (!signal.aborted) {
-              // A background child cannot ask: the request is refused by the task's owner and the run fails on it.
-              if (background) settledOnInteraction ??= { kind: 'approval', toolName: approval.name };
-              else failure ??= directTaskError(error);
-              stop.abort();
-            }
+            unanswered(approval.name, error);
             return { decision: 'reject', by: 'policy', reason: 'The run was stopped.' };
           }
           if (decision.decision === 'approve') {
@@ -349,8 +384,8 @@ export function createExternalBranchDriver(options: {
               );
             return;
           case 'sandbox_violation':
-            // Phase 4 turns a network violation into a network approval; until then it is progress only.
-            context.progress(`Sandbox blocked ${event.kind} access: ${event.target}\n`, 'tool_progress');
+            if (network.violation(event.target, event.kind === 'network' ? event.destination : undefined))
+              context.progress(`Sandbox blocked ${event.kind} access: ${event.target}\n`, 'tool_progress');
             return;
           case 'waiting':
             context.progress(`${event.message}\n`, 'tool_progress');
@@ -361,13 +396,8 @@ export function createExternalBranchDriver(options: {
       let result: ExternalStop | undefined;
       let exit: ExternalAgentExit | undefined;
       let driverError: unknown;
-      let run: ReturnType<ExternalNestedAuthority['runner']['start']> | undefined;
-      // Prompts this driver has sent; a `prompt_ended` for an older one was queued before a later steer went out, and
-      // the run settles only on the newest prompt's end (§4.6, the Phase 1 verifier's note).
-      let sent = 1;
       try {
         run = external.runner.start(external.launch, host);
-        const started = run;
         context.steer((message) => {
           if (finished || signal.aborted) return false;
           userItem(message);
@@ -375,7 +405,7 @@ export function createExternalBranchDriver(options: {
           // The steer resumes the agent itself, so a refusal before it needs no continuation prompt of its own.
           pendingRefusal = undefined;
           // A steer that cannot go out ends with the run itself, which reports that failure as its last prompt.
-          void started.steer(message).catch(() => undefined);
+          void run?.steer(message).catch(() => undefined);
           return true;
         });
         for await (const event of run.events) {
@@ -384,18 +414,27 @@ export function createExternalBranchDriver(options: {
             continue;
           }
           if (event.prompt > 0 && event.prompt < sent) continue;
+          // A network decision still open may grant a destination, which the continuation below reports.
+          await network.settled(signal);
+          // A steer sent meanwhile supersedes this prompt; its own end settles the run.
+          if (event.prompt > 0 && event.prompt < sent) continue;
           const continuation = pendingRefusal;
+          const grants = grantedTargets.splice(0);
           if (
             event.result.stop === 'end_turn' &&
-            continuation !== undefined &&
+            (continuation !== undefined || grants.length > 0) &&
             personRefusal === undefined &&
             !refusalStopped &&
             !signal.aborted &&
             context.refusalLimitReport() === undefined
           ) {
-            // A policy refusal ended the agent's turn; one prompt resumes the rest of the task (§4.4 step 8).
+            // A policy refusal ended the agent's turn, or a destination it was refused is now granted: one prompt resumes
+            // the rest of the task (§4.4 step 8, §4.3). A person's reject or the refusal limit resumes nothing.
             pendingRefusal = undefined;
-            const message = refusalContinuation(continuation);
+            const message = [
+              ...grants.map(networkGrantNotice),
+              ...(continuation !== undefined ? [refusalContinuation(continuation)] : []),
+            ].join('\n');
             userItem(message);
             sent += 1;
             await run.continueAfterRefusal(message);

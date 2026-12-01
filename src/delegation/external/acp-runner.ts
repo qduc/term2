@@ -28,11 +28,14 @@ import type {
   ExternalStop,
 } from '../../session/external/external-agent-port.js';
 import { AcpFailure, connectAcpSession, type AcpPromptResult, type AcpSession } from './acp-session.js';
+import { openTerm2Bridge, type Term2Bridge } from './term2-bridge.js';
 import {
   CONTROL_FD,
   composeContainmentPolicy,
   containedCommand,
   controlLine,
+  grantPattern,
+  parseRefusedConnection,
   prepareProfilePaths,
   type ContainmentPolicyOptions,
   type ContainmentProfile,
@@ -117,7 +120,11 @@ function startRun(
   let acp: AcpSession | undefined;
   let state: ContainedRunState | undefined;
   let policyOptions: ContainmentPolicyOptions | undefined;
+  let bridge: Term2Bridge | undefined;
   let stderrTail = '';
+  let stderrPartial = '';
+  // Each refused destination is reported once per run: the agent may retry it many times, and a grant ends them.
+  const refusedTargets = new Set<string>();
   let latest = 0;
   // The text streamed since the newest prompt was sent, for `classifyEnd`; bounded, since only a short reply is read.
   let promptText = '';
@@ -137,7 +144,14 @@ function startRun(
     if (ended) return;
     ended = true;
     if (cancelTimer) clearTimeout(cancelTimer);
-    events.push({ type: 'prompt_ended', prompt: latest, result: options.classifyEnd?.(result, promptText) ?? result });
+    const end = {
+      type: 'prompt_ended' as const,
+      prompt: latest,
+      result: options.classifyEnd?.(result, promptText) ?? result,
+    };
+    // After this turn of the event loop's I/O: srt logs a refused connection before the agent hears of it, but a
+    // stdout read handled first would settle the run before the stderr line read in the same turn is seen.
+    setImmediate(() => events.push(end));
   };
   // Only the newest prompt's end is reported: a steer supersedes the prompt before it, which ends early. Every
   // prompt's usage is reported, a superseded one's included: it was spent.
@@ -202,6 +216,8 @@ function startRun(
       mkdirSync(scratch, { recursive: true, mode: 0o700 });
       env.TMPDIR = runDirectory;
       env.CLAUDE_CODE_TMPDIR = scratch;
+      // In the run's private directory, so close() removes it with the run (closed first).
+      if (host.bridge) bridge = await openTerm2Bridge({ runDirectory, host: host.bridge });
       stillWanted();
       // Waits while another live run holds a placeholder this run would share (B1); the record follows the check.
       state = await states.admit(
@@ -238,7 +254,23 @@ function startRun(
     launched.resolve();
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
-      stderrTail = redactGoogleTokens(stderrTail + chunk).slice(-4000);
+      const lines = (stderrPartial + chunk).split('\n');
+      stderrPartial = lines.pop() ?? '';
+      // Bounded: an unterminated line past 64 KiB is no refusal, and its start goes to the tail as it is.
+      if (stderrPartial.length > 65_536) {
+        lines.push(stderrPartial.slice(0, 4000));
+        stderrPartial = '';
+      }
+      for (const line of lines) {
+        // srt's debug output (`-d`) is not the agent's: only a refused connection is read out of it.
+        if (!line.startsWith('[SandboxDebug]')) stderrTail = redactGoogleTokens(`${stderrTail}${line}\n`).slice(-4000);
+        const refused = parseRefusedConnection(line);
+        const target =
+          refused && !options.profile.unaskedHosts?.includes(refused.host.toLowerCase()) && grantPattern(refused);
+        if (!target || refusedTargets.has(target)) continue;
+        refusedTargets.add(target);
+        events.push({ type: 'sandbox_violation', kind: 'network', target, destination: refused });
+      }
     });
     child.on('error', (error) => {
       stderrTail += `\n${error.message}`;
@@ -261,6 +293,7 @@ function startRun(
         clientVersion: options.clientVersion,
         ...(launch.resumeSessionId ? { resumeSessionId: launch.resumeSessionId } : {}),
         ...(meta ? { meta } : {}),
+        ...(bridge ? { mcpServers: [bridge.server] } : {}),
       }),
       options.readyTimeoutMs ?? READY_TIMEOUT_MS,
       exited.promise,
@@ -312,6 +345,7 @@ function startRun(
           (child.kill('SIGKILL'), await exited.promise);
       } else if (child) exit = await exited.promise;
       if (state) await states.finish(runId, state).catch(() => undefined);
+      bridge?.close();
       await rm(runDirectory, { recursive: true, force: true }).catch(() => undefined);
       await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       events.end();

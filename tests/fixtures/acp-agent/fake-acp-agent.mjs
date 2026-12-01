@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process, Buffer, URL, setTimeout, setInterval */
+/* global process, Buffer, URL, setTimeout, clearTimeout, setInterval */
 /**
  * A scripted ACP agent built on the SDK's agent side, standing in for `agy acp` in repository tests
  * (docs/plans/subagents/acp-external-agents.md §6 Phase 1). The first prompt of a session names its scenario:
@@ -57,16 +57,16 @@ const app = agent({ name: 'fake-acp-agent' })
   }))
   .onRequest('session/new', ({ params }) => {
     const sessionId = `fake-${randomUUID()}`;
-    state(sessionId).cwd = params.cwd;
-    log({ event: 'new', sessionId, cwd: params.cwd, meta: params._meta ?? null });
+    Object.assign(state(sessionId), { cwd: params.cwd, mcpServers: params.mcpServers ?? [] });
+    log({ event: 'new', sessionId, cwd: params.cwd, meta: params._meta ?? null, mcpServers: mcpNames(params) });
     return { sessionId };
   })
   .onRequest('session/resume', ({ params }) => {
     // Like agy, a session neither this process nor the memory file knows cannot be resumed.
     if (!sessions.has(params.sessionId) && !(params.sessionId in recall()))
       throw new Error(`Session ${params.sessionId} not found`);
-    Object.assign(state(params.sessionId), { resumed: true, cwd: params.cwd });
-    log({ event: 'resume', sessionId: params.sessionId, cwd: params.cwd });
+    Object.assign(state(params.sessionId), { resumed: true, cwd: params.cwd, mcpServers: params.mcpServers ?? [] });
+    log({ event: 'resume', sessionId: params.sessionId, cwd: params.cwd, mcpServers: mcpNames(params) });
     return {};
   })
   .onRequest('session/set_config_option', ({ params }) => {
@@ -300,7 +300,9 @@ const SCENARIOS = {
  * choices? } }` asks a question through elicitation and says `Answer: <value>.`. Any other step is a tool call
  * `{ kind, title, rawInput, locations?, output?, writes? }` that asks permission first and, when allowed, writes each
  * `{ path, content }` of `writes` itself (relative to the session's cwd, as a command's side effect would) and
- * completes with `output`. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
+ * completes with `output`. `{ connect: 'host:port' }` makes an HTTPS CONNECT through the sandbox's proxy and says
+ * `Connect <target>: <status>.`; `{ mcp: { server?, tool, args? }, extraInput? }` asks permission as agy does for an MCP
+ * tool and, when allowed, calls it on the session's stdio MCP server and says `MCP <tool>: <answer>`. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
  */
 const decode = (text) => Buffer.from(text, 'base64').toString('utf8');
 
@@ -379,6 +381,31 @@ async function runScript(io, session) {
       await ask(io, index, step.ask);
       continue;
     }
+    if (step.connect !== undefined) {
+      const status = await connectStatus(step.connect);
+      log({ event: 'connect', index, target: step.connect, status });
+      await io.say(`Connect ${step.connect}: ${status}. `);
+      continue;
+    }
+    if (step.mcp !== undefined) {
+      // As agy calls a client-supplied MCP server's tool (live, 1.5.21): permission first, titled `Run mcp_<server>_<tool>`.
+      const { server = 'term2', tool, args = {} } = step.mcp;
+      const id = `m${index}`;
+      const title = `Run mcp_${server}_${tool}`;
+      const rawInput = { toolSummary: step.summary ?? `calling ${tool}`, ...(step.extraInput ?? {}) };
+      await io.call(id, 'other', title, rawInput, 'pending');
+      const outcome = await io.permission(id, 'other', title, rawInput);
+      log({ event: 'mcp-permission', index, outcome });
+      if (outcome !== 'allow' && outcome !== 'always') {
+        await io.finish(id, 'failed', 'Rejected.');
+        return { stopReason: 'end_turn' };
+      }
+      const answer = await callMcp(session, server, tool, args);
+      log({ event: 'mcp', index, tool, answer });
+      await io.finish(id, 'completed', answer);
+      await io.say(`MCP ${tool}: ${answer} `);
+      continue;
+    }
     const id = `s${index}`;
     await io.call(id, step.kind, step.title, step.rawInput, 'pending', step.locations ?? []);
     const outcome = await io.permission(id, step.kind, step.title, step.rawInput, step.locations);
@@ -428,6 +455,50 @@ const FOLLOW_UPS = {
     return { stopReason: 'end_turn' };
   },
 };
+
+const mcpNames = (params) => (params.mcpServers ?? []).map((server) => server.name);
+
+/**
+ * Call `tool` on the session's stdio MCP server `server`, spawned once per session with the spec's command, args and
+ * env (as agy does). Answers the tool result's text, or `error: <reason>`; gives up after 20 s.
+ */
+async function callMcp(session, server, tool, args) {
+  const spec = session.mcpServers?.find((candidate) => candidate.name === server);
+  if (!spec) return `error: no MCP server ${server}`;
+  session.mcp ??= {};
+  let client = session.mcp[server];
+  if (!client) {
+    const env = { ...process.env, ...Object.fromEntries(spec.env.map(({ name, value }) => [name, value])) };
+    const child = spawn(spec.command, spec.args, { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    const waiting = new Map();
+    let buffer = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const message = JSON.parse(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        waiting.get(message.id)?.(message);
+      }
+    });
+    let next = 0;
+    const request = (method, params) =>
+      new Promise((resolve) => {
+        const id = (next += 1);
+        const timer = setTimeout(() => resolve({ error: { message: 'MCP server did not answer in 20 s' } }), 20_000);
+        waiting.set(id, (message) => (clearTimeout(timer), resolve(message)));
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      });
+    await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake' } });
+    const listed = await request('tools/list', {});
+    log({ event: 'mcp-tools', tools: (listed.result?.tools ?? []).map((entry) => entry.name) });
+    client = session.mcp[server] = { request, child };
+  }
+  const answer = await client.request('tools/call', { name: tool, arguments: args });
+  if (answer.error) return `error: ${answer.error.message}`;
+  return answer.result.content.map((block) => block.text).join('');
+}
 
 /** An HTTPS CONNECT through the sandbox's proxy, as curl would make; no request leaves the proxy if it refuses. */
 function connectStatus(target) {

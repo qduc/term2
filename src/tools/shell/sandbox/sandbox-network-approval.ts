@@ -1,5 +1,5 @@
 import { AsyncResource } from 'node:async_hooks';
-import type { ToolContext } from '../../index.js';
+import type { ToolContext, ToolInteractionRequest } from '../../index.js';
 import { isHostAllowed, setProjectNetworkApproval } from './sandbox-network-store.js';
 import { isSandboxNetworkHost, isSandboxNetworkPort } from './sandbox-network-validation.js';
 
@@ -151,20 +151,11 @@ export function beginForegroundSandboxNetworkApproval(
   ];
   if (!interact) return undefined;
   let deniedDestination: string | undefined;
-  const dispose = scope.registerHandler(async ({ host, port }) => {
-    const target = port === undefined ? host : `${host}:${port}`;
-    const decision = await interact({
-      kind: 'approval',
-      toolName: 'sandbox_network_access',
-      input: { host, port },
-      summary: `Allow network access to ${target}?`,
-      grants: ['network-allow-once', 'allow-project'],
-    });
+  const dispose = scope.registerHandler(async (request) => {
+    const answer = await askSandboxNetworkAccess(interact, request);
     if (signal?.aborted) return 'deny';
-    if (decision.kind === 'allow' && decision.grant === 'allow-project') return 'allow-project';
-    if (decision.kind === 'allow' && decision.grant === 'network-allow-once') return 'allow-once';
-    deniedDestination = target;
-    return 'deny';
+    if (answer === 'deny') deniedDestination = destinationLabel(request);
+    return answer;
   });
   return {
     dispose,
@@ -173,4 +164,32 @@ export function beginForegroundSandboxNetworkApproval(
         ? `${output}\nSandbox network permission was not granted for ${deniedDestination}. Retry in a foreground session to approve this destination.`
         : output,
   };
+}
+
+function destinationLabel({ host, port }: SandboxNetworkAccessRequest): string {
+  return port === undefined ? host : `${host}:${port}`;
+}
+
+/**
+ * The native network approval for one destination: the `sandbox_network_access` interaction a sandboxed command's
+ * blocked connection raises, and how its answer reads. Every approval mode routes it as it routes the shell's (the
+ * reviewer, a person, or the Always bypass with `network-allow-once`). Shared with external agents' contained runs
+ * (delegation/external/network-grants.ts), whose `presentation` names the asker.
+ */
+export async function askSandboxNetworkAccess(
+  interact: NonNullable<ToolContext['interact']>,
+  request: SandboxNetworkAccessRequest,
+  presentation?: ToolInteractionRequest['presentation'],
+): Promise<'allow-once' | 'allow-project' | 'deny'> {
+  const decision = await interact({
+    kind: 'approval',
+    toolName: 'sandbox_network_access',
+    input: { host: request.host, port: request.port },
+    summary: `Allow network access to ${destinationLabel(request)}?`,
+    grants: ['network-allow-once', 'allow-project'],
+    ...(presentation ? { presentation } : {}),
+  });
+  if (decision.kind === 'allow' && decision.grant === 'allow-project') return 'allow-project';
+  if (decision.kind === 'allow' && decision.grant === 'network-allow-once') return 'allow-once';
+  return 'deny';
 }

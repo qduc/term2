@@ -36,10 +36,11 @@ export function stopOutcome(
     case 'filtered':
       return failed("The external agent's model refused or filtered the request.");
     case 'quota_exhausted':
+      // The agent's own words first: they say which limit was reached and when it resets.
       return failed(
-        `The external agent's quota is exhausted${
-          result.resetsInMs !== undefined ? `; it resets in about ${Math.ceil(result.resetsInMs / 60_000)} min` : ''
-        }.`,
+        `The external agent's quota is exhausted${result.message ? `: ${result.message}` : ''}${
+          result.resetsInMs !== undefined ? ` (resets in about ${Math.ceil(result.resetsInMs / 60_000)} min)` : ''
+        }. Until then, roles whose model pool includes this agent run on the pool's native models.`,
         'rate_limit',
       );
     case 'error':
@@ -62,6 +63,10 @@ export function reasoningItem(turnId: TurnId, step: number, summary: string): It
 
 export function refusalContinuation(reason: string): string {
   return `Term2 refused your last action: ${reason}\nDo not retry it or route around it. Continue with the rest of the task, or finish and report what you could not do.`;
+}
+
+export function networkGrantNotice(destination: string): string {
+  return `Term2 granted network access to ${destination}, which was blocked earlier in this run. Retry what failed because of it, then continue with the task.`;
 }
 
 export function capOutput(output: string, max: number): string {

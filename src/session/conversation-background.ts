@@ -162,6 +162,7 @@ export class ConversationBackground {
               if (!this.journal.commit([this.runBudgets.costFact(turnId, record)]))
                 throw new Error(this.journal.failure!.message);
             },
+            parentHistory: () => this.journal.liveReplay().history,
           })
         : createDirectBranchDriver({
             createDeps: (branchTurnId) => ({

@@ -70,16 +70,22 @@ const ClientApiErrorSchema = z.looseObject({
 
 // --- Handshake & Daemon Control (client-api.md §3) ---
 
+const LaunchEnvironmentProofSchema = z.union([
+  z.string().regex(/^[a-f0-9]{96}$/),
+  z.strictObject({
+    nonce: z.string().regex(/^[a-f0-9]{32}$/),
+    digests: z.record(ControlFreeString, z.string().regex(/^[a-f0-9]{64}$/)),
+  }),
+]);
+export type LaunchEnvironmentProof = z.infer<typeof LaunchEnvironmentProofSchema>;
+
 const ProtocolHelloParamsSchema = z.strictObject({
   protocolVersion: VersionString,
   minSupportedVersion: VersionString,
   clientKind: ClientKind,
   clientVersion: ControlFreeString,
   capabilities: z.array(ControlFreeString).optional(),
-  launchEnvironmentProof: z
-    .string()
-    .regex(/^[a-f0-9]{96}$/)
-    .optional(),
+  launchEnvironmentProof: LaunchEnvironmentProofSchema.optional(),
 });
 
 const ProtocolWelcomeResultSchema = z.looseObject({

@@ -626,12 +626,14 @@ default. `SHELL_AUTO_APPROVE_MODE` and `SANDBOX_ENABLED` were never forwarded (n
 or prefix rule matched them) and stay out. A daemon started directly with them in its
 own environment uses them as its defaults for clients that send none; that is
 unchanged and a deliberate act of whoever starts it. A new `process.env` read in code that runs in the daemon needs
-an entry there. The daemon keeps the host environment it started with. Before
-launching, local CLI clients compare the daemon's settings location, provider
-credentials and endpoints, and proxy/TLS environment (including `NODE_OPTIONS`) with their own.
-Relative credential paths are resolved in each process's working directory. If those inputs
-differ, the launch stops without replacing the daemon or starting a turn. Use the
-matching shell, or stop the daemon and restart it from the intended shell.
+an entry there. The daemon anchors relative host paths to its launch directory
+before changing to `$HOME` (or `/` if unset or unavailable). Before launching, local CLI clients
+compare their settings, storage, credentials, provider endpoints and other
+host inputs against the daemon's startup inputs. A refusal names differing keys,
+not values, and does not replace the daemon or start a turn. Use the matching
+shell, or stop the daemon and restart it from the intended shell.
+`PATH` is inherited from the daemon starter and not compared or forwarded per
+launch. A client needing different shell or MCP executables can use `--in-process`.
 `TERM2_SUPERVISED=1` instead follows `session.launch`; it never becomes another
 client's default.
 

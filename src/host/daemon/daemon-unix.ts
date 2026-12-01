@@ -15,6 +15,7 @@ import {
   CLIENT_API_SCHEMAS,
   type ClientApiError,
   type DaemonDrainingEvent,
+  type LaunchEnvironmentProof,
   type UnixEventFrame,
   type UnixResponseFrame,
 } from '../../protocol/client-api/client-api-schema.js';
@@ -86,7 +87,7 @@ export type DaemonUnixServerOptions = {
   readonly pid: number;
   readonly capabilities: readonly string[];
   readonly activeTurnCount: () => number;
-  readonly checkLaunchEnvironment?: (proof: string) => boolean;
+  readonly checkLaunchEnvironment?: (proof: LaunchEnvironmentProof) => ClientApiError | undefined;
   readonly preHandshakeTimeoutMs?: number;
   readonly maxInboundLineBytes?: number;
   readonly maxOutboundBufferBytes?: number;
@@ -349,13 +350,9 @@ export class DaemonUnixServer {
     }
 
     const proof = hello.data.launchEnvironmentProof;
-    const verified = proof === undefined ? undefined : this.options.checkLaunchEnvironment?.(proof);
-    if (verified === false) {
-      this.#sendError(client, id, {
-        code: 'forbidden',
-        message:
-          'the running term2 daemon has a different launch environment; use the matching shell or stop it with `term2 daemon stop` before retrying',
-      });
+    const mismatch = proof === undefined ? undefined : this.options.checkLaunchEnvironment?.(proof);
+    if (mismatch) {
+      this.#sendError(client, id, mismatch);
       return;
     }
 
@@ -392,7 +389,7 @@ export class DaemonUnixServer {
       daemonVersion: this.options.daemonVersion,
       pid: this.options.pid,
       capabilities,
-      launchEnvironmentVerified: verified || undefined,
+      launchEnvironmentVerified: proof !== undefined && this.options.checkLaunchEnvironment ? true : undefined,
     });
   }
 

@@ -72,8 +72,35 @@
           }
         },
         "launchEnvironmentProof": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{96}$"
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{96}$"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "nonce": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{32}$"
+                },
+                "digests": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\x00-\\x1F\\x7F]+$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              },
+              "required": ["nonce", "digests"],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "required": ["protocolVersion", "minSupportedVersion", "clientKind", "clientVersion"],

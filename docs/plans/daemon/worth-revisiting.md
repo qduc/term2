@@ -331,7 +331,9 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       that never appears until the 10 s deadline.
     - **Fixed:** the D015 pointer is written only after the winner binds, so the bootstrap now
       rechecks it on each dial retry. Both clients reach the winner; explicit daemon socket and
-      runtime directory choices still bypass the pointer.
+      runtime directory choices still bypass the pointer. Discovery is independent of launch
+      admission: a product client with a different `XDG_RUNTIME_DIR` is refused because the daemon
+      uses that directory for named control sockets. Management clients can still reach it.
 
 26. **A later client's environment does not reach a running daemon** *(Step 14f, D017; extends item 9)*:
     - Original gap, bounded by the idle exit (item 28): after the daemon has been idle
@@ -341,8 +343,12 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
     - **Fixed per owner decision (2026-11-29):** refuse local launches with a different settings
       location, provider credential or endpoint, or proxy/TLS environment. Explain
       the conflict and leave the running daemon alone; no concurrent accounts in one
-      store and no automatic replacement on a conflict. Other inherited environment
-      differences remain outside this check.
+      store and no automatic replacement on a conflict. The per-key proof now also checks
+      forwarded host settings and storage keys and reports only mismatching names.
+      Tool PATH remains inherited from the daemon starter. Later PATH values are neither
+      forwarded per launch nor checked: even a different executable winner in the later shell
+      does not change the executable selected by the running daemon. Use an in-process host
+      when a launch needs its own PATH.
     - Comparing the raw environment would miss two ways to select different host behavior:
       a relative credential path depends on the process's working directory, and
       `NODE_OPTIONS=--use-env-proxy` can activate identical proxy variables in only one process.

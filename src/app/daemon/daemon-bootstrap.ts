@@ -326,10 +326,12 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
         clientKind: options.clientKind,
         clientVersion,
         capabilities: [...capabilities],
-        launchEnvironmentProof: options.checkLaunchEnvironment ? createLaunchEnvironmentProof(env) : undefined,
+        launchEnvironmentProof: options.checkLaunchEnvironment
+          ? createLaunchEnvironmentProof(env, conversationsDir)
+          : undefined,
       });
       if (!response.ok) {
-        // Older daemons strictly validate hello and reject the new field as unknown.
+        // Older daemons strictly validate hello and reject a proof format they don't support.
         if (options.checkLaunchEnvironment && response.error.code === 'invalid_request') {
           throw new Error(LAUNCH_ENVIRONMENT_UNVERIFIED);
         }

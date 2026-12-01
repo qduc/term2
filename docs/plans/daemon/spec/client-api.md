@@ -71,7 +71,7 @@ Protocol versions MUST match `/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/` (`<major>.<m
   - `clientKind`: identifier matching `/^[a-z][a-z0-9_-]{0,31}$/` (well-known values: `"tui"`, `"web"`, `"headless"`, `"control"`, `"discord"`, `"acp"`, `"custom"`)
   - `clientVersion`: `ControlFreeString` (package/build version)
   - `capabilities`: optional array of capability token strings
-  - `launchEnvironmentProof`: optional product-specific Unix bootstrap field (32 hex nonce characters followed by 64 hex digest characters; see [Unix transport](transport-unix.md)). This is a pre-negotiation compatibility check, not an authenticated capability.
+  - `launchEnvironmentProof`: optional product-specific Unix bootstrap field (`{ nonce, digests }`, or a legacy 96-character hex string; see [Unix transport](transport-unix.md)). This is a pre-negotiation compatibility check, not an authenticated capability.
 - **`protocol.welcome` (`H -> C` result):**
   - `protocolVersion`: negotiated version string
   - `daemonId`: `OpaqueId` (opaque per-process boot identifier)
@@ -79,7 +79,7 @@ Protocol versions MUST match `/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/` (`<major>.<m
   - `pid`: optional `PositiveInt` (included for `owner` on local transports; omitted for `scoped` principals)
   - `capabilities`: array of negotiated capability strings
   - `upgradeRecommended`: optional boolean (advisory only; true when `clientVersion !== daemonVersion` within a compatible protocol version)
-  - `launchEnvironmentVerified`: optional literal `true`, only for a matching `launchEnvironmentProof` on Unix. A mismatch returns `forbidden` before version negotiation.
+  - `launchEnvironmentVerified`: optional literal `true`, only for a matching `launchEnvironmentProof` on Unix. A mismatch returns `forbidden` before version negotiation, with `details.differingKeys` when the mismatching inputs can be identified.
 - **Version mismatch error:** Returned as a standard `ClientApiError`:
   - `code: "protocol_incompatible"`
   - `details: { daemonProtocolVersion: string, daemonMinSupportedVersion: string, daemonVersion: string, activeTurnCount?: NonNegativeInt }` (`activeTurnCount` included for `owner` principals only).

@@ -75,6 +75,8 @@ function fold(connection: DirectConnection, initial: WireSnapshot) {
 async function openHost(options: {
   stream: Model['stream'];
   tool?: Tool;
+  /** Offered only to a nested run whose model name is `child`, so that child can launch its own task. */
+  nestedTool?: Tool;
   authorize?: (principal: Principal, access: DirectAccess) => Promise<void> | void;
 }) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'term2-lifecycle-'));
@@ -88,7 +90,14 @@ async function openHost(options: {
   const profile = { id: 'fixture', version: '1', digest: 'fixture' };
   const tool = options.tool;
   const deps = {
-    models: { resolve: () => model, list: () => [model.ref, { provider: 'fixture', model: 'child' }] },
+    models: {
+      resolve: () => model,
+      list: () => [
+        model.ref,
+        { provider: 'fixture', model: 'child' },
+        ...(options.nestedTool ? [{ provider: 'fixture', model: 'grandchild' }] : []),
+      ],
+    },
     tools: {
       get: (name: string) => (tool && name === tool.spec.name ? tool : undefined),
       available: () => (tool ? [tool] : []),
@@ -96,13 +105,23 @@ async function openHost(options: {
     toolContext: { workspace, settings: { get: () => undefined, watch: () => () => {} } },
     ...(tool
       ? {
-          authorizeNested: ((request) => ({
-            request,
-            workspace,
-            tools: { get: () => undefined, available: () => [] },
-            role: 'fixture',
-            label: 'Child fixture',
-          })) satisfies DirectNestedAuthorizer,
+          authorizeNested: ((request) => {
+            const nested = options.nestedTool;
+            const tools =
+              nested && request.model.model === 'child'
+                ? {
+                    get: (name: string) => (name === nested.spec.name ? nested : undefined),
+                    available: () => [nested],
+                  }
+                : { get: () => undefined, available: () => [] };
+            return {
+              request,
+              workspace,
+              tools,
+              role: 'fixture',
+              label: request.model.model === 'grandchild' ? 'Grandchild fixture' : 'Child fixture',
+            };
+          }) satisfies DirectNestedAuthorizer,
         }
       : {}),
   };
@@ -822,5 +841,254 @@ it('says settlement is not confirmed when the event stream ends during its own t
     child.release();
     opened.live.close();
     await watching.catch(() => undefined);
+  }
+});
+
+function untilAbort(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+}
+
+/** The background task a nested agent launched, from the accepted log. */
+function descendantOf(logPath: string, modelName: string) {
+  const facts = readFactLines(logPath).map((line) => line.fact);
+  const started = facts.find((fact) => fact.type === 'task_started' && fact.task.model?.model === modelName);
+  if (!started || started.type !== 'task_started') return { stopped: false, finished: false, delivered: false };
+  const id = started.task.taskId;
+  return {
+    stopped: facts.some((fact) => fact.type === 'task_stop_requested' && fact.taskId === id),
+    finished: facts.some((fact) => fact.type === 'task_finished' && fact.taskId === id),
+    delivered: facts.some(
+      (fact) =>
+        fact.type === 'background_notices_delivered' &&
+        fact.notificationIds.some((noticeId) => noticeId === `task:${id}:finished`),
+    ),
+  };
+}
+
+/**
+ * Root launches child C in the background. C launches grandchild G in the
+ * background, then either keeps running until it is cancelled or finishes
+ * while G is still held. The root turn finishes without waiting on G; the
+ * child's model can publish once that turn releases the session.
+ */
+async function openDescendant(mode: 'deadline' | 'completed') {
+  const childModel = { provider: 'fixture', model: 'child' };
+  const grandchildModel = { provider: 'fixture', model: 'grandchild' };
+  const grandchildStarted = gate();
+  const childFinished = gate();
+  const hold = gate();
+  let childCalls = 0;
+  let roots = 0;
+  const spawn: Tool = {
+    spec: { name: 'spawn', description: 'Launch a background grandchild', inputSchema: { type: 'object' } },
+    parse: (input) => input,
+    approval: () => ({ kind: 'none' }),
+    async execute(_input, context) {
+      const result = await context.runNested({
+        mode: 'background',
+        role: 'fixture',
+        instructions: 'Grandchild instructions',
+        items: [
+          { type: 'user_message', id: 'grand-input' as ItemId, content: [{ type: 'text', text: 'One grandchild' }] },
+        ],
+        toolNames: [],
+        model: grandchildModel,
+        budget: { maxModelCalls: 5, maxToolCalls: 5 },
+      });
+      return { output: result.outcome.kind, isError: false };
+    },
+  };
+  const launch: Tool = {
+    spec: { name: 'launch', description: 'Launch a background child', inputSchema: { type: 'object' } },
+    parse: (input) => input,
+    approval: () => ({ kind: 'none' }),
+    async execute(_input, context) {
+      const result = await context.runNested({
+        mode: 'background',
+        role: 'fixture',
+        instructions: 'Child instructions',
+        items: [{ type: 'user_message', id: 'child-input' as ItemId, content: [{ type: 'text', text: 'One child' }] }],
+        toolNames: ['spawn'],
+        model: childModel,
+        budget: { maxModelCalls: 5, maxToolCalls: 5 },
+      });
+      return { output: result.outcome.kind, isError: false };
+    },
+  };
+  const opened = await openHost({
+    tool: launch,
+    nestedTool: spawn,
+    stream: async function* (request, signal) {
+      if (request.model.model === grandchildModel.model) {
+        await Promise.race([hold.promise, untilAbort(signal)]);
+        if (signal.aborted) return;
+        yield {
+          type: 'item',
+          item: {
+            type: 'assistant_message',
+            id: 'grand-done' as ItemId,
+            content: [{ type: 'text', text: 'grandchild-result' }],
+          },
+        };
+        yield { type: 'done', stopReason: 'end_turn' };
+        return;
+      }
+      if (request.model.model === childModel.model) {
+        if (++childCalls === 1) {
+          yield {
+            type: 'item',
+            item: {
+              type: 'tool_call',
+              id: 'spawn-item' as ItemId,
+              callId: 'spawn-call' as ToolCallId,
+              toolName: spawn.spec.name,
+              input: {},
+            },
+          };
+          yield { type: 'done', stopReason: 'end_turn' };
+          return;
+        }
+        if (mode === 'deadline') {
+          await untilAbort(signal);
+          return;
+        }
+        yield {
+          type: 'item',
+          item: {
+            type: 'assistant_message',
+            id: 'child-done' as ItemId,
+            content: [{ type: 'text', text: 'The child is done' }],
+          },
+        };
+        yield { type: 'done', stopReason: 'end_turn' };
+        return;
+      }
+      if (++roots === 1) {
+        yield {
+          type: 'item',
+          item: {
+            type: 'tool_call',
+            id: 'launch-item' as ItemId,
+            callId: 'launch-call' as ToolCallId,
+            toolName: launch.spec.name,
+            input: {},
+          },
+        };
+        yield { type: 'done', stopReason: 'end_turn' };
+        return;
+      }
+      yield {
+        type: 'item',
+        item: {
+          type: 'assistant_message',
+          id: 'root-done' as ItemId,
+          content: [{ type: 'text', text: 'The root is done' }],
+        },
+      };
+      yield { type: 'done', stopReason: 'end_turn' };
+    },
+  });
+  const watch = (async () => {
+    for await (const batch of batchesOf(opened.other)) {
+      for (const event of batch.events) {
+        if (taskChange(event, 'task_started') && event.payload.task.model?.model === grandchildModel.model)
+          grandchildStarted.release();
+        if (taskChange(event, 'task_finished') && event.payload.task.model?.model === childModel.model)
+          childFinished.release();
+      }
+    }
+  })();
+  return { opened, hold, grandchildStarted, childFinished, watch };
+}
+
+it('stops the background task a child subagent launched when the run hits its deadline', async () => {
+  const fixture = await openDescendant('deadline');
+  const io = capturedIo();
+  const headless = runDirectHeadless(fixture.opened.live, {
+    prompt: 'Start a helper',
+    io: io.io,
+    output: 'plain',
+    closeConnection: false,
+    // The child publishes its tool call only after the root turn releases the
+    // session, so the deadline has to outlast that admission. 300ms is enough
+    // in-process and still far inside the 3s settlement grace.
+    backgroundWaitTimeoutMs: 300,
+  });
+  try {
+    const result = await headless;
+    const grandchild = descendantOf(fixture.opened.logPath, 'grandchild');
+    const note = io.text();
+    expect(
+      {
+        grandchildStopped: grandchild.stopped,
+        grandchildFinished: grandchild.finished,
+        // "cancellation was requested." is the settled wording too. What the
+        // bug adds is that sentence with the grandchild still short of a terminal.
+        unconfirmed: note.includes('not confirmed'),
+      },
+      'deadline settlement left the grandchild running and reported cancellation as confirmed',
+    ).toEqual({ grandchildStopped: true, grandchildFinished: true, unconfirmed: false });
+    expect(result.outcome).toBe('error');
+  } finally {
+    fixture.hold.release();
+    fixture.grandchildStarted.release();
+    fixture.opened.other.close();
+    await fixture.watch.catch(() => undefined);
+  }
+});
+
+it('waits for a background task a child subagent launched before returning completed', async () => {
+  const fixture = await openDescendant('completed');
+  const io = capturedIo();
+  let returned = false;
+  const headless = runDirectHeadless(fixture.opened.live, {
+    prompt: 'Start a helper',
+    io: io.io,
+    output: 'plain',
+    closeConnection: false,
+    backgroundWaitTimeoutMs: 60_000,
+  }).then((result) => {
+    returned = true;
+    return result;
+  });
+  try {
+    await fixture.grandchildStarted.promise;
+    await fixture.childFinished.promise;
+    // sleep-ok: headless must not return completed while the grandchild is still running; 3000ms is past the 2s queue_settled bound a run hits when it stops waiting early
+    const winner = await Promise.race([
+      headless.then((result) => ({ kind: 'returned' as const, result })),
+      new Promise<{ readonly kind: 'waiting' }>((resolve) => {
+        setTimeout(() => resolve({ kind: 'waiting' }), 3_000);
+      }),
+    ]);
+    if (winner.kind === 'returned') {
+      const grandchild = descendantOf(fixture.opened.logPath, 'grandchild');
+      expect(
+        {
+          outcome: winner.result.outcome,
+          grandchildFinished: grandchild.finished,
+          noticeDelivered: grandchild.delivered,
+        },
+        'headless returned completed while the grandchild was still running',
+      ).toEqual({ outcome: 'completed', grandchildFinished: true, noticeDelivered: true });
+      return;
+    }
+    expect(returned).toBe(false);
+    fixture.hold.release();
+    const result = await headless;
+    const grandchild = descendantOf(fixture.opened.logPath, 'grandchild');
+    expect(result.outcome).toBe('completed');
+    expect(grandchild.finished).toBe(true);
+    expect(grandchild.delivered).toBe(true);
+  } finally {
+    fixture.hold.release();
+    fixture.grandchildStarted.release();
+    fixture.childFinished.release();
+    fixture.opened.other.close();
+    await headless.catch(() => undefined);
+    await fixture.watch.catch(() => undefined);
   }
 });

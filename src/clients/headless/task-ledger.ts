@@ -1,13 +1,21 @@
 /**
  * Tasks and background notices one headless connection has folded.
  *
- * A task is this run's only when `WireTask.turnId` (the task's parent turn) is
- * a turn this run admitted or started. A task with no turn id is not ours.
- * A grandchild launched by a nested agent carries that agent's turn id, which
- * this run did not start, so it is not matched: cancelling the parent task is
- * what reaches it. Pending notices stay session-wide. The drain retires
- * whatever the session still holds; filtering them would drop another client's
- * notice or leave this run waiting on one it cannot deliver.
+ * A task is this run's when its parent turn (`WireTask.turnId`) is a turn this
+ * run claimed, or a branch turn that descends from one. A `subagent` event
+ * names that branch (`agentId`, `turnId`, `parentTurnId`). The closure is
+ * transitive: a branch whose parent turn is already owned adds its own turn,
+ * so a child's child is owned too. When that event is not on the stream (a
+ * snapshot, or a reconnect), a turn id of `branch-<taskId>` or
+ * `branch-<taskId>#epoch` is owned only if that launching task is already
+ * owned. A task with no turn id is not ours.
+ *
+ * Owning the branch does not stop a background grandchild. `#linkParent` links
+ * only a foreground task to its parent's abort signal, so settlement has to
+ * send `task_control` to the grandchild itself. Pending notices stay
+ * session-wide. The drain retires whatever the session still holds; filtering
+ * them would drop another client's notice or leave this run waiting on one it
+ * cannot deliver.
  */
 import type { WireBackgroundNotice, WireEvent, WireSnapshot, WireTask } from '../../protocol/wire.js';
 
@@ -31,13 +39,58 @@ export function createHeadlessTaskLedger(snapshot: WireSnapshot) {
     for (const id of delivery.notificationIds) delivered.add(id);
   }
 
+  const branches: { taskId: string; turnId: string; parentTurnId?: string }[] = [];
   const completionNoticeFor = (taskId: string): boolean =>
     [...notices.values()].some((notice) => notice.kind === 'completion' && notice.taskIds.includes(taskId));
-  const owns = (task: WireTask | undefined, ownedTurns: ReadonlySet<string>): boolean =>
-    task?.turnId !== undefined && ownedTurns.has(task.turnId);
+  /** Claimed turns plus every descendant branch turn. Recomputed: a branch can arrive after its task. */
+  const ownedTurnIds = (claimed: ReadonlySet<string>): Set<string> => {
+    const owned = new Set(claimed);
+    const remember = (turnId: string): boolean => {
+      if (owned.has(turnId)) return false;
+      owned.add(turnId);
+      return true;
+    };
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const branch of branches) {
+        if (owned.has(branch.turnId)) continue;
+        const launcher = tasks.get(branch.taskId);
+        const parentOwned = branch.parentTurnId !== undefined && owned.has(branch.parentTurnId);
+        const launcherOwned = launcher?.turnId !== undefined && owned.has(launcher.turnId);
+        if ((parentOwned || launcherOwned) && remember(branch.turnId)) grew = true;
+      }
+      for (const launcher of tasks.values()) {
+        if (launcher.turnId === undefined || !owned.has(launcher.turnId)) continue;
+        if (branches.some((branch) => branch.taskId === launcher.id)) continue;
+        const prefix = `branch-${launcher.id}`;
+        for (const task of tasks.values()) {
+          const turnId = task.turnId;
+          if (turnId === undefined) continue;
+          if ((turnId === prefix || turnId.startsWith(`${prefix}#`)) && remember(turnId)) grew = true;
+        }
+      }
+    }
+    return owned;
+  };
+  const owns = (task: WireTask | undefined, claimed: ReadonlySet<string>): boolean => {
+    const turnId = task?.turnId;
+    return turnId !== undefined && ownedTurnIds(claimed).has(turnId);
+  };
 
   return {
     note(event: WireEvent): void {
+      if (event.type === 'subagent') {
+        const turnId = event.payload.turnId;
+        if (turnId !== undefined && !branches.some((branch) => branch.turnId === turnId)) {
+          branches.push({
+            taskId: event.payload.agentId,
+            turnId,
+            ...(event.payload.parentTurnId !== undefined ? { parentTurnId: event.payload.parentTurnId } : {}),
+          });
+        }
+        return;
+      }
       if (event.type === 'background_notice_enqueued') {
         const notice = event.payload.notice;
         notices.set(notice.id, notice);

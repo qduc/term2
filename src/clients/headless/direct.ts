@@ -453,6 +453,7 @@ export async function runDirectHeadless(
       if (event.sessionId !== sessionId) continue;
       options.onEvent?.(event);
       presentation.observe(event, targetTurnId);
+      ledger.note(event);
 
       if (event.type === 'goal') {
         presentation.event(event, targetTurnId);
@@ -463,7 +464,6 @@ export async function runDirectHeadless(
         event.type === 'background_notices_delivered' ||
         event.type === 'task_changed'
       ) {
-        ledger.note(event);
         continue;
       }
       if (event.type === 'interaction_opened') {

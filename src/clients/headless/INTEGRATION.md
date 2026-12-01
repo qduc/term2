@@ -306,10 +306,15 @@ app can map SIGINT/SIGTERM to their signal exit codes rather than ordinary error
   `turn_started` to its terminal and answers task interactions that open during
   that turn. Notices stay session-wide. Tasks do not: a task is this run's only
   when `WireTask.turnId` is a turn this run admitted or started, including a
-  silent drain turn. Another client's task in the same session is not cancelled
-  and is not waited on. A grandchild whose parent is a nested agent's own turn
-  carries that turn id, so it is not matched either; cancelling the parent task
-  is what reaches it. The drain wait is bounded by `backgroundWaitTimeoutMs`
+  silent drain turn, or a branch turn that descends from one. A `subagent`
+  event names the branch (`agentId`, its `turnId`, `parentTurnId`). When the
+  launching task is already this run's, that branch turn joins the owned set,
+  and the same rule applies to a branch the child starts. A turn id of
+  `branch-<taskId>` or `branch-<taskId>#epoch` is used only when that event was
+  not on the stream. Another client's task in the same session is not cancelled
+  and is not waited on. Cancelling the parent task does not stop a background
+  grandchild: `#linkParent` links only a foreground task to the parent's abort
+  signal, so the grandchild gets its own `task_control`. The drain wait is bounded by `backgroundWaitTimeoutMs`
   (old `agent.backgroundWaitTimeoutMs`, default one hour). A failed, cancelled,
   interrupted or blocked turn, and a drain that hits that deadline or a signal,
   cancel this run's own turn and its own background tasks through

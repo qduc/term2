@@ -46,6 +46,7 @@ type ScriptedProvider = {
 /** A text reply, or one function call (the provider sees its result in the next request). */
 type ScriptedReply =
   | string
+  | { readonly failure: string }
   | { readonly toolCall: { readonly id: string; readonly name: string; readonly args: object } };
 
 async function startProvider(replies: readonly ScriptedReply[], holdRequest?: number): Promise<ScriptedProvider> {
@@ -56,6 +57,11 @@ async function startProvider(replies: readonly ScriptedReply[], holdRequest?: nu
   });
   const answer = (res: http.ServerResponse, index: number): void => {
     const reply = replies[index - 1] ?? `daemon-reply-${index}`;
+    if (typeof reply !== 'string' && 'failure' in reply) {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: reply.failure } }));
+      return;
+    }
     const id = `chatcmpl-${index}`;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     if (typeof reply === 'string') {
@@ -419,6 +425,43 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       await new Promise((resolve) => setTimeout(resolve, 80));
       tui.write('\\typed\\');
       await waitForHarnessComposerValue(fixture.idlePath, 'beforeaftertyped\\', { timeoutMs: 2_000 });
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each(['daemon', 'in-process'])(
+    'reports failed turns until another turn starts (%s)',
+    async (mode) => {
+      const provider = await startProvider([{ failure: 'status-test failure' }, 'status-recovered'], 2);
+      cleanups.push(() => provider.close());
+      const fixture = createFixture(provider.baseUrl, 'term2-failed-turn-status');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+      if (mode === 'daemon') {
+        cleanups.push(async () => {
+          await execFileAsync(
+            process.execPath,
+            [builtCli, 'daemon', 'stop', '--socket', fixture.socketPath, '--state-dir', fixture.stateDir],
+            { cwd: fixture.daemonCwd, env: createTestChildEnv(fixture.env), timeout: 10_000 },
+          ).catch(() => undefined);
+        });
+      }
+      const tui = spawnTerminal(process.execPath, [builtCli, ...(mode === 'in-process' ? ['--in-process'] : [])], {
+        cwd: fixture.workspace,
+        env: fixture.env,
+        programStatus: true,
+      });
+      cleanups.push(() => tui.dispose());
+      const latestStatus = () => [...tui.getOutput().matchAll(/\x1b\]7501;state=([a-z]+)[^\x1b]*\x1b\\/g)].at(-1)?.[1];
+      const idle = await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 30_000 });
+      await submitLine(tui, fixture.idlePath, 'fail the first turn');
+      await tui.waitFor(() => latestStatus() === 'error', 'failed-turn OSC error');
+      await waitForHarnessIdleGeneration(fixture.idlePath, { after: idle, timeoutMs: 30_000 });
+      expect(latestStatus()).toBe('error');
+      await submitLine(tui, fixture.idlePath, 'start another turn');
+      await tui.waitFor(() => latestStatus() === 'working', 'new-turn OSC working');
+      provider.release();
+      await tui.waitForOutput('status-recovered', 30_000);
+      await tui.waitFor(() => latestStatus() === 'idle', 'completed-turn OSC idle');
     },
     TIMEOUT_MS,
   );

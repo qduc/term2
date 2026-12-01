@@ -80,11 +80,22 @@ export async function startDirectHooks(
   let rootObserver: ReturnType<typeof createDirectHooks> | undefined;
   let started: Promise<void> | undefined;
   let reason: 'normal' | 'fatal_error' = 'normal';
+  let failedTurn = false;
   // Borrowed per-Session port: a Session can end its observer, not the app's
   // root lifecycle or shared runner. Turn/tool events keep native correlation.
   const sessionLifecycle = {
     async emit(event: Parameters<typeof hookService.emit>[0]) {
-      if (status && event.type === 'status.change' && event.scope === 'root') reportStatus(status, event.current);
+      if (status && event.scope === 'root') {
+        if (event.type === 'turn.start') failedTurn = false;
+        if (event.type === 'turn.end' && event.terminalKind === 'failed') {
+          failedTurn = true;
+          status.report('error');
+        }
+        if (event.type === 'status.change') {
+          if (event.current === 'working') failedTurn = false;
+          if (!failedTurn || event.current !== 'idle') reportStatus(status, event.current);
+        }
+      }
       await started;
       if (event.type !== 'session.start' && event.type !== 'session.end') await hookService.emit(event);
     },

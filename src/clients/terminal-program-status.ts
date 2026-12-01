@@ -6,7 +6,7 @@ import { createProgramStatusReporter } from '../shared/utils/output/program-stat
 /** A CLI-owned OSC reporter. Feed it the attached session's folded state, including replacement snapshots. */
 export function createTerminalProgramStatus(supported: Promise<boolean>, terminalFd: number) {
   const reporter = createProgramStatusReporter(supported, (data) => void writeSync(terminalFd, data), 'term2');
-  let previous: 'idle' | 'working' | 'permission' | 'question' | undefined;
+  let previous: 'idle' | 'working' | 'permission' | 'question' | 'error' | undefined;
   return {
     ...reporter,
     observe(snapshot: WireSnapshot): void {
@@ -18,6 +18,8 @@ export function createTerminalProgramStatus(supported: Promise<boolean>, termina
         ? 'question'
         : turnId
         ? 'working'
+        : snapshot.terminal?.outcome === 'failed'
+        ? 'error'
         : 'idle';
       if (state === previous) return;
       previous = state;

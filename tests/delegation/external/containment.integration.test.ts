@@ -6,7 +6,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, lstatSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { probeContainment } from '../../../src/delegation/external/containment.js';
@@ -18,7 +18,7 @@ import {
   fakeAgentWorld,
   pidsWithArgv,
   readUntil,
-  recordedLaunchers,
+  recordedLauncher,
   writeText,
   type FakeAgentWorld,
 } from '../../helpers/fake-acp-agent.js';
@@ -95,7 +95,7 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
         .start(w.launch(`scenario:grandchild ${argument}`), approvingHost(new AbortController().signal));
       const marker = spawnedMarker(await readUntil(run, (event) => event.type === 'text'));
       const [grandchild] = pidsWithArgv(['sleep', marker]);
-      const [launcher] = recordedLaunchers(w.stateDirectory);
+      const launcher = await recordedLauncher(w.stateDirectory);
       expect(grandchild).toBeGreaterThan(0);
       expect(launcher).toBeGreaterThan(0);
       // The grandchild left the agent's session and process group, so only the PID namespace can still reach it.
@@ -143,7 +143,7 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
     });
     const reading = readUntil(run, (event) => event.type === 'prompt_ended');
     await approvalAsked;
-    const [launcher] = recordedLaunchers(w.stateDirectory);
+    const launcher = await recordedLauncher(w.stateDirectory);
     controller.abort();
     const events = await reading;
     expect(events.at(-1)).toEqual({ type: 'prompt_ended', result: { stop: 'cancelled' } });
@@ -167,7 +167,7 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
     const settings = path.join(w.home, '.gemini', 'antigravity-cli', 'settings.json');
     expect(lstatSync(settings).size).toBe(0);
     userReplacesAgentsPlaceholder(w);
-    const [launcher] = recordedLaunchers(w.stateDirectory);
+    const launcher = await recordedLauncher(w.stateDirectory);
     process.kill(launcher!, 'SIGKILL');
     await run.close();
     expect(readdirSync(w.workspace).sort()).toEqual([...before, '.agents'].sort());
@@ -199,7 +199,9 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
       holder.on('exit', (code) => reject(new Error(`holder exited ${code}: ${stderr}`)));
     });
     const [grandchild] = pidsWithArgv(['sleep', marker]);
-    const [launcher] = recordedLaunchers(w.stateDirectory);
+    const launcher = await recordedLauncher(w.stateDirectory);
+    const [scratch] = runStates(w.stateDirectory).map((state) => state.scratch!);
+    expect(existsSync(scratch!)).toBe(true);
     for (const name of WORKSPACE_PLACEHOLDERS) expect(existsSync(path.join(w.workspace, name)), name).toBe(true);
     userReplacesAgentsPlaceholder(w);
     process.kill(holder.pid!, 'SIGKILL');
@@ -219,6 +221,8 @@ describe.skipIf(process.platform !== 'linux')('external agent containment', () =
       'the stale run state to be forgotten',
       5_000,
     );
+    // The killed run's own TMPDIR goes with its state.
+    expect(existsSync(scratch!)).toBe(false);
   }, 30_000);
 });
 
@@ -229,4 +233,11 @@ function userReplacesAgentsPlaceholder(w: FakeAgentWorld): void {
   unlinkSync(agents);
   mkdirSync(agents);
   writeText(path.join(agents, 'rules.md'), 'my rules');
+}
+
+/** The runner's state files: what a run recorded before launch. */
+function runStates(stateDirectory: string): { readonly scratch?: string }[] {
+  return readdirSync(stateDirectory)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => JSON.parse(readFileSync(path.join(stateDirectory, name), 'utf8')) as { scratch?: string });
 }

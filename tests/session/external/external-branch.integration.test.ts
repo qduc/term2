@@ -23,7 +23,7 @@ import {
   alive,
   eventually,
   fakeAgentWorld,
-  recordedLaunchers,
+  recordedLauncher,
   type FakeAgentWorld,
 } from '../../helpers/fake-acp-agent.js';
 
@@ -438,7 +438,7 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     sessions.push(session);
     await launch(session, { prompt: 'scenario:hang permission', mode: 'background' });
     await approvalAsked;
-    const [launcher] = recordedLaunchers(world.stateDirectory);
+    const launcher = await recordedLauncher(world.stateDirectory);
     const [runId] = h.runIds;
     let launcherAliveAtSettle: boolean | undefined;
     let settled!: () => void;

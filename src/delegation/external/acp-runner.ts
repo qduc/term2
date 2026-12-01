@@ -170,6 +170,7 @@ function startRun(
         ownerPid: process.pid,
         roots: writableRoots(policy),
         candidates: placeholderCandidates(policy, launch.cwd),
+        scratch,
       };
       await states.record(runId, state);
       ({ command, args } = containedCommand(policyPath, argv));

@@ -9,7 +9,7 @@
  * another live `bwrap` mounted silently disables that run's deny.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 
@@ -97,6 +97,8 @@ export type ContainedRunState = {
   readonly launcherPid?: number;
   readonly roots: readonly string[];
   readonly candidates: readonly PlaceholderCandidate[];
+  /** The run's own TMPDIR (`external-<id>`), removed with the state; a killed run leaves it behind. */
+  readonly scratch?: string;
 };
 
 /** Whether a process is running; a zombie has exited. */
@@ -121,12 +123,16 @@ export class ContainedRunStates {
 
   async record(id: string, state: ContainedRunState): Promise<void> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await writeFile(this.#file(id), JSON.stringify(state), { mode: 0o600 });
+    // Written aside and renamed, so a reader (or a crash) never sees a torn file, which would be skipped unswept.
+    const file = this.#file(id);
+    await writeFile(`${file}.tmp`, JSON.stringify(state), { mode: 0o600 });
+    await rename(`${file}.tmp`, file);
   }
 
   /** Remove this run's state, then sweep its placeholders unless another live run shares a root. */
   async finish(id: string, state: ContainedRunState): Promise<string[]> {
     await rm(this.#file(id), { force: true });
+    await removeScratch(state);
     return this.#sweep(state, await this.#others());
   }
 
@@ -138,6 +144,7 @@ export class ContainedRunStates {
       if (live(state)) continue;
       states.delete(id);
       swept.push(...(await this.#sweep(state, states)));
+      await removeScratch(state);
       await rm(this.#file(id), { force: true });
     }
     return swept;
@@ -176,6 +183,12 @@ export class ContainedRunStates {
   #file(id: string): string {
     return path.join(this.directory, `${id}.json`);
   }
+}
+
+/** Only a directory this module's runner named; a state file is never trusted to name anything else. */
+async function removeScratch(state: ContainedRunState): Promise<void> {
+  if (state.scratch && path.basename(state.scratch).startsWith('external-'))
+    await rm(state.scratch, { recursive: true, force: true }).catch(() => undefined);
 }
 
 /**

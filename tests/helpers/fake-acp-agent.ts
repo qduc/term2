@@ -138,6 +138,12 @@ export function pidsWithArgv(argv: readonly string[]): number[] {
   return found;
 }
 
+/** The launcher PID of the one run recorded in `stateDirectory`, once the runner has recorded it. */
+export async function recordedLauncher(stateDirectory: string): Promise<number> {
+  await eventually(() => recordedLaunchers(stateDirectory).length === 1, 'the launcher PID to be recorded', 5_000);
+  return recordedLaunchers(stateDirectory)[0]!;
+}
+
 /** The launcher PIDs recorded in the runner's state files (one per live contained run). */
 export function recordedLaunchers(stateDirectory: string): number[] {
   if (!existsSync(stateDirectory)) return [];

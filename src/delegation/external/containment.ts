@@ -47,6 +47,12 @@ export type ContainmentProfile = {
    * expansion or a recursive reader, could reach them). Best-effort: shell text is not fully resolvable.
    */
   readonly ownCredentialText?: { readonly names: readonly string[]; readonly roots: readonly string[] };
+  /**
+   * Paths on Term2's credential floor that only the agent's own process reads (Claude's login file): taken out of the
+   * base policy's `denyRead` and its masked `credentials.files`, so the agent can sign in. Read-only to the process
+   * (never in `writable`); no tool request may name them (list them in `ownCredentials` too), and Term2 never reads them.
+   */
+  readonly agentReadable?: readonly string[];
   /** Protected paths created before a run when they are missing (directories, and files with their content). */
   readonly prepare?: {
     readonly directories: readonly string[];
@@ -89,6 +95,7 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
     ...(options.env ? { env: options.env } : {}),
   });
   const workspace = path.resolve(options.cwd);
+  const agentReadable = new Set((profile.agentReadable ?? []).map((p) => path.resolve(expand(p, home))));
   const unixSockets = [...(base.network.allowUnixSockets ?? []), ...(options.allowUnixSockets ?? [])];
   return {
     ...base,
@@ -99,8 +106,19 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
       strictAllowlist: true,
       ...(unixSockets.length ? { allowUnixSockets: unixSockets } : {}),
     },
+    ...(agentReadable.size && base.credentials
+      ? {
+          credentials: {
+            ...base.credentials,
+            files: base.credentials.files?.filter((entry) => !agentReadable.has(path.resolve(entry.path))),
+          },
+        }
+      : {}),
     filesystem: {
       ...base.filesystem,
+      denyRead: base.filesystem.denyRead.filter(
+        (entry) => !agentReadable.has(path.resolve(typeof entry === 'string' ? entry : entry.path)),
+      ),
       allowWrite: [...base.filesystem.allowWrite, ...profile.writable.map((p) => expand(p, home))],
       denyWrite: [
         ...base.filesystem.denyWrite,

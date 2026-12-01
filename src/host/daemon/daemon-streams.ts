@@ -7,7 +7,7 @@ import { CLIENT_API_SCHEMAS } from '../../protocol/client-api/client-api-schema.
 import { isClientApiVersionAtLeast } from '../../protocol/client-api/version-negotiation.js';
 import type { DirectConnection, DirectHost, DirectReplayConnection, Principal } from '../in-process-direct-types.js';
 import type { ServerConfiguration } from '../server-contracts.js';
-import { compactTaskBatches } from './compact-task-stream.js';
+import { compactTaskBatches } from '../in-process-direct-replay.js';
 import { sessionReplayBounds, sessionResyncPayload } from './session-resync.js';
 import type { GlobalMutationCoordinator } from './global-mutations.js';
 import type { SessionIndex, SessionListStreamEvent } from './session-index.js';

@@ -10,7 +10,7 @@ import type { WireBudgetRequest, WireEvent, WireInteraction, WireSnapshot } from
 import { agentWireV2Events, type AgentWireV2Envelope } from './server-wire-v2.js';
 import type { ServerResult } from './server-contracts.js';
 import { sessionResyncPayload } from './daemon/session-resync.js';
-import { compactTaskBatches } from './daemon/compact-task-stream.js';
+import { compactTaskBatches } from './in-process-direct-replay.js';
 
 const SERVER_EVENT_HEARTBEAT_INTERVAL_MS = 15_000;
 // Containment for a subscriber that stops reading. These limits detach only the network

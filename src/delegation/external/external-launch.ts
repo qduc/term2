@@ -9,7 +9,7 @@
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import envPaths from 'env-paths';
@@ -25,6 +25,7 @@ import { loadRoleDefinition } from '../subagents/role-loader.js';
 import type { SubagentDefinition } from '../subagents/types.js';
 import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
 import { createAcpRunner } from './acp-runner.js';
+import { ContainedRunStates } from './containment-sweep.js';
 import {
   ANTIGRAVITY_CONTAINMENT,
   ANTIGRAVITY_MIN_VERSION,
@@ -40,7 +41,7 @@ import {
   writeAntigravityProfile,
 } from './antigravity.js';
 import { createApprovalBridge, type ApprovalBridgeOptions } from './approval-bridge.js';
-import { describeRestoredLink } from './link-guard.js';
+import { describeRestoredLink, type RestoredLink } from './link-guard.js';
 import { probeContainment } from './containment.js';
 import { createNetworkGrants } from './network-grants.js';
 import { noteQuotaExhausted, quotaCooldown } from './quota-cooldown.js';
@@ -234,11 +235,37 @@ export function createAntigravityRunner(
       if (end.stop === 'quota_exhausted') noteQuotaExhausted('antigravity', end);
       return end;
     },
-    onRestored: (restored) =>
-      options.logger?.warn('A contained Antigravity run replaced a protected link; Term2 put it back', {
-        links: restored.map(describeRestoredLink),
-      }),
+    onRestored: (restored) => logRestored(options.logger, restored),
   });
+}
+
+function logRestored(logger: ILoggingService | undefined, restored: readonly RestoredLink[]): void {
+  logger?.warn('A contained Antigravity run changed a protected link', { links: restored.map(describeRestoredLink) });
+}
+
+/** How long after the executor is built (at startup) the crashed-run sweep starts: off the startup path. */
+const STARTUP_SWEEP_DELAY_MS = 1_000;
+let startupSweep = false;
+
+/**
+ * Design §5 risk 12: a Term2 killed during a contained run leaves the links that run replaced until a sweep puts them
+ * back, and an agy started outside Term2 meanwhile loads the replacement. The runner sweeps when it is first used,
+ * which can be days later, so with the executor enabled each Term2 process also sweeps once, shortly after startup,
+ * on an unreferenced timer, and only when the state directory exists (no state, nothing to sweep).
+ */
+function sweepCrashedRunsSoon(options: ExternalExecutorOptions): void {
+  if (startupSweep) return;
+  startupSweep = true;
+  setTimeout(() => {
+    const { stateDirectory, privateRoot } = options.stateDirectory
+      ? { stateDirectory: options.stateDirectory, privateRoot: undefined }
+      : defaultStateDirectory();
+    if (!existsSync(stateDirectory)) return;
+    const states = new ContainedRunStates(stateDirectory, undefined, privateRoot, (restored) =>
+      logRestored(options.logger, restored),
+    );
+    void states.sweepStale().catch(() => undefined);
+  }, STARTUP_SWEEP_DELAY_MS).unref();
 }
 
 export function createExternalExecutor(options: ExternalExecutorOptions) {
@@ -247,6 +274,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
   let runner: ExternalAgentRunner | undefined;
   const runnerFor = (command: string): ExternalAgentRunner =>
     (runner ??= createAntigravityRunner({ ...options, home }, command));
+  if (settings.get('externalAgents.antigravity.enabled') === true) sweepCrashedRunsSoon(options);
 
   return {
     /** Whether `run_subagent` offers `executor`: the setting is on and the workspace is local. */

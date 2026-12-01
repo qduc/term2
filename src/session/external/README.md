@@ -101,7 +101,7 @@ prompt, unless the refusal limit is reached or `approve` returned `stop`. A
 background run whose approval cannot be answered fails with the native
 "a background run can't ask" error.
 
-Outcome mapping is `stopOutcome()`; it follows the design's table. A quota
+Outcome mapping is `runOutcome()` (its last case `stopOutcome`); it follows the design's table. A quota
 failure says the pools run on their native models until the reset. Whatever
 the outcome, an exit's `tampering` lines are appended to the turn's notice as
 `Warning: …`, so the task result and report carry them.

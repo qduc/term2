@@ -7,9 +7,42 @@ import type { NestedRunResult } from '../../tools/index.js';
 import type { Item, ItemId, ModelError, StopReason } from '../../model/index.js';
 import type { TurnId } from '../../engine/index.js';
 import { computeModelCost, type ModelRequestCost } from '../../shared/cost/model-cost.js';
+import { directTaskError } from '../background-types.js';
+import { backgroundInteractionError } from '../branches.js';
 import type { ExternalAgentEvent, ExternalAgentExit, ExternalStop } from './external-agent-port.js';
 
-export function stopOutcome(
+/**
+ * How a finished run reads, first cause first: a failure the driver recorded, a background interaction nobody could
+ * answer, a cancel, a driver error, the refusal limit, else how the last prompt ended (`stopOutcome`). The run's
+ * protected-path warnings (design §4.3 "Protected links") ride on the notice whatever the outcome.
+ */
+export function runOutcome(end: {
+  readonly failure: ModelError | undefined;
+  readonly settledOnInteraction: { readonly kind: 'approval' | 'question'; readonly toolName: string } | undefined;
+  readonly aborted: boolean;
+  readonly driverError: unknown;
+  readonly refusalReport: string | undefined;
+  readonly result: ExternalStop | undefined;
+  readonly exit: ExternalAgentExit | undefined;
+  readonly personRefusal: string | undefined;
+}): { outcome: NestedRunResult['outcome']; notice?: string } {
+  const read: { outcome: NestedRunResult['outcome']; notice?: string } = end.failure
+    ? { outcome: { kind: 'failed', error: end.failure } }
+    : end.settledOnInteraction
+    ? { outcome: { kind: 'failed', error: backgroundInteractionError(end.settledOnInteraction) } }
+    : end.aborted
+    ? { outcome: { kind: 'cancelled' } }
+    : end.driverError !== undefined
+    ? { outcome: { kind: 'failed', error: directTaskError(end.driverError) } }
+    : end.refusalReport
+    ? { outcome: { kind: 'interrupted', terminalCause: 'approval_refusal_limit' }, notice: end.refusalReport }
+    : stopOutcome(end.result, end.exit, end.personRefusal);
+  if (!end.exit?.tampering?.length) return read;
+  const warning = `Warning: ${end.exit.tampering.join(' ')}`;
+  return { ...read, notice: read.notice ? `${read.notice}\n\n${warning}` : warning };
+}
+
+function stopOutcome(
   result: ExternalStop | undefined,
   exit: ExternalAgentExit | undefined,
   personRefusal: string | undefined,

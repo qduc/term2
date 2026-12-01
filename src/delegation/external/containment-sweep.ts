@@ -18,7 +18,7 @@ import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile }
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
-import { restoreLinks, type GuardedLink, type RestoredLink } from './link-guard.js';
+import { LinkLedger, withoutCovered, type GuardedLink, type RestoredLink } from './link-guard.js';
 
 /** `file`: a leaf deny (srt binds /dev/null on a 0-byte file). `directory`: an ancestor of another deny. */
 export type PlaceholderCandidate = { readonly path: string; readonly kind: 'file' | 'directory' };
@@ -169,11 +169,17 @@ export class ContainedRunStates {
    * `privateRoot`: a directory on a shared filesystem (the `/tmp/term2-<uid>` fallback) that this user must own
    * alone; it and every directory created beneath it are checked before use (`privateDirectory`).
    */
+  readonly #links: LinkLedger;
+
+  /** `onRestored`: told of the links a crashed run replaced, found when a later run is admitted or on a sweep. */
   constructor(
     readonly directory: string,
     readonly admissionWaitMs = ADMISSION_WAIT_MS,
     readonly privateRoot?: string,
-  ) {}
+    readonly onRestored?: (restored: readonly RestoredLink[]) => void,
+  ) {
+    this.#links = new LinkLedger(directory, (target) => this.#makeDirectory(target));
+  }
 
   /**
    * Create a run's private directory (`runs/<id>`) with its owner's PID, under the lock the sweep holds, so the sweep
@@ -197,8 +203,9 @@ export class ContainedRunStates {
    * possible wherever their denies exist. The check and the record happen under one lock, as do the sweeps, so a run
    * is admitted either before another's sweep removes a placeholder or after its own record protects it.
    *
-   * A guarded link a live run also guards keeps that run's record: it was taken before that run could replace the
-   * link, and this run's own look at it could already be the replacement.
+   * Runs whose launcher is gone are swept first, their links restored, so this run never records what a crashed
+   * run left. A guarded link that a live run guards, or that a restore could not put back (`LinkLedger`), keeps that
+   * older record, and this run records nothing at, under or above it: its own look could be the replacement.
    */
   async admit(
     id: string,
@@ -211,16 +218,20 @@ export class ContainedRunStates {
     let told = false;
     for (;;) {
       const outcome = await this.#locked(async () => {
-        const others = [...(await this.#others()).values()].filter(live);
+        const states = await this.#others();
+        const restored = await this.#sweepDead(states);
+        if (restored.length) this.onRestored?.(restored);
+        const others = [...states.values()];
         const held = others
           .flatMap((other) => other.candidates.map((candidate) => candidate.path))
           .filter((placeholder) => denies.some((deny) => isAtOrUnder(deny, placeholder)));
         if (held.length) return { held: [...new Set(held)] };
         const built = build();
-        const links = new Map((built.links ?? []).map((link) => [link.path, link]));
-        for (const other of others)
-          for (const link of other.links ?? [])
-            if (built.roots.some((root) => isAtOrUnder(path.dirname(link.path), root))) links.set(link.path, link);
+        const truth = [...others.flatMap((other) => other.links ?? []), ...(await this.#links.unsettled())].filter(
+          (link) => built.roots.includes(link.root.path),
+        );
+        const links = new Map(withoutCovered(built.links ?? [], truth).map((link) => [link.path, link]));
+        for (const link of truth) if (!links.has(link.path)) links.set(link.path, link);
         const state: ContainedRunState = links.size ? { ...built, links: [...links.values()] } : built;
         await this.record(id, state);
         return { state };
@@ -255,7 +266,7 @@ export class ContainedRunStates {
     return this.#locked(async () => {
       await rm(this.#file(id), { force: true });
       const swept = await this.#sweep(state, await this.#others());
-      return { swept, restored: await this.#restore(state) };
+      return { swept, restored: await this.#links.restore(state.links ?? [], state.roots) };
     });
   }
 
@@ -268,15 +279,8 @@ export class ContainedRunStates {
       const states = await this.#others();
       const recorded = new Map(states);
       const swept: string[] = [];
-      const restored: RestoredLink[] = [];
-      for (const [id, state] of states) {
-        if (live(state)) continue;
-        states.delete(id);
-        swept.push(...(await this.#sweep(state, states)));
-        restored.push(...(await this.#restore(state)));
-        await removeScratch(state);
-        await rm(this.#file(id), { force: true });
-      }
+      const restored = await this.#sweepDead(states, swept);
+      if (restored.length) this.onRestored?.(restored);
       const runs = path.join(this.directory, 'runs');
       for (const id of await readdir(runs).catch(() => [] as string[])) {
         if (!RUN_ID.test(id)) continue;
@@ -351,14 +355,21 @@ export class ContainedRunStates {
     return removed;
   }
 
-  /** Replacements go to `quarantine/` in the state directory, which no run can write. */
-  async #restore(state: ContainedRunState): Promise<RestoredLink[]> {
-    if (!state.links?.length) return [];
-    const quarantine = path.join(this.directory, 'quarantine');
-    return restoreLinks(state.links, state.roots, async () => {
-      await this.#makeDirectory(quarantine);
-      return quarantine;
-    });
+  /**
+   * Under the lock: sweep and forget each run in `states` whose launcher is gone (removing it from `states`), and
+   * restore its links. Returns what was restored; the swept placeholders go to `swept`.
+   */
+  async #sweepDead(states: Map<string, ContainedRunState>, swept: string[] = []): Promise<RestoredLink[]> {
+    const restored: RestoredLink[] = [];
+    for (const [id, state] of states) {
+      if (live(state)) continue;
+      states.delete(id);
+      swept.push(...(await this.#sweep(state, states)));
+      restored.push(...(await this.#links.restore(state.links ?? [], state.roots)));
+      await removeScratch(state);
+      await rm(this.#file(id), { force: true });
+    }
+    return restored;
   }
 
   #file(id: string): string {

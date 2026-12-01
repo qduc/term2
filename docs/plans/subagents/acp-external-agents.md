@@ -708,25 +708,42 @@ detected and put back (`link-guard.ts`):
 
 - At admission the run records every symbolic link met while following each
   write deny (chain links included) whose directory is at or under a
-  writable root, with its `readlink` text, in its state file. A link that a
-  live run already guards keeps that run's record: a run started after a
-  replacement would otherwise record the replacement as the original and
-  restore it when it ends **[test]**.
-- After the launcher exits, and on the next start for a crashed run, each
-  link that no longer reads the same is put back: what stands there is moved
-  (never deleted) into `quarantine/` in the state directory, or beside the
-  link as `.<name>.term2-quarantine-<time>` across filesystems, and the link
-  is re-created **[test]**. The run's result carries a warning naming the
-  path, the original target and where the replacement went; Term2 logs it
-  too. A link the user changed during the run is treated the same way, so
-  their change is moved aside and named in the warning, not lost.
-- `srt` pins the directories above a deny's *mount*, and a link's mount is
-  at its target, so a directory between the writable root and a link is
-  unpinned unless another deny lands under it. With both `.claude/commands`
-  and `.claude/agents` linked, the run renamed `.claude` away, links and
-  all, and made its own **[test]**. Each such directory's identity (device,
-  inode) is recorded with the link; a replaced one is named in the warning,
-  and the link is put back in the directory that now holds the name.
+  writable root, with its `readlink` text and the identity (device, inode)
+  of its root and of every directory between the root and it, in its state
+  file. `srt` pins the directories above a deny's *mount*, and a link's mount
+  is at its target, so those directories are unpinned unless another deny
+  lands under them: with both `.claude/commands` and `.claude/agents` linked,
+  the run renamed `.claude` away, links and all, and made its own **[test]**.
+- After the launcher exits, at every admission (for runs whose launcher is
+  gone, before the new run records anything) and once shortly after each
+  Term2 start (executor enabled), each link that no longer reads the same is
+  put back: what stands there is moved (never deleted) into `quarantine/` in
+  the state directory, or beside the link as `.<name>.term2-quarantine-<time>`
+  across filesystems, and the link is re-created **[test]**. The run's result
+  carries a warning naming the path, the original target and where the
+  replacement went; Term2 logs it too. A link the user changed during the run
+  is treated the same way, so their change is moved aside and named in the
+  warning, not lost.
+- **Verifier found: the restore must not follow the run.** The first version
+  checked paths only and restored into whatever stood at the link's
+  directory. A run that renamed `.claude` away and put a link to
+  `~/user-dir` in its place made Term2, uncontained, move the user's
+  `~/user-dir/commands` into quarantine and write links into `~/user-dir`
+  **[test]**. Now Term2 opens the root and each recorded directory with
+  `O_NOFOLLOW`, checks each identity, and acts only through the verified
+  parent's descriptor (`/proc/self/fd/<n>/<name>`). If anything on the way is
+  not as recorded, it changes nothing there and the warning names the
+  directory; nothing is written outside the original real directories and
+  the quarantine.
+- **Verifier found: a tampered link must never become an original.** A run
+  admitted after a crashed run's replacement, on a Term2 already running,
+  recorded the replacement, because crashed runs were swept only when a
+  runner was created **[test]**. Admission now sweeps runs whose launcher is
+  gone first. A link that was not restored is kept
+  (`unrestored-links.list`) and is the truth for later runs under its root,
+  which record nothing of their own at, under or above it, until it settles:
+  walked through real directories only, it reads its target again, or its
+  name or a directory on the way is gone.
 - A live agy 1.5.21 in a scratch home with the linked layout started under
   the policy and left the link alone (not signed in, so no task ran).
 
@@ -1336,13 +1353,15 @@ the quota was exhausted. That run is Phase 2 acceptance 2.
 12. **Protected links are restored, not protected.** A protected path that is
    a symbolic link in a writable directory (agy's `skills` linked into
    `~/.agents`, a workspace `.agents` link) can be replaced while the run
-   lasts. Term2 puts it back after the run, or on the next start after a
-   crash. Until then an agy started outside Term2 loads the replacement;
-   after a Term2 crash the window lasts until Term2 next creates the agy
-   runner. The link's target is protected throughout. A directory holding a
-   protected link that nothing else pins can be renamed away and recreated;
-   Term2 reports it and puts the link back, but the original directory stays
-   where the run moved it, and anything else the run put in the new one stays. Native Term2's
+   lasts. Term2 puts it back after the run; after a Term2 crash, about a
+   second after Term2 next starts (executor enabled) or at the next contained
+   run's admission. Until then an agy started outside Term2 loads the
+   replacement: one started after a crash and before the next Term2 start
+   stays exposed. The link's target is protected throughout. A directory holding a
+   protected link that nothing else pins can be renamed away and recreated
+   or replaced by a link; Term2 then changes nothing there and warns, and the
+   original directory stays where the run moved it until a person puts it
+   back. Native Term2's
    sandboxed shell goes through the same `srt` resolution, so a linked
    `.term2` or `.claude` in its workspace should be replaceable the same way,
    with no restore (inferred from `srt`'s code, not tested).

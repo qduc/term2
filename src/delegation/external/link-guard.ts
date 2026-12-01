@@ -13,45 +13,60 @@
  * launch (`guardedLinks`), and once the run's process tree is gone each is checked; a replacement is moved to a
  * quarantine directory and the link is put back as it was (`restoreLinks`).
  *
- * srt pins the directories above a deny's mount, but a link's mount is at its target, so a directory between the
- * writable root and the link may be unpinned (a workspace `.claude` whose `commands` and `agents` are both links): the
- * run can rename it away, link and all, and make a new one. Each such directory's identity is recorded too, and a
- * replaced one is reported; the link is put back in whatever directory now holds the name.
+ * Term2 restores uncontained, so it must never act through a path the run could have redirected. A link's record
+ * holds the identity (device, inode) of its writable root and of every directory between the root and the link: a
+ * link's mount is at its target, so srt pins none of them, and a run can rename one away and put a directory or a
+ * link to anywhere in its place. The restore walks from the root one directory at a time with O_NOFOLLOW, checks
+ * each identity, and acts only through the descriptor of the verified parent (`/proc/self/fd/<n>/<name>`, which the
+ * kernel resolves to that open directory, not by path again). If anything on the way is not as recorded, it changes
+ * nothing there and reports which directory changed; the tampered state is left for a person (`refused`).
  */
 import { randomBytes } from 'node:crypto';
-import { lstatSync, readlinkSync } from 'node:fs';
-import { lstat, readlink, rename, symlink } from 'node:fs/promises';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readlinkSync,
+  renameSync,
+  symlinkSync,
+  type Stats,
+} from 'node:fs';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** A directory's identity, to tell it from another made at the same path. */
-type DirectoryIdentity = { readonly path: string; readonly dev: number; readonly ino: number };
+export type DirectoryIdentity = { readonly path: string; readonly dev: number; readonly ino: number };
 
 /**
- * A symbolic link a run must leave as it found it: where it is (real parent directory), what it says, and the
- * directories between its writable root and it (the root itself is a mount in the sandbox and cannot be replaced).
+ * A symbolic link a run must leave as it found it: where it is, what it says, its writable root, and the
+ * directories from below the root down to the link's parent (all real paths, as recorded before the run).
  */
 export type GuardedLink = {
   readonly path: string;
   readonly target: string;
-  readonly directories?: readonly DirectoryIdentity[];
+  readonly root: DirectoryIdentity;
+  readonly directories: readonly DirectoryIdentity[];
 };
 
-/** A guarded link the run replaced, and what Term2 did about it. */
-export type RestoredLink = GuardedLink & {
-  /** What stood at the link's path after the run: a directory, a file, a link elsewhere, or nothing. */
-  readonly found: 'directory' | 'file' | 'symlink' | 'missing';
-  /** Where the replacement went; undefined when there was nothing to move. */
-  readonly quarantined?: string;
-  /** Whether the link is back (or was never touched); otherwise the reason it could not be put back. */
-  readonly restored: true | string;
-  /** Directories on the way to the link that are no longer the ones recorded: renamed away, replaced or removed. */
-  readonly directoriesReplaced?: readonly string[];
-};
+type Found = 'directory' | 'file' | 'symlink' | 'missing';
+
+/** A guarded link that was not as recorded after the run, and what Term2 did about it. */
+export type RestoredLink = { readonly path: string; readonly target: string } & (
+  | { readonly outcome: 'restored'; readonly found: Found; readonly quarantined?: string }
+  /** The link's directory was verified, but moving the replacement or re-creating the link failed. */
+  | { readonly outcome: 'failed'; readonly found: Found; readonly quarantined?: string; readonly reason: string }
+  /** The root or a directory on the way is not the recorded one: nothing was done. */
+  | { readonly outcome: 'refused'; readonly changed: string }
+);
 
 /** As many links as one deny path is followed through, like the kernel's ELOOP bound. */
 const MAX_LINKS = 40;
+/** Opens a directory without following a link in its last component (a link fails with ENOTDIR or ELOOP). */
+const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
-function isAtOrUnder(target: string, root: string): boolean {
+export function isAtOrUnder(target: string, root: string): boolean {
   return target === root || target.startsWith(root === '/' ? '/' : `${root}${path.sep}`);
 }
 
@@ -81,7 +96,8 @@ export function guardedLinks(denies: readonly string[], roots: readonly string[]
       const root = roots
         .filter((candidate) => isAtOrUnder(directory, candidate))
         .sort((a, b) => b.length - a.length)[0];
-      if (root !== undefined) found.set(entry, { path: entry, target: link, ...between(root, directory) });
+      const chain = root === undefined ? undefined : identities(root, directory);
+      if (chain) found.set(entry, { path: entry, target: link, ...chain });
       if (followed < MAX_LINKS) walk(path.join(path.resolve(directory, link), ...names.slice(index + 1)), followed + 1);
       return;
     }
@@ -90,113 +106,258 @@ export function guardedLinks(denies: readonly string[], roots: readonly string[]
   return [...found.values()];
 }
 
-/** The identities of the directories strictly below `root`, down to and including `directory` (both real). */
-function between(root: string, directory: string): { directories?: DirectoryIdentity[] } {
-  const directories: DirectoryIdentity[] = [];
-  for (let current = directory; current !== root && isAtOrUnder(current, root); current = path.dirname(current)) {
-    try {
-      const { dev, ino } = lstatSync(current);
-      directories.unshift({ path: current, dev, ino });
-    } catch {
-      return {};
-    }
+/** The identities of `root` and of each directory strictly below it down to `directory` (both real paths). */
+function identities(
+  root: string,
+  directory: string,
+): { root: DirectoryIdentity; directories: DirectoryIdentity[] } | undefined {
+  const identity = (at: string): DirectoryIdentity => {
+    const { dev, ino } = lstatSync(at);
+    return { path: at, dev, ino };
+  };
+  try {
+    const directories: DirectoryIdentity[] = [];
+    for (let current = directory; current !== root; current = path.dirname(current))
+      directories.unshift(identity(current));
+    return { root: identity(root), directories };
+  } catch {
+    return undefined;
   }
-  return directories.length ? { directories } : {};
 }
 
-function sameDirectory(recorded: DirectoryIdentity): Promise<boolean> {
-  return lstat(recorded.path).then(
-    (now) => now.isDirectory() && now.dev === recorded.dev && now.ino === recorded.ino,
-    () => false,
-  );
+const kindOf = (stat: Stats | undefined): Found =>
+  !stat ? 'missing' : stat.isSymbolicLink() ? 'symlink' : stat.isDirectory() ? 'directory' : 'file';
+
+/**
+ * Open the link's parent directory by walking from its root with O_NOFOLLOW, checking each directory's identity
+ * (`verify`), or only that each is a real directory (no `verify`). Returns its descriptor, or the first path that is
+ * not as recorded. The caller closes the descriptor.
+ */
+function openParent(link: GuardedLink, verify: boolean): { fd: number } | { changed: string; missing?: true } {
+  let fd: number | undefined;
+  const chain = [link.root, ...link.directories];
+  try {
+    for (const [index, directory] of chain.entries()) {
+      // Each directory is the recorded child of the one before it, which is the only one ever opened by path.
+      if (index > 0 && path.dirname(directory.path) !== chain[index - 1]!.path) return { changed: directory.path };
+      let next: number;
+      try {
+        next = openSync(
+          index === 0 ? directory.path : `/proc/self/fd/${fd}/${path.basename(directory.path)}`,
+          DIRECTORY_FLAGS,
+        );
+      } catch (error) {
+        return {
+          changed: directory.path,
+          ...((error as NodeJS.ErrnoException).code === 'ENOENT' ? { missing: true } : {}),
+        };
+      }
+      if (fd !== undefined) closeSync(fd);
+      fd = next;
+      const stat = fstatSync(fd);
+      if (verify && (stat.dev !== directory.dev || stat.ino !== directory.ino)) return { changed: directory.path };
+    }
+    if (path.dirname(link.path) !== chain.at(-1)!.path) return { changed: path.dirname(link.path) };
+    const opened = fd!;
+    fd = undefined;
+    return { fd: opened };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 /**
- * Check each guarded link after the run's processes are gone; put back any the run replaced. Only a link whose
- * directory is under one of `roots` (the run's writable roots, from its own state) is touched, so a state file never
- * names anything else. A replacement is moved, never deleted: into `quarantine` when it can be renamed there (same
- * filesystem), else beside the link as `.<name>.term2-quarantine-<time>`, a name no agent loads.
+ * Whether a link that could not be restored needs watching no longer: walked from its root through real directories
+ * only, it reads its recorded target again, or its name (or a directory on the way) is simply gone, which leaves
+ * nothing a later run could take for the original. A link or a non-directory on the way, or a different link at the
+ * name, is still tampered.
  */
-export async function restoreLinks(
+function linkSettled(link: GuardedLink): boolean {
+  const parent = openParent(link, false);
+  if (!('fd' in parent)) return parent.missing === true;
+  try {
+    return readlinkSync(`/proc/self/fd/${parent.fd}/${path.basename(link.path)}`) === link.target;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  } finally {
+    closeSync(parent.fd);
+  }
+}
+
+/**
+ * Check each guarded link after the run's processes are gone; put back any the run replaced. Only a link whose root
+ * is one of `roots` (the run's writable roots, from its own state) is touched. A replacement is moved, never deleted:
+ * into `quarantine` when it can be renamed there (same filesystem), else beside the link as
+ * `.<name>.term2-quarantine-<time>`, a name no agent loads. Nothing is written anywhere but the verified directory
+ * and the quarantine.
+ */
+async function restoreLinks(
   links: readonly GuardedLink[],
   roots: readonly string[],
   quarantine: () => Promise<string>,
 ): Promise<RestoredLink[]> {
   const restored: RestoredLink[] = [];
   for (const link of links) {
-    if (!roots.some((root) => isAtOrUnder(path.dirname(link.path), root))) continue;
-    const replaced: string[] = [];
-    for (const directory of link.directories ?? [])
-      if (!(await sameDirectory(directory))) replaced.push(directory.path);
-    const directoriesReplaced = replaced.length ? { directoriesReplaced: replaced } : {};
-    const stat = await lstat(link.path).catch(() => undefined);
-    const { directories: _, ...entry } = link;
-    if (stat?.isSymbolicLink() && (await readlink(link.path).catch(() => undefined)) === link.target) {
-      if (replaced.length) restored.push({ ...entry, found: 'symlink', restored: true, ...directoriesReplaced });
+    if (!roots.includes(link.root.path) || !isAtOrUnder(link.path, link.root.path)) continue;
+    const { path: linkPath, target } = link;
+    const parent = openParent(link, true);
+    if (!('fd' in parent)) {
+      restored.push({ path: linkPath, target, outcome: 'refused', changed: parent.changed });
       continue;
     }
-    const found = !stat ? 'missing' : stat.isSymbolicLink() ? 'symlink' : stat.isDirectory() ? 'directory' : 'file';
+    const name = path.basename(linkPath);
+    const entry = `/proc/self/fd/${parent.fd}/${name}`;
+    let stat: Stats | undefined;
     let quarantined: string | undefined;
     try {
-      if (stat) quarantined = await moveAside(link.path, quarantine);
-      await symlink(link.target, link.path);
+      stat = lstatSync(entry, { throwIfNoEntry: false });
+      if (stat?.isSymbolicLink() && readlinkSync(entry) === target) continue;
+      if (stat) quarantined = await moveAside(entry, parent.fd, name, quarantine);
+      symlinkSync(target, entry);
       restored.push({
-        ...entry,
-        found,
+        path: linkPath,
+        target,
+        outcome: 'restored',
+        found: kindOf(stat),
         ...(quarantined ? { quarantined } : {}),
-        restored: true,
-        ...directoriesReplaced,
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       restored.push({
-        ...entry,
-        found,
+        path: linkPath,
+        target,
+        outcome: 'failed',
+        found: kindOf(stat),
+        reason,
         ...(quarantined ? { quarantined } : {}),
-        restored: reason,
-        ...directoriesReplaced,
       });
+    } finally {
+      closeSync(parent.fd);
     }
   }
   return restored;
 }
 
-async function moveAside(entry: string, quarantine: () => Promise<string>): Promise<string> {
+async function moveAside(
+  entry: string,
+  parent: number,
+  name: string,
+  quarantine: () => Promise<string>,
+): Promise<string> {
   const stamp = `${Date.now()}-${randomBytes(3).toString('hex')}`;
   try {
-    const directory = await quarantine();
-    const destination = path.join(directory, `${stamp}-${path.basename(entry)}`);
-    await rename(entry, destination);
+    const destination = path.join(await quarantine(), `${stamp}-${name}`);
+    renameSync(entry, destination);
     return destination;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code !== 'EXDEV' && code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT') throw error;
+    if (code !== 'EXDEV' && code !== 'EACCES' && code !== 'EPERM') throw error;
   }
-  const beside = path.join(path.dirname(entry), `.${path.basename(entry)}.term2-quarantine-${stamp}`);
-  await rename(entry, beside);
-  return beside;
+  const beside = `.${name}.term2-quarantine-${stamp}`;
+  renameSync(entry, `/proc/self/fd/${parent}/${beside}`);
+  return path.join(fdPath(parent), beside);
 }
 
-/** One line per restored link, for the run's report and Term2's log. */
+/** Where an open directory is now, for the report (the descriptor's own target). */
+function fdPath(fd: number): string {
+  try {
+    return readlinkSync(`/proc/self/fd/${fd}`);
+  } catch {
+    return `/proc/self/fd/${fd}`;
+  }
+}
+
+/**
+ * Drop from `own` every link at, under or above a path that one of `truth` names (its link or a directory on its
+ * way): `truth` is the older record there, and this run's own look could be the tampered state.
+ */
+export function withoutCovered(own: readonly GuardedLink[], truth: readonly GuardedLink[]): GuardedLink[] {
+  const named = truth.flatMap((link) => [link.path, ...link.directories.map((directory) => directory.path)]);
+  return own.filter((link) => !named.some((at) => isAtOrUnder(link.path, at) || isAtOrUnder(at, link.path)));
+}
+
+/** One line per link that was not as recorded, for the run's report and Term2's log. */
 export function describeRestoredLink(link: RestoredLink): string {
   const what = `protected path ${link.path} (a symbolic link to ${link.target})`;
-  const moved = link.directoriesReplaced?.length
-    ? ` The directory holding it, ${link.directoriesReplaced.join(', ')}, is not the one that was there before the ` +
-      'run (renamed away or replaced): check what it holds now, and look for the original beside it.'
-    : '';
+  if (link.outcome === 'refused')
+    return (
+      `Protected ${link.path} (a symbolic link to ${link.target}) was not checked or restored: ${link.changed} is not ` +
+      'the directory recorded before the contained run (it was renamed away, replaced or made a link), so Term2 ' +
+      `changed nothing there. Inspect ${link.changed} and the link by hand before running the agent outside Term2.`
+    );
   const done =
-    link.found === 'symlink' && link.restored === true && !link.quarantined
-      ? `The contained run left ${what} in place, but moved the directories around it`
-      : link.found === 'missing'
+    link.found === 'missing'
       ? `The contained run removed ${what}`
       : `The contained run replaced ${what} with ${link.found === 'symlink' ? 'a link elsewhere' : `a ${link.found}`}`;
-  const outcome =
-    link.restored === true
-      ? `Term2 restored the link${link.quarantined ? ` and moved the replacement to ${link.quarantined}` : ''}`
-      : `Term2 could not restore the link (${link.restored})${
-          link.quarantined ? `; the replacement is at ${link.quarantined}` : ''
-        }; restore it by hand: ln -s '${link.target}' '${link.path}'`;
-  return link.found === 'symlink' && link.restored === true && !link.quarantined
-    ? `${done}.${moved}`
-    : `${done}; ${outcome}.${moved}`;
+  const moved = link.quarantined ? ` and moved the replacement to ${link.quarantined}` : '';
+  return link.outcome === 'restored'
+    ? `${done}; Term2 restored the link${moved}.`
+    : `${done}; Term2 could not restore the link (${link.reason})${
+        link.quarantined ? `; the replacement is at ${link.quarantined}` : ''
+      }; restore it by hand: ln -s '${link.target}' '${link.path}'.`;
+}
+
+/**
+ * The links a restore could not put back (refused or failed), kept in the state directory until each is settled
+ * (`linkSettled`: back at its path, reading its target, through real directories under its root). While one is
+ * kept it is the truth for every run that starts under its root, so a tampered state never becomes a run's original;
+ * each such run checks it again when it ends and warns again. Every method runs under the caller's admission lock.
+ * The file has no `.json` suffix: those are run states.
+ */
+export class LinkLedger {
+  readonly #file: string;
+
+  constructor(readonly directory: string, readonly makeDirectory: (directory: string) => Promise<void>) {
+    this.#file = path.join(directory, 'unrestored-links.list');
+  }
+
+  /** The kept links that are still not settled; settled ones are forgotten. */
+  async unsettled(): Promise<GuardedLink[]> {
+    const kept = await this.#read();
+    const open = kept.filter((link) => !linkSettled(link));
+    if (open.length !== kept.length) await this.#write(open);
+    return open;
+  }
+
+  /**
+   * Check and restore a finished run's links. A kept link that has since settled is forgotten, not restored; a link
+   * that was not put back is kept.
+   */
+  async restore(links: readonly GuardedLink[], roots: readonly string[]): Promise<RestoredLink[]> {
+    if (!links.length) return [];
+    const kept = new Map((await this.#read()).map((link) => [link.path, link]));
+    const settled = links.filter((link) => kept.has(link.path) && linkSettled(link));
+    for (const link of settled) kept.delete(link.path);
+    const quarantine = path.join(this.directory, 'quarantine');
+    const results = await restoreLinks(
+      links.filter((link) => !settled.includes(link)),
+      roots,
+      async () => {
+        await this.makeDirectory(quarantine);
+        return quarantine;
+      },
+    );
+    const byPath = new Map(links.map((link) => [link.path, link]));
+    for (const result of results)
+      if (result.outcome === 'restored') kept.delete(result.path);
+      else kept.set(result.path, kept.get(result.path) ?? byPath.get(result.path)!);
+    await this.#write([...kept.values()]);
+    return results;
+  }
+
+  async #read(): Promise<GuardedLink[]> {
+    try {
+      const parsed: unknown = JSON.parse(await readFile(this.#file, 'utf8'));
+      return Array.isArray(parsed) ? (parsed as GuardedLink[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async #write(links: readonly GuardedLink[]): Promise<void> {
+    if (!links.length) return rm(this.#file, { force: true });
+    await this.makeDirectory(this.directory);
+    await writeFile(`${this.#file}.tmp`, JSON.stringify(links), { mode: 0o600 });
+    await rename(`${this.#file}.tmp`, this.#file);
+  }
 }

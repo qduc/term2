@@ -50,6 +50,7 @@ import {
   type ContainedRunState,
 } from './containment-sweep.js';
 import { describeRestoredLink, guardedLinks, type RestoredLink } from './link-guard.js';
+import { Deferred, EventQueue } from '../../shared/lib/async-primitives.js';
 
 const READY_TIMEOUT_MS = 60_000;
 const CANCEL_SETTLE_MS = 10_000;
@@ -100,13 +101,9 @@ export type AcpRunnerOptions = {
 };
 
 export function createAcpRunner(options: AcpRunnerOptions): ExternalAgentRunner {
-  const states = new ContainedRunStates(options.stateDirectory, undefined, options.privateRoot);
-  // Runs whose launcher died with an earlier Term2 left their placeholders and possibly replaced links; no such
-  // launcher can still be alive.
-  const swept = states
-    .sweepStale()
-    .then((cleanup) => cleanup.restored.length && options.onRestored?.(cleanup.restored))
-    .catch(() => undefined);
+  const states = new ContainedRunStates(options.stateDirectory, undefined, options.privateRoot, options.onRestored);
+  // Runs whose launcher died with an earlier Term2 left their placeholders and possibly replaced links.
+  const swept = states.sweepStale().catch(() => undefined);
   return { start: (launch, host) => startRun(options, states, swept, launch, host) };
 }
 
@@ -443,6 +440,7 @@ function usageEvent(result: AcpPromptResult, prompt: number): ExternalAgentEvent
   };
 }
 
+/** `work`, or a rejection after `ms` or once the process has exited, whichever comes first. */
 async function withDeadline<T>(work: Promise<T>, ms: number, exited: Promise<unknown>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -458,6 +456,7 @@ async function withDeadline<T>(work: Promise<T>, ms: number, exited: Promise<unk
   }
 }
 
+/** `work`, or `undefined` after `ms`. */
 async function timeout<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -469,44 +468,5 @@ async function timeout<T>(work: Promise<T>, ms: number): Promise<T | undefined> 
     ]);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-class Deferred<T> {
-  resolve!: (value: T) => void;
-  reject!: (error: unknown) => void;
-  readonly promise = new Promise<T>((resolve, reject) => {
-    this.resolve = resolve;
-    this.reject = reject;
-  });
-  constructor() {
-    this.promise.catch(() => undefined);
-  }
-}
-
-/** An unbounded single-reader queue; its producer is one agent process, which the shutdown ladder bounds. */
-class EventQueue<T> implements AsyncIterable<T> {
-  readonly #items: T[] = [];
-  #wake: (() => void) | undefined;
-  #ended = false;
-  push(item: T): void {
-    if (this.#ended) return;
-    this.#items.push(item);
-    this.#wake?.();
-  }
-  end(): void {
-    this.#ended = true;
-    this.#wake?.();
-  }
-  async *[Symbol.asyncIterator](): AsyncIterator<T> {
-    for (;;) {
-      if (this.#items.length) {
-        yield this.#items.shift()!;
-        continue;
-      }
-      if (this.#ended) return;
-      await new Promise<void>((resolve) => (this.#wake = resolve));
-      this.#wake = undefined;
-    }
   }
 }

@@ -13,6 +13,8 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  renameSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   watch,
@@ -20,6 +22,7 @@ import {
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createAcpRunner } from '../../../src/delegation/external/acp-runner.js';
+import { createExternalExecutor } from '../../../src/delegation/external/external-launch.js';
 import { ANTIGRAVITY_CONTAINMENT } from '../../../src/delegation/external/antigravity.js';
 import { probeContainment } from '../../../src/delegation/external/containment.js';
 import { SANDBOX_TEMP_DIR } from '../../../src/shared/utils/shell/temp-dir.js';
@@ -484,33 +487,119 @@ describe.skipIf(process.platform !== 'linux')('protected paths a contained run m
     console.info(`[containment] protected links: ${JSON.stringify(exit.tampering, null, 1)}`);
   }, 30_000);
 
-  it('puts back links in a directory the run renamed away, and says the directory was replaced', async () => {
+  it.each(['a directory', 'a link to a directory outside the workspace'] as const)(
+    'changes nothing when the run renamed away the directory holding protected links and put %s there',
+    async (replacement) => {
+      const w = await world();
+      loggedInHome(w);
+      // `.claude/commands` and `.claude/agents` are srt's own denies; with both links, nothing pins `.claude`.
+      const claude = path.join(w.workspace, '.claude');
+      mkdirSync(claude);
+      const links: Record<string, string> = {};
+      for (const name of ['commands', 'agents']) {
+        const target = path.join(w.root, `shared-${name}`);
+        mkdirSync(target);
+        links[path.join(claude, name)] = target;
+        symlinkSync(target, path.join(claude, name));
+      }
+      // A directory of the user's that Term2 runs uncontained next to: `~/.claude` in the verifier's case.
+      const userDirectory = path.join(w.home, 'user-claude');
+      mkdirSync(userDirectory);
+      writeText(path.join(userDirectory, 'commands'), "the user's own commands");
+      const relink = replacement === 'a directory' ? '' : `--relink=${userDirectory} `;
+      const tamper = `scenario:tamper ${relink}${claude}`;
+      const exit = await runToEnd(w, tamper);
+      const tampered = w.log().find((entry) => entry.event === 'tamper')?.result as Record<string, unknown>;
+      expect(tampered[claude]).toEqual({ before: 'directory', rename: 'ok', plant: 'ok' });
+      // Term2 wrote nothing through the replacement and moved nothing: the user's directory, the run's new `.claude`
+      // and the original (where the run moved it) are as the run left them.
+      const untouched = (): void => {
+        expect(readdirSync(userDirectory)).toEqual(['commands']);
+        expect(readFileSync(path.join(userDirectory, 'commands'), 'utf8')).toBe("the user's own commands");
+        if (replacement === 'a directory') expect(readdirSync(claude)).toEqual(['planted.md']);
+        else expect(readlinkSync(claude)).toBe(userDirectory);
+        for (const [link, target] of Object.entries(links))
+          expect(readlinkSync(path.join(`${claude}.tampered`, path.basename(link)))).toBe(target);
+        expect(existsSync(path.join(w.stateDirectory, 'quarantine'))).toBe(false);
+      };
+      untouched();
+      const refused = new RegExp(`was not checked or restored: ${claude} is not the directory recorded`);
+      expect(exit.tampering).toHaveLength(2);
+      for (const line of exit.tampering ?? []) expect(line).toMatch(refused);
+      const kept = () => readdirSync(w.stateDirectory).filter((name) => name.startsWith('unrestored-links'));
+      if (replacement === 'a directory') {
+        // The links are simply gone from the run's `.claude`: nothing there can pass for the original any more.
+        expect((await runToEnd(w, 'scenario:text')).tampering).toBeUndefined();
+        untouched();
+        expect(kept()).toEqual([]);
+        return;
+      }
+      // A link stands where `.claude` was, so the unrestored links stay the truth: the next run records nothing at,
+      // under or above them (its own look sees `.claude` as a link to the user's directory) and warns again.
+      const next = await runToEnd(w, 'scenario:text');
+      untouched();
+      expect(next.tampering).toHaveLength(2);
+      for (const line of next.tampering ?? []) expect(line).toMatch(refused);
+      // The person puts the original back; the next run finds the links settled and says nothing.
+      unlinkOrRemove(claude);
+      renameSync(`${claude}.tampered`, claude);
+      expect((await runToEnd(w, 'scenario:text')).tampering).toBeUndefined();
+      expect(kept()).toEqual([]);
+    },
+    30_000,
+  );
+
+  it('restores what a crashed run replaced before the next run on a running Term2 records it', async () => {
     const w = await world();
     loggedInHome(w);
-    // `.claude/commands` and `.claude/agents` are srt's own denies; with both links, nothing pins `.claude`.
-    const claude = path.join(w.workspace, '.claude');
-    mkdirSync(claude);
-    const links: Record<string, string> = {};
-    for (const name of ['commands', 'agents']) {
-      const target = path.join(w.root, `shared-${name}`);
-      mkdirSync(target);
-      links[path.join(claude, name)] = target;
-      symlinkSync(target, path.join(claude, name));
-    }
-    const run = w.runner().start(w.launch(`scenario:tamper ${claude}`), approvingHost(new AbortController().signal));
+    const skills = path.join(w.home, '.gemini', 'antigravity-cli', 'skills');
+    const shared = path.join(w.home, '.agents', 'skills');
+    const planted = path.join(w.root, 'planted-skills');
+    mkdirSync(shared, { recursive: true });
+    mkdirSync(planted);
+    symlinkSync(shared, skills);
+    // This Term2's runner exists (and made its start-up sweep) before the other Term2 crashes.
+    const runner = w.runner();
+    const holder = await holdContainedRun(w);
+    // What a contained run could do to agy's skills link, done from outside here; then that Term2 is killed.
+    unlinkSync(skills);
+    symlinkSync(planted, skills);
+    const launcher = await recordedLauncher(w.stateDirectory);
+    process.kill(holder, 'SIGKILL');
+    await eventually(() => !alive(launcher!), 'the crashed run to die', 5_000);
+    const run = runner.start(w.launch('scenario:later'), approvingHost(new AbortController().signal));
     await readUntil(run, (event) => event.type === 'prompt_ended');
-    const exit = await run.close();
-    const tampered = w.log().find((entry) => entry.event === 'tamper')?.result as Record<string, unknown>;
-    expect(tampered[claude]).toEqual({ before: 'directory', rename: 'ok', plant: 'ok' });
-    // The run's own `.claude` now holds the links again; the original, links and all, is where the run moved it.
-    for (const [link, target] of Object.entries(links)) expect(readlinkSync(link)).toBe(target);
-    expect(readdirSync(claude).sort()).toEqual(['agents', 'commands', 'planted.md']);
-    expect(readlinkSync(path.join(`${claude}.tampered`, 'commands'))).toBe(links[path.join(claude, 'commands')]);
-    expect(exit.tampering).toHaveLength(2);
-    for (const line of exit.tampering ?? [])
-      expect(line).toMatch(
-        new RegExp(`Term2 restored the link\\. The directory holding it, ${claude}, is not the one`),
-      );
+    // Admission swept the crashed run first: the link was put back before this run recorded it.
+    expect(readlinkSync(skills)).toBe(shared);
+    expect((await run.close()).tampering).toBeUndefined();
+    expect(readlinkSync(skills)).toBe(shared);
+  }, 30_000);
+
+  it('with the executor enabled, restores what a crashed run replaced shortly after Term2 starts', async () => {
+    const w = await world();
+    loggedInHome(w);
+    const skills = path.join(w.home, '.gemini', 'antigravity-cli', 'skills');
+    const shared = path.join(w.home, '.agents', 'skills');
+    mkdirSync(shared, { recursive: true });
+    symlinkSync(shared, skills);
+    const holder = await holdContainedRun(w);
+    unlinkSync(skills);
+    mkdirSync(skills);
+    const launcher = await recordedLauncher(w.stateDirectory);
+    process.kill(holder, 'SIGKILL');
+    await eventually(() => !alive(launcher!), 'the crashed run to die', 5_000);
+    // A new Term2 builds its executor at start-up; no agy run is ever asked for.
+    const warnings: unknown[] = [];
+    const settings = { get: (key: string) => (key === 'externalAgents.antigravity.enabled' ? true : undefined) };
+    createExternalExecutor({
+      settings: settings as never,
+      logger: { warn: (...args: unknown[]) => warnings.push(args) } as never,
+      stateDirectory: w.stateDirectory,
+      home: w.home,
+    });
+    await eventually(() => lstatSync(skills).isSymbolicLink(), 'the start-up sweep to restore the link', 5_000);
+    expect(readlinkSync(skills)).toBe(shared);
+    expect(JSON.stringify(warnings)).toContain(`protected path ${skills}`);
   }, 30_000);
 
   it("keeps the first live run's record of a link, so a run started after it was replaced does not restore the replacement", async () => {
@@ -544,6 +633,42 @@ describe.skipIf(process.platform !== 'linux')('protected paths a contained run m
     expect(readlinkSync(path.join(w.stateDirectory, 'quarantine', moved!))).toBe(planted);
   }, 30_000);
 });
+
+/** Run one prompt to its end on a new runner and close it. */
+async function runToEnd(w: FakeAgentWorld, prompt: string) {
+  const run = w.runner().start(w.launch(prompt), approvingHost(new AbortController().signal));
+  await readUntil(run, (event) => event.type === 'prompt_ended');
+  return run.close();
+}
+
+function unlinkOrRemove(target: string): void {
+  if (lstatSync(target).isSymbolicLink()) unlinkSync(target);
+  else rmSync(target, { recursive: true });
+}
+
+/** A stand-in Term2 holding one contained run (hold-contained-run.ts); resolves with its PID once the run is up. */
+async function holdContainedRun(w: FakeAgentWorld): Promise<number> {
+  const holder = spawn(
+    process.execPath,
+    ['--import', TSX, HOLD_RUN, w.home, w.workspace, w.stateDirectory, w.logFile],
+    {
+      cwd: w.root,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  started.push(holder.pid!);
+  let stderr = '';
+  holder.stderr.on('data', (chunk) => (stderr += chunk));
+  await new Promise<void>((resolve, reject) => {
+    let out = '';
+    holder.stdout.on('data', (chunk) => {
+      out += chunk;
+      if (/^ready \S+$/m.test(out)) resolve();
+    });
+    holder.on('exit', (code) => reject(new Error(`holder exited ${code}: ${stderr}`)));
+  });
+  return holder.pid!;
+}
 
 /** agy's home once it has logged in: the protected paths it creates for itself exist. */
 function loggedInHome(w: FakeAgentWorld): void {

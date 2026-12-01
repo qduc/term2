@@ -455,7 +455,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       pid: process.pid,
       capabilities: advertisedCapabilities,
       activeTurnCount: () => getCounts().activeTurnCount,
-      checkLaunchEnvironment: captureLaunchEnvironmentCheck(effectiveEnv),
+      checkLaunchEnvironment: captureLaunchEnvironmentCheck(effectiveEnv, paths.conversationsDir),
     });
     await unixServer.listen(paths.socketPath);
     socketBound = true;

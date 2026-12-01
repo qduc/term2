@@ -19,6 +19,25 @@ The [Unix binding](../plans/daemon/spec/transport-unix.md) negotiates client
 capabilities per connection. The [HTTP contract](14-agent-wire-v2-server.md)
 defines the separate BFF assertion, workspace and event-format boundary.
 
+The standalone daemon resolves relative startup options and host filesystem
+environment paths from its launch directory, then moves to `$HOME` (or `/` when
+`HOME` is unset or unavailable). The launch directory is not a workspace default. Unix clients
+send an absolute `cwd` or a workspace ID. Sessions use their own workspace for
+project settings, filesystem and shell tools. `skills.list` and
+`workspaces.files` need a `workspaceId` or `sessionId`.
+The embeddable `startTerm2Daemon` function does not change its caller's cwd.
+
+The shell sandbox's mandatory write-deny discovery uses the explicit workspace
+on Linux and macOS. The build embeds the patched runtime and its dependencies:
+the checkout's package-manager patch is not applied by downstream npm installs.
+
+Local product clients verify host settings, storage, and provider environment
+inputs during the [Unix handshake](../plans/daemon/spec/transport-unix.md#43-race-safe-auto-start-client-bootstrap-contract).
+A mismatch names the input keys, not their values, and leaves the daemon running.
+`PATH` is a daemon-owned default, not a launch input: a later client's shell and
+daemon tools can find different executables. Start the daemon with the PATH you
+want it to use, or use `--in-process` for that client's PATH.
+
 ## Launch values belong to their session
 
 `DaemonLaunchPolicies.withLaunch` in [daemon-session-ops.ts](../../src/app/daemon/daemon-session-ops.ts)

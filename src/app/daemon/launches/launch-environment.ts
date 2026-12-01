@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { resolveSettingsDirectory } from '../../../config/settings/settings-path.js';
+import type { ClientApiError, LaunchEnvironmentProof } from '../../../protocol/client-api/client-api-schema.js';
 import { resolvedStorePath } from '../store-paths.js';
 
 /**
@@ -9,7 +10,7 @@ import { resolvedStorePath } from '../store-paths.js';
  * The rule: forward what term2's own host-side code reads (settings env overrides, provider endpoints and
  * credential homes, logging switches, paths, the Node runtime and network setup), by exact name or by one
  * of the provider prefixes in `isForwardedDaemonEnvKey`. Nothing else: the daemon outlives the client and
- * serves later clients from other shells, which never reach it (worth-revisiting item 9).
+ * serves later clients from other shells, whose ambient environment never replaces it (item 9).
  *
  * Deliberately not forwarded:
  * - Per-launch posture (`DAEMON_LAUNCH_ONLY_ENV_KEYS`). A client sends what these set with each
@@ -96,6 +97,41 @@ const HOST_PATHS = new Set([
   'XDG_DATA_HOME',
 ]);
 
+const DAEMON_PATH_KEYS = [
+  ...HOST_PATHS,
+  'XDG_STATE_HOME',
+  'XDG_CACHE_HOME',
+  'XDG_RUNTIME_DIR',
+  'TMPDIR',
+  'TEMP',
+  'TMP',
+  'NODE_COMPILE_CACHE',
+  'TERM2_SETTINGS_DIR',
+  'TERM2_CONVERSATIONS_DIR',
+  'TERM2_DAEMON_DIR',
+  'TERM2_DAEMON_SOCKET',
+  'TERM2_CACHE_DIR',
+  'TERM2_SESSION_INDEX_PATH',
+  'TERM2_TEST_DB_DIR',
+  'TERM2_TEST_LOG_DIR',
+  'TERM2_NESTED_CALL_LOG',
+] as const;
+
+/** Pin paths consumed by the host to the launch directory, before the standalone daemon moves. */
+export function anchorDaemonEnvironmentPaths(env: NodeJS.ProcessEnv, launchDirectory: string): void {
+  for (const key of DAEMON_PATH_KEYS) {
+    let value = env[key];
+    if (key === 'TERM2_SETTINGS_DIR' || key === 'TERM2_DAEMON_DIR' || key === 'TERM2_DAEMON_SOCKET') {
+      value = value?.trim();
+    }
+    if (value && !path.isAbsolute(value)) {
+      // Unlike path.resolve, prefixing keeps traversal through symlinks intact.
+      value = `${launchDirectory}${path.sep}${value}`;
+    }
+    if (value !== undefined) env[key] = value;
+  }
+}
+
 const HOST_ENVIRONMENT = new Set([
   'CODEX_BASE_URL',
   'GROK_BASE_URL',
@@ -125,8 +161,13 @@ function isHostEnvironmentKey(key: string): boolean {
   );
 }
 
-function launchEnvironmentSnapshot(env: NodeJS.ProcessEnv): string {
+function resolvedSettingsDir(env: NodeJS.ProcessEnv): string {
   const settingsDir = env.TERM2_SETTINGS_DIR?.trim() || resolveSettingsDirectory({ env, homeDir: env.HOME });
+  return resolvedStorePath(settingsDir);
+}
+
+/** Older clients sent one aggregate digest of a narrower set; keep their original guard intact. */
+function legacyLaunchEnvironmentSnapshot(env: NodeJS.ProcessEnv): string {
   const values = Object.keys(env)
     .filter((key) => isHostEnvironmentKey(key) && env[key] !== undefined)
     .sort()
@@ -134,21 +175,95 @@ function launchEnvironmentSnapshot(env: NodeJS.ProcessEnv): string {
       const value = env[key]!;
       return [key, value && HOST_PATHS.has(key) ? path.resolve(value) : value];
     });
-  return JSON.stringify([resolvedStorePath(settingsDir), values]);
+  return JSON.stringify([resolvedSettingsDir(env), values]);
 }
 
-function digest(snapshot: string, nonce: string): Buffer {
-  return createHmac('sha256', Buffer.from(nonce, 'hex')).update(snapshot).digest();
+/** Inherited tool defaults and client-only choices are not launch admission inputs. */
+const NOT_COMPARED = new Set([
+  // Neither the daemon's executable lookup nor its shell/MCP children adopt a later client's PATH.
+  'PATH',
+  'USER',
+  'LOGNAME',
+  'LANG',
+  'LC_ALL',
+  'TERM',
+  'TERM2_DAEMON_MODE',
+  'TERM2_IN_PROCESS',
+  'TERM2_DAEMON_SOCKET', // Already selected and ownership-checked by the client.
+  'TERM2_CONTROL_HANDOFF_LEASE',
+  'TERM2_EXIT_CONFIRM_WINDOW_MS',
+  'TERM2_HARNESS_IDLE_PATH',
+  'TERM2_TEST_CURSOR_PATH',
+]);
+
+function isComparedKey(key: string): boolean {
+  return (
+    !NOT_COMPARED.has(key) &&
+    (isForwardedDaemonEnvKey(key) || FORWARDED_DAEMON_ENV_KEYS.some((forwarded) => key === forwarded))
+  );
 }
 
-/** Owner-only Unix hello: a client nonce and digest, never logged or persisted. */
-export function createLaunchEnvironmentProof(env: NodeJS.ProcessEnv): string {
+function launchEnvironmentInputs(source: NodeJS.ProcessEnv, conversationsDir: string): ReadonlyMap<string, string> {
+  const env = { ...source };
+  anchorDaemonEnvironmentPaths(env, process.cwd());
+  env.TERM2_SETTINGS_DIR = resolvedSettingsDir(env);
+  env.TERM2_CONVERSATIONS_DIR = conversationsDir;
+  const inputs = new Map<string, string>();
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined && isComparedKey(key)) inputs.set(key, value);
+  }
+  return inputs;
+}
+
+function digest(data: string, nonce: string): Buffer {
+  return createHmac('sha256', Buffer.from(nonce, 'hex')).update(data).digest();
+}
+
+/** Owner-only Unix hello: a client nonce and per-input digests, never logged or persisted. */
+export function createLaunchEnvironmentProof(env: NodeJS.ProcessEnv, conversationsDir: string): LaunchEnvironmentProof {
   const nonce = randomBytes(16).toString('hex');
-  return nonce + digest(launchEnvironmentSnapshot(env), nonce).toString('hex');
+  const inputs = launchEnvironmentInputs(env, conversationsDir);
+  return {
+    nonce,
+    digests: Object.fromEntries(
+      [...inputs].map(([key, value]) => [key, digest(JSON.stringify([key, value]), nonce).toString('hex')]),
+    ),
+  };
 }
 
-/** Freeze host inputs at startup; answer only whether the client's proof matches. */
-export function captureLaunchEnvironmentCheck(env: NodeJS.ProcessEnv): (proof: string) => boolean {
-  const snapshot = launchEnvironmentSnapshot(env);
-  return (proof) => timingSafeEqual(digest(snapshot, proof.slice(0, 32)), Buffer.from(proof.slice(32), 'hex'));
+/** Freeze host inputs at startup. On mismatch, disclose names only, not values or digests. */
+export function captureLaunchEnvironmentCheck(env: NodeJS.ProcessEnv, conversationsDir: string) {
+  const inputs = launchEnvironmentInputs(env, conversationsDir);
+  const legacySnapshot = legacyLaunchEnvironmentSnapshot(env);
+  return (proof: LaunchEnvironmentProof): ClientApiError | undefined => {
+    if (typeof proof === 'string') {
+      return timingSafeEqual(digest(legacySnapshot, proof.slice(0, 32)), Buffer.from(proof.slice(32), 'hex'))
+        ? undefined
+        : mismatchError([]);
+    }
+    const keys = new Set([...inputs.keys(), ...Object.keys(proof.digests)]);
+    const differing = [...keys].filter((key) => {
+      const own = inputs.get(key);
+      const offered = Object.hasOwn(proof.digests, key) ? proof.digests[key] : undefined;
+      return (
+        own === undefined ||
+        offered === undefined ||
+        !timingSafeEqual(digest(JSON.stringify([key, own]), proof.nonce), Buffer.from(offered, 'hex'))
+      );
+    });
+    return differing.length
+      ? mismatchError(differing.filter((key) => /^[A-Z_][A-Z0-9_]*$/i.test(key) && isComparedKey(key)).sort())
+      : undefined;
+  };
+}
+
+function mismatchError(differingKeys: string[]): ClientApiError {
+  return {
+    code: 'forbidden',
+    message:
+      'the running term2 daemon has a different launch environment' +
+      (differingKeys.length ? ` (${differingKeys.join(', ')})` : '') +
+      '; use the matching shell or stop it with `term2 daemon stop` before retrying',
+    ...(differingKeys.length ? { details: { differingKeys } } : {}),
+  };
 }

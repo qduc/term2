@@ -1061,6 +1061,7 @@ it('last-request context survives resume without becoming cumulative usage', { t
     XDG_STATE_HOME: path.join(home, '.local', 'state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
+    XDG_RUNTIME_DIR: path.join(root, 'runtime'),
     TERM2_CONFIG_DIR: path.join(home, '.term2'),
     TERM2_CACHE_DIR: path.join(home, '.cache', 'term2'),
     TERM2_CONVERSATIONS_DIR: path.join(root, 'conversations'),

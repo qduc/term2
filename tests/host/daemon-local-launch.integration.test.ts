@@ -55,6 +55,46 @@ async function prepare(
 
 const cli = (env: NodeJS.ProcessEnv, args: string[]) => runCli({ ...world!, env }, integrationCliPath(), args);
 
+it('leaves the launch directory while retaining relative daemon options and session cwd', async () => {
+  const w = await prepare({ shell: { autoApproveMode: 'always' } }, [
+    { call: { tool: 'shell', args: { command: 'pwd > session-cwd.txt' } } },
+    { text: 'SESSION-DONE' },
+  ]);
+  const launch = fs.mkdtempSync(path.join(w.root, 'launch-'));
+  const settingsDir = resolveSettingsDirectory({ env: w.env, homeDir: w.home });
+  const env = { ...w.env, ...HOST_ENV.daemon, TERM2_SETTINGS_DIR: settingsDir };
+  const socket = path.join(w.root, 'socket', 'daemon.sock');
+  const state = path.join(w.root, 'state');
+  const endpoint = ['--socket', socket, '--state-dir', state];
+  daemon = spawn(
+    process.execPath,
+    [integrationCliPath(), 'daemon', '--socket', '../socket/daemon.sock', '--state-dir', '../state'],
+    {
+      cwd: launch,
+      env: {
+        ...env,
+        TERM2_CONVERSATIONS_DIR: '../conversations',
+        TERM2_SETTINGS_DIR: path.relative(launch, settingsDir),
+      },
+      stdio: 'ignore',
+    },
+  );
+  await expect
+    .poll(async () => (await cli(env, ['daemon', 'status', ...endpoint])).status, { timeout: 15_000, interval: 100 })
+    .toBe(0);
+  if (process.platform === 'linux') {
+    expect.soft(fs.realpathSync(`/proc/${daemon.pid}/cwd`)).toBe(fs.realpathSync(w.home));
+  }
+  fs.rmdirSync(launch);
+
+  const result = await cli({ ...env, TERM2_DAEMON_SOCKET: socket }, ['--profile', 'bare', 'Use the shell']);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('SESSION-DONE');
+  expect(fs.readFileSync(path.join(w.workspace, 'session-cwd.txt'), 'utf8').trim()).toBe(fs.realpathSync(w.workspace));
+  expect(fs.readdirSync(w.conversations).filter((name) => /^conv_.*\.jsonl$/.test(name))).toHaveLength(1);
+  expect((await cli(env, ['daemon', 'stop', ...endpoint])).status).toBe(0);
+}, 30_000);
+
 it(
   'keeps a daemon for a TERM2_CONVERSATIONS_DIR store out of that directory’s parent',
   { timeout: 60_000 },
@@ -86,20 +126,27 @@ const sockets = (root: string) =>
     .map(String)
     .filter((name) => name.endsWith('daemon.sock'));
 
-it('joins the cold-start winner from another XDG runtime directory', { timeout: 45_000 }, async () => {
-  const w = await prepare({}, [{ text: 'RACE-ANSWER' }, { text: 'RACE-ANSWER' }]);
+it('finds the cold-start winner for management from another XDG runtime directory', { timeout: 45_000 }, async () => {
+  const w = await prepare();
   const other = createWorld('term2-other-runtime');
   const first = { ...w.env, TERM2_DAEMON_MODE: '1', TERM2_IN_PROCESS: '0' };
   const second = { ...first, XDG_RUNTIME_DIR: other.env.XDG_RUNTIME_DIR };
 
   try {
-    const runs = await Promise.all([first, second].map((env) => cli(env, ['--profile', 'bare', 'Say something'])));
-    for (const run of runs) {
-      expect(run.status, run.stderr).toBe(0);
-      expect(run.stdout).toContain('RACE-ANSWER');
-    }
+    const endpoints = await Promise.all(
+      [first, second].map(async (env) => {
+        const connected = await connectOrStartDaemon({
+          env,
+          cliEntrypoint: integrationCliPath(),
+          clientKind: 'daemon_cli',
+        });
+        connected.socket.destroy();
+        return connected.socketPath;
+      }),
+    );
+    expect(endpoints[0]).toBe(endpoints[1]);
 
-    // A later client from either directory sees the same live daemon, not a second host.
+    // Management clients can find the winner from either directory without a launch proof.
     const statuses = await Promise.all([first, second].map((env) => cli(env, ['daemon', 'status'])));
     for (const status of statuses) expect(status.status, status.stderr).toBe(0);
     const pids = statuses.map(({ stdout }) => (JSON.parse(stdout) as { pid: number }).pid);
@@ -238,21 +285,27 @@ it('refuses a conflicting daemon launch before a provider request and preserves 
   expect(first.stdout).toContain('DONE');
 
   const conflicting = [
-    { OPENAI_API_KEY: 'fixture-other-key' },
-    { CODEX_HOME: path.join(w.root, 'other-codex-home') },
+    { OPENAI_API_KEY: 'fixture-other-key', CODEX_HOME: path.join(w.root, 'other-codex-home') },
     { CODEX_BASE_URL: 'http://127.0.0.1:9876/other-codex-endpoint' },
     { HTTPS_PROXY: 'http://127.0.0.1:9877' },
     { NODE_OPTIONS: '--use-env-proxy' },
     { TERM2_SETTINGS_DIR: path.join(w.root, 'other-settings') },
+    { XDG_CACHE_HOME: path.join(w.root, 'other-cache') },
+    { XDG_RUNTIME_DIR: path.join(w.root, 'other-runtime') },
+    { TERM2_CACHE_DIR: path.join(w.root, 'other-term2-cache') },
+    { HOME: path.join(w.root, 'other-home') },
   ];
   const refused = await Promise.all([
     ...conflicting.map((changes) => cli({ ...env, ...changes }, args)),
     runCli({ ...w, env }, integrationCliPath(), args, { cwd: w.root }),
   ]);
-  for (const result of refused) {
+  for (const [index, result] of refused.entries()) {
     expect.soft(result.status, result.stderr).toBe(1);
     expect.soft(result.stderr).toContain('different launch environment');
-    expect(result.stderr).not.toMatch(/fixture-(first|other)-key|987[67]|other-codex-endpoint|\.fixture-codex/);
+    for (const key of Object.keys(conflicting[index] ?? { CODEX_HOME: '' })) {
+      expect.soft(result.stderr).toContain(key);
+    }
+    expect(result.stderr).not.toMatch(/fixture-(first|other)-key|987[67]|other-|\.fixture-codex|--use-env-proxy/);
   }
   expect.soft(provider!.requests()).toHaveLength(1);
 
@@ -260,6 +313,35 @@ it('refuses a conflicting daemon launch before a provider request and preserves 
   expect(last.status, last.stderr).toBe(0);
   expect(last.stdout).toContain('DONE');
   expect(provider!.requests()).toHaveLength(2);
+}, 30_000);
+
+it('uses the daemon PATH for shell tools regardless of a later client’s PATH', async () => {
+  const w = await prepare({ shell: { autoApproveMode: 'always' } }, [
+    { text: 'STARTED' },
+    { text: 'REORDERED' },
+    { call: { tool: 'shell', args: { command: 'term2-fixture-tool > chosen-tool.txt' } } },
+    { text: 'TOOL-DONE' },
+  ]);
+  const makeBin = (name: string) => fs.mkdtempSync(path.join(w.root, `${name}-bin-`));
+  const daemonBin = makeBin('daemon');
+  const emptyBin = makeBin('empty');
+  const clientBin = makeBin('client');
+  for (const [bin, value] of [
+    [daemonBin, 'daemon'],
+    [clientBin, 'client'],
+  ] as const) {
+    fs.writeFileSync(path.join(bin, 'term2-fixture-tool'), `#!/bin/sh\necho ${value}\n`, { mode: 0o755 });
+  }
+  const run = async (entries: string[], expected: string) => {
+    const env = { ...w.env, ...HOST_ENV.daemon, PATH: [...entries, w.env.PATH].join(path.delimiter) };
+    const result = await cli(env, ['--profile', 'bare', 'Say something']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(expected);
+  };
+  await run([daemonBin, emptyBin, clientBin], 'STARTED');
+  await run([emptyBin, daemonBin, daemonBin, clientBin], 'REORDERED');
+  await run([clientBin, daemonBin, emptyBin], 'TOOL-DONE');
+  expect(fs.readFileSync(path.join(w.workspace, 'chosen-tool.txt'), 'utf8')).toBe('daemon\n');
 }, 30_000);
 
 it.each([true, false])(

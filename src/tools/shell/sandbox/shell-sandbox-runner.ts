@@ -171,6 +171,8 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
         // string: with the setup prefix the runtime's 100-character key never matched it.
         SandboxManager.wrapWithSandbox(`${setup} ${command}`, undefined, undefined, options.signal, {
           commandId: command,
+          // The patched runtime's built-in project protections must not follow the daemon's cwd.
+          mandatoryDenyRoot: options.cwd,
         }),
       );
       const diagnostics = SandboxManager.getLinuxGlobPatternWarnings?.() ?? [];

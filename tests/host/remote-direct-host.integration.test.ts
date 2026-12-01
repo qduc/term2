@@ -703,6 +703,7 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
       }),
     );
     env['TERM2_SETTINGS_DIR'] = settingsDir;
+    const homeAvailable = fs.existsSync(homeDir);
     cleanups.push(async () => {
       await execFileAsync(
         process.execPath,
@@ -727,8 +728,11 @@ describe('RemoteDirectHost over Unix Daemon (Step 14b)', () => {
       [cliPath, 'daemon', 'status', '--socket', socketPath, '--state-dir', stateDir],
       { env },
     );
-    const parsedStatus = JSON.parse(statusOut.stdout) as { daemonId: string };
+    const parsedStatus = JSON.parse(statusOut.stdout) as { daemonId: string; pid: number };
     expect(parsedStatus.daemonId).toMatch(/^dmn_/);
+    if (process.platform === 'linux' && !homeAvailable) {
+      expect(fs.realpathSync(`/proc/${parsedStatus.pid}/cwd`)).toBe('/');
+    }
 
     await execFileAsync(
       process.execPath,

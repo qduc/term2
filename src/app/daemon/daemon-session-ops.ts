@@ -5,7 +5,7 @@
  * - `quota.get` projection via `subscriptionQuotaView`.
  * - Workspace-scoped discovery for the local owner (`createDaemonWorkspaceDiscovery`): skills, a skill's
  *   text for a turn, MCP status and login, and the file list, each resolving the workspace root the same way
- *   (an explicit workspace, a session's workspace, or the daemon's cwd).
+ *   (an explicit workspace or a session's workspace).
  */
 import type { Principal } from '../../host/in-process-direct-types.js';
 import { ClientApiRpcError, type DaemonControlPort } from '../../host/daemon/daemon-rpc.js';
@@ -171,7 +171,7 @@ export function createDaemonWorkspaceDiscovery(deps: {
   const discoveryRoot = async (principal: Principal, { workspaceId, sessionId }: WorkspaceScope): Promise<string> => {
     requireLocalCaller(principal);
     if (workspaceId) return resolveWorkspaceRoot(workspaceId);
-    if (!sessionId) return process.cwd();
+    if (!sessionId) throw new ClientApiRpcError('invalid_request', 'Specify a workspaceId or sessionId.');
     const session = await sessionIndex.get(principal, sessionId);
     if (!session) throw new DirectProtocolError('not_found', 'Unknown local session workspace.');
     return resolveWorkspaceRoot(session.workspaceId);

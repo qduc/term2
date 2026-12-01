@@ -807,7 +807,8 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
 
       const fixture = createFixture(provider.baseUrl, 'term2-daemon-tui-ops-e2e');
       cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-      const daemonEnv = createTestChildEnv(fixture.env);
+      // This case checks real settings persistence; use the same production mode for both endpoints.
+      const daemonEnv = createTestChildEnv({ ...fixture.env, NODE_ENV: 'production' });
 
       // Seed one prior workspace session headlessly through the daemon so /resume has a target.
       await execFileAsync(process.execPath, [builtCli, '--quiet', 'seed prior session'], {
@@ -840,11 +841,9 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       const rawSettings = await inspector.host.readSettings({ view: 'tui' });
       expect(JSON.stringify(rawSettings)).not.toContain('secret-daemon-key');
 
-      // This case asserts what reaches settings.json. A TUI under a test runner saves nothing, in-process or
-      // over the daemon (D014), so this TUI runs as production; the daemon it reaches is already running.
       const tui = spawnTerminal(process.execPath, [builtCli], {
         cwd: fixture.workspace,
-        env: { ...fixture.env, NODE_ENV: 'production' },
+        env: daemonEnv,
         cols: 100,
         rows: 30,
       });

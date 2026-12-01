@@ -197,11 +197,10 @@ function startRun(
     if (ended) return;
     ended = true;
     if (cancelTimer) clearTimeout(cancelTimer);
-    const end = {
-      type: 'prompt_ended' as const,
-      prompt: latest,
-      result: options.classifyEnd?.(result, promptText) ?? result,
-    };
+    const read = options.classifyEnd?.(result, promptText) ?? result;
+    // Every path's message (the agent's own error text, a rejection, the stderr tail) is redacted before Term2 keeps it.
+    const said = 'message' in read && read.message !== undefined ? { message: redactAgentTokens(read.message) } : {};
+    const end = { type: 'prompt_ended' as const, prompt: latest, result: { ...read, ...said } as ExternalStop };
     // After this turn of the event loop's I/O: srt logs a refused connection before the agent hears of it, but a
     // stdout read handled first would settle the run before the stderr line read in the same turn is seen.
     setImmediate(() => events.push(end));

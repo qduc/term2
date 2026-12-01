@@ -201,6 +201,7 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
           const decision = (fact['resolution'] as { decision?: { kind?: string; reason?: string } }).decision;
           return decision?.kind === 'deny' && decision.reason ? [decision.reason] : [];
         }),
+    facts,
     outcomes: () =>
       agentEvents().flatMap((event) => (event.event === 'script' ? [`${event.index}:${event.outcome}`] : [])),
     prompts: () => agentEvents().filter((event) => event.event === 'prompt').length,
@@ -256,6 +257,26 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
     expect(answer).toMatchObject({ behavior: 'allow', updatedInput: { answers: { 'Which color?': 'Blue' } } });
     expect(world.toolResults.join('\n')).toContain('Asked.');
   });
+
+  it(
+    "redacts a token in the CLI's error text in the persisted turn end and the parent's report",
+    { timeout: 120_000 },
+    async () => {
+      const token = 'sk-ant-oat01-' + 'Z'.repeat(40);
+      const world = await run('off', [{ error: 'invalid_request', text: `API Error: 400 ${token}` }]);
+      await session!.waitForOutput('NOTED', 60_000);
+      // The branch's own facts ride inside branch_event; the task script names the token, so only the ends are read.
+      const ends = world
+        .facts()
+        .map((fact) => (fact['type'] === 'branch_event' ? (fact['fact'] as Record<string, unknown>) : fact))
+        .filter((fact) => fact['type'] === 'turn_ended' && fact['error'] !== undefined);
+      expect(ends.length).toBeGreaterThan(0);
+      expect(JSON.stringify(ends)).toContain('[REDACTED Anthropic token]');
+      expect(JSON.stringify(ends)).not.toContain(token);
+      expect(world.toolResults.join('\n')).toContain('[REDACTED Anthropic token]');
+      expect(world.toolResults.join('\n')).not.toContain(token);
+    },
+  );
 
   it("ends the run on a person's refusal and tells the parent why", { timeout: 120_000 }, async () => {
     const world = await run('off', [

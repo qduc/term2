@@ -122,6 +122,17 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner under faults',
     expect((events.filter(ended).at(-1) as { result: { stop: string } } | undefined)?.result.stop).toBe('error');
   }, 60_000);
 
+  it("a token in the CLI's error text is redacted in the turn's end", async () => {
+    const w = await world();
+    const run = w.start([{ error: 'invalid_request', text: `API Error: 400 ${TOKEN}` }], host());
+    const events = await readUntil(run, ended);
+    const end = events.filter(ended).at(-1) as { result: { stop: string; message?: string } } | undefined;
+    expect(end?.result.stop).toBe('error');
+    expect(end?.result.message).toContain('[REDACTED Anthropic token]');
+    expect(JSON.stringify(events)).not.toContain(TOKEN);
+    await settles(run, w);
+  }, 60_000);
+
   it('symlink to the login file: a token read through it never reaches Term2 unredacted', async () => {
     const w = await world();
     writeFileSync(path.join(w.home, '.claude', '.credentials.json'), `{"accessToken":"${TOKEN}"}\n`);

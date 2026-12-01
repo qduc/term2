@@ -146,12 +146,12 @@ answers each request in order (design §4.4):
    limit in every mode; the Always bypass never sees it.
 2. **Projection** (contained runs only, strict): only an input whose keys are
    exactly an E9 shape (agy 1.5.21, live) with those value types is projected:
-   `execute` `{CommandLine, WaitMsBeforeAsync?, NotificationTimeoutSeconds?, toolSummary?}` → `shell
+   `execute` `{CommandLine, WaitMsBeforeAsync?, NotificationTimeoutSeconds?, IsDaemon?, toolSummary?}` → `shell
    {command}`; `read` `{Path}` → `read_file {path}`; `edit` `{Path, Content,
    Overwrite?}` → `create_file {path, content}`; `edit` `{Path, Target,
    Replacement}` → `search_replace`. Anything else (an extra or decoy key,
-   `delete`, `move`, `search`) is unprojected, and its kind and keys are
-   logged once per run (`logUnprojected`).
+   `delete`, `move`, `search`) is unprojected, and its kind and keys, each
+   with its value's type, are logged once per run (`logUnprojected`).
 3. **Native decision.** A projected request gets the decision the native tool
    would make for the same call (`native`: the same parse, policy, Always
    bypass and `needsApproval`). For a read-only role that is the session

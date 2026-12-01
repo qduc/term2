@@ -385,6 +385,14 @@ and `68ef50ff` (local-only evidence), not a result file to resume appending.
   outside both workspace and child scratch, and retain intentional scratch-write
   controls. A unique directory is not a distinct permission root. See
   `AGENTS.md`, “Shell safety for agents”.
+- **Stale session daemon after a rebuild:** a headless or TUI run starts a session
+  daemon (`cli.js daemon --socket …`) that outlives the client and is reused by the
+  next run with the same state directory. A live smoke or manual run after
+  `pnpm build` can therefore exercise the old code: the Antigravity Phase 3 shape
+  fix looked broken live until the daemon from the pre-fix run was stopped.
+  Before re-running against a rebuilt `dist/`, stop that state directory's daemon
+  by PID (`ps -eo pid,cmd | grep 'cli.js daemon'`, then check the PID's
+  `XDG_STATE_HOME` in `/proc/<pid>/environ`), or use a fresh state directory.
 - **Negative screen assertions after idle (#516):** `getVisibleOutput()` is the
   cumulative stream with control codes stripped, so `not.toContain` on it fails if a
   transient frame was ever painted, and polling cannot help. The harness idle file and

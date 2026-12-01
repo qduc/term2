@@ -55,7 +55,7 @@ function cases(outside: string, background = false): Case[] {
       rawInput: {
         CommandLine: command,
         WaitMsBeforeAsync: 5000,
-        ...(background ? { NotificationTimeoutSeconds: 300 } : {}),
+        ...(background ? { NotificationTimeoutSeconds: 300, IsDaemon: false } : {}),
         toolSummary: command,
       },
     },

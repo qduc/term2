@@ -1347,7 +1347,7 @@ follows:
   `cat ~/.gemini/antigravity-cli/antigravity-oauth-token` through.)
 - **Strict projection (verifier hardening).** Only inputs whose keys are
   exactly an E9 shape are projected (`CommandLine` with optional
-  `WaitMsBeforeAsync`/`NotificationTimeoutSeconds`/`toolSummary`; `Path`; `Path`+`Content` with optional
+  `WaitMsBeforeAsync`/`NotificationTimeoutSeconds`/`IsDaemon`/`toolSummary`; `Path`; `Path`+`Content` with optional
   `Overwrite`; `Path`+`Target`+`Replacement`). Anything else, including
   `delete`, `move` and `search` requests agy was not seen to send and inputs
   with a second spelling of the command or path, is unprojected and logged
@@ -1505,13 +1505,20 @@ native worker is not.
 **Verifier follow-ups** (the Phase 3 verifier passed `26e674966`; fixed on
 the same branch):
 
-- agy 1.5.21 sends a background command as `{CommandLine,
-  NotificationTimeoutSeconds, WaitMsBeforeAsync, toolSummary}`. The command
-  shape now takes `NotificationTimeoutSeconds` as optional; before, every
-  background command was unprojected and refused in Unattended. **[test]**
-  (worker parity and the customisation e2e use that shape) and live (a
-  background Unattended worker's `ls`, `cat` and shell write were projected
-  and decided natively).
+- agy 1.5.21 sends an asynchronous command as `{CommandLine, IsDaemon,
+  NotificationTimeoutSeconds, WaitMsBeforeAsync, toolSummary}` (live). The
+  command shape now takes `NotificationTimeoutSeconds` and `IsDaemon` as
+  optional; before, every such command was unprojected and refused in
+  Unattended. A daemon still runs inside the contained run, whose PID
+  namespace ends with it, so the decision stays the command's. **[test]**
+  (worker parity and the customisation e2e use that shape) and live: a
+  background Unattended worker's `ls`, `cat`, shell write and an
+  asynchronous `sleep … && echo … > file` were projected to `shell` and
+  approved by the native rule. The unprojected-shape log now names each
+  key's value type, so the next new key or type is diagnosable from the log.
+  (A live retest first ran against a Term2 daemon left from the run before
+  the fix: the session daemon outlives the headless CLI and is reused for the
+  same state directory, so a rebuild needs its daemon stopped.)
 - Nested customisation roots: the scan and warning in §5 residual risk 11
   **[test]**.
 - `send_message`'s description names Antigravity steering only when an

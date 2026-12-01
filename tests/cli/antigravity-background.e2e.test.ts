@@ -295,11 +295,17 @@ describe.skipIf(process.platform !== 'linux')('Antigravity in the background', (
     { timeout: 180_000 },
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
-      // agy 1.5.21's background command shape (NotificationTimeoutSeconds included): projected and decided natively.
+      // agy 1.5.21's asynchronous command shape (seen live): projected and decided natively.
       const command = (line: string, writes: { path: string; content: string }[]) => ({
         kind: 'execute',
         title: line,
-        rawInput: { CommandLine: line, WaitMsBeforeAsync: 500, NotificationTimeoutSeconds: 300, toolSummary: line },
+        rawInput: {
+          CommandLine: line,
+          IsDaemon: false,
+          NotificationTimeoutSeconds: 60,
+          WaitMsBeforeAsync: 500,
+          toolSummary: line,
+        },
         writes,
       });
       const w = await world(({ main }) =>

@@ -401,8 +401,14 @@ const SHAPES: readonly Shape[] = [
   {
     kind: 'execute',
     required: { CommandLine: 'string' },
-    // A background command also carries NotificationTimeoutSeconds (agy 1.5.21, seen live in Phase 3).
-    optional: { WaitMsBeforeAsync: 'number', NotificationTimeoutSeconds: 'number', toolSummary: 'string' },
+    // An asynchronous command also carries NotificationTimeoutSeconds and IsDaemon (agy 1.5.21, live in Phase 3). A
+    // daemon still runs inside the contained run, whose PID namespace ends with it; the decision is the command's.
+    optional: {
+      WaitMsBeforeAsync: 'number',
+      NotificationTimeoutSeconds: 'number',
+      IsDaemon: 'boolean',
+      toolSummary: 'string',
+    },
     project: (raw) => {
       const command = raw.CommandLine as string;
       return { toolName: 'shell', input: { command }, what: `run: ${command}` };
@@ -461,7 +467,10 @@ function projectRequest(approval: ExternalApproval): { projection?: Projection; 
       // A command the request states twice must agree; ACP's own `command` field is read from the input.
       if (approval.command === undefined || approval.command === projection.input.command) return { projection };
     }
-    return { unmatched: `${approval.kind}: ${Object.keys(record).sort().join(', ') || '(no keys)'}` };
+    const keys = Object.keys(record).sort();
+    return {
+      unmatched: `${approval.kind}: ${keys.map((key) => `${key}:${typeof record[key]}`).join(', ') || '(no keys)'}`,
+    };
   }
   return { unmatched: `${approval.kind}: (no input)` };
 }

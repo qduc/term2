@@ -76,6 +76,7 @@ export type DirectControlSocketRequest = {
 export type DirectLaunchRequest =
   | (DirectLaunchBase & {
       readonly kind: 'interactive';
+      readonly initialPrompt?: string;
       /** Exact direct `conv_<uuid>`; absent starts a new session. */
       readonly resumeId?: string;
       /** Selects the home-directory confirmation, as the current CLI does. */

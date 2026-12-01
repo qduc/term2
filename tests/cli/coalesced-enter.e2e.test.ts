@@ -107,7 +107,12 @@ async function startProvider(replies: Reply[]): Promise<string> {
   return `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1`;
 }
 
-async function start(replies: Reply[], retryAttempts = 0, withSkill = false): Promise<{ idlePath: string }> {
+async function start(
+  replies: Reply[],
+  retryAttempts = 0,
+  withSkill = false,
+  args: string[] = [],
+): Promise<{ idlePath: string }> {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-tool-rows-e2e-')));
   const home = path.join(root, 'home');
   const workspace = path.join(root, 'w');
@@ -159,7 +164,7 @@ async function start(replies: Reply[], retryAttempts = 0, withSkill = false): Pr
     }),
   );
 
-  session = spawnTerminal('node', [builtCli], { cwd: workspace, env });
+  session = spawnTerminal('node', [builtCli, ...args], { cwd: workspace, env });
   await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   return { idlePath };
 }
@@ -169,6 +174,33 @@ async function until(check: () => boolean, what: string): Promise<void> {
   // Same 15 s budget as before, polled at the harness waits' cadence: a 250 ms step added up to 250 ms per wait.
   await expect.poll(check, { timeout: 15_000, interval: 25, message: what }).toBe(true);
 }
+
+it('an interactive positional prompt starts one turn and leaves a live composer', { timeout: TIMEOUT_MS }, async () => {
+  const first = 'Initial prompt from argv';
+  const second = 'A message typed after startup';
+  const { idlePath } = await start([{ text: 'ARGUMENT-REPLY' }, { text: 'KEYBOARD-REPLY' }], 0, false, ['-i', first]);
+  await session!.waitForOutput('ARGUMENT-REPLY', 30_000);
+  expect(received).toHaveLength(1);
+  expect(received[0]).toContain(first);
+  await sendLine(session!, idlePath, second, { timeoutMs: 30_000 });
+  await session!.waitForOutput('KEYBOARD-REPLY', 30_000);
+  expect(received).toHaveLength(2);
+  expect(received[1]).toContain(second);
+  session!.write('/quit');
+  await waitForHarnessComposerValue(idlePath, '/quit', { timeoutMs: 30_000 });
+  // submit-ok: /quit exits the process before sendLine can observe its handled counter.
+  session!.write('\r');
+  expect((await session!.waitForExit(30_000)).exitCode).toBe(0);
+});
+
+it('an argv slash command leaves no draft or command picker behind', { timeout: TIMEOUT_MS }, async () => {
+  const { idlePath } = await start([{ text: 'AFTER-ARGV-COMMAND' }], 0, false, ['--interactive', '/help']);
+  await session!.waitForOutput('Keyboard shortcuts', 30_000);
+  await sendLine(session!, idlePath, 'follow the argv command', { timeoutMs: 30_000 });
+  await session!.waitForOutput('AFTER-ARGV-COMMAND', 30_000);
+  expect(received).toHaveLength(1);
+  expect(received[0]).toContain('follow the argv command');
+});
 
 it('text and Enter in one write submit while a turn is streaming', { timeout: TIMEOUT_MS }, async () => {
   const { idlePath } = await start([{ text: 'STREAMING-TEXT', hang: true }, { text: 'STEERED-REPLY' }]);

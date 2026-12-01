@@ -17,7 +17,7 @@ import { isCtrlG, isCtrlO, isCtrlT, isShiftTab } from './shift-tab.js';
 import { resolveTypedCommand } from './typed-command.js';
 import { REWIND_COMMAND, rewindItems, runRewindCommand } from './menus/rewind-command.js';
 import { cleanImageMarkers, wireAttachments } from './draft.js';
-import { useSessionComposer } from './session-composer.js';
+import { useInitialPrompt, useSessionComposer } from './session-composer.js';
 import { useTerminalSize } from './terminal.js';
 import { useCommandTranscriptViewport } from './command-transcript.js';
 import { TranscriptFrame } from './viewport.js';
@@ -52,6 +52,7 @@ export function TuiSession({
   onSnapshot,
   onLiveEvent,
   onExit,
+  takeInitialPrompt,
   interrupt,
   switchSession,
   transitionNotice,
@@ -60,6 +61,7 @@ export function TuiSession({
   newConversation,
   handoff,
 }: TuiProps & {
+  readonly takeInitialPrompt: () => string | undefined;
   readonly interrupt: React.RefObject<() => void>;
   readonly switchSession?: (
     sessionId: string,
@@ -427,6 +429,7 @@ export function TuiSession({
     if (!shell.submit(value, submittedImages.length > 0, (command) => submit(command, submittedImages)))
       void submit(value, submittedImages);
   };
+  useInitialPrompt(harnessActive && harnessMounted && !queuePaused.shown, takeInitialPrompt, submit);
   return (
     <TranscriptFrame viewport={viewport}>
       <Box {...viewport.controlsBoxProps}>

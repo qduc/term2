@@ -43,29 +43,22 @@ import { createTerminalProgramStatus } from '../clients/terminal-program-status.
 type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;
 type ActiveConnection = DirectConnection | DirectReplayConnection;
 
-function DirectTui({
-  unconfiguredSessionId,
-  backend,
-  root,
-  remote,
-  initial,
-  bridge,
-  restart,
-  onExit,
-  onStatusSnapshot,
-  logger,
-}: {
+type DirectTuiProps = {
   readonly backend: TuiBackend;
   readonly root: string;
   readonly remote: DirectSessionTarget['restart'];
   readonly initial: DirectConnection;
+  readonly initialPrompt?: string;
   readonly unconfiguredSessionId?: string;
   readonly bridge: DirectControlBridge;
   readonly restart: (plan: DirectRestartPlan) => void;
   readonly onExit: (snapshot: WireSnapshot) => void;
   readonly onStatusSnapshot?: (snapshot: WireSnapshot) => void;
   readonly logger: LoggingService;
-}): React.ReactElement {
+};
+
+function DirectTui(props: DirectTuiProps): React.ReactElement {
+  const { initial, backend, logger } = props;
   const [connection, setConnection] = useState<ActiveConnection>(initial);
   const [retained, setRetained] = useState<WireSnapshot | undefined>(undefined);
   // The notifier already owns terminal focus and all three preference gates.
@@ -75,23 +68,14 @@ function DirectTui({
   return (
     <TuiServicesProvider settingsService={settings} loggingService={logger as ILoggingService}>
       <DirectTuiSession
-        backend={backend}
+        {...props}
         settings={settings}
-        root={root}
-        remote={remote}
-        initial={initial}
-        unconfiguredSessionId={unconfiguredSessionId}
         connection={connection}
         retainedSnapshot={retained}
         onConnectionChange={(next, nextRetained) => {
           setRetained(nextRetained);
           setConnection(next);
         }}
-        bridge={bridge}
-        restart={restart}
-        onExit={onExit}
-        onStatusSnapshot={onStatusSnapshot}
-        logger={logger}
       />
     </TuiServicesProvider>
   );
@@ -113,6 +97,7 @@ function ProviderBanner({
 }
 
 function DirectTuiSession({
+  initialPrompt,
   unconfiguredSessionId,
   backend,
   settings,
@@ -127,21 +112,11 @@ function DirectTuiSession({
   onExit,
   onStatusSnapshot,
   logger,
-}: {
-  readonly backend: TuiBackend;
-  readonly unconfiguredSessionId?: string;
+}: DirectTuiProps & {
   readonly settings: ISettingsService;
-  readonly root: string;
-  readonly remote: DirectSessionTarget['restart'];
-  readonly initial: DirectConnection;
   readonly connection: ActiveConnection;
   readonly retainedSnapshot?: WireSnapshot;
   readonly onConnectionChange: (next: ActiveConnection, retained?: WireSnapshot) => void;
-  readonly bridge: DirectControlBridge;
-  readonly restart: (plan: DirectRestartPlan) => void;
-  readonly onExit: (snapshot: WireSnapshot) => void;
-  readonly onStatusSnapshot?: (snapshot: WireSnapshot) => void;
-  readonly logger: LoggingService;
 }): React.ReactElement {
   const [headerHeight, setHeaderHeight] = useState(4);
   // Holds what this client has folded, for the commands that read it.
@@ -242,6 +217,7 @@ function DirectTuiSession({
   return (
     <Tui
       connection={observedConnection}
+      initialPrompt={initialPrompt}
       retainedSnapshot={retainedSnapshot}
       header={
         <Box paddingLeft={2}>
@@ -278,6 +254,7 @@ async function renderMountedTui(options: {
   readonly root: string;
   readonly remote: DirectSessionTarget['restart'];
   readonly initial: DirectConnection;
+  readonly initialPrompt?: string;
   readonly unconfiguredSessionId?: string;
   readonly bridge: DirectControlBridge;
   readonly restartState: Restart;
@@ -309,6 +286,7 @@ async function renderMountedTui(options: {
             root={root}
             remote={remote}
             initial={initial}
+            initialPrompt={options.initialPrompt}
             unconfiguredSessionId={unconfiguredSessionId}
             onStatusSnapshot={options.onStatusSnapshot}
             logger={logger}
@@ -411,6 +389,7 @@ async function runTui(
       root,
       remote: target.restart,
       initial,
+      initialPrompt: request.initialPrompt,
       unconfiguredSessionId:
         sessionId === undefined && settings.getSource?.('agent.modelSelection') === 'default'
           ? initial.sessionId
@@ -455,6 +434,7 @@ export async function launchTui(request: InteractiveRequest, terminal: Interacti
         exitCode = await runDaemonTuiSession(request, (mounted) =>
           renderMountedTui({
             ...mounted,
+            initialPrompt: request.initialPrompt,
             remote: undefined,
             restartState: pending,
             terminal,

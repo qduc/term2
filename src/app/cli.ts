@@ -320,7 +320,7 @@ function resolveControlSocket(options: SessionOptions): { name: string; discordI
   return { name, discordInput: options.discordInput };
 }
 
-async function runInteractive(options: SessionOptions): Promise<number> {
+async function runInteractive(options: SessionOptions, prompt: string | null): Promise<number> {
   const directory = conversationsDirectory();
   await checkConversationsDirectory(directory);
 
@@ -349,6 +349,7 @@ async function runInteractive(options: SessionOptions): Promise<number> {
     profileExplicit: options.profile !== null || options.lite,
     resumeConfiguration: modelOverrides,
     lite: options.lite,
+    ...(prompt === null ? {} : { initialPrompt: prompt }),
     ...(options.resumeId === null ? {} : { resumeId: options.resumeId }),
     ...(controlSocket === undefined ? {} : { controlSocket }),
     ...(options.ssh === null ? {} : { ssh: options.ssh }),
@@ -432,7 +433,7 @@ async function main(args: readonly string[]): Promise<number> {
         }
         // Preserve an admitted user goal through the native launcher before terminal refusal.
       }
-      return runInteractive(options);
+      return runInteractive(options, command.prompt);
     }
     case 'headless':
       if (command.refused) throw refused(command.refused);

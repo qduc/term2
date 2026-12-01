@@ -113,8 +113,9 @@ function agentVersion(command: string): Promise<string> {
 
 /**
  * The runner's state directory. srt's proxy sockets live in `<state>/runs/<16 hex>/`, and a socket path must fit in
- * 107 bytes (acp-runner.ts refuses a longer one), so a home longer than about 13 characters cannot use the data
- * directory; it falls back to a per-user directory under /tmp, created private (0700) by the runner.
+ * 107 bytes (acp-runner.ts refuses a longer one). The default data directory fits only a home of at most 8
+ * characters (`/home/qduc` already overflows by 2), so it falls back to a per-user directory under /tmp, created
+ * private (0700) by the runner.
  */
 function defaultStateDirectory(): string {
   const preferred = path.join(envPaths('term2').data, 'external-agents');

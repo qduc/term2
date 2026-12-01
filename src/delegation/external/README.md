@@ -67,9 +67,10 @@ the text streamed since that prompt (agy reports a quota stop as an ordinary
 reply, and a sign-in failure as a bare `-32000`).
 
 The default state directory is `<Term2 data>/external-agents`; when that path
-would make srt's socket paths longer than 107 bytes (a home longer than about
-13 characters), `external-launch.ts` uses `/tmp/term2-<uid>/external-agents`,
-which the runner creates 0700.
+would make srt's socket paths longer than 107 bytes (any home longer than 8
+characters), `external-launch.ts` uses `/tmp/term2-<uid>/external-agents`,
+which the runner creates 0700. A killed Term2 leaves its run's `runs/<id>`
+directory behind; nothing sweeps it yet.
 
 Permission answers pick the request's `allow_once` or `reject_once` option,
 never an `*_always` one. What to answer is the host's `approve`; this folder
@@ -124,10 +125,15 @@ answers each request in order (design §4.4):
    `apply_patch`, `search_replace {path, replacements:[{search_content,
    replace_content}]}` or `create_file {path, content}`, `read` →
    `read_file {path}`, `search` → `grep {path, pattern}`. Input keys match
-   without case or underscores (`CommandLine`, `AbsolutePath`, …).
-3. **Always.** A projected request `shouldBypassToolApproval` would bypass is
+   without case or underscores. agy 1.5.21 sends (live, E9): commands
+   `{CommandLine, WaitMsBeforeAsync, toolSummary}`, reads `{Path}`, writes
+   `{Content, Path, Overwrite?}`, edits `{Path, Target, Replacement}`.
+3. **Workspace reads.** A projected `read_file` or `grep` whose path, with
+   symlinks resolved, is inside the workspace is approved by policy and logged,
+   as a native read is: agy's strict profile asks for every read.
+4. **Always.** A projected request `shouldBypassToolApproval` would bypass is
    approved by policy and logged; containment is the floor.
-4. **Interaction.** Otherwise a task interaction: projected requests carry the
+5. **Interaction.** Otherwise a task interaction: projected requests carry the
    native tool name and input; an unprojected one (or any request of a
    supervised run) is `antigravity.<slug>` with `requiresExplicitUser`, which
    only a person answers (Unattended refuses it). `by` is `reviewer` in

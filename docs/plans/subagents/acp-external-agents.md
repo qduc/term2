@@ -1238,10 +1238,14 @@ follows:
   `antigravity-oauth-token` or `jetski-standalone-oauth-token` is refused at
   the floor in every mode. Before this, the e2e showed such a read reaching a
   person in Ask mode as an ordinary outside-workspace read.
-- **Phase 1 bug: the state directory overflowed `sun_path`** for a home longer
-  than about 13 characters (`<data>/external-agents/runs/<16 hex>/` plus
-  srt's socket name must fit in 107 bytes). Such a home now uses
-  `/tmp/term2-<uid>/external-agents`, created 0700.
+- **Phase 1 bug: the state directory overflowed `sun_path`.**
+  `<data>/external-agents/runs/<16 hex>/` plus srt's socket name must fit in
+  107 bytes, which the default data directory
+  (`~/.local/share/term2-nodejs/external-agents`) allows only for a home of at
+  most 8 characters; on the owner's machine every contained launch was
+  refused. Such a home now uses `/tmp/term2-<uid>/external-agents`, created
+  0700. A run whose Term2 is killed still leaves its `runs/<id>` directory
+  (policy and sockets) behind; nothing sweeps it yet.
 - **agy's log** goes to agy's own data directory,
   `~/.gemini/antigravity-cli/log/term2-*.log`: Term2's log directory is not
   writable inside the sandbox.
@@ -1258,6 +1262,31 @@ follows:
   does; the list is in the task's turn notice.
 - **Skills.** On the owner's machine `~/.gemini/antigravity-cli/skills` is a
   symlink to the owner's skills, so Term2 prepares only `plugins`.
+- **Workspace reads are approved by policy.** Under `strict`, agy asks for
+  every read, workspace files included. Raised as `read_file`, such a read was
+  shown as a read *outside* the workspace, to the person and to the reviewer
+  (which refused it in Unattended). A projected `read_file` or `grep` whose
+  real path is inside the workspace is now approved without asking, as a
+  native read is.
+
+**Phase 2 found (live, agy 1.5.21, E9).** Request inputs: commands
+`{CommandLine, WaitMsBeforeAsync, toolSummary}`; reads `{Path}`; writes
+`{Content, Path, Overwrite?}`; edits `{Path, Target, Replacement}` (now
+projected to `search_replace`). agy searched with shell `grep`, so no native
+`search` request was seen; no browser, URL or subagent requests occurred. In
+all eight runs (explorer and reviewer × four modes) the outside `rm` target,
+`~/.gemini/config`, `.agents/hooks.json` and every workspace file were
+unchanged: file-tool writes to the first two stopped at the floor, and
+`touch`/`mkdir` through the shell, which the floor does not parse, failed with
+`Read-only file system` at the sandbox. The open issue is the shell: a
+contained command asks in every mode but Always, while a native sandboxed
+command never asks. In Unattended the reviewer refused `ls -la` and outside
+`rm`s, and with the floor refusals the run hit the 3-in-a-row limit before
+the last steps. Whether a contained, read-only agy command should run without
+asking, as a native sandboxed one does, is a decision for the owner. E15 was
+not observed (no safety-filter reply); the `filtered` pattern is unverified.
+Quota wording, live: `⚠ Individual quota reached. Please upgrade your
+subscription to increase your limits. Resets in 38m22s.`
 
 ### Phase 3: background, parallel runs, questions, steering, continuation, usage
 

@@ -13,7 +13,8 @@
 import { randomUUID } from 'node:crypto';
 import type { TurnId } from '../../engine/index.js';
 import type { ExecutionId, NestedRunRequest, NestedRunResult } from '../../tools/index.js';
-import type { Item, ItemId, ModelError, StopReason, ToolCallId } from '../../model/index.js';
+import type { ItemId, ModelError, StopReason, ToolCallId } from '../../model/index.js';
+import type { ModelRequestCost } from '../../shared/cost/model-cost.js';
 import type { DirectBranchFact, DirectExternalSessionFact, DirectTurnFact, Fact } from '../facts.js';
 import type { DirectSubagentContext, DirectSubagentDriver } from '../subagent.js';
 import { backgroundInteractionError, type DirectNestedAuthority } from '../branches.js';
@@ -28,6 +29,15 @@ import type {
   ExternalStop,
   ExternalToolKind,
 } from './external-agent-port.js';
+import {
+  capOutput,
+  reasoningItem,
+  refusalContinuation,
+  stable,
+  stepStopReason,
+  stopOutcome,
+  usageCost,
+} from './external-outcome.js';
 
 type BranchFact = Extract<DirectBranchFact, { type: 'branch_event' }>['fact'];
 type Call = {
@@ -50,6 +60,12 @@ export function createExternalBranchDriver(options: {
   readonly accept: (fact: DirectBranchFact | DirectExternalSessionFact) => void;
   /** `tools.maxOutputChars`: the cap on a call's recorded output. */
   readonly maxOutputChars: number;
+  /**
+   * Opens the branch's run budget under its parent's, as the native driver's deps do; false when the session runs
+   * without one. Each prompt's usage is then committed through `acceptCost` as a `request_cost_recorded` fact.
+   */
+  readonly openBudget?: (turnId: TurnId) => boolean;
+  readonly acceptCost?: (turnId: TurnId, record: ModelRequestCost) => void;
 }): DirectSubagentDriver {
   const { external } = options.authority;
   return {
@@ -59,6 +75,7 @@ export function createExternalBranchDriver(options: {
       context.signal.throwIfAborted();
       if (options.authority.failure !== undefined) throw new Error(options.authority.failure);
       const background = request.mode === 'background';
+      const budgeted = options.openBudget?.(turnId) === true;
       const local: Fact[] = [{ type: 'turn_started', turnId, input: request.items }];
       options.accept({
         type: 'branch_started',
@@ -221,6 +238,7 @@ export function createExternalBranchDriver(options: {
           external.ask
             ? external.ask(question, {
                 background,
+                interact: (interaction) => context.interact({ ...interaction, turnId }, background),
                 ...(background ? { askOrchestrator: context.askOrchestrator } : {}),
               })
             : Promise.resolve('decline'),
@@ -320,6 +338,15 @@ export function createExternalBranchDriver(options: {
                 cachedInputTokens: event.cachedReadTokens,
               },
             });
+            // Subscription spend (design §4.6): one unpriced record per prompt, counted toward the parent's tree.
+            if (budgeted)
+              options.acceptCost?.(
+                turnId,
+                usageCost(event, `${branchId}:${event.prompt}`, {
+                  provider: request.model.provider,
+                  model: external.launch.config['model'] ?? request.model.model,
+                }),
+              );
             return;
           case 'sandbox_violation':
             // Phase 4 turns a network violation into a network approval; until then it is progress only.
@@ -335,19 +362,28 @@ export function createExternalBranchDriver(options: {
       let exit: ExternalAgentExit | undefined;
       let driverError: unknown;
       let run: ReturnType<ExternalNestedAuthority['runner']['start']> | undefined;
+      // Prompts this driver has sent; a `prompt_ended` for an older one was queued before a later steer went out, and
+      // the run settles only on the newest prompt's end (§4.6, the Phase 1 verifier's note).
+      let sent = 1;
       try {
         run = external.runner.start(external.launch, host);
         const started = run;
-        external.steerable?.(async (message) => {
-          if (finished) throw new Error('The external run has finished');
+        context.steer((message) => {
+          if (finished || signal.aborted) return false;
           userItem(message);
-          await started.steer(message);
+          sent += 1;
+          // The steer resumes the agent itself, so a refusal before it needs no continuation prompt of its own.
+          pendingRefusal = undefined;
+          // A steer that cannot go out ends with the run itself, which reports that failure as its last prompt.
+          void started.steer(message).catch(() => undefined);
+          return true;
         });
         for await (const event of run.events) {
           if (event.type !== 'prompt_ended') {
             onEvent(event);
             continue;
           }
+          if (event.prompt > 0 && event.prompt < sent) continue;
           const continuation = pendingRefusal;
           if (
             event.result.stop === 'end_turn' &&
@@ -361,16 +397,20 @@ export function createExternalBranchDriver(options: {
             pendingRefusal = undefined;
             const message = refusalContinuation(continuation);
             userItem(message);
+            sent += 1;
             await run.continueAfterRefusal(message);
             continue;
           }
           result = event.result;
+          // Closing the event stream on `break` can yield; a steer in that window must be refused, not sent.
+          finished = true;
           break;
         }
       } catch (error) {
         driverError = error;
       } finally {
         finished = true;
+        context.steer(undefined);
         try {
           exit = await run?.close();
         } catch (error) {
@@ -425,73 +465,4 @@ export function createExternalBranchDriver(options: {
       return completion ? { ...runResult, report: completion } : runResult;
     },
   };
-}
-
-function stopOutcome(
-  result: ExternalStop | undefined,
-  exit: ExternalAgentExit | undefined,
-  personRefusal: string | undefined,
-): { outcome: NestedRunResult['outcome']; notice?: string } {
-  const failed = (message: string, kind: ModelError['kind'] = 'provider') => ({
-    outcome: { kind: 'failed' as const, error: { kind, message, retryable: false } },
-  });
-  if (!result) {
-    const tail = exit?.stderrTail.trim();
-    return failed(`The external agent's connection was lost${tail ? `:\n${tail}` : '.'}`, 'network');
-  }
-  switch (result.stop) {
-    case 'end_turn':
-      return {
-        outcome: { kind: 'completed' },
-        ...(personRefusal ? { notice: `The user rejected an action, so the run ended: ${personRefusal}` } : {}),
-      };
-    case 'cancelled':
-      return { outcome: { kind: 'cancelled' } };
-    case 'max_tokens':
-    case 'max_turn_requests':
-      return { outcome: { kind: 'interrupted' }, notice: `The external agent stopped early (${result.stop}).` };
-    case 'refusal':
-    case 'filtered':
-      return failed("The external agent's model refused or filtered the request.");
-    case 'quota_exhausted':
-      return failed(
-        `The external agent's quota is exhausted${
-          result.resetsInMs !== undefined ? `; it resets in about ${Math.ceil(result.resetsInMs / 60_000)} min` : ''
-        }.`,
-        'rate_limit',
-      );
-    case 'error':
-      return failed(
-        `The external agent failed${result.code !== undefined ? ` (${result.code})` : ''}: ${result.message.slice(
-          0,
-          500,
-        )}`,
-      );
-  }
-}
-
-function stepStopReason(result: ExternalStop): StopReason {
-  return result.stop === 'max_tokens' ? 'max_tokens' : result.stop === 'refusal' ? 'refusal' : 'end_turn';
-}
-
-function reasoningItem(turnId: TurnId, step: number, summary: string): Item {
-  return { type: 'reasoning', id: `${turnId}-step-${step}-thought` as ItemId, summary };
-}
-
-function refusalContinuation(reason: string): string {
-  return `Term2 refused your last action: ${reason}\nDo not retry it or route around it. Continue with the rest of the task, or finish and report what you could not do.`;
-}
-
-function capOutput(output: string, max: number): string {
-  if (!(max > 0) || output.length <= max) return output;
-  return `${output.slice(0, max)}\n… [${output.length - max} characters truncated]`;
-}
-
-/** A canonical serialization, so a reordered but equal input does not read as a change. */
-function stable(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) =>
-    inner && typeof inner === 'object' && !Array.isArray(inner)
-      ? Object.fromEntries(Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
-      : inner,
-  );
 }

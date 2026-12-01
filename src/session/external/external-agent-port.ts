@@ -35,8 +35,10 @@ export type ExternalAgentEvent =
       readonly output: string;
       readonly paths: readonly string[];
     }
+  /** One prompt's usage, superseded prompts included; `prompt` is its 1-based index in the run. */
   | {
       readonly type: 'usage';
+      readonly prompt: number;
       readonly inputTokens: number;
       readonly outputTokens: number;
       readonly cachedReadTokens: number;
@@ -51,8 +53,11 @@ export type ExternalAgentEvent =
       readonly agentVersion: string;
       readonly tier?: string;
     }
-  /** The newest prompt ended. Nothing more arrives for it; the driver either continues or closes the run. */
-  | { readonly type: 'prompt_ended'; readonly result: ExternalStop };
+  /**
+   * The newest prompt ended. Nothing more arrives for it; the driver either continues or closes the run. `prompt` is
+   * its 1-based index: a steer the driver sent after the runner queued this event makes it stale.
+   */
+  | { readonly type: 'prompt_ended'; readonly prompt: number; readonly result: ExternalStop };
 
 export type ExternalApproval = {
   readonly agentCallId: string;
@@ -150,20 +155,27 @@ export type ExternalApprover = (
   request: ExternalApproval,
   context: ExternalApprovalContext,
 ) => Promise<ExternalDecision>;
+/**
+ * A foreground question goes to the branch's own task interaction (a person, through the question UI); a background
+ * one to the parent model through `askOrchestrator`, as a native background child's `ask_orchestrator` does.
+ */
 export type ExternalAsker = (
   question: ExternalQuestion,
-  context: { readonly background: boolean; askOrchestrator?(question: string): Promise<string> },
+  context: {
+    readonly background: boolean;
+    interact(request: DirectTaskInteractionInput): Promise<InteractionDecision>;
+    askOrchestrator?(question: string): Promise<string>;
+  },
 ) => Promise<ExternalAnswer>;
 
 /**
  * `DirectNestedAuthority.external`: present only for an external run, which then never builds the native driver.
- * `approve` is the approval seam (Phase 2's projection and floors live behind it); without `ask`, questions are
- * declined. `steerable` hands the run's steer function to its owner once the run has started.
+ * `approve` is the approval seam (the projection and floors live behind it); without `ask`, questions are declined.
+ * The run offers steering to its task (`DirectTaskContext.steer`) while it can take a prompt.
  */
 export type ExternalNestedAuthority = {
   readonly runner: ExternalAgentRunner;
   readonly launch: ExternalAgentLaunch;
   readonly approve: ExternalApprover;
   readonly ask?: ExternalAsker;
-  readonly steerable?: (steer: (text: string) => Promise<void>) => void;
 };

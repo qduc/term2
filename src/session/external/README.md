@@ -19,14 +19,19 @@ Types only; nothing here names a protocol, a sandbox or a vendor.
   `continueAfterRefusal`, `grantNetwork`, `close()` (resolves after the
   process has exited).
 - `ExternalAgentEvent`: `text`, `thought`, `tool_seen` (a repeat is an update),
-  `tool_done`, `usage`, `sandbox_violation`, `waiting` (the run has not
-  started and waits on something outside it; shown as progress), `session`,
-  and `prompt_ended` (the newest prompt's `ExternalStop`).
+  `tool_done`, `usage` (each prompt's, superseded ones included, with its
+  prompt index), `sandbox_violation`, `waiting` (the run has not started and
+  waits on something outside it; shown as progress), `session`, and
+  `prompt_ended` (the newest prompt's `ExternalStop`, with its index).
 - `ExternalNestedAuthority`, the `external` field of `DirectNestedAuthority`:
   `runner`, `launch`, `approve` (the approval seam, given the branch's
-  `interact`, `refuse` and whether it runs in the background), optional `ask`
-  (questions are declined without it) and optional `steerable` (receives the
-  run's steer function).
+  `interact`, `refuse` and whether it runs in the background), and optional
+  `ask` (given `interact` and, in the background, `askOrchestrator`;
+  questions are declined without it).
+- Steering goes through the task, not the authority: the driver installs a
+  handler with `DirectTaskContext.steer` once the run starts and removes it
+  when it finishes; `background.ts` `message()` hands it a text sent without
+  `reply_to` (no question pending) and answers `delivery: "steered"`.
 
 ## Driver (`external-branch.ts`)
 
@@ -48,6 +53,19 @@ model loop; it turns events into the native branch vocabulary:
   that close it; each step ends with `model_response_completed`.
 - A steer or a refusal continuation is a user item without a model step,
   inside the one branch turn (a branch never logs `turn_started`).
+- The run settles only on the newest prompt's end: the driver counts the
+  prompts it has sent and skips a `prompt_ended` for an older one, which a
+  steer sent after that prompt ended but before the driver read its end
+  leaves queued. Once it has read the newest prompt's end it refuses further
+  steers (`not_active`), even while the event stream closes; a steer sent
+  after a policy refusal resumes the agent itself, so that refusal gets no
+  continuation prompt of its own.
+- Usage: when `openBudget(turnId)` opens the branch's run budget under its
+  parent's (`conversation-background.nested()`), each `usage` event becomes
+  one `request_cost_recorded` through `acceptCost`, request ID
+  `<branchId>:<prompt>`, unpriced (`external-outcome.ts` `usageCost`). The
+  model is the launch's configured model; `antigravity` is a subscription
+  provider, so its tokens never count toward `maxUnpricedTokens`.
 - Every exit writes failed results for open calls, replay's recovery facts,
   then exactly one `turn_ended`, and only after `run.close()` has resolved.
 

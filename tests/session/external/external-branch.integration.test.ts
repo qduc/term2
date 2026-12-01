@@ -4,6 +4,7 @@
  * launches it through `runNested` with an `external` nested authority, as the Phase 2 executor will. Each scenario's
  * session is then reopened from its log by a fresh store, and its branch facts are checked for the native shape.
  */
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DirectSubagentSessions } from '../../../src/delegation/direct/subagent-sessions.js';
@@ -12,9 +13,9 @@ import type { ItemId, Model, ToolCallId } from '../../../src/model/index.js';
 import type { Fact } from '../../../src/session/facts.js';
 import type { DirectSession } from '../../../src/session/facade-types.js';
 import type {
+  ExternalAgentRunner,
   ExternalApprover,
   ExternalAsker,
-  ExternalNestedAuthority,
 } from '../../../src/session/external/external-agent-port.js';
 import { forkDirectConversation } from '../../../src/session/fork.js';
 import { createDirectSessionStore } from '../../../src/session/store.js';
@@ -35,7 +36,8 @@ type LaunchInput = {
 type Options = {
   readonly approve?: ExternalApprover;
   readonly ask?: ExternalAsker;
-  readonly steerable?: ExternalNestedAuthority['steerable'];
+  /** Wraps the fixture runner, as a test that must stand between the agent's events and the driver does. */
+  readonly runner?: (inner: ExternalAgentRunner) => ExternalAgentRunner;
 };
 
 const person: ExternalApprover = async () => ({ decision: 'approve', by: 'person' });
@@ -48,11 +50,35 @@ afterEach(async () => {
   for (const world of worlds.splice(0)) await world.dispose();
 });
 
+/** A runner wrapper that holds the first prompt's end between the runner and the driver until `release()`. */
+function holdFirstEnd() {
+  let ended!: () => void;
+  const firstEnded = new Promise<void>((resolve) => (ended = resolve));
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const runner = (inner: ExternalAgentRunner): ExternalAgentRunner => ({
+    start(launchSpec, host) {
+      const run = inner.start(launchSpec, host);
+      const events = (async function* () {
+        for await (const event of run.events) {
+          if (event.type === 'prompt_ended' && event.prompt === 1) {
+            ended();
+            await released;
+          }
+          yield event;
+        }
+      })();
+      return Object.assign(Object.create(run) as typeof run, { events });
+    },
+  });
+  return { runner, firstEnded, release };
+}
+
 /** A Session whose root model calls `launch` once per `launch <json>` user message, then answers "done". */
 function harness(world: FakeAgentWorld, options: Options = {}) {
   const directory = path.join(world.root, 'sessions');
   const workspace = { root: world.workspace, target: 'local' as const, access: 'read_write' as const };
-  const runner = world.runner();
+  const runner = options.runner ? options.runner(world.runner()) : world.runner();
   const results: NestedRunResult[] = [];
   const runIds: string[] = [];
   // The continuation bookkeeping a restarted Term2 has: nothing in memory, so it reads the Session log.
@@ -61,6 +87,20 @@ function harness(world: FakeAgentWorld, options: Options = {}) {
     () => 10,
   );
   let resume: string | undefined;
+  // What the root's `steer` calls returned: send_message's path to a run, through the task port a tool call sees.
+  const steers: unknown[] = [];
+  const steer: Tool = {
+    spec: { name: 'steer', description: 'Send a message to a background run', inputSchema: { type: 'object' } },
+    parse: (input) => input,
+    approval: () => ({ kind: 'none' }),
+    async execute(raw, context) {
+      const input = raw as { target: string; message: string };
+      const tasks = (context.app as { subagents?: SubagentTaskPort }).subagents!;
+      const result = tasks.message(input.target, input.message);
+      steers.push(result);
+      return { output: JSON.stringify(result), isError: false };
+    },
+  };
   const launch: Tool = {
     spec: { name: 'launch', description: 'Launch the external fixture agent', inputSchema: { type: 'object' } },
     parse: (input) => input,
@@ -98,15 +138,16 @@ function harness(world: FakeAgentWorld, options: Options = {}) {
       const last = request.input.at(-1);
       if (last?.type === 'user_message') {
         const text = last.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
-        if (text.startsWith('launch ')) {
+        const call = /^(launch|steer) /.exec(text)?.[1];
+        if (call) {
           yield {
             type: 'item',
             item: {
               type: 'tool_call',
               id: `launch-item-${(calls += 1)}` as ItemId,
               callId: `launch-call-${calls}` as ToolCallId,
-              toolName: 'launch',
-              input: JSON.parse(text.slice('launch '.length)),
+              toolName: call,
+              input: JSON.parse(text.slice(call.length + 1)),
             },
           };
           yield { type: 'done', stopReason: 'tool_use' };
@@ -131,10 +172,13 @@ function harness(world: FakeAgentWorld, options: Options = {}) {
       createRuntime: () => ({
         appVersion: 'fixture',
         profile: { id: 'fixture', version: '1', digest: 'fixture' },
-        request: { instructions: 'Root fixture', tools: [launch.spec] },
+        request: { instructions: 'Root fixture', tools: [launch.spec, steer.spec] },
         deps: {
           models: { resolve: () => model, list: () => [model.ref, childModel] },
-          tools: { get: (name) => (name === 'launch' ? launch : undefined), available: () => [launch] },
+          tools: {
+            get: (name) => (name === 'launch' ? launch : name === 'steer' ? steer : undefined),
+            available: () => [launch, steer],
+          },
           toolContext: { workspace, settings: { get: () => undefined, watch: () => () => {} } },
           authorizeNested: (request) => {
             const text = request.items
@@ -155,18 +199,22 @@ function harness(world: FakeAgentWorld, options: Options = {}) {
                 launch: world.launch(text, resume ? { resumeSessionId: resume } : {}),
                 approve: options.approve ?? person,
                 ...(options.ask ? { ask: options.ask } : {}),
-                ...(options.steerable ? { steerable: options.steerable } : {}),
               },
             };
           },
         },
       }),
     });
-  return { store, workspace, results, runIds, model, directory };
+  return { store, workspace, results, runIds, model, directory, steers };
 }
 
 /** Submit `launch <input>` and wait for the root turn to settle. */
-async function launch(session: DirectSession, input: LaunchInput): Promise<void> {
+function launch(session: DirectSession, input: LaunchInput): Promise<void> {
+  return rootCall(session, `launch ${JSON.stringify(input)}`);
+}
+
+/** Submit a root message (the root model turns `<tool> <json>` into that call) and wait for its turn to settle. */
+async function rootCall(session: DirectSession, text: string): Promise<void> {
   const terminals = new Set<string>();
   let wake: (() => void) | undefined;
   const capture = session.capture((update) => {
@@ -176,7 +224,7 @@ async function launch(session: DirectSession, input: LaunchInput): Promise<void>
   try {
     const admitted = await session.submit({
       clientRequestId: `launch-${Math.random()}`,
-      content: [{ type: 'text', text: `launch ${JSON.stringify(input)}` }],
+      content: [{ type: 'text', text }],
     });
     if (admitted.kind !== 'started') throw new Error(`The launch was not started: ${admitted.kind}`);
     while (!terminals.has(admitted.turnId!)) await new Promise<void>((resolve) => (wake = resolve));
@@ -260,6 +308,18 @@ async function reopen(h: ReturnType<typeof harness>, session: DirectSession): Pr
   const after = facts(reopened);
   expect(after).toEqual(before);
   return after;
+}
+
+/** Resolves when the session's first task finishes. */
+function taskFinished(session: DirectSession): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const capture = session.capture((update) => {
+      if (update.type === 'fact' && update.fact.type === 'task_finished') {
+        capture.unsubscribe();
+        resolve();
+      }
+    });
+  });
 }
 
 /** Run one scenario in a fresh Session, then reopen it from its log with a fresh store and check the branch. */
@@ -376,26 +436,96 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     });
   }, 30_000);
 
-  it('records a steer as a mid-turn user item and reports only the newest prompt', async () => {
-    let steer: ((text: string) => Promise<void>) | undefined;
-    const { branch, result } = await scenario(
-      'scenario:steer',
-      { steerable: (handle) => (steer = handle) },
-      async (_world, session) => {
-        // Steer once the first prompt's text is recorded, so the steer lands mid-turn.
-        await eventually(
-          () => facts(session).some((fact) => fact.type === 'branch_event' && fact.fact.type === 'text_delta'),
-          'the first text',
-        );
-        await steer!('Also check B');
-      },
+  it('steers a background run through send_message: a mid-turn user item, and the newest prompt is the result', async () => {
+    const world = await fakeAgentWorld();
+    worlds.push(world);
+    const h = harness(world);
+    const session = await h.store().create(h.workspace, h.model.ref);
+    sessions.push(session);
+    const finished = taskFinished(session);
+    await launch(session, { prompt: 'scenario:steer', mode: 'background' });
+    // Steer once the first prompt's text is recorded, so the steer lands mid-turn.
+    await eventually(
+      () => facts(session).some((fact) => fact.type === 'branch_event' && fact.fact.type === 'text_delta'),
+      'the first text',
     );
-    expect(result.outcome).toEqual({ kind: 'completed' });
+    const [runId] = h.runIds;
+    await rootCall(session, `steer ${JSON.stringify({ target: runId, message: '  Also check B ' })}`);
+    await finished;
+    // A settled run takes no more steering.
+    await rootCall(session, `steer ${JSON.stringify({ target: runId, message: 'Too late' })}`);
+    expect(h.steers).toEqual([
+      { ok: true, runId, status: 'running', delivery: 'steered' },
+      { ok: false, code: 'not_active', target: runId },
+    ]);
+    const all = await reopen(h, session);
+    const branch = expectNativeBranchShape(all, runId!);
     expect(texts(branch)).toEqual([
       'agent: Working on the first request.',
       'user: Also check B',
       'agent: Steered: Also check B',
     ]);
+    expect(all.find((fact) => fact.type === 'task_finished')).toMatchObject({ result: { kind: 'completed' } });
+  }, 30_000);
+
+  it('settles on the steer when it goes out after the first prompt ended but before the driver read that end', async () => {
+    const world = await fakeAgentWorld();
+    worlds.push(world);
+    // Hold the first prompt's end between the runner and the driver, and steer in that window: the end is queued,
+    // the driver has not read it (the Phase 1 verifier's race, made deterministic).
+    const { runner, firstEnded, release } = holdFirstEnd();
+    const h = harness(world, { runner });
+    const session = await h.store().create(h.workspace, h.model.ref);
+    sessions.push(session);
+    const finished = taskFinished(session);
+    await launch(session, { prompt: 'scenario:text', mode: 'background' });
+    await firstEnded;
+    const [runId] = h.runIds;
+    await rootCall(session, `steer ${JSON.stringify({ target: runId, message: 'Also check B' })}`);
+    release();
+    await finished;
+    expect(h.steers).toEqual([{ ok: true, runId, status: 'running', delivery: 'steered' }]);
+    const all = await reopen(h, session);
+    const branch = expectNativeBranchShape(all, runId!);
+    expect(texts(branch)).toEqual([
+      'agent: Hello from the fixture.',
+      'user: Also check B',
+      'agent: Follow-up: Also check B',
+    ]);
+    expect(world.log().filter((entry) => entry.event === 'prompt')).toHaveLength(2);
+    const task = all.find((fact) => fact.type === 'task_finished');
+    expect(task).toMatchObject({ result: { kind: 'completed' } });
+    expect(JSON.stringify(task)).toContain('Follow-up: Also check B');
+  }, 30_000);
+
+  it('sends no refusal continuation when a steer went out after the refusal', async () => {
+    const world = await fakeAgentWorld();
+    worlds.push(world);
+    // The refused first prompt has ended but the driver has not read it when the steer goes out: the steer resumes
+    // the agent, so the refusal's own continuation prompt would be a third, redundant prompt.
+    const { runner, firstEnded, release } = holdFirstEnd();
+    const h = harness(world, {
+      runner,
+      approve: async () => ({ decision: 'reject', by: 'policy', reason: 'deleting files is outside this role' }),
+    });
+    const session = await h.store().create(h.workspace, h.model.ref);
+    sessions.push(session);
+    const finished = taskFinished(session);
+    await launch(session, { prompt: 'scenario:refusal', mode: 'background' });
+    await firstEnded;
+    const [runId] = h.runIds;
+    await rootCall(session, `steer ${JSON.stringify({ target: runId, message: 'Leave the scratch file' })}`);
+    release();
+    await finished;
+    expect(h.steers).toEqual([{ ok: true, runId, status: 'running', delivery: 'steered' }]);
+    expect(
+      world
+        .log()
+        .filter((entry) => entry.event === 'prompt')
+        .map((entry) => entry.text),
+    ).toEqual([expect.stringContaining('scenario:refusal'), 'Leave the scratch file']);
+    const branch = expectNativeBranchShape(await reopen(h, session), runId!);
+    expect(texts(branch).filter((text) => text.startsWith('user: '))).toEqual(['user: Leave the scratch file']);
   }, 30_000);
 
   it('fails a run whose agent exits mid-turn, closing its open call', async () => {
@@ -541,13 +671,43 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     const all = facts(reopened);
     // The continuation is a second branch of the same task, with the run's epoch in its ID.
     const branch = expectNativeBranchShape(all, `${runId}#2`);
-    expect(texts(branch)).toEqual([`agent: Resumed ${externalSessionId}. Hello from the fixture.`]);
+    // The agent's session remembers the first run's task (the fixture keeps it across its process, as agy does).
+    expect(texts(branch)).toEqual([
+      `agent: Resumed ${externalSessionId} remembering "scenario:text". Hello from the fixture.`,
+    ]);
     expect(
       all
         .filter((fact) => fact.type === 'branch_external_session')
         .map((fact) => fact.type === 'branch_external_session' && fact.externalSessionId),
     ).toEqual([externalSessionId, externalSessionId]);
   }, 60_000);
+  it('fails a continuation the agent can no longer resume with an actionable error', async () => {
+    const world = await fakeAgentWorld();
+    worlds.push(world);
+    const h = harness(world);
+    const session = await h.store().create(h.workspace, h.model.ref);
+    sessions.push(session);
+    const first = taskFinished(session);
+    await launch(session, { prompt: 'scenario:text', mode: 'background' });
+    await first;
+    const [runId] = h.runIds;
+    const externalSessionId = world.log().find((entry) => entry.event === 'new')?.sessionId as string;
+    // The agent forgot the session (agy drops old ones): its resume answers JSON-RPC's internal error.
+    await rm(`${world.logFile}.memory.json`, { force: true });
+    const again = taskFinished(session);
+    await launch(session, { prompt: 'scenario:text', mode: 'background', continueRunId: runId! });
+    await again;
+    const branch = expectNativeBranchShape(facts(session), `${runId}#2`);
+    expect(turnEnded(branch)).toMatchObject({
+      outcome: 'failed',
+      error: {
+        message: expect.stringContaining(
+          `The agent no longer has session ${externalSessionId} (Internal error); start a new run without continue_run_id.`,
+        ),
+      },
+    });
+  }, 30_000);
+
   it('copies the external session record into a fork without the right to resume it', async () => {
     const world = await fakeAgentWorld();
     worlds.push(world);

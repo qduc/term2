@@ -580,57 +580,61 @@ export class SubagentToolPolicy {
   ): ScriptedToolDefinition<S, TName> {
     const originalExecute = definition.execute.bind(definition);
     const originalNeedsApproval = definition.needsApproval.bind(definition);
+    // What the command must pass before it runs; an external worker's projected command passes the same gate.
+    const executeGate = async (params: z.infer<S>, context?: unknown): Promise<string | undefined> => {
+      const unsandboxedError = rejectUnsandboxedSubagentShell(params);
+      if (unsandboxedError) return unsandboxedError;
+      const command = getShellCommand(params);
+      if (!command) return undefined;
+      // The shell definition owns sandbox-aware approval policy. When it says
+      // no approval is needed, the sandbox is the safety boundary just as it
+      // is for the root agent; do not re-block the command by classification.
+      // Keep the worker's non-interactive fallback only when the underlying
+      // shell actually requires approval (for example, without a sandbox).
+      // In 'always' auto-approval mode that fallback is skipped entirely,
+      // mirroring the root agent's unrestricted shell approval path.
+      const autoApproveMode = this.#settings.get('shell.autoApproveMode');
+      const bypassWorkspaceWriteBoundary = shouldBypassToolApproval(definition.name, autoApproveMode);
+      const underlyingNeedsApproval =
+        autoApproveMode !== 'always' && (await originalNeedsApproval(params, context)) === true;
+      if (underlyingNeedsApproval) {
+        const status = classifyCommand(command, this.#logger);
+        if (status === SafetyStatus.RED) {
+          return `Error: command blocked for safety (${status}). Workers cannot run commands that require interactive approval. Command: ${command}`;
+        }
+        if (status === SafetyStatus.YELLOW) {
+          const review = await this.reviewYellowCommand(command, taskContext);
+          if (!review.approved) {
+            return `Error: command blocked for safety (${status}). Workers cannot run commands that require interactive approval. ${formatApprovalReview(
+              review,
+            )} Command: ${command}`;
+          }
+        }
+      }
+      const { paths: extractedPaths, hasUnresolvedWrite } = this.inspectShellWriteTargets(command, cwd);
+      if (hasUnresolvedWrite && underlyingNeedsApproval && !bypassWorkspaceWriteBoundary) {
+        return `Error: command blocked — could not determine shell write targets safely outside the sandbox. Command: ${command}`;
+      }
+      for (const filePath of extractedPaths) {
+        if (!bypassWorkspaceWriteBoundary && !this.isWithinWriteBoundary(filePath, cwd)) {
+          return `Error: command blocked — target path "${filePath}" is outside the allowed write boundary. Command: ${command}`;
+        }
+      }
+      return undefined;
+    };
     return {
       ...definition,
       needsApproval: () => false,
+      executeGate,
       execute: async (params: z.infer<S>, context?: unknown, details?: unknown) => {
-        const unsandboxedError = rejectUnsandboxedSubagentShell(params);
-        if (unsandboxedError) {
-          return unsandboxedError;
-        }
-
+        const blocked = await executeGate(params, context);
+        if (blocked) return blocked;
         const command = getShellCommand(params);
         if (!command) {
           return originalExecute(params, context, details);
         }
-
-        // The shell definition owns sandbox-aware approval policy. When it says
-        // no approval is needed, the sandbox is the safety boundary just as it
-        // is for the root agent; do not re-block the command by classification.
-        // Keep the worker's non-interactive fallback only when the underlying
-        // shell actually requires approval (for example, without a sandbox).
-        // In 'always' auto-approval mode that fallback is skipped entirely,
-        // mirroring the root agent's unrestricted shell approval path.
-        const autoApproveMode = this.#settings.get('shell.autoApproveMode');
-        const bypassWorkspaceWriteBoundary = shouldBypassToolApproval(definition.name, autoApproveMode);
-        const underlyingNeedsApproval =
-          autoApproveMode !== 'always' && (await originalNeedsApproval(params, context)) === true;
-        if (underlyingNeedsApproval) {
-          const status = classifyCommand(command, this.#logger);
-          if (status === SafetyStatus.RED) {
-            return `Error: command blocked for safety (${status}). Workers cannot run commands that require interactive approval. Command: ${command}`;
-          }
-          if (status === SafetyStatus.YELLOW) {
-            const review = await this.reviewYellowCommand(command, taskContext);
-            if (!review.approved) {
-              return `Error: command blocked for safety (${status}). Workers cannot run commands that require interactive approval. ${formatApprovalReview(
-                review,
-              )} Command: ${command}`;
-            }
-          }
-        }
-
-        const { paths: extractedPaths, hasUnresolvedWrite } = this.inspectShellWriteTargets(command, cwd);
-        if (hasUnresolvedWrite && underlyingNeedsApproval && !bypassWorkspaceWriteBoundary) {
-          return `Error: command blocked — could not determine shell write targets safely outside the sandbox. Command: ${command}`;
-        }
+        const { paths: extractedPaths } = this.inspectShellWriteTargets(command, cwd);
         if (extractedPaths.length > 0) {
-          for (const filePath of extractedPaths) {
-            if (!bypassWorkspaceWriteBoundary && !this.isWithinWriteBoundary(filePath, cwd)) {
-              return `Error: command blocked — target path "${filePath}" is outside the allowed write boundary. Command: ${command}`;
-            }
-          }
-
           const releaseWorkerLocks = this.tryAcquireWorkerWriteLocks(extractedPaths, cwd);
           if (!releaseWorkerLocks) {
             return 'Error: command blocked — one or more target files are already being modified by another worker.';
@@ -771,9 +775,23 @@ export class SubagentToolPolicy {
   ): ScriptedToolDefinition<S> {
     const originalExecute = definition.execute.bind(definition);
     const originalNeedsApproval = definition.needsApproval.bind(definition);
+    // The write boundary, checked before the write; an external worker's projected write passes the same gate.
+    const executeGate = (params: z.infer<S>): string | undefined => {
+      const bypassWorkspaceWriteBoundary = shouldBypassToolApproval(
+        definition.name,
+        this.#settings.get('shell.autoApproveMode'),
+      );
+      for (const filePath of extractPaths(params)) {
+        if (!bypassWorkspaceWriteBoundary && !this.isWithinWriteBoundary(filePath, cwd)) {
+          return `Error: Write rejected: path "${filePath}" is outside the allowed write boundary.`;
+        }
+      }
+      return undefined;
+    };
 
     return {
       ...definition,
+      executeGate,
       needsApproval: nestedApprovals
         ? async (params: z.infer<S>, context?: unknown) => {
             if (shouldBypassToolApproval(definition.name, this.#settings.get('shell.autoApproveMode'))) {
@@ -787,18 +805,9 @@ export class SubagentToolPolicy {
           }
         : () => false,
       execute: async (params: z.infer<S>, context?: unknown, details?: unknown) => {
+        const blocked = executeGate(params);
+        if (blocked) return blocked;
         const paths = extractPaths(params);
-        const bypassWorkspaceWriteBoundary = shouldBypassToolApproval(
-          definition.name,
-          this.#settings.get('shell.autoApproveMode'),
-        );
-
-        for (const filePath of paths) {
-          if (!bypassWorkspaceWriteBoundary && !this.isWithinWriteBoundary(filePath, cwd)) {
-            return `Error: Write rejected: path "${filePath}" is outside the allowed write boundary.`;
-          }
-        }
-
         const releaseWorkerLocks = this.tryAcquireWorkerWriteLocks(paths, cwd);
         if (!releaseWorkerLocks) {
           return 'Error: Write rejected: one or more target files are already being modified by another worker.';

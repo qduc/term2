@@ -109,6 +109,7 @@ export function truncatePreview(text: unknown): string {
 export function formatSubagentResult(result: SubagentResult): string {
   const lines: string[] = [];
   lines.push(`Status: ${result.status}`);
+  if (result.warning) lines.push(`WARNING: ${result.warning}`);
 
   if (result.worktreePath) {
     lines.push(`Worktree: ${result.worktreePath}`);

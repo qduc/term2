@@ -652,7 +652,8 @@ export const getAgentDefinition = (
   ) {
     tools.push(createGetSubagentResultToolDefinition(getSubagentResult, getSubagentStatus));
     tools.push(createGetSubagentStatusToolDefinition(getSubagentStatus));
-    tools.push(createSendMessageToolDefinition(sendSubagentMessage), createCancelRunToolDefinition(cancelSubagentRun));
+    tools.push(createSendMessageToolDefinition(sendSubagentMessage, Boolean(externalExecutors?.length)));
+    tools.push(createCancelRunToolDefinition(cancelSubagentRun));
   }
 
   if (hasCapability('subagents') && settingsService.get('enable_agent_workflow') && agentRuntime) {

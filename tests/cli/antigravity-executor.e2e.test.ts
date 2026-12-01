@@ -8,7 +8,7 @@
  * The credential and outside paths in the scripts are data: the fixture only reports them as tool calls and never
  * touches them, and HOME is a scratch directory.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -25,6 +25,7 @@ const fixture = path.join(projectRoot, 'tests', 'fixtures', 'acp-agent', 'fake-a
 
 type Step =
   | { say: string | string[]; end?: true; base64?: true }
+  | { ask: { title: string; choices?: string[] } }
   | { kind: string; title: string; rawInput: unknown; output?: string; base64?: true };
 type Mode = 'off' | 'unattended' | 'always';
 const b64 = (text: string) => Buffer.from(text).toString('base64');
@@ -33,14 +34,27 @@ let session: TerminalSession | null = null;
 let server: http.Server | null = null;
 let root = '';
 
+/** Every scratch root this file made; afterAll removes any an afterEach could not (the disk is shared). */
+const roots = new Set<string>();
+const removeRoot = (dir: string) => {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  roots.delete(dir);
+};
+
 afterEach(async () => {
   session?.dispose();
+  // The CLI and its contained agent can still be writing under the root; remove it only once the CLI has exited.
+  await session?.waitForExit(10_000).catch(() => undefined);
   session = null;
   server?.closeAllConnections();
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
   server = null;
-  if (root) fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (root) removeRoot(root);
   root = '';
+});
+
+afterAll(() => {
+  for (const dir of [...roots]) removeRoot(dir);
 });
 
 /** The root model: one `run_subagent` call on the first request, "NOTED" after; the tool results it was sent. */
@@ -112,6 +126,7 @@ type RunOptions = {
 
 async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {}) {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-agy-executor-')));
+  roots.add(root);
   const home = path.join(root, 'home');
   const dataDirectory = path.join(home, '.gemini', 'antigravity-cli');
   fs.mkdirSync(dataDirectory, { recursive: true });
@@ -256,6 +271,22 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
       expect(fs.existsSync(credential(world.home))).toBe(false);
     },
   );
+
+  it("puts a foreground run's question to a person in Term2's question UI", { timeout: 120_000 }, async () => {
+    const world = await run('off', [{ ask: { title: 'Which color?', choices: ['Red', 'Blue'] } }, { say: 'Asked.' }]);
+    // The question UI's own entry, so the task text that names the question cannot satisfy the wait.
+    await session!.waitForOutput('Something else… (type your answer)', 60_000);
+    expect(session!.getVisibleOutput()).toContain('Which color?');
+    expect(session!.getVisibleOutput()).toContain('Blue');
+    // The second option, by its number.
+    session!.write('2');
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(world.agentEvents().find((event) => event['event'] === 'elicitation')?.['answer']).toEqual({
+      action: 'accept',
+      content: { q1: 'blue' },
+    });
+    expect(world.toolResults.join('\n')).toContain('Answer: blue.');
+  });
 
   it('continues an Unattended run after a refusal and completes the rest', { timeout: 120_000 }, async () => {
     const world = await run('unattended', [

@@ -15,6 +15,7 @@ import path from 'node:path';
 import envPaths from 'env-paths';
 import type { ItemId } from '../../model/index.js';
 import type { DirectNestedAuthority } from '../../session/branches.js';
+import { createExternalAsker } from './external-asker.js';
 import type { ExternalAgentLaunch, ExternalAgentRunner } from '../../session/external/external-agent-port.js';
 import type { ILoggingService, ISettingsService } from '../../shared/service-interfaces.js';
 import { buildVersion } from '../../shared/utils/output/build-version.js';
@@ -51,20 +52,29 @@ export type ExternalExecutorOptions = {
   readonly home?: string;
 };
 
-/** One `run_subagent` launch that asked for `executor: "antigravity"`. */
+/** One `run_subagent` launch that asked for `executor: "antigravity"`, or continues a run that had it. */
 export type ExternalLaunchInput = {
   readonly launch: {
     readonly role?: string;
     readonly task?: string;
     readonly agent_spec?: unknown;
     readonly continue_run_id?: string;
-    readonly worktree?: string;
+    readonly name?: string;
   };
   readonly mode: 'foreground' | 'background';
+  /** The run's workspace: the session's, or a worker's pinned worktree. */
   readonly workspace: Workspace;
   readonly remote: boolean;
-  /** The session's own approval for a projected call (approval-bridge.ts step 3). */
+  /** The native approval for a projected call (approval-bridge.ts step 3). */
   readonly native?: ApprovalBridgeOptions['native'];
+  /** The native call's checks after approval (approval-bridge.ts step 6). */
+  readonly gate?: ApprovalBridgeOptions['gate'];
+  /** A continuation: the task it restarts and the agent's own session it resumes (§4.6). */
+  readonly resume?: { readonly runId: string; readonly externalSessionId: string };
+  /** The run settles failed with this, as a native worker whose worktree could not be pinned does. */
+  readonly failure?: string;
+  /** Formats a background run's completion notice. */
+  readonly report?: DirectNestedAuthority['report'];
 };
 
 export type AntigravityReadiness =
@@ -164,13 +174,20 @@ export async function antigravityReadiness(
 }
 
 /** The role framing appended to agy's system prompt: the Term2 role file, told it runs on agy's own tools. */
-function systemAppend(role: string, roleFile: string): string {
+function systemAppend(role: string, roleFile: string, write: boolean, background: boolean): string {
   // The section is about Term2's ask_orchestrator tool, which agy does not have (role-loader.ts drops it likewise).
   const body = roleFile.replace(/^## Asking the orchestrator\r?\n[\s\S]*?(?=^#{1,2} |(?![\s\S]))/m, '').trim();
   return [
     `You are running as a Term2 ${role} subagent. Term2, another coding assistant, delegated the task in the user message to you and reads only your final message.`,
     'The role description below was written for Term2’s own tools. Use your equivalent tools, and skip any tool it names that you do not have.',
-    'You cannot change files in this workspace: it is mounted read-only for this run. Term2 approves or refuses each command and each read outside the workspace; if it refuses one, do not retry it.',
+    write
+      ? 'You may change files only inside this workspace; everything outside it is read-only for this run. Term2 approves or refuses each command, each edit and each read outside the workspace; if it refuses one, do not retry it.'
+      : 'You cannot change files in this workspace: it is mounted read-only for this run. Term2 approves or refuses each command and each read outside the workspace; if it refuses one, do not retry it.',
+    ...(background
+      ? [
+          'Only for a genuine blocker that the task, the workspace and your tools cannot resolve, ask one specific question with your question tool: it reaches the agent that delegated this task, and its answer comes back to you.',
+        ]
+      : []),
     body,
   ].join('\n\n');
 }
@@ -221,22 +238,27 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
       authority: DirectNestedAuthority;
       definition: SubagentDefinition;
     }> {
-      const { launch: params } = input;
+      const { launch: params, mode } = input;
       if (settings.get('externalAgents.antigravity.enabled') !== true || input.remote)
         throw new Error('The Antigravity executor is not available in this session.');
-      if (params.agent_spec || params.continue_run_id || params.worktree || !params.role || !params.task)
-        throw new Error(
-          'executor "antigravity" takes a role and a task, without agent_spec, worktree or continue_run_id.',
-        );
+      if (params.agent_spec || !params.role || !params.task || (params.continue_run_id && !input.resume))
+        throw new Error('executor "antigravity" takes a role and a task, without agent_spec.');
       const role = SUBAGENT_ROLES.find((candidate) => candidate === params.role);
       if (!role || !ANTIGRAVITY_ROLES.has(role))
-        throw new Error(`Antigravity runs only the explorer and reviewer roles, not "${params.role}".`);
-      if (input.mode !== 'foreground')
-        throw new Error('Antigravity runs only in the foreground for now; use execution: "foreground".');
+        throw new Error(`Antigravity runs only the explorer, reviewer and worker roles, not "${params.role}".`);
       const definition = loadRoleDefinition(role, settings);
+      if (definition.canWrite && mode !== 'background')
+        throw new Error(
+          `Antigravity runs a ${role} only in the background, as Term2 does; use execution: "background".`,
+        );
       const task = params.task;
       const readiness = await antigravityReadiness(settings, { remote: input.remote });
       if (!readiness.ok) throw new Error(readiness.reason);
+      // Supervised mode (§4.4 step 5): a person decides every action, so a run nobody watches is not offered.
+      if (!readiness.confined && mode === 'background')
+        throw new Error(
+          `Antigravity cannot be contained on this machine (${readiness.containment}), so it runs only in the foreground, supervised; use execution: "foreground".`,
+        );
       if (
         compareVersions(readiness.version, ANTIGRAVITY_TESTED_VERSION) > 0 &&
         !warnedVersions.has(readiness.version)
@@ -251,15 +273,17 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
       const model = settings.get('externalAgents.antigravity.defaultModel');
       const thoughtLevel = antigravityThoughtLevel(definition.reasoningEffort);
       const cwd = input.workspace.root;
+      // A read-only role's sandbox has no writable project path; a worker's has its workspace or worktree.
+      const write = definition.canWrite === true;
       const launch: ExternalAgentLaunch = {
         agentId: 'antigravity',
         role: role,
         prompt: task,
-        systemAppend: systemAppend(role, definition.instructions),
+        systemAppend: systemAppend(role, definition.instructions, write, mode === 'background'),
         cwd,
-        // Read-only roles only (ANTIGRAVITY_ROLES): the sandbox gives them no writable project path.
-        write: false,
+        write,
         config: { model, ...(thoughtLevel ? { thought_level: thoughtLevel } : {}) },
+        ...(input.resume ? { resumeSessionId: input.resume.externalSessionId } : {}),
         confined: readiness.confined,
       };
       const approve = createApprovalBridge({
@@ -270,6 +294,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         confined: readiness.confined,
         mode: () => settings.get('shell.autoApproveMode'),
         ...(input.native ? { native: input.native } : {}),
+        ...(input.gate ? { gate: input.gate } : {}),
         home,
         env: process.env,
         logBypass: (data) => logger.info('Antigravity request approved by policy without asking', data),
@@ -277,7 +302,9 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
       });
       // Shown only: the run's model, its task and no Term2 tools (the external driver runs no model loop).
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({
-        mode: 'foreground' as const,
+        mode,
+        ...(input.resume ? { runId: input.resume.runId } : {}),
+        ...(params.name ? { name: params.name } : {}),
         role: role,
         input: task,
         label: task,
@@ -296,9 +323,11 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
       });
       logger.info('Antigravity run prepared', {
         role: role,
+        mode,
         version: readiness.version,
         containment: readiness.containment,
         model,
+        ...(input.resume ? { resumes: input.resume.externalSessionId } : {}),
       });
       const authority: DirectNestedAuthority = Object.freeze({
         request,
@@ -306,7 +335,9 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         tools: { get: () => undefined, available: () => [] },
         role: role,
         label: task,
-        external: { runner: runnerFor(readiness.command), launch, approve },
+        ...(input.failure !== undefined ? { failure: input.failure } : {}),
+        ...(input.report ? { report: input.report } : {}),
+        external: { runner: runnerFor(readiness.command), launch, approve, ask: createExternalAsker() },
       });
       return { request, authority, definition };
     },

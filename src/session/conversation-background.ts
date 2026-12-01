@@ -157,6 +157,11 @@ export class ConversationBackground {
               turnDeps.toolContext?.settings.get('tools.maxOutputChars' as import('../config/index.js').SettingKey) ??
                 20_000,
             ),
+            openBudget: (turnId) => this.runBudgets.open(turnId, parent.turnId, turnDeps.budget) !== undefined,
+            acceptCost: (turnId, record) => {
+              if (!this.journal.commit([this.runBudgets.costFact(turnId, record)]))
+                throw new Error(this.journal.failure!.message);
+            },
           })
         : createDirectBranchDriver({
             createDeps: (branchTurnId) => ({

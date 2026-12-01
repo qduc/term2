@@ -38,6 +38,8 @@ type Entry = {
   completedAt?: number;
   outcome?: DirectTaskResult;
   detachParent?: () => void;
+  /** An external agent's live steering (DirectTaskContext.steer). */
+  steer?: (text: string) => boolean;
 };
 export type DirectForegroundResult<Value = unknown> =
   | { readonly kind: 'finished'; readonly result: DirectTaskResult<Value> }
@@ -178,14 +180,20 @@ export class DirectBackgroundTasks {
     return this.#interactions.answer(requestId, decision, provenance);
   }
 
-  /** Reply to the exact live child question. No general steering mailbox is invented. */
+  /** Reply to the exact live child question, or steer a run that offers steering. No mailbox is invented. */
   message(target: string, message: string, replyTo?: string): SubagentMessageResult {
     this.#assertOpen();
     const entry = this.#resolve(target);
     if (!entry || entry.outcome || entry.task.kind !== 'subagent') return { ok: false, code: 'not_active', target };
     if (entry.status === 'cancelling')
       return { ok: false, code: replyTo ? 'question_not_pending' : 'not_active', target };
-    return this.#questions.answer(entry.task.taskId, target, message, replyTo);
+    const text = message.trim();
+    if (replyTo || !entry.steer || this.#questions.pending(entry.task.taskId) || !text || text.length > 2000)
+      return this.#questions.answer(entry.task.taskId, target, message, replyTo);
+    const runId = entry.task.taskId;
+    return entry.steer(text)
+      ? { ok: true, runId, status: 'running', delivery: 'steered' }
+      : { ok: false, code: 'not_active', target };
   }
 
   /** Transfer the same live operation, signal, pending pauses and result; never restart. */
@@ -422,6 +430,9 @@ export class DirectBackgroundTasks {
         this.#interactions.toolFinished(entry.task.taskId, executionId);
       },
       refusalLimitReport: () => this.#interactions.refusalLimitReport(entry.task.taskId),
+      steer: (handler) => {
+        entry.steer = handler;
+      },
       askOrchestrator: (question) => {
         if (entry.controller.signal.aborted) return Promise.reject(directTaskAbortError());
         this.#context(entry).observe({ kind: 'question_asked' });

@@ -190,6 +190,11 @@ export type DirectTaskContext = {
   ): Promise<InteractionDecision>;
   /** Pauses the exact child call until its orchestrator replies or the task stops. */
   askOrchestrator(question: string): Promise<string>;
+  /**
+   * Offer live steering (an external agent's run): `message` without a reply hands the text to `handler`, which
+   * returns false once the run can no longer take it. `undefined` withdraws it. Native runs offer none.
+   */
+  steer(handler: ((text: string) => boolean) | undefined): void;
 };
 export type DirectTaskHandle<Value> = {
   readonly taskId: DirectTaskId;

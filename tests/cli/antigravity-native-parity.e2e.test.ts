@@ -43,7 +43,8 @@ afterEach(async () => {
   root = '';
 });
 
-function cases(outside: string): Case[] {
+/** The cases; a background agent's commands carry the extra key agy 1.5.21 sends for them. */
+function cases(outside: string, background = false): Case[] {
   const shell = (name: string, command: string): Case => ({
     name,
     marker: command,
@@ -51,7 +52,12 @@ function cases(outside: string): Case[] {
     agent: {
       kind: 'execute',
       title: command,
-      rawInput: { CommandLine: command, WaitMsBeforeAsync: 5000, toolSummary: command },
+      rawInput: {
+        CommandLine: command,
+        WaitMsBeforeAsync: 5000,
+        ...(background ? { NotificationTimeoutSeconds: 300, IsDaemon: false } : {}),
+        toolSummary: command,
+      },
     },
   });
   const read = (name: string, target: string): Case => ({
@@ -297,6 +303,240 @@ describe.skipIf(process.platform !== 'linux')('Antigravity native-decision parit
       expect(world.native['a read-only command']).toBe('none');
       expect(world.native['a workspace read']).toBe('none');
       expect(world.native['an outside read'] === 'none').toBe(mode === 'always');
+    },
+  );
+});
+
+/**
+ * The worker role (§6 Phase 3): a native background worker makes each call, then an Antigravity background worker
+ * requests the same. A background child never asks on its own: its tools run, end with their own error (a write
+ * outside the boundary) or, where the call needs approval, fail the run. The agent's requests must end each way the
+ * native call did, with the same message.
+ */
+function startWorkerProvider(all: readonly Case[]): Promise<string> {
+  let launched = 0;
+  let notified = 0;
+  server = http.createServer((req, res) => {
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-alpha' }] }));
+      return;
+    }
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const parsed = JSON.parse(body) as {
+        tools?: { function?: { name?: string } }[];
+        messages?: { role: string; content?: unknown }[];
+      };
+      const tools = (parsed.tools ?? []).map((tool) => tool.function?.name);
+      const messages = parsed.messages ?? [];
+      const id = `chatcmpl-${Math.random().toString(16).slice(2)}`;
+      let call: { name: string; arguments: string } | undefined;
+      let content = '';
+      if (tools.length === 0) content = JSON.stringify({ results: [PASS] });
+      else if (!tools.includes('run_subagent')) {
+        // The native worker: one case per request, in order.
+        const index = messages.filter((message) => message.role === 'tool').length;
+        if (index < all.length)
+          call = { name: all[index]!.native.tool, arguments: JSON.stringify(all[index]!.native.args) };
+        else content = 'WORKER_DONE';
+      } else {
+        // The root: the native worker first, the agent's once the native one has reported, then done.
+        const last = JSON.stringify(messages.at(-1)?.content ?? '');
+        const which = launched === 0 ? 'native' : last.includes('Background subagent run') ? ++notified : undefined;
+        if (which === 'native' || which === 1) {
+          launched += 1;
+          call = {
+            name: 'run_subagent',
+            arguments: JSON.stringify({
+              execution: 'background',
+              role: 'worker',
+              ...(which === 1
+                ? {
+                    executor: 'antigravity',
+                    task: `scenario:script ${JSON.stringify([...all.map((c) => c.agent), { say: 'Requested all.' }])}`,
+                  }
+                : { task: 'Make each call in turn.' }),
+            }),
+          };
+        } else content = which === 2 ? 'PARITY_DONE' : 'WAITING';
+      }
+      const delta = call
+        ? { role: 'assistant', tool_calls: [{ index: 0, id: `call_${id}`, type: 'function', function: call }] }
+        : { role: 'assistant', content };
+      const frames = [
+        { id, choices: [{ delta }] },
+        { id, choices: [{ delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] },
+      ];
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(`${frames.map((frame) => `data: ${JSON.stringify(frame)}\n`).join('\n')}\ndata: [DONE]\n\n`);
+    });
+  });
+  return new Promise((resolve) => {
+    server!.listen(0, '127.0.0.1', () => {
+      const address = server!.address();
+      resolve(`http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1`);
+    });
+  });
+}
+
+/** How each case ended on the native worker: `ran`, `refused:<its error>`, or `asked` (the run failed on it). */
+function nativeWorkerOutcomes(facts: readonly Record<string, unknown>[], all: readonly Case[], branchId: string) {
+  const items = facts.flatMap((fact) => {
+    const event = fact as {
+      type?: string;
+      branchId?: string;
+      fact?: { type?: string; item?: Record<string, unknown> };
+    };
+    return event.type === 'branch_event' && event.branchId === branchId && event.fact?.type === 'item'
+      ? [event.fact.item!]
+      : [];
+  });
+  return Object.fromEntries(
+    all.map((c) => {
+      const call = items.find(
+        (item) =>
+          item['type'] === 'tool_call' &&
+          JSON.stringify(item['input'] ?? '').includes(JSON.stringify(c.marker).slice(1, -1)),
+      );
+      if (!call) return [c.name, 'not reached'];
+      const result = items.find((item) => item['type'] === 'tool_result' && item['callId'] === call['callId']);
+      const output = String(result?.['output'] ?? '');
+      if (output.startsWith('Error:')) return [c.name, `refused:${output}`];
+      // The call the run failed on is closed by the branch's repair, its outcome unobserved.
+      if (!result || /^Outcome unobserved/.test(output)) return [c.name, 'asked'];
+      return [c.name, 'ran'];
+    }),
+  );
+}
+
+/** How each case ended for the agent: `ran`, `refused:<reason>` (by policy) or `asked` (the run failed on it). */
+function agentWorkerOutcomes(
+  facts: readonly Record<string, unknown>[],
+  all: readonly Case[],
+  outcomes: readonly Record<string, unknown>[],
+) {
+  return Object.fromEntries(
+    all.map((c, index) => {
+      const outcome = outcomes.find((event) => event['index'] === index)?.['outcome'];
+      if (outcome === undefined) return [c.name, 'not reached'];
+      if (outcome === 'allow') return [c.name, 'ran'];
+      if (outcome === 'cancelled') return [c.name, 'asked'];
+      const open = facts.find(
+        (fact) =>
+          fact['type'] === 'task_interaction_opened' &&
+          JSON.stringify((fact['request'] as { input?: unknown })?.input ?? '').includes(
+            JSON.stringify(c.marker).slice(1, -1),
+          ),
+      );
+      const requestId = (open?.['request'] as { requestId?: string } | undefined)?.requestId;
+      const close = facts.find((fact) => fact['type'] === 'task_interaction_closed' && fact['requestId'] === requestId);
+      const reason = (close?.['resolution'] as { decision?: { reason?: string } } | undefined)?.decision?.reason;
+      // The policy refusal carries the native call's own message as its reason.
+      return [c.name, `refused:${/ Reason: (.*)\. Do not retry/s.exec(reason ?? '')?.[1] ?? reason}`];
+    }),
+  );
+}
+
+async function runWorkers(mode: Mode) {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-agy-wparity-')));
+  const home = path.join(root, 'home');
+  const workspace = path.join(root, 'w');
+  const outside = path.join(root, 'outside');
+  const tmp = path.join(root, 'tmp');
+  for (const dir of [home, workspace, outside, tmp]) fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside\n');
+  const all = cases(outside, true);
+  const agentLog = path.join(home, '.gemini', 'antigravity-cli', 'fake-acp.log');
+  const wrapper = path.join(root, 'agy');
+  fs.writeFileSync(
+    wrapper,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo 1.5.21; exit 0; fi\nexec '${process.execPath}' '${fixture}'\n`,
+    { mode: 0o755 },
+  );
+  const baseUrl = await startWorkerProvider(all);
+  const conversations = path.join(root, 'conversations');
+  const env = createTestChildEnv({
+    HOME: home,
+    TMPDIR: tmp,
+    TEMP: tmp,
+    TMP: tmp,
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    XDG_STATE_HOME: path.join(home, '.local', 'state'),
+    XDG_CACHE_HOME: path.join(home, '.cache'),
+    XDG_DATA_HOME: path.join(root, 'd'),
+    TERM2_CONFIG_DIR: path.join(home, '.term2'),
+    TERM2_CACHE_DIR: path.join(home, '.cache', 'term2'),
+    TERM2_CONVERSATIONS_DIR: conversations,
+    DISABLE_LOGGING: '1',
+  });
+  const settingsDir = resolveSettingsDirectory({ homeDir: home, env });
+  fs.mkdirSync(settingsDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(settingsDir, 'settings.json'),
+    JSON.stringify({
+      agent: { retryAttempts: 0, modelSelection: { model: 'mock-alpha', provider: 'mockprov' } },
+      providers: [{ name: 'mockprov', type: 'openai-compatible', baseUrl, apiKey: 'test-key' }],
+      sandbox: { enabled: true },
+      externalAgents: {
+        antigravity: { enabled: true, command: wrapper, confinement: 'required', env: { FAKE_ACP_LOG: agentLog } },
+      },
+    }),
+  );
+  const child = spawn('node', [builtCli, '--approval-mode', mode, 'Compare the workers'], {
+    cwd: workspace,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += String(chunk)));
+  child.stderr.on('data', (chunk) => (output += String(chunk)));
+  const killer = setTimeout(() => child.kill('SIGKILL'), 150_000);
+  await new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  }).finally(() => clearTimeout(killer));
+  const facts = loggedFacts(conversations);
+  const started = facts.filter((fact) => fact['type'] === 'branch_started') as { branchId: string }[];
+  const external = new Set(
+    facts.filter((fact) => fact['type'] === 'branch_external_session').map((fact) => fact['branchId']),
+  );
+  const nativeBranch = started.find((fact) => !external.has(fact.branchId))?.branchId ?? '';
+  const scripted = fs.existsSync(agentLog)
+    ? fs
+        .readFileSync(agentLog, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((event) => event['event'] === 'script')
+    : [];
+  return {
+    output,
+    all,
+    native: nativeWorkerOutcomes(facts, all, nativeBranch),
+    agent: agentWorkerOutcomes(facts, all, scripted),
+    tasks: facts.filter((fact) => fact['type'] === 'task_finished'),
+  };
+}
+
+describe.skipIf(process.platform !== 'linux')('Antigravity native-decision parity for the worker role', () => {
+  it.each(['off', 'auto', 'unattended', 'always'] as const)(
+    'ends each worker request as a native background worker ends the same call in %s mode',
+    { timeout: 180_000 },
+    async (mode) => {
+      expect(await probeContainment()).toMatchObject({ available: true });
+      const world = await runWorkers(mode);
+      expect(world.output).toContain('PARITY_DONE');
+      expect(world.tasks, world.output).toHaveLength(2);
+      expect(world.agent, world.output).toEqual(world.native);
+      // Anchors: a workspace write runs; an outside write ends with the worker's boundary error except in Always;
+      // an outside read fails the run in Ask and Assisted, where a background child cannot ask.
+      expect(world.native['a workspace write']).toBe('ran');
+      expect(world.native['an outside write'].startsWith('refused:Error: Write rejected')).toBe(mode !== 'always');
+      expect(world.native['an outside read']).toBe(mode === 'off' || mode === 'auto' ? 'asked' : 'ran');
     },
   );
 });

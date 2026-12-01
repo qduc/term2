@@ -114,7 +114,7 @@ export type ForegroundRunSubagentParams = {
   executor?: 'native' | 'antigravity';
 };
 const EXECUTOR_DESCRIPTION =
-  '"antigravity" runs explorer or reviewer on Google Antigravity, foreground only; default "native".';
+  '"antigravity" runs explorer, reviewer or worker (background only) on Google Antigravity; default "native".';
 export type RunSubagentParams =
   | ({ execution: 'foreground' } & ForegroundRunSubagentParams & {
         name?: string;
@@ -383,7 +383,7 @@ export function createRunSubagentToolDefinition(
     details: unknown,
     launch: { started: boolean },
   ): Promise<string> {
-    // An external executor runs read-only roles only; the launcher refuses anything else with the reason.
+    // The external launcher refuses what its agent cannot run (a foreground worker, an unsupported role) with the reason.
     const external = params.executor === 'antigravity';
     // Beside background, foreground is offered only to roles that cannot write files (an external read-only role).
     if (

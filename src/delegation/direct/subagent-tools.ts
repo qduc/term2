@@ -17,9 +17,9 @@ import type { ValidationCapture } from '../subagents/validation-evidence.js';
 import type { SubagentResult, SubagentDefinition, SubagentRunHandle } from '../subagents/types.js';
 import type { NestedSubagentResult } from '../../tools/subagents/types.js';
 import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
-import { DirectSubagentSessions } from './subagent-sessions.js';
+import { DirectSubagentSessions, type PriorSession } from './subagent-sessions.js';
 import { createExternalExecutor, type ExternalExecutor } from '../external/external-launch.js';
-import type { NativeApproval } from '../external/approval-bridge.js';
+import { prepareExternalSubagent, type DecidingRegistry } from './external-subagent.js';
 import { agentSpecDefinition } from './agent-spec-definition.js';
 import { SUBAGENT_RUN_NAME_PATTERN, SubagentRegistryError } from '../../tools/subagents/launch-contract.js';
 import { pinWorkerWorktree } from '../subagents/worker-worktree.js';
@@ -46,7 +46,8 @@ import {
 } from './subagent-callbacks.js';
 
 type InvocationScope = <T>(name: string, context: unknown, operation: () => Promise<T>) => Promise<T>;
-type ChildRegistry = NativeToolRegistry & { adaptTool(definition: AnyToolDefinition): Tool; dispose(): void };
+type ChildRegistry = NativeToolRegistry &
+  DecidingRegistry & { adaptTool(definition: AnyToolDefinition): Tool; dispose(): void };
 type Selection = { settings: ISettingsService; logger: ILoggingService; sessionContext: ISessionContextService };
 
 export type DirectSubagentToolsOptions = {
@@ -72,8 +73,8 @@ export type DirectSubagentToolsOptions = {
   readonly advisoryClient?: ISubagentClient;
   /** External executors (Antigravity); built from settings when absent. */
   readonly external?: ExternalExecutor;
-  /** The session tool's own approval for a call; an external agent's projected requests get it (approval-bridge.ts). */
-  readonly nativeApproval?: (name: string, input: unknown, context: ToolContext) => Promise<NativeApproval | undefined>;
+  /** The session tools' own decision and gate for a call: an external read-only role's (approval-bridge.ts). */
+  readonly sessionDecisions?: () => Pick<DecidingRegistry, 'nativeApproval' | 'nativeGate'>;
 };
 
 // Named source roles grant workspace reads independently of the parent's prompt
@@ -91,7 +92,7 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
   const { settings, logger, sessionContext } = options.selection;
   const scope = new AsyncLocalStorage<ToolContext>();
   const authorities = new WeakMap<NestedRunRequest, DirectNestedAuthority>();
-  const children = new Map<ChildRegistry, ToolApprovalPolicyRegistry>();
+  const children = new Map<{ dispose(): void }, ToolApprovalPolicyRegistry>();
   let configureTaskCheckIn: DirectContextPort['configureTaskCheckIn'] | undefined;
   const pool = new SubagentRolePoolSelector(settings);
   const external = options.external ?? createExternalExecutor({ settings, logger });
@@ -125,8 +126,9 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     params: Launch,
     mode: 'foreground' | 'background',
   ): Promise<NestedRunRequest & { readonly input: string }> => {
-    if (params.executor === 'antigravity') return prepareExternal(params, mode);
     const prior = sessions.prior(params, mode, current().app.subagents);
+    // A continuation of an external run stays on its agent, whether or not the call names the executor.
+    if (params.executor === 'antigravity' || prior?.external) return prepareExternal(params, mode, prior);
     const planMode = resolveActiveEnforcement(settings).denials.has('filesystem-mutation');
     let definition: SubagentDefinition;
     let task: string;
@@ -378,22 +380,15 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     return request;
   };
   // An external agent runs the role in its own process (external/README.md): no Term2 tool graph, no pool draw.
-  const prepareExternal = async (params: Launch, mode: 'foreground' | 'background') => {
-    const context = current();
-    const remote = options.executionContext.isRemote();
-    const workspace = Object.freeze({ ...options.workspace, root: options.executionContext.getCwd() });
-    // The launching call's context outlives the foreground run that decides with it.
-    const native = async (name: string, input: unknown) => options.nativeApproval?.(name, input, context);
-    const { request, authority, definition } = await external.prepare({
-      launch: params,
-      mode,
-      workspace,
-      remote,
-      native,
-    });
-    current();
+  const prepareExternal = async (
+    params: Launch,
+    mode: 'foreground' | 'background',
+    prior?: PriorSession<SubagentDefinition>,
+  ) => {
+    const deps = { ...options.selection, ...options, external, current, retain: children.set.bind(children) };
+    const { request, authority, definition, evidence } = await prepareExternalSubagent(deps, params, mode, prior);
     authorities.set(request, authority);
-    preparedEvidence.set(request, { filesChanged: [], toolCounts: new Map(), maxTurns: definition.maxTurns });
+    preparedEvidence.set(request, evidence);
     preparedSessions.set(request, { key: undefined, definition });
     return request;
   };
@@ -436,7 +431,9 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
       throw new Error(`Subagent admission did not return a background task: ${result.outcome.kind}`);
     executionEvidence.set(result.outcome.runId, preparedEvidence.get(request)!);
     const session = preparedSessions.get(request)!;
-    sessions.record(result.outcome.runId, request.role ?? 'agent', session.key, request.items, session.definition);
+    // An external run's continuation is its agent's session, read from the branch's facts (subagent-sessions.ts).
+    if (!authorities.get(request)?.external)
+      sessions.record(result.outcome.runId, request.role ?? 'agent', session.key, request.items, session.definition);
     return {
       runId: result.outcome.runId,
       ...(params.name ? { name: params.name } : {}),

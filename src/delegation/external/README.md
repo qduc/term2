@@ -8,10 +8,16 @@ design and its rationale are
 [docs/plans/subagents/acp-external-agents.md](../../../docs/plans/subagents/acp-external-agents.md);
 this file states the interface the code keeps.
 
-**Status.** Phase 2: `run_subagent` offers `executor: "antigravity"` for the
-read-only roles (explorer, reviewer) in the foreground, in every approval mode,
-when `externalAgents.antigravity.enabled` is set and the workspace is local.
-Background runs, questions, steering, continuation and usage are Phase 3.
+**Status.** Phase 3: `run_subagent` offers `executor: "antigravity"` for
+explorer and reviewer (foreground or background) and worker (background only,
+in the workspace or a pinned worktree), in every approval mode, when
+`externalAgents.antigravity.enabled` is set and the workspace is local. A
+background run can be steered with `send_message`, its questions go to a
+person (foreground) or the parent model (background), it continues with
+`continue_run_id` (across a restart), and its usage is recorded as subscription
+spend. Automatic pool routing, network grants and the Term2 bridge are Phase 4.
+The direct launcher's half (worker decisions, worktree pinning, continuation)
+is `delegation/direct/external-subagent.ts`.
 
 ## Files
 
@@ -22,9 +28,10 @@ Background runs, questions, steering, continuation and usage are Phase 3.
 | `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `prepareProfilePaths`, `probeContainment`, `ContainmentProfile` | The launch argv and the composed `srt` policy, the profile's prepared paths, the control-channel line, and the availability probe. |
 | `containment-sweep.ts` | `ContainedRunStates`, `placeholderCandidates`, `placeholderDenies`, `writableRoots` | Admits a run only while no live run holds a placeholder it would share, records which paths may receive one, and removes them after a run, or on the next start after a crash. |
 | `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta`, `ANTIGRAVITY_ROLES`, `ANTIGRAVITY_PROFILE`, `writeAntigravityProfile`, `ANTIGRAVITY_MIN_VERSION`, `ANTIGRAVITY_TESTED_VERSION`, `compareVersions`, `antigravityThoughtLevel`, `classifyAntigravityEnd` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration and own login files, argv, system-prompt `_meta`, the Term2 profile (`strict`, no non-workspace access; written atomically before each launch), the version range, the role and effort mapping, and how a turn's end reads (sign-in required, quota with its reset time, safety filter). |
-| `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction. See Approval bridge. |
+| `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction, then the native call's checks. See Approval bridge. |
+| `external-asker.ts` | `createExternalAsker(agentName?): ExternalAsker` | Where a question goes: a person through the `ask_user` question UI (foreground) or the parent model through `askOrchestrator` (background); the answer is mapped back onto the agent's question IDs. |
 | `token-redaction.ts` | `redactGoogleTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth token shapes removed from everything the agent reports, before Term2 logs it or a model reads it. |
-| `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `ExternalExecutor` | What `run_subagent` calls: whether the executor is offered, and `prepare(input)`, which validates the launch (role, foreground, local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
+| `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `ExternalExecutor` | What `run_subagent` calls: whether the executor is offered, and `prepare(input)`, which validates the launch (role; a worker only in the background; a contained agent for a background run; local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
 | `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 
 ## Runner contract
@@ -51,7 +58,11 @@ returns `{ start(launch, host) }`. A run:
   Otherwise (supervised mode) it starts `argv` bare.
 - Reports `session` once the ACP session is open (60 s deadline from spawn),
   then sends `launch.prompt`. `steer` and `continueAfterRefusal` send further
-  prompts; only the newest prompt's end is reported, as `prompt_ended`.
+  prompts; only the newest prompt's end is reported, as `prompt_ended`. A
+  `session/resume` the agent answers with JSON-RPC's internal error (-32603,
+  agy's answer for a session it no longer has) fails the launch with "The
+  agent no longer has session <id> (…); start a new run without
+  continue_run_id."
 - On `host.signal` abort: answers every pending permission or elicitation
   request `cancelled`, sends `session/cancel`, and reports `cancelled` when the
   prompt settles, or after 10 s.
@@ -128,23 +139,28 @@ answers each request in order (design §4.4):
    their root with a glob, expansion or recursive reader
    (`ownCredentialText`, best-effort); for anything but a read or search, so
    are Term2's protected writes, the profile's `protectedWrites` and its
-   workspace roots at any depth. A floor hit goes through the approval
+   workspace roots at any depth in the paths the floor reads (the sandbox
+   guards only the top-level roots; a nested one written another way is
+   reported after the run, design §5 residual risk 11). A floor hit goes through the approval
    context's `refuse`, so it is recorded and counted toward the task's refusal
    limit in every mode; the Always bypass never sees it.
 2. **Projection** (contained runs only, strict): only an input whose keys are
    exactly an E9 shape (agy 1.5.21, live) with those value types is projected:
-   `execute` `{CommandLine, WaitMsBeforeAsync?, toolSummary?}` → `shell
+   `execute` `{CommandLine, WaitMsBeforeAsync?, NotificationTimeoutSeconds?, IsDaemon?, toolSummary?}` → `shell
    {command}`; `read` `{Path}` → `read_file {path}`; `edit` `{Path, Content,
    Overwrite?}` → `create_file {path, content}`; `edit` `{Path, Target,
    Replacement}` → `search_replace`. Anything else (an extra or decoy key,
-   `delete`, `move`, `search`) is unprojected, and its kind and keys are
-   logged once per run (`logUnprojected`).
-3. **Native decision.** A projected request gets the decision the session's
-   own tool would make for the same call (`native`, wired from
-   `tool-surface.ts` to the session registry's `nativeApproval`: the same
-   parse, policy, Always bypass and `needsApproval`). `none` is approved by
-   policy and logged; `ask` is raised; `deny` is refused through `refuse`. A
-   contained shell is judged by the session's (sandboxed) shell.
+   `delete`, `move`, `search`) is unprojected, and its kind and keys, each
+   with its value's type, are logged once per run (`logUnprojected`).
+3. **Native decision.** A projected request gets the decision the native tool
+   would make for the same call (`native`: the same parse, policy, Always
+   bypass and `needsApproval`). For a read-only role that is the session
+   registry's `nativeApproval` (wired from `tool-surface.ts` as
+   `sessionDecisions`); for a worker, a native background worker's own tools,
+   built for its workspace and never run (`direct/external-subagent.ts`).
+   `none` is approved by policy and logged; `ask` is raised; `deny` is refused
+   through `refuse`. A contained shell is judged by the native (sandboxed)
+   shell.
 4. **No native tool.** A projected request the session has no tool for, or
    whose input the tool rejects, is approved only by the Always bypass.
 5. **Interaction.** Otherwise a task interaction: projected requests carry the
@@ -153,6 +169,12 @@ answers each request in order (design §4.4):
    only a person answers (Unattended refuses it). `by` is `reviewer` in
    Unattended and `person` otherwise, so a person's deny ends the run and a
    policy or reviewer deny continues it.
+6. **Gate.** A projected request approved by any route then meets `gate`, the
+   registry's `nativeGate`: the interceptors (plan mode) and the tool's own
+   `executeGate` (a worker's write boundary, its shell's RED/YELLOW fallback
+   and write targets), which the native `execute` runs first. A message
+   refuses the request by policy with that message as its reason; a failure to
+   check refuses too.
 
 Everything agy reports (text and thought deltas, tool titles, inputs and
 output, permission requests, questions, stderr) passes `token-redaction.ts`

@@ -50,6 +50,9 @@ export type AcpOpened = { readonly sessionId: string; readonly agentVersion: str
 export type AcpPromptResult = { readonly stopReason: StopReason; readonly usage?: Usage | null };
 
 /** A JSON-RPC error answer or a lost connection, as the runner reports it. */
+/** JSON-RPC's internal error, which agy returns for a `session/resume` of a session it no longer has. */
+const INTERNAL_ERROR = -32603;
+
 export class AcpFailure extends Error {
   constructor(message: string, readonly code?: number) {
     super(message);
@@ -163,7 +166,15 @@ export function connectAcpSession(
         const resumeId = request.resumeSessionId;
         await call(() =>
           agent.request('session/resume', { sessionId: resumeId, cwd: request.cwd, mcpServers: [], ...meta }),
-        );
+        ).catch((error: unknown) => {
+          // agy answers a session it no longer has with an internal error; the parent can only start afresh.
+          if (error instanceof AcpFailure && error.code === INTERNAL_ERROR)
+            throw new AcpFailure(
+              `The agent no longer has session ${resumeId} (${error.message}); start a new run without continue_run_id.`,
+              error.code,
+            );
+          throw error;
+        });
         sessionId = resumeId;
       } else {
         const created = await call(() => agent.request('session/new', { cwd: request.cwd, mcpServers: [], ...meta }));

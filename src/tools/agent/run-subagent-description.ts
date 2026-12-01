@@ -26,7 +26,7 @@ export function getRunSubagentDescription(
       ? '\n\n"running" means launched: end the turn and wait for the notification; do not relaunch or call get_subagent_result first.'
       : '\n\nIndependent explorer and librarian calls in one response may run in parallel; keep worker and dependent calls serial.') +
     (externalExecutors?.includes('antigravity')
-      ? '\n\n`executor: "antigravity"` runs an explorer or reviewer on Google Antigravity, another coding agent with its own tools and quota, in the foreground; it cannot change files. Use it when the user asks for Antigravity or to spread work across agents.'
+      ? '\n\n`executor: "antigravity"` runs an explorer, reviewer or worker on Google Antigravity, another coding agent with its own tools and quota. An explorer or reviewer runs in either mode and cannot change files; a worker runs only in the background, in the workspace or a pinned worktree. A background run can be steered with send_message and continued with continue_run_id. Use it when the user asks for Antigravity or to spread work across agents.'
       : '')
   );
 }

@@ -475,6 +475,7 @@ export function createSourceToolRegistry(
 ): ToolRegistry & {
   adaptTool(definition: AnyToolDefinition): Tool;
   nativeApproval(name: string, raw: unknown, context: ToolContext): Promise<ApprovalRequirement | undefined>;
+  nativeGate(name: string, raw: unknown, context: ToolContext): Promise<string | undefined>;
   dispose(): void;
 } {
   const owners = new Set<NestedApprovalOwner>();
@@ -501,6 +502,19 @@ export function createSourceToolRegistry(
       const tool = tools.get(name);
       const input = tool?.parse(raw);
       return tool && invalidInput(input) === undefined ? tool.approval(input, context) : undefined;
+    },
+    // What the call meets after approval and before it acts, in execute's order: the interceptors (plan mode), then
+    // the definition's own gate (a worker's write boundary). A message blocks it; an approved projected call gets it.
+    async nativeGate(name, raw, context) {
+      const tool = tools.get(name);
+      const input = tool?.parse(raw);
+      if (!tool || invalidInput(input) !== undefined) return undefined;
+      const gate = definitions.find((definition) => definition.name === name)?.executeGate;
+      const invocation = invocationFor(context, options.sessionId);
+      return options.withWorkspace(
+        async () =>
+          ((await options.checkInterceptors?.(name, input)) || (await gate?.(input, invocation))) ?? undefined,
+      );
     },
     dispose() {
       for (const owner of owners) owner.close();

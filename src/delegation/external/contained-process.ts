@@ -311,7 +311,9 @@ function startRun(
       child = started;
       if (state && started.pid) {
         state = { ...state, launcherPid: started.pid };
-        recorded = states.record(runId, state).catch(() => undefined);
+        // A failed write fails the launch (awaited below): a crashed unrecorded launcher's placeholders would look held.
+        recorded = states.record(runId, state);
+        recorded.catch(() => undefined);
       }
       watch(started);
       return started;
@@ -412,7 +414,7 @@ function startRun(
           (child.kill('SIGKILL'), await exited.promise);
       } else if (child) exit = await exited.promise;
       else connection?.close();
-      await recorded;
+      await recorded.catch(() => undefined);
       // After the launcher has exited: no process of the run is left to replace a link again.
       const restored = state ? (await states.finish(runId, state).catch(() => undefined))?.restored ?? [] : [];
       if (restored.length) options.onRestored?.(restored);

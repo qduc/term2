@@ -564,9 +564,9 @@ const CommandMessage: FC<Props> = ({
         );
       }
 
-      if (success === false || failureReason) {
+      if (success === false || failureReason || status === 'unknown') {
         const parsedOutputError = extractErrorMessage(output);
-        const errorMsg = failureReason || parsedOutputError || 'failed';
+        const errorMsg = status === 'unknown' ? 'outcome unknown' : failureReason || parsedOutputError || 'failed';
         const summarizeRawError = !failureReason && !isApprovalRejection && isStructuredToolError(output);
         const displayErrorMsg = isSearchLikeTool(toolName, command)
           ? stripRgErrorLines(errorMsg).trim() || 'failed'

@@ -15,9 +15,10 @@ import { resolveSettingsDirectory } from '../../src/config/settings/settings-pat
 import { getProviderIds } from '../../src/model/providers/index.js';
 
 /**
- * Built CLI in a real PTY. A tool still waiting on approval is only `called`. Killing the CLI
- * (not the PTY bridge) leaves that fact and no recovery `turn_ended`. Resume must paint the row
- * settled: the command is still there, without a queued badge, a live timer, or the approval prompt.
+ * Built CLI in a real PTY. Killing the CLI (not the PTY bridge) leaves a tool with no result.
+ * Resume must paint that row settled: the command is still there, with the failed glyph and an
+ * unknown-outcome label, and without a queued badge, a live timer, or the approval prompt.
+ * Concise mode is the default, and an unknown outcome must not draw the completed check.
  */
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const builtCli = testCliPath(path.join(projectRoot, 'dist', 'src', 'app', 'cli.js'));
@@ -163,6 +164,18 @@ async function launch(
   return { conversations, idlePath, start };
 }
 
+/** Concise resume of an unobserved tool: failed glyph, unknown label, nothing that still looks live. */
+function expectSettledUnknown(row: string | undefined, frame: string): void {
+  expect(row, row).toBeDefined();
+  expect(row, row).not.toContain('✓');
+  expect(row, row).toContain('✗');
+  expect(frame).toContain('outcome unknown');
+  expect(row).not.toContain('(queued)');
+  expect(row).not.toMatch(/\(\d+s\)/);
+  expect(frame).not.toContain('Allow this action?');
+  expect(frame).not.toContain('(queued)');
+}
+
 it('a killed approval prompt resumes as a settled row, not a queued one', { timeout: 120_000 }, async () => {
   const { conversations, idlePath, start } = await launch([{ calls: ['rm -f crash-reopen-marker.txt'] }]);
   session = start([]);
@@ -194,18 +207,65 @@ it('a killed approval prompt resumes as a settled row, not a queued one', { time
   const screen = session.getVisibleOutput();
   const frame = screen.slice(Math.max(0, screen.lastIndexOf('▌ term²')));
   const row = frame.split('\n').find((line) => line.includes('crash-reopen-marker'));
-  expect(row, frame).toBeDefined();
-  expect(row).not.toContain('(queued)');
-  expect(row).not.toMatch(/\(\d+s\)/);
-  expect(frame).not.toContain('Allow this action?');
-  expect(frame).not.toContain('(queued)');
+  expectSettledUnknown(row, frame);
 });
 
-it('two calls keep accepted order on the live frame and after resume', { timeout: 120_000 }, async () => {
-  // Both fail so the closed concise group names them, in member order, on the settled frame.
-  // A successful pair collapses to "Ran 2 shell commands" and the commands leave the screen.
-  const first = "printf '%s\\n' ORDER-FIRST; exit 1";
-  const second = "printf '%s\\n' ORDER-SECOND; exit 1";
+it('a shell killed while running resumes as unknown, not completed', { timeout: 120_000 }, async () => {
+  const { conversations, idlePath, start } = await launch([{ calls: ['sleep 30'] }]);
+  session = start([]);
+  await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
+  session.write('sleep until killed');
+  await waitForHarnessComposerValue(idlePath, 'sleep until killed', { timeoutMs: 60_000 });
+  // submit-ok: the turn waits on the approval prompt, so the line is not idle when Enter lands
+  session.write('\r');
+  await session.waitFor(
+    () =>
+      (readHarnessApprovalReady(idlePath)?.revision ?? 0) === 1 &&
+      session!.getVisibleOutput().includes('Allow this action?'),
+    'the one approval for the running shell',
+    60_000,
+  );
+  // submit-ok: y is Allow once; the prompt owns this key, and the shell stays running until it is killed
+  session.write('y');
+  const tailOf = (screen: string) => screen.split('\n').slice(-18).join('\n');
+  await session.waitFor(
+    () => {
+      const tail = tailOf(session!.getVisibleOutput());
+      return tail.includes('sleep 30') && /\(\d+s\)/.test(tail) && !tail.includes('Allow this action?');
+    },
+    'the running sleep row',
+    60_000,
+  );
+  expect(readHarnessApprovalReady(idlePath)?.revision).toBe(1);
+  killCliChild(session);
+  session.dispose();
+  session = null;
+  await expect
+    .poll(() => {
+      try {
+        return fs.readFileSync(path.join(conversations, `${conversationId(conversations)}.jsonl`), 'utf8');
+      } catch {
+        return '';
+      }
+    })
+    .toContain('sleep 30');
+  fs.rmSync(idlePath, { force: true });
+  fs.rmSync(`${idlePath}.approval`, { force: true });
+  const id = conversationId(conversations);
+  session = start(['--resume', id]);
+  await session.waitForOutput('sleep 30', 60_000);
+  // Resume of an already-settled turn publishes no idle edge (generation stays 0). The row text is the signal.
+  const screen = session.getVisibleOutput();
+  const frame = screen.slice(Math.max(0, screen.lastIndexOf('▌ term²')));
+  const row = frame.split('\n').find((line) => line.includes('sleep 30'));
+  expectSettledUnknown(row, frame);
+});
+
+it('an earlier approval and a later auto-approved call keep accepted order', { timeout: 120_000 }, async () => {
+  // rm is the only approval. echo is drawn while that prompt is up and does not ask.
+  // Two shells that both wait on approval are released on one tick, so the old shown-tick sort keeps them.
+  const first = 'rm -f ORDER-FIRST.txt';
+  const second = 'echo ORDER-SECOND';
   let releaseReply!: () => void;
   const replyHeld = new Promise<void>((resolve) => {
     releaseReply = resolve;
@@ -218,45 +278,56 @@ it('two calls keep accepted order on the live frame and after resume', { timeout
   const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
   session.write('run both');
   await waitForHarnessComposerValue(idlePath, 'run both', { timeoutMs: 60_000 });
-  // submit-ok: the first call waits on approval, so the line is not idle when Enter lands
+  // submit-ok: the earlier call waits on approval, so the line is not idle when Enter lands
   session.write('\r');
-  // A batch of staged calls asks every one, then asks the earlier ones again: only the last
-  // answer of a pass is kept (agent-core runApprovalBatch). Answer each prompt the turn opens.
-  let seenApproval = 0;
   const tailOf = (screen: string) => screen.split('\n').slice(-18).join('\n');
-  const toolsSettled = () => tailOf(session!.getVisibleOutput()).includes('Ran 1 shell command');
-  for (
-    let attempt = 0;
-    attempt < 4 && !session.getVisibleOutput().includes('DONE-ORDER') && !toolsSettled();
-    attempt++
-  ) {
-    await session.waitFor(
-      () => {
-        const screen = session!.getVisibleOutput();
-        if (screen.includes('DONE-ORDER') || toolsSettled()) return true;
-        const revision = readHarnessApprovalReady(idlePath)?.revision ?? 0;
-        return revision > seenApproval && screen.includes('Allow this action?');
-      },
-      'the next approval prompt or the settled tool run',
-      30_000,
-    );
-    if (session.getVisibleOutput().includes('DONE-ORDER') || toolsSettled()) break;
-    seenApproval = readHarnessApprovalReady(idlePath)?.revision ?? seenApproval;
-    // submit-ok: y is Allow once; the prompt owns this key, and the turn stays open until it is answered
-    session.write('y');
-  }
-  // The reply is held, so the tool run stays open. Concise mode keeps the last call on its own
-  // row. The banner is not reprinted, so the live order is the tail, after the approval dialog.
+  await session.waitFor(
+    () => {
+      const screen = session!.getVisibleOutput();
+      const tail = tailOf(screen);
+      return (
+        (readHarnessApprovalReady(idlePath)?.revision ?? 0) === 1 &&
+        screen.includes('echo ORDER-SECOND') &&
+        tail.includes('rm -f ORDER-FIRST.txt') &&
+        tail.includes('Allow this action?')
+      );
+    },
+    'the later call drawn while the earlier waits on approval',
+    60_000,
+  );
+  // The first y republishes this same prompt (approval revision 1 -> 2) and does not release the call.
+  // submit-ok: y is Allow once; the prompt owns this key, and the republish is the same approval
+  session.write('y');
   await session.waitFor(
     () => {
       const tail = tailOf(session!.getVisibleOutput());
-      return tail.includes('ORDER-SECOND') && !tail.includes('Allow this action?');
+      return (
+        (readHarnessApprovalReady(idlePath)?.revision ?? 0) === 2 &&
+        tail.includes('rm -f ORDER-FIRST.txt') &&
+        tail.includes('Allow this action?')
+      );
     },
-    'the open tool run to show the later call',
+    'the republished approval for the earlier call',
     30_000,
   );
+  // submit-ok: the republished prompt owns this key. echo does not open a prompt of its own.
+  session.write('y');
+  // The reply is held, so the tool run stays open. Concise mode keeps the last call on its own
+  // row. The banner is not reprinted, and the approval prompt stays in the cumulative stream, so
+  // the live order is the last 18 lines.
+  await session.waitFor(
+    () => {
+      const tail = tailOf(session!.getVisibleOutput());
+      const summaryAt = tail.lastIndexOf('Ran 1 shell command');
+      const laterAt = tail.lastIndexOf('ORDER-SECOND');
+      return (
+        summaryAt >= 0 && laterAt > summaryAt && !tail.includes('ORDER-FIRST') && !tail.includes('Allow this action?')
+      );
+    },
+    'the open tool run keeps the later call under the summary',
+    60_000,
+  );
   const liveTail = tailOf(session.getVisibleOutput());
-  // The earlier call is the folded one. The later call is the row kept under the summary.
   const summaryAt = liveTail.lastIndexOf('Ran 1 shell command');
   const laterAt = liveTail.lastIndexOf('ORDER-SECOND');
   expect(summaryAt, liveTail).toBeGreaterThanOrEqual(0);
@@ -265,6 +336,7 @@ it('two calls keep accepted order on the live frame and after resume', { timeout
   releaseReply();
   await session.waitForOutput('DONE-ORDER', 60_000);
   await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 60_000 });
+  expect(readHarnessApprovalReady(idlePath)?.revision).toBe(2);
   killCliChild(session);
   session.dispose();
   session = null;
@@ -274,7 +346,7 @@ it('two calls keep accepted order on the live frame and after resume', { timeout
   await session.waitForOutput('DONE-ORDER', 60_000);
   const resumed = session.getVisibleOutput();
   const resumedFrame = resumed.slice(Math.max(0, resumed.lastIndexOf('▌ term²')));
-  // A closed run folds both commands into one summary, so the names are not on the resumed screen.
+  // A closed run of two successes folds both commands into one summary, so the names leave the screen.
   // The open frame above is where the paint shows their order. Resume must still not look active.
   expect(resumedFrame).toContain('Ran 2 shell commands');
   expect(resumedFrame).toContain('DONE-ORDER');

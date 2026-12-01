@@ -28,7 +28,6 @@ import type { DirectSession, DirectSessionUpdate } from '../../../src/session/fa
 import type { Fact } from '../../../src/session/facts.js';
 import type { ExecutionId } from '../../../src/tools/index.js';
 import { projectSnapshot } from '../../../src/clients/tui/projection.js';
-import { shownOrder } from '../../../src/clients/tui/tool-groups.js';
 import { deriveSnapshotSummary } from '../../../src/host/server-projection.js';
 import { INTERRUPTED_BEFORE_START } from '../../../src/session/replay-active-turn.js';
 import { initialDirectState, interruptedDirectState, reduceDirectFact } from '../../../src/session/state.js';
@@ -1319,7 +1318,7 @@ it('a cancelled call that never started still leaves no row', async () => {
   expect(activity(snapshot).tuiActive).toEqual([]);
 });
 
-it('parallel tool calls keep call order on the stream, on reattach, and when shown ticks differ', async () => {
+it('parallel tool calls keep call order on the stream and on reattach', async () => {
   const script = [
     { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'both')] }) },
     { fact: call('exec-a', 'echo A') },
@@ -1370,16 +1369,6 @@ it('parallel tool calls keep call order on the stream, on reattach, and when sho
     ['exec-a', 'completed'],
     ['exec-b', 'completed'],
   ]);
-  // The later call was drawn first. Sorting by that tick used to put it ahead of the earlier call.
-  expect(
-    shownOrder(
-      snapshot.timeline ?? [],
-      new Map([
-        ['exec-b', 1],
-        ['exec-a', 9],
-      ]),
-    ).map((entry) => `${entry.kind}:${entry.id}`),
-  ).toEqual(order);
   const reattached = fold(await (await serve(connect())).until(1));
   expect((reattached.timeline ?? []).map((entry) => `${entry.kind}:${entry.id}`)).toEqual(order);
   expect(activity(snapshot).webActive).toEqual([]);

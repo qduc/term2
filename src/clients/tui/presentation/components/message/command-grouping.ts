@@ -68,6 +68,7 @@ const isFailedMember = (message: GroupableMessage) =>
   message.status === 'aborted' ||
   message.status === 'cancelled' ||
   message.status === 'interrupted' ||
+  message.status === 'unknown' ||
   message.success === false;
 
 const countFailedMembers = (members: GroupableMessage[]): number => members.filter(isFailedMember).length;

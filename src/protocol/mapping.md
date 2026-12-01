@@ -97,7 +97,8 @@ progress, streamed reasoning, transient notices and retry countdowns aren't
 accepted history and need not appear on a new replay projection.
 
 An interrupted cold open supplies `reopenedInterruption` with the interrupted
-turn ID if there was one. A runtime writer fault supplies `sessionFault` with
+turn ID if there was one. Turn end and a cold reopen settle both `called` and
+`started` tools to `unknown`. A runtime writer fault supplies `sessionFault` with
 its affected turn ID and error; a cold open cannot recover the live error.
 Either overlay can remove unavailable waits or flag unfinished task rows as
 `outcomeUnobserved`, without replacing accepted terminal/task results. A live Codex quota

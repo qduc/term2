@@ -1,7 +1,8 @@
 /**
- * Lifecycle audit case: after a rollover, background completions already delivered to predecessor turns must not
+ * Lifecycle audit case 14: after a rollover, background completions already delivered to predecessor turns must not
  * reach the successor's public snapshot (#535/#536). A client has nowhere to place them but after the newest reply,
- * which buried that reply under old "Background … finished" cards. Live fold, fresh attach and cold reopen must agree.
+ * which buried that reply under old "Background … finished" cards. A completion still waiting for delivery must
+ * survive: it is how the successor learns the task finished. Live fold, fresh attach and cold reopen must agree.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -45,23 +46,30 @@ function follow(connection: DirectConnection) {
 
 const notices = (state: WireSnapshot) => state.notifications?.notices.map((notice) => notice.id) ?? [];
 
-it('a rollover keeps delivered background completions out of the successor on every route', async () => {
+it('a rollover drops delivered background completions and keeps the pending one on every route', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'term2-rollover-notices-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const workspace = { root, target: 'local' as const, access: 'read_write' as const };
-  const child = gate();
+  const children = { A: gate(), B: gate() };
   const childModel = { provider: 'fixture', model: 'child' };
   let rootRequests = 0;
   const launch: Tool = {
     spec: { name: 'launch', description: 'Launch a background fixture child', inputSchema: { type: 'object' } },
     parse: (input) => input,
     approval: () => ({ kind: 'none' }),
-    async execute(_input, context) {
+    async execute(input, context) {
+      const which = (input as { which: 'A' | 'B' }).which;
       const result = await context.runNested({
         mode: 'background',
         role: 'fixture',
         instructions: 'Child instructions',
-        items: [{ type: 'user_message', id: 'child-input' as ItemId, content: [{ type: 'text', text: 'One child' }] }],
+        items: [
+          {
+            type: 'user_message',
+            id: `child-input-${which}` as ItemId,
+            content: [{ type: 'text', text: `Child ${which}` }],
+          },
+        ],
         toolNames: [],
         model: childModel,
         budget: { maxModelCalls: 5, maxToolCalls: 5 },
@@ -74,20 +82,22 @@ it('a rollover keeps delivered background completions out of the successor on ev
     contextWindow: 100_000,
     async *stream(request) {
       if (request.model.model === childModel.model) {
-        await child.wait;
-        const item = { type: 'assistant_message' as const, id: 'child-answer' as ItemId };
-        yield { type: 'item', item: { ...item, content: [{ type: 'text', text: 'Exact child evidence' }] } };
+        const which = JSON.stringify(request).includes('Child A') ? 'A' : 'B';
+        await children[which].wait;
+        const item = { type: 'assistant_message' as const, id: `child-answer-${which}` as ItemId };
+        yield { type: 'item', item: { ...item, content: [{ type: 'text', text: `Child ${which} evidence` }] } };
       } else if (++rootRequests === 1) {
-        yield {
-          type: 'item',
-          item: {
-            type: 'tool_call',
-            id: 'launch-item' as ItemId,
-            callId: 'launch-call' as ToolCallId,
-            toolName: launch.spec.name,
-            input: {},
-          },
-        };
+        for (const which of ['A', 'B'] as const)
+          yield {
+            type: 'item',
+            item: {
+              type: 'tool_call',
+              id: `launch-item-${which}` as ItemId,
+              callId: `launch-call-${which}` as ToolCallId,
+              toolName: launch.spec.name,
+              input: { which },
+            },
+          };
       } else {
         const item = { type: 'assistant_message' as const, id: `root-answer-${rootRequests}` as ItemId };
         yield { type: 'item', item: { ...item, content: [{ type: 'text', text: `Root answer ${rootRequests}` }] } };
@@ -142,7 +152,8 @@ it('a rollover keeps delivered background completions out of the successor on ev
       defaultModel: model.ref,
       authorize: () => {},
       resolveWorkspace: () => workspace,
-      autoDrainBackgroundNotifications: true,
+      // No automatic wake-up: the test chooses which completion is delivered before the rollover.
+      autoDrainBackgroundNotifications: false,
     });
     cleanup.push(() => host.dispose().catch(() => undefined));
     return host;
@@ -154,8 +165,11 @@ it('a rollover keeps delivered background completions out of the successor on ev
   const submitted = await live.send({ type: 'submit', requestId: 'start', text: 'Start a helper' });
   expect(submitted).toMatchObject({ ok: true, kind: 'admitted' });
   await watcher.until((state) => state.status === 'idle' && rootRequests === 2);
-  child.release();
-  // The completion is enqueued, delivered to a silent wake-up turn, and that turn settles.
+  // A finishes and is delivered to a silent turn; B finishes afterwards and is still waiting at the rollover.
+  children.A.release();
+  const [deliveredId] = notices(await watcher.until((state) => notices(state).length === 1));
+  const drained = await live.send({ type: 'drain_background_notifications', requestId: 'drain-a' });
+  expect(drained).toMatchObject({ ok: true, kind: 'background_drain' });
   const delivered = await watcher.until(
     (state) =>
       (state.notifications?.deliveries.length ?? 0) === 1 &&
@@ -163,9 +177,11 @@ it('a rollover keeps delivered background completions out of the successor on ev
       state.queueState === 'idle' &&
       state.activeTurnId === null,
   );
-  const deliveredIds = delivered.notifications!.deliveries.flatMap((delivery) => delivery.notificationIds);
-  expect(deliveredIds).toHaveLength(1);
-  expect(notices(delivered)).toEqual(deliveredIds);
+  expect(delivered.notifications!.deliveries.flatMap((delivery) => delivery.notificationIds)).toEqual([deliveredId]);
+  children.B.release();
+  const beforeRollover = await watcher.until((state) => notices(state).length === 2);
+  const pendingId = notices(beforeRollover).find((id) => id !== deliveredId)!;
+  expect(beforeRollover.notifications!.deliveries).toHaveLength(1);
 
   // The wake-up turn's settlement is published before Session releases that turn's admission, so a rollover sent at
   // that instant is refused as busy, as it would be for a TUI user. Re-send only while that refusal stands.
@@ -189,18 +205,19 @@ it('a rollover keeps delivered background completions out of the successor on ev
   const successor = await watcher.until(
     (state) => state.backingSessionId === 'conv_00000000-0000-4000-8000-000000000002',
   );
-  // The live fold, a fresh attach and a cold reopen all drop the delivered completion with its predecessor turn.
-  expect(notices(successor), 'live fold kept a delivered predecessor notice').toEqual([]);
+  // The live fold, a fresh attach and a cold reopen all drop the delivered completion with its predecessor turn,
+  // and all keep the one still waiting for delivery.
+  expect(notices(successor), 'live fold after rollover').toEqual([pendingId]);
   expect(successor.notifications?.deliveries ?? []).toEqual([]);
   const attached = await host.connect(principal, live.sessionId);
-  expect(notices(attached.snapshot), 'fresh attach kept a delivered predecessor notice').toEqual([]);
+  expect(notices(attached.snapshot), 'fresh attach after rollover').toEqual([pendingId]);
   expect(attached.snapshot.backingSessionId).toBe(successor.backingSessionId);
   attached.close();
   live.close();
   await host.dispose();
 
   const reopened = await start().connect(principal, live.sessionId);
-  expect(notices(reopened.snapshot), 'cold reopen kept a delivered predecessor notice').toEqual([]);
+  expect(notices(reopened.snapshot), 'cold reopen after rollover').toEqual([pendingId]);
   expect(reopened.snapshot.backingSessionId).toBe(successor.backingSessionId);
   reopened.close();
 });

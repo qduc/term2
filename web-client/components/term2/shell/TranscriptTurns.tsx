@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, CircleAlert, Copy, RotateCcw } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Copy, Layers, RotateCcw } from 'lucide-react';
 import { Fragment, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
@@ -79,15 +79,51 @@ function CompletionNotices({
   return notices.map((notice) => {
     const task = tasks?.find((item) => notice.taskIds.includes(item.id));
     const outcome = task?.result?.kind;
-    const status = outcome === 'failed' ? 'failed' : outcome === 'cancelled' ? 'cancelled' : outcome === 'interrupted' ? 'interrupted' : outcome === 'completed' ? 'finished' : 'ended';
+    const failed = outcome === 'failed';
+    const status = failed ? 'failed' : outcome === 'completed' ? 'finished' : outcome ?? 'ended';
+    const title = `Background ${task?.kind === 'shell' ? 'shell' : 'task'} ${status}`;
     const label = task?.label ?? task?.name ?? notice.taskIds[0];
-    const output = task?.result?.output ?? task?.result?.error?.message ?? task?.result?.reason;
+    const output = task?.result?.output;
+    const reason = task?.result?.error?.message ?? task?.result?.reason;
+    const Icon = failed ? CircleAlert : Layers;
+    const summary = (
+      <>
+        <Icon
+          aria-hidden
+          className={`h-4 w-4 shrink-0 ${failed ? 'text-red-600 dark:text-red-400' : ''}`}
+          strokeWidth={1.75}
+        />
+        <span>{title}</span>
+      </>
+    );
+    const rowClass =
+      '-ml-2 flex min-h-7 w-fit max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground';
+
+    if (!label && !output && !reason) {
+      return (
+        <div key={notice.id} className={rowClass}>
+          {summary}
+        </div>
+      );
+    }
+
     return (
-      <div key={notice.id} className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm" aria-label="Background task completion">
-        <p className="font-medium">Background {task?.kind === 'shell' ? 'shell' : 'task'} {status}</p>
-        {label && <p className="mt-1 break-words text-xs text-muted-foreground">{label}</p>}
-        {output && <details className="mt-2 text-xs"><summary className="cursor-pointer">Show result</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words">{output}</pre></details>}
-      </div>
+      <details key={notice.id} className="group/background" aria-label="Background task completion">
+        <summary
+          className={`${rowClass} cursor-pointer list-none transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04] [&::-webkit-details-marker]:hidden`}
+        >
+          {summary}
+          <ChevronRight
+            aria-hidden
+            className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-open/background:rotate-90"
+          />
+        </summary>
+        <div className="mt-1 space-y-2 pl-6 text-xs">
+          {label && <pre className="whitespace-pre-wrap break-words text-muted-foreground">{label}</pre>}
+          {reason && reason !== output && <p className="whitespace-pre-wrap break-words">{reason}</p>}
+          {output && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">{output}</pre>}
+        </div>
+      </details>
     );
   });
 }

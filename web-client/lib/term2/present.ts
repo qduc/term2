@@ -21,6 +21,7 @@ import type {
   InteractionProjection,
   SessionQuota,
   Term2Command,
+  Term2CompletionNotice,
   Term2ConnectionStatus,
   Term2SessionView,
   Term2TurnItem,
@@ -49,6 +50,8 @@ export interface Term2SessionFacts {
   goalProposal: NonNullable<WireSnapshot['goalProposal']> | null;
   verification: WireSnapshot['verification'];
   notices: WireSnapshot['notices'];
+  /** Undelivered completion notices, or deliveries whose target turn has not appeared in the transcript yet. */
+  tailCompletionNotices: readonly Term2CompletionNotice[];
   /** Rule 13: the error banner/turn detail may include an explicitly live-only session fault. */
   lastError: WireSnapshot['lastError'];
   /** Rule 2: the snapshot has tools but no timeline, so no order can be shown. */
@@ -106,9 +109,13 @@ type Entry = { readonly kind: 'message'; readonly message: WireMessage } | { rea
 const keyOf = (entry: Entry) => (entry.kind === 'tool' ? `tool:${entry.tool.executionId}` : `message:${entry.message.id}`);
 /** A notice line placed after the visible row (`key`) it followed. */
 type PlacedNotice = { readonly key: string; readonly notice: WireNotice; readonly id: string };
+/** A background completion notice injected mid-turn, placed after the visible row (`key`) it followed. */
+type PlacedCompletion = { readonly key: string | null; readonly notice: Term2CompletionNotice };
 type TurnInputs = {
   readonly entries: readonly Entry[];
   readonly notices: readonly PlacedNotice[];
+  readonly completions: readonly PlacedCompletion[];
+  readonly completionsBefore: readonly Term2CompletionNotice[];
   readonly result: WireTurnResult | undefined;
   readonly blocks: readonly WireReasoningBlock[];
   readonly usage: WireUsage | undefined;
@@ -120,6 +127,13 @@ type TurnInputs = {
 };
 const memo = new WeakMap<Term2SessionView, ReadonlyMap<string, { inputs: TurnInputs; turn: Term2TurnView }>>();
 
+const sameCompletion = (a: Term2CompletionNotice, b: Term2CompletionNotice) =>
+  a.id === b.id &&
+  a.taskKind === b.taskKind &&
+  a.status === b.status &&
+  a.label === b.label &&
+  a.output === b.output &&
+  a.reason === b.reason;
 const sameList = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 const sameInputs = (a: TurnInputs, b: TurnInputs) =>
@@ -134,6 +148,13 @@ const sameInputs = (a: TurnInputs, b: TurnInputs) =>
     const other = b.notices[index]!;
     return other.notice === notice && other.id === id && other.key === key;
   }) &&
+  a.completions.length === b.completions.length &&
+  a.completions.every(({ notice, key }, index) => {
+    const other = b.completions[index]!;
+    return other.key === key && sameCompletion(other.notice, notice);
+  }) &&
+  a.completionsBefore.length === b.completionsBefore.length &&
+  a.completionsBefore.every((notice, index) => sameCompletion(notice, b.completionsBefore[index]!)) &&
   sameList(a.live, b.live) &&
   a.entries.length === b.entries.length &&
   a.entries.every((entry, index) => {
@@ -207,7 +228,7 @@ function command(tool: WireTool, result: WireTurnResult | undefined): Term2Comma
 }
 
 function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot): Term2TurnView {
-  const { entries, notices, result, blocks, usage, active, interruptedLast } = inputs;
+  const { entries, notices, completions, completionsBefore, result, blocks, usage, active, interruptedLast } = inputs;
   // Older servers signalled a runtime fault with interrupted status and lastError alone.
   const faultError = snapshot.sessionFault?.error ?? (snapshot.reopenedInterruption ? null : snapshot.lastError);
   const fault = !result && interruptedLast ? faultError ?? undefined : undefined;
@@ -264,9 +285,14 @@ function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot)
       .filter(({ notice }) => !(active && notice.kind === COMPACTION_NOTICE && notice.message === COMPACTING_LINE))
       .map(({ key, notice, id }, order) => ({
         at: endOf.get(key) ?? items.length,
-        order: order - notices.length,
+        order: order - notices.length - completions.length,
         item: { kind: 'notice' as const, id, text: cap(notice.message, ERROR_MESSAGE_CAP) },
       })),
+    ...completions.map(({ key, notice }, order) => ({
+      at: key === null ? 0 : endOf.get(key) ?? items.length,
+      order: order - completions.length,
+      item: { kind: 'completion' as const, notice },
+    })),
     ...blocks.map((block, order) => ({
       at: block.after ? itemIndexOf.get(`${block.after.kind}:${block.after.id}`) ?? 0 : 0,
       order,
@@ -325,6 +351,7 @@ function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot)
     status,
     commands,
     items,
+    ...(completionsBefore.length ? { completionNoticesBefore: completionsBefore } : {}),
     ...(transientStatus ? { transientStatus } : {}),
     // Rule 10: a turn with no usage entry shows nothing, not zero.
     ...(usage
@@ -413,6 +440,8 @@ function branchTurns(root: WireSnapshot, branch: Branch): readonly Term2TurnView
       {
         entries,
         notices: [],
+        completions: [],
+        completionsBefore: [],
         result: results.get(turnId),
         blocks: [],
         usage: undefined,
@@ -460,6 +489,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     goalProposal: snapshot.goalProposal ?? null,
     verification: snapshot.verification,
     notices: snapshot.notices,
+    tailCompletionNotices: [],
     lastError: snapshot.lastError,
     unorderedTranscript: false,
     rolledOver: snapshot.backingSessionId !== snapshot.sessionId,
@@ -473,10 +503,45 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
  * settled draft's anchor following its accepted message. A line whose row left the history (rewound, or a
  * predecessor's after rollover) goes with it; only one with no recorded row, or no order at all, stays loose.
  */
+function completionNoticeView(
+  notice: NonNullable<WireSnapshot['notifications']>['notices'][number],
+  tasks: WireSnapshot['tasks'],
+): Term2CompletionNotice {
+  const task = tasks.find((item) => notice.taskIds.includes(item.id));
+  const outcome = task?.result?.kind;
+  const status: Term2CompletionNotice['status'] =
+    outcome === 'failed'
+      ? 'failed'
+      : outcome === 'cancelled'
+      ? 'cancelled'
+      : outcome === 'interrupted'
+      ? 'interrupted'
+      : outcome === 'completed'
+      ? 'finished'
+      : 'ended';
+  const label = task?.label ?? task?.name ?? notice.taskIds[0];
+  const output = task?.result?.output;
+  const reason = task?.result?.error?.message ?? task?.result?.reason;
+  return {
+    id: notice.id,
+    taskKind: task?.kind === 'shell' ? 'shell' : 'task',
+    status,
+    ...(label ? { label } : {}),
+    ...(output ? { output } : {}),
+    ...(reason ? { reason } : {}),
+  };
+}
+
 function placeNotices(
   snapshot: WireSnapshot,
   grouped: ReadonlyMap<string, readonly Entry[]>,
-): { readonly byTurn: Map<string, PlacedNotice[]>; readonly loose: WireNotice[] } {
+): {
+  readonly byTurn: Map<string, PlacedNotice[]>;
+  readonly loose: WireNotice[];
+  readonly completionsInTurn: Map<string, PlacedCompletion[]>;
+  readonly completionsBeforeTurn: Map<string, Term2CompletionNotice[]>;
+  readonly tailCompletions: Term2CompletionNotice[];
+} {
   const turnOf = new Map([...grouped].flatMap(([turnId, entries]) => entries.map((entry) => [keyOf(entry), turnId] as const)));
   const nearest = new Map<string, string>();
   let visible: string | undefined;
@@ -486,17 +551,45 @@ function placeNotices(
     if (visible) nearest.set(key, visible);
   }
   const accepted = new Map(snapshot.messages.flatMap((message) => (message.replacesDraftId ? [[message.replacesDraftId, message.id]] : [])));
+  const resolveAnchor = (after: string): string | undefined => {
+    const draft = after.startsWith('message:') ? accepted.get(after.slice('message:'.length)) : undefined;
+    return nearest.get(draft ? `message:${draft}` : after);
+  };
   const byTurn = new Map<string, PlacedNotice[]>();
   const loose: WireNotice[] = [];
   snapshot.notices.forEach((notice, index) => {
     if (notice.after === undefined || snapshot.timeline === null) return void loose.push(notice);
-    const draft = notice.after.startsWith('message:') ? accepted.get(notice.after.slice('message:'.length)) : undefined;
-    const key = nearest.get(draft ? `message:${draft}` : notice.after);
+    const key = resolveAnchor(notice.after);
     if (!key) return;
     const turnId = turnOf.get(key)!;
     byTurn.set(turnId, [...(byTurn.get(turnId) ?? []), { key, notice, id: `notice:${index}` }]);
   });
-  return { byTurn, loose };
+  const completionsInTurn = new Map<string, PlacedCompletion[]>();
+  const completionsBeforeTurn = new Map<string, Term2CompletionNotice[]>();
+  const tailCompletions: Term2CompletionNotice[] = [];
+  const deliveries = snapshot.notifications?.deliveries ?? [];
+  for (const notice of snapshot.notifications?.notices ?? []) {
+    if (notice.kind !== 'completion') continue;
+    const view = completionNoticeView(notice, snapshot.tasks);
+    const delivery = deliveries.find((item) => item.notificationIds.includes(notice.id));
+    if (!delivery) {
+      tailCompletions.push(view);
+      continue;
+    }
+    if (delivery.after !== undefined && snapshot.timeline !== null) {
+      if (!grouped.has(delivery.turnId)) continue;
+      const key = resolveAnchor(delivery.after);
+      const anchorKey = key && turnOf.get(key) === delivery.turnId ? key : null;
+      completionsInTurn.set(delivery.turnId, [...(completionsInTurn.get(delivery.turnId) ?? []), { key: anchorKey, notice: view }]);
+      continue;
+    }
+    if (grouped.has(delivery.turnId)) {
+      completionsBeforeTurn.set(delivery.turnId, [...(completionsBeforeTurn.get(delivery.turnId) ?? []), view]);
+    } else {
+      tailCompletions.push(view);
+    }
+  }
+  return { byTurn, loose, completionsInTurn, completionsBeforeTurn, tailCompletions };
 }
 
 /**
@@ -523,7 +616,13 @@ export function present(
   }
   const pendingInteraction = presentedInteraction(snapshot, interactions);
   const { turns: grouped, unordered } = groupEntries(snapshot);
-  const { byTurn: noticesByTurn, loose } = placeNotices(snapshot, grouped);
+  const {
+    byTurn: noticesByTurn,
+    loose,
+    completionsInTurn,
+    completionsBeforeTurn,
+    tailCompletions,
+  } = placeNotices(snapshot, grouped);
   const results = new Map((snapshot.turnResults ?? []).map((result) => [result.turnId, result]));
   const usageByTurn = new Map((snapshot.turnUsage ?? []).map((entry) => [entry.turnId, entry.usage]));
   const blocksByTurn = new Map<string, WireReasoningBlock[]>();
@@ -543,6 +642,8 @@ export function present(
     const inputs: TurnInputs = {
       entries,
       notices: noticesByTurn.get(turnId) ?? [],
+      completions: completionsInTurn.get(turnId) ?? [],
+      completionsBefore: completionsBeforeTurn.get(turnId) ?? [],
       result: results.get(turnId),
       blocks: blocksByTurn.get(turnId) ?? [],
       usage: usageByTurn.get(turnId),
@@ -563,7 +664,12 @@ export function present(
     pendingInteraction,
     status: sessionStatus(snapshot, connection, pendingInteraction),
     lastAppliedSequence: snapshot.seq ?? 0,
-    session: { ...sessionFacts(snapshot, isSubscription), notices: loose, unorderedTranscript: unordered },
+    session: {
+      ...sessionFacts(snapshot, isSubscription),
+      notices: loose,
+      tailCompletionNotices: tailCompletions,
+      unorderedTranscript: unordered,
+    },
   };
   memo.set(view, nextCache);
   return view;

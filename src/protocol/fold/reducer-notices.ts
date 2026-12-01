@@ -10,6 +10,24 @@ function noticeAnchor(state: WireSnapshot): { readonly after?: string } {
   return last ? { after: `${last.kind}:${last.id}` } : {};
 }
 
+/**
+ * The timeline entry belonging to `turnId` that a background notice delivery followed when accepted.
+ * Present for mid-turn injections (after `turnId` already emitted rows); absent for pre-turn deliveries.
+ */
+export function deliveryAnchor(state: WireSnapshot, turnId: string): { readonly after?: string } {
+  const timeline = state.timeline;
+  if (!timeline?.length) return {};
+  for (let i = timeline.length - 1; i >= 0; i -= 1) {
+    const entry = timeline[i]!;
+    const entryTurnId =
+      entry.kind === 'message'
+        ? state.messages.find((message) => message.id === entry.id)?.turnId
+        : state.tools.find((tool) => tool.executionId === entry.id)?.turnId;
+    if (entryTurnId === turnId) return { after: `${entry.kind}:${entry.id}` };
+  }
+  return {};
+}
+
 /** An anchor as the row it now names: a notice said after a streaming draft follows the message that replaced it. */
 export function settledNoticeAnchor(after: string, messages: readonly WireMessage[]): string {
   const prefix = 'message:';

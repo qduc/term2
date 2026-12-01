@@ -97,8 +97,10 @@ in first-appearance order, using the IDs rather than heading text as identity.
 | `components/term2/Term2SessionConfig.tsx#Term2SessionConfig` | Receives optional session/config/settings plus `onDiscovered`, `onCreateNewSession`, and reauthentication state. Session-keyed UI owns the mounted original configure request/retry handle (model, reasoning effort, mode, and `approvalMode`). `onDiscovered` supplies current discovery only, not an original receipt. |
 | `lib/term2/types.ts#Term2SessionView` | Read model consumed by shell/evidence UI: root turns/status (including chronological `items` for interleaved reasoning, text, and tool executions), nullable interaction, accepted checkpoint, separate hydration and native public state, actual branch views, accepted evidence and connection-local live observations. It is not provider history, a billing accumulator or a new persisted session format. |
 
-The transcript renders recorded background completion notices before the turn that received them,
-or at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
+The transcript renders recorded background completion notices in causal order: mid-turn injected deliveries
+render inside the turn timeline after the row they followed (`WireNoticeDelivery.after`, placed by `present.ts`),
+pre-turn deliveries (`drain` / `reopened`) render before the turn that received them, and undelivered notices
+render at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
 available, its result in expandable details; the notices survive reload independently of the task panel.
 After a rollover the snapshot carries only undelivered notices, so a predecessor's never reach the end.
 

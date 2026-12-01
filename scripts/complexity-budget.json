@@ -66,8 +66,8 @@
       "reason": "Verbatim copy of legacy source/components/message/command-message-helpers.ts, the parsers and labels CommandMessage and its renderers share. The apply_patch summary moved to presentation/utils/apply-patch-display.ts so the transcript and the approval preview parse the same arguments."
     },
     "src/clients/tui/menus/use-subagent-pool-selection.ts": {
-      "lines": 749,
-      "reason": "Port of source/hooks/use-subagent-pool-selection.ts with only imports changed; kept whole so it stays diffable against the legacy oracle. One line returns catalogUnavailable from the catalog state this hook already owns, so the model menu can tell a failed catalog from an empty favorites filter."
+      "lines": 750,
+      "reason": "Port of source/hooks/use-subagent-pool-selection.ts with only imports changed; kept whole so it stays diffable against the legacy oracle. One line returns catalogUnavailable from the catalog state this hook already owns, so the model menu can tell a failed catalog from an empty favorites filter. One line keeps a tier entry's reasoningEffort (an Antigravity pool entry's, set in settings.json) in this hook's mirror of the settings schema, so loading and saving a tier pool no longer strip it."
     },
     "src/clients/tui/session.tsx": {
       "lines": 555,

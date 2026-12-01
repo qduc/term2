@@ -9,7 +9,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ExternalApproval, ExternalStop } from '../../session/external/external-agent-port.js';
 import type { ContainmentProfile } from './containment.js';
-import { BRIDGE_SERVER_NAME, BRIDGE_TOOL_INPUTS, BRIDGE_TOOLS } from './term2-bridge.js';
+import { BRIDGE_TOOL_INPUTS, BRIDGE_TOOLS } from './term2-bridge.js';
 
 /** The Term2-owned agy profile directory under `~/.gemini/antigravity-cli` (D1). */
 export const ANTIGRAVITY_PROFILE = 'term2';
@@ -103,18 +103,21 @@ export function antigravityArgv(command: string, logFile: string): string[] {
 }
 
 /**
- * The Term2 bridge tool an agy request calls, if it is exactly one. agy names a client-supplied MCP server's tool
- * `mcp_<server>_<tool>`, titles its permission request `Run <that>`, gives it kind `other`, and its input carries
- * `toolSummary` (live, 1.5.21, probe E13); a request with a command, paths or other input keys is not a bridge call.
+ * The Term2 bridge tool an agy request calls, if it is exactly one of the run's bridge server (`server`, random per
+ * run). agy names a client-supplied MCP server's tool `mcp_<server>_<tool>`, titles its permission request
+ * `Run <that>`, gives it kind `other`, and its input carries `toolSummary` (live, 1.5.21, probe E13); a request with a
+ * command, paths or other input keys is not a bridge call.
  */
-export function antigravityBridgeTool(approval: ExternalApproval): string | undefined {
-  if (approval.kind !== 'other' || approval.command !== undefined || approval.paths.length) return undefined;
-  const name = approval.name.startsWith('Run ') ? approval.name.slice(4) : approval.name;
-  const tool = BRIDGE_TOOLS.find((candidate) => name === `mcp_${BRIDGE_SERVER_NAME}_${candidate}`);
-  const input = approval.rawInput ?? {};
-  if (!tool || typeof input !== 'object' || input === null || Array.isArray(input)) return undefined;
-  const keys = ['toolSummary', ...BRIDGE_TOOL_INPUTS[tool]];
-  return Object.keys(input).every((key) => keys.includes(key)) ? tool : undefined;
+export function antigravityBridgeTool(server: string): (approval: ExternalApproval) => string | undefined {
+  return (approval) => {
+    if (approval.kind !== 'other' || approval.command !== undefined || approval.paths.length) return undefined;
+    const name = approval.name.startsWith('Run ') ? approval.name.slice(4) : approval.name;
+    const tool = BRIDGE_TOOLS.find((candidate) => name === `mcp_${server}_${candidate}`);
+    const input = approval.rawInput ?? {};
+    if (!tool || typeof input !== 'object' || input === null || Array.isArray(input)) return undefined;
+    const keys = ['toolSummary', ...BRIDGE_TOOL_INPUTS[tool]];
+    return Object.keys(input).every((key) => keys.includes(key)) ? tool : undefined;
+  };
 }
 
 /** `_meta` for `session/new`: the role framing, appended to agy's own system prompt (probe "bridge"). */

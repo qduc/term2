@@ -2,15 +2,18 @@
  * The Term2 bridge (docs/plans/subagents/acp-external-agents.md §6 Phase 4) with real FIFOs and the real MCP server
  * script as the external agent would spawn it: a tool call crosses from MCP over the FIFO pair to the session's
  * bridge host and back, and a client without the run's secret, an oversized line or a flood gets nothing it should not.
+ * Anything in the sandbox can open the calls FIFO, so an endless line must not grow Term2's memory.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { constants, mkdtempSync, openSync, rmSync } from 'node:fs';
+import { closeSync, constants, mkdtempSync, openSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { openTerm2Bridge, type Term2Bridge } from '../../../src/delegation/external/term2-bridge.js';
+import v8 from 'node:v8';
+import vm from 'node:vm';
+import { bridgeServerName, openTerm2Bridge, type Term2Bridge } from '../../../src/delegation/external/term2-bridge.js';
 import type { ExternalBridgeHost } from '../../../src/session/external/external-agent-port.js';
 
 let root = '';
@@ -43,7 +46,7 @@ function recordingHost(snippet = 'the parent said: use pnpm') {
 
 async function open(host: ExternalBridgeHost) {
   root = mkdtempSync(path.join(os.tmpdir(), 'term2-bridge-'));
-  bridge = await openTerm2Bridge({ runDirectory: root, host });
+  bridge = await openTerm2Bridge({ runDirectory: root, name: bridgeServerName(), host });
   const env = Object.fromEntries(bridge.server.env.map(({ name, value }) => [name, value]));
   return { server: bridge.server, env };
 }
@@ -86,6 +89,20 @@ function rawClient(env: Record<string, string>) {
   const answers: Record<string, unknown>[] = [];
   readline.createInterface({ input: reader }).on('line', (line) => answers.push(JSON.parse(line)));
   return { write: (line: string) => writer.write(`${line}\n`), answers };
+}
+
+/** A collector run on demand, so a heap reading holds only what is still referenced. */
+function collector(): () => void {
+  v8.setFlagsFromString('--expose-gc');
+  return vm.runInNewContext('gc') as () => void;
+}
+
+/** Bytes of memory the process holds that a long line would occupy, after a full collection. */
+function held(gc: () => void): number {
+  gc();
+  gc();
+  const usage = process.memoryUsage();
+  return usage.heapUsed + usage.external;
 }
 
 const call = (secret: string, id: number, tool: string, args: Record<string, unknown>) =>
@@ -139,6 +156,25 @@ describe('Term2 bridge', () => {
     expect(client.answers.map((answer) => answer['id'])).toEqual([5]);
     expect(searches).toEqual([{ query: 'real', limit: 5 }]);
   });
+
+  it('drops an endless line in constant memory and serves the next call after its newline', async () => {
+    const gc = collector();
+    const { host, searches } = recordingHost();
+    const { env } = await open(host);
+    const client = rawClient(env);
+    const before = held(gc);
+    // 96 MiB with no newline, from another process, as `cat /dev/zero > in` inside the sandbox would write it.
+    const fifo = openSync(env['TERM2_BRIDGE_IN']!, constants.O_WRONLY);
+    const writer = spawn('head', ['-c', String(96 * 1024 * 1024), '/dev/zero'], { stdio: ['ignore', fifo, 'ignore'] });
+    closeSync(fifo);
+    const status = await new Promise<number | null>((resolve) => writer.on('exit', (code) => resolve(code)));
+    expect(status).toBe(0);
+    expect(held(gc) - before).toBeLessThan(16 * 1024 * 1024);
+    client.write('');
+    client.write(call(env['TERM2_BRIDGE_SECRET']!, 1, 'term2_search_session', { query: 'after' }));
+    await expect.poll(() => client.answers.map((answer) => answer['id'])).toEqual([1]);
+    expect(searches).toEqual([{ query: 'after', limit: 5 }]);
+  }, 60_000);
 
   it('rate-limits a flood: a burst is served, the rest are refused without reaching the session', async () => {
     const { host, searches } = recordingHost();

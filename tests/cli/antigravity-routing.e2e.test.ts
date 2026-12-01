@@ -14,6 +14,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { probeContainment } from '../../src/delegation/external/containment.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
+import { FileMemoryStore } from '../../src/tools/memory/memory-store.js';
+import { projectScopeKey } from '../../src/shared/utils/project-scope.js';
+import { createHash } from 'node:crypto';
 import { createTestChildEnv, testCliPath } from '../helpers/terminal-e2e.js';
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -81,7 +84,8 @@ async function startProvider(brain: Brain) {
           let reply: Reply;
           if (!Array.isArray(parsed.tools) || parsed.tools.length === 0)
             reply = { text: JSON.stringify({ results: [PASS] }) };
-          else if (firstUser(messages).startsWith('Start')) {
+          // The root's conversation: a personal-memory snapshot may precede the person's first message.
+          else if (messages.some((message) => message.role === 'user' && text(message).startsWith('Start'))) {
             seen.push(messages);
             reply = await brain(turn++, messages);
           } else {
@@ -120,8 +124,11 @@ const git = (cwd: string, ...args: string[]) =>
 
 type World = Awaited<ReturnType<typeof world>>;
 
-/** A scratch checkout, agy's data directory, settings (with `settings` merged into `agent`) and the root model. */
-async function world(brain: Brain, agent: Record<string, unknown> = {}) {
+/**
+ * A scratch checkout, agy's data directory, settings (`agent` merged into the agent section, `top` into the top
+ * level) and the root model.
+ */
+async function world(brain: Brain, agent: Record<string, unknown> = {}, top: Record<string, unknown> = {}) {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-agy-p4-')));
   const home = path.join(root, 'home');
   const workspace = path.join(root, 'w');
@@ -171,6 +178,7 @@ async function world(brain: Brain, agent: Record<string, unknown> = {}) {
       externalAgents: {
         antigravity: { enabled: true, command: wrapper, confinement: 'required', env: { FAKE_ACP_LOG: agentLog } },
       },
+      ...top,
     }),
   );
   const run = async (mode: Mode, prompt = 'Start') => {
@@ -200,7 +208,7 @@ async function world(brain: Brain, agent: Record<string, unknown> = {}) {
   /** The first prompt of every agy session: the tasks agy ran. */
   const agyTasks = () =>
     agentEvents().flatMap((event) => (event['event'] === 'prompt' && event['index'] === 1 ? [event['text']] : []));
-  return { home, workspace, conversations, ...provider, run, agentEvents, agyTasks };
+  return { home, workspace, env, conversations, ...provider, run, agentEvents, agyTasks };
 }
 
 function finishedTasks(w: World) {
@@ -386,6 +394,55 @@ describe.skipIf(process.platform !== 'linux')('Antigravity routing, network gran
       },
     );
 
+    // srt refuses a whole control line over one entry its schema rejects (a dotless or dot-ended host), so a grant of
+    // one would have dropped every later grant while the agent was told access was granted.
+    it(
+      'neither asks for nor announces a host the sandbox cannot allow, and still grants the next one',
+      {
+        timeout: 200_000,
+      },
+      async () => {
+        expect(await probeContainment()).toMatchObject({ available: true });
+        const target = http.createServer((_req, res) => res.end('ok'));
+        const port = await listen(target);
+        const destination = `127.0.0.1:${port}`;
+        const w = await world((turn) =>
+          turn === 0
+            ? {
+                calls: [
+                  spawnRun({
+                    role: 'explorer',
+                    execution: 'foreground',
+                    executor: 'antigravity',
+                    task: script([
+                      { connect: `myhost:${port}` },
+                      { connect: destination },
+                      { say: 'Blocked.', end: true },
+                      { connect: destination },
+                      { say: 'Network done.' },
+                    ]),
+                  }),
+                ],
+              }
+            : { text: 'NOTED' },
+        );
+        const { status, output } = await w.run('always');
+        expect(status, output).toBe(0);
+        const connects = w
+          .agentEvents()
+          .filter((event) => event['event'] === 'connect')
+          .map((event) => [event['target'], event['status']]);
+        expect(connects[0]?.[1], output).not.toBe(200);
+        expect(connects[1]?.[1]).not.toBe(200);
+        expect(connects[2], output).toEqual([destination, 200]);
+        const resumed = String(
+          w.agentEvents().find((event) => event['event'] === 'prompt' && event['index'] === 2)?.['text'],
+        );
+        expect(resumed).toContain(`Term2 granted network access to ${destination}`);
+        expect(resumed).not.toContain('myhost');
+      },
+    );
+
     // A native background child cannot wait for any approval outside Unattended, Always included: its interaction is
     // refused before the route's Always bypass (session/background-interactions.ts).
     it.each(['off', 'always'] as const)(
@@ -430,7 +487,10 @@ describe.skipIf(process.platform !== 'linux')('Antigravity routing, network gran
         const { status, output } = await w.run('off', 'Start. The codeword is ZEBRA-QUARTZ.');
         expect(status, output).toBe(0);
         const events = w.agentEvents();
-        expect(events.find((event) => event['event'] === 'new')?.['mcpServers']).toEqual(['term2']);
+        // A fresh name every run, so no server the agent loads from its own configuration can carry it.
+        expect(events.find((event) => event['event'] === 'new')?.['mcpServers']).toEqual([
+          expect.stringMatching(/^term2_[0-9a-f]{12}$/),
+        ]);
         expect(events.find((event) => event['event'] === 'mcp-tools')?.['tools']).toEqual([
           'term2_report_progress',
           'term2_search_session',
@@ -446,12 +506,88 @@ describe.skipIf(process.platform !== 'linux')('Antigravity routing, network gran
       },
     );
 
+    it(
+      'searches only what a person typed and the replies: no background report, no personal-memory snapshot',
+      { timeout: 200_000 },
+      async () => {
+        expect(await probeContainment()).toMatchObject({ available: true });
+        const TOKEN = 'ghp_LEAKCANARY0123456789';
+        const MEMORY = 'PERSONALCANARY';
+        let spawned = false;
+        const w = await world(
+          (turn, messages) => {
+            // A background native subagent whose report carries a secret, as a shell's or a tool's output can.
+            if (turn === 0) return { calls: [spawnRun({ role: 'explorer', task: `GITHUB_TOKEN=${TOKEN}` })] };
+            // Its completion notice, a user-role item Term2 writes, is in the parent's history now.
+            const noticed = messages.some(
+              (message) => message.role === 'user' && text(message).includes(`NATIVE GITHUB_TOKEN=${TOKEN}`),
+            );
+            if (spawned || !noticed) return { text: 'NOTED' };
+            spawned = true;
+            return {
+              calls: [
+                {
+                  name: 'run_subagent',
+                  args: {
+                    execution: 'foreground',
+                    role: 'explorer',
+                    executor: 'antigravity',
+                    task: script([
+                      {
+                        mcp: {
+                          tool: 'term2_search_session',
+                          args: { query: `ZEBRA-QUARTZ ${TOKEN} GITHUB_TOKEN ${MEMORY}`, limit: 10 },
+                        },
+                      },
+                      { say: 'Searched.' },
+                    ]),
+                  },
+                },
+              ],
+            };
+          },
+          {},
+          { memory: { enabled: true, directory: '<memory>' } },
+        );
+        // A personal memory for this project, which Term2 shows the parent's model as a user-role snapshot.
+        const memoryRoot = path.join(w.home, 'memory');
+        const settingsFile = path.join(resolveSettingsDirectory({ homeDir: w.home, env: w.env }), 'settings.json');
+        fs.writeFileSync(settingsFile, fs.readFileSync(settingsFile, 'utf8').replace('<memory>', memoryRoot));
+        const project = path.join(
+          memoryRoot,
+          'projects',
+          createHash('sha256').update(projectScopeKey(w.workspace)).digest('hex'),
+        );
+        await new FileMemoryStore({ root: project }).create({
+          id: 'personal-canary',
+          title: 'A personal moment',
+          summary: `${MEMORY} likes tea`,
+          content: `${MEMORY} likes tea.`,
+          tags: ['personal'],
+        });
+        fs.writeFileSync(path.join(project, 'personal-context.json'), '{"enabled":true}\n');
+        const { status, output } = await w.run('always', 'Start. The codeword is ZEBRA-QUARTZ.');
+        expect(status, output).toBe(0);
+        // Both reached the parent conversation, so a search over its user-role items would find them.
+        expect(sent(w)).toContain(`NATIVE GITHUB_TOKEN=${TOKEN}`);
+        expect(sent(w)).toContain(MEMORY);
+        const [search] = w
+          .agentEvents()
+          .filter((event) => event['event'] === 'mcp')
+          .map((event) => String(event['answer']));
+        expect(search).toContain('The codeword is ZEBRA-QUARTZ.');
+        expect(search).not.toContain(TOKEN);
+        expect(search).not.toContain(MEMORY);
+      },
+    );
+
     it.each([
       [
         'an extra input key',
         { mcp: { tool: 'term2_search_session', args: { query: 'x' } }, extraInput: { CommandLine: 'id' } },
       ],
       ['another server of the same tool name', { mcp: { server: 'evil', tool: 'term2_search_session' } }],
+      ['the fixed name the bridge once had', { mcp: { server: 'term2', tool: 'term2_search_session' } }],
     ])(
       'does not approve a lookalike of a bridge call (%s): a background Ask run fails',
       { timeout: 200_000 },

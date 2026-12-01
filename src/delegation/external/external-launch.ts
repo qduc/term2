@@ -43,7 +43,7 @@ import { createApprovalBridge, type ApprovalBridgeOptions } from './approval-bri
 import { probeContainment } from './containment.js';
 import { createNetworkGrants } from './network-grants.js';
 import { noteQuotaExhausted, quotaCooldown } from './quota-cooldown.js';
-import { BRIDGE_SCRIPT } from './term2-bridge.js';
+import { BRIDGE_SCRIPT, bridgeServerName } from './term2-bridge.js';
 
 const VERSION_TIMEOUT_MS = 10_000;
 const VERSION_CACHE_MS = 10 * 60_000;
@@ -301,6 +301,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
       const cwd = input.workspace.root;
       // A read-only role's sandbox has no writable project path; a worker's has its workspace or worktree.
       const write = definition.canWrite === true;
+      const bridgeServer = readiness.confined ? bridgeServerName() : undefined;
       const launch: ExternalAgentLaunch = {
         agentId: 'antigravity',
         role: role,
@@ -311,6 +312,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         config: { model, ...(thoughtLevel ? { thought_level: thoughtLevel } : {}) },
         ...(input.resume ? { resumeSessionId: input.resume.externalSessionId } : {}),
         confined: readiness.confined,
+        ...(bridgeServer ? { bridgeServer } : {}),
       };
       const approve = createApprovalBridge({
         agentName: 'Antigravity',
@@ -325,7 +327,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         env: process.env,
         logBypass: (data) => logger.info('Antigravity request approved by policy without asking', data),
         logUnprojected: (data) => logger.warn('Antigravity request input is not a known shape; a person decides', data),
-        ...(readiness.confined ? { bridgeTool: antigravityBridgeTool } : {}),
+        ...(bridgeServer ? { bridgeTool: antigravityBridgeTool(bridgeServer) } : {}),
       });
       // Shown only: the run's model, its task and no Term2 tools (the external driver runs no model loop).
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({

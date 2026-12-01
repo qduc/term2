@@ -115,6 +115,22 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
  * Create the profile's `prepare` paths that are missing. Only an absent path is created (`lstat`, so a dangling
  * symlink the user made stays as it is); a path that cannot be created is left to the admission wait.
  */
+/**
+ * `policy` with every other run's srt directory unreadable, so no run can reach another run's proxy sockets (N2).
+ * The run's own directory is read back: it holds the run's bridge FIFOs, which the filesystem rules would hide.
+ */
+export function privateRuns(policy: SandboxRuntimeConfig, runsDirectory: string, own: string): SandboxRuntimeConfig {
+  const { filesystem } = policy;
+  return {
+    ...policy,
+    filesystem: {
+      ...filesystem,
+      denyRead: [...filesystem.denyRead, runsDirectory],
+      allowRead: [...(filesystem.allowRead ?? []), own],
+    },
+  };
+}
+
 export async function prepareProfilePaths(profile: ContainmentProfile, home: string): Promise<void> {
   const missing = (target: string) =>
     lstat(target).then(

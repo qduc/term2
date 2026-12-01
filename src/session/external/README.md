@@ -106,17 +106,22 @@ Network grants (`network-requests.ts`): each violation target is shown once
 per run; a network one with a destination goes to `authority.external.network`
 with an approval context whose unanswerable interaction ends the run like any
 approval (`settledOnInteraction` in the background). A grant is written to the
-run (`grantNetwork`) at once and announced in the continuation prompt when the
-prompt ends (`networkGrantNotice`, before any refusal continuation), never as
+run (`grantNetwork`) at once; once the containment has applied it, it is
+announced in the continuation prompt when the prompt ends (a grant srt did not
+apply is shown as progress and never announced) (`networkGrantNotice`, before any refusal continuation), never as
 a steer; a person's reject or the refusal limit resumes nothing. The run
 settles only after every open decision is in.
 
 The bridge host (`parent-search.ts` `bridgeHost`): `progress` shows a line
-(control characters stripped, at most 500 characters); `searchSession` ranks
-the parent conversation's user and assistant message text by distinct terms
-matched (at most 20 terms, 500-character query, 10 results, 300-character
-snippets, newest first). `conversation-background.ts` passes the live history
-as `parentHistory`.
+(C0 and C1 control characters stripped, at most 500 characters);
+`searchSession` ranks by distinct terms matched (at most 20 terms,
+500-character query, 10 results, 300-character snippets, newest first) over
+`searchableHistory`: messages a person typed (user items a person's queue
+record admitted; not a rollover brief, an orchestrator's or another Discord
+agent's message) and the parent model's replies. User-role items Term2 writes
+itself (background completions with their tool output, the personal-memory
+snapshot) are never searched. `conversation-background.ts` passes
+`searchableHistory(liveReplay())` as `parentHistory`.
 
 ## Tests
 

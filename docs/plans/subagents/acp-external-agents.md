@@ -513,7 +513,7 @@ export type ExternalAgentRun = {
   readonly events: AsyncIterable<ExternalAgentEvent>; // ends once the process has exited
   steer(text: string): Promise<void>;   // a prompt sent while busy; the runner tracks the current prompt
   continueAfterRefusal(reason: string): Promise<void>; // a prompt sent after a policy refusal ended the turn
-  grantNetwork(domains: readonly string[]): void;      // control-fd update (confined only)
+  grantNetwork(domains: readonly string[]): Promise<boolean>; // control-fd update (confined only); true once srt applied it
   close(): Promise<{ code: number | null; signal: string | null; stderrTail: string }>; // shutdown ladder
 };
 
@@ -689,6 +689,11 @@ command. In Phase 4 the runner parses these into `sandbox_violation` events.
 The driver then raises Term2's existing **network approval** interaction for
 the domain. An approved domain is written to the control channel as a full
 config and is remembered with the session's other sandbox network grants.
+(Phase 4: the native sandbox keeps no grant list that could seed the launch
+policy. An "allow for this project" answer is stored as a hash of host and
+port, which answers a lookup but cannot be listed, so a remembered destination
+is granted without asking on its first refused connection, and the agent
+retries.)
 
 **Phase 4 found.** `srt`'s CLI has no ask callback: under `strictAllowlist` it
 refuses at once, and only its debug output (`-d`) names the destination
@@ -714,7 +719,16 @@ refuses at once, and only its debug output (`-d`) names the destination
 - `srt` has already refused the connection, so a grant is written to the
   control channel at once (the next connection uses it: live, `npm`'s own
   retry succeeded) and the agent is told in the continuation prompt when its
-  prompt ends, beside any refusal continuation. A steer was tried first: it
+  prompt ends, beside any refusal continuation.
+- `srt` drops a whole control line when one entry fails its schema (a dotless
+  host such as `myhost`, or `example.com.`), and it keeps the old config. A
+  grant that joined the list anyway made every later line fail too, while the
+  agent was told access was granted. So `grant-channel.ts` checks each grant
+  with `srt`'s own `SandboxRuntimeConfigSchema` before it joins the list. It
+  counts a grant only once `srt` answers `Config updated from control fd`, and
+  takes `Invalid config on control fd` or no answer within 5 s as not applied.
+  The agent is told only of applied grants. A refused host that `srt` could
+  never allow is shown and not asked. A steer was tried first: it
   cut short agy's in-flight work and agy answered the bare notice with an
   empty reply (live, 1.5.21). The run settles only once every open decision
   is in, and the runner reports a prompt's end after the event loop's
@@ -1181,10 +1195,12 @@ including Always and runs with no approvals at all:
 - **Network.** agy can reach only its Google API hosts and domains that have
   been granted.
 - **Term2 bridge (Phase 4).** The bridge's MCP server holds no authority: Term2
-  checks the run's secret (in its environment, never argv) on every line and
-  answers from the parent conversation's user and assistant messages only.
-  Its two tools are approved by policy after the floor, and only on an exact
-  match (kind `other`, `Run mcp_term2_<tool>`, input keys the tool declares).
+  checks the run's secret (in its environment, never argv) on every line. It
+  answers only from messages a person typed into the parent conversation and
+  the parent model's replies. Its two tools are approved by policy after the
+  floor, and only on an exact match: kind `other`, `Run mcp_<server>_<tool>`
+  with the run's own random server name, and only the input keys the tool
+  declares.
 - **Processes.** No process survives the run's owner.
 
 The composed policy and the PID namespace were verified on Linux with agy
@@ -1612,15 +1628,27 @@ live against agy 1.5.21 (`.handoff/agy-executor/phase-4.md`). Departures:
   0700 directory outside every writable root and unreadable to other runs),
   checks a 32-byte per-run secret on every line, admits 5 calls a second
   (bursts of 20), drops lines over 64 KiB, caps an answer at 16 KiB and stops
-  queuing answers a client does not read past 256 KiB.
-- **What `term2_search_session` reads.** The parent conversation's user and
-  assistant message text, as its model sees it: the same history a native
-  subagent could be shown. Tool output and reasoning are not searched.
+  queuing answers a client does not read past 256 KiB. Anything in the sandbox
+  can open the FIFO, so a line over the cap is discarded as it arrives, up to
+  its newline, in constant memory. A newline-delimited reader that checks
+  length only after the newline grew Term2 by 100 MB for 96 MiB of
+  `/dev/zero`.
+- **What `term2_search_session` reads.** Messages a person typed into the
+  parent conversation and the parent model's replies. The search uses an
+  allow-list: a user item counts only when a queue record from a person
+  admitted it. Term2 writes several things into the history as user-role
+  items, and none of them is searched: background task and shell completions
+  (they carry tool output), the personal-memory snapshot, a rollover brief and
+  an orchestrator's message. A search over every user item returned a
+  background report's `GITHUB_TOKEN=ghp_…` (verifier, Phase 4). Tool output
+  and reasoning are not searched either.
 - **Bridge calls are approved by policy.** agy asks permission for every MCP
   call (kind `other`, titled `Run mcp_<server>_<tool>`, input `toolSummary`
   only). Asking would add a prompt, and fail every background Ask run, for a
-  tool that grants nothing; a lookalike (another server, extra input keys) is
-  decided as any unprojected request.
+  tool that grants nothing. A lookalike is decided as any unprojected request.
+  Lookalikes include another server, extra input keys, and the bare name
+  `term2`. The server is named `term2_<12 hex>` afresh for each run, so a
+  server from agy's own configuration cannot take the name.
 - **Network grants** resume the agent with the continuation prompt, not a
   steer (§4.3 "Phase 4 found").
 - **The quota cool-down is not persisted** (§4.8).

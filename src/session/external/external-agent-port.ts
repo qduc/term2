@@ -117,6 +117,11 @@ export type ExternalAgentLaunch = {
   readonly resumeSessionId?: string;
   /** Decided from availability and settings; false is supervised mode. */
   readonly confined: boolean;
+  /**
+   * The Term2 bridge's MCP server name for this run (contained runs only), random per run so no other server the
+   * agent loads can carry it; only calls to exactly this server are approved by policy.
+   */
+  readonly bridgeServer?: string;
 };
 
 export type ExternalAgentHost = {
@@ -159,8 +164,8 @@ export type ExternalAgentRun = {
   steer(text: string): Promise<void>;
   /** A prompt sent after a policy refusal ended the agent's turn. */
   continueAfterRefusal(reason: string): Promise<void>;
-  /** A live network grant (contained runs only). */
-  grantNetwork(domains: readonly string[]): void;
+  /** A live network grant (contained runs only); true once the containment has applied it. */
+  grantNetwork(domains: readonly string[]): Promise<boolean>;
   /** The shutdown ladder; resolves once the containment root has exited. Idempotent. */
   close(): Promise<ExternalAgentExit>;
 };

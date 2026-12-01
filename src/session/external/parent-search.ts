@@ -4,12 +4,15 @@
  * (delegation/external/term2-bridge.ts) carries the calls and bounds their size and rate; this side decides what they
  * may read and show.
  *
- * Read scope: the parent conversation's user and assistant messages as the parent's model sees them, the text a
- * parent could put in a task itself. Tool calls and results, reasoning, other branches and other sessions are not
- * searched, so the bridge reads nothing the agent's sandbox or the parent's own words would not already give it.
- * Nothing here writes.
+ * Read scope (`searchableHistory`): the messages a person typed into the parent conversation and the parent model's
+ * replies, the text a parent could put in a task itself. Everything else in the history is left out, by allow-list:
+ * tool calls and results, reasoning, and the user-role items Term2 writes itself (background task and shell
+ * completions, which carry tool output; the personal-memory snapshot; a rollover brief; an orchestrator's message).
+ * Other branches and other sessions are not searched. Nothing here writes.
  */
 import type { Item } from '../../model/index.js';
+import type { DirectOrigin } from '../facade-types.js';
+import type { DirectQueueState } from '../queue-types.js';
 import type { ExternalBridgeHost, ExternalSessionMatches } from './external-agent-port.js';
 
 const MAX_QUERY_CHARS = 500;
@@ -22,13 +25,37 @@ export function bridgeHost(history: () => readonly Item[], progress: (line: stri
   return {
     progress(message) {
       const line = message
-        .replace(/[\u0000-\u001f\u007f]+/gu, ' ')
+        .replace(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ')
         .trim()
         .slice(0, MAX_PROGRESS_CHARS);
       if (line) progress(`${line}\n`);
     },
     searchSession: (query, limit) => searchConversation(history(), query, limit),
   };
+}
+
+/**
+ * The history items the bridge may search. A person's message is admitted through the queue, and its item carries the
+ * queue record's message id; an item Term2 injects as user-role text (ids `background:…`, `personal-memory:…`, a
+ * check-in or a hook's notice) has no record, so it is not searched however its text reads.
+ */
+export function searchableHistory(replay: {
+  readonly history: readonly Item[];
+  readonly queue: DirectQueueState;
+}): readonly Item[] {
+  const typed = new Set(
+    replay.queue.records.filter((record) => personTyped(record.request.origin)).map((record) => record.messageId),
+  );
+  return replay.history.filter(
+    (item) => item.type === 'assistant_message' || (item.type === 'user_message' && typed.has(item.id)),
+  );
+}
+
+/** A submission a person wrote: not Term2's own (a rollover brief) or an orchestrator's, nor another Discord agent's. */
+function personTyped(origin: DirectOrigin | undefined): boolean {
+  if (!origin) return true;
+  if (origin.kind === 'discord') return origin.source === 'human';
+  return origin.kind !== 'control';
 }
 
 /**

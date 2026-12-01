@@ -25,14 +25,15 @@ import {
 } from './model-catalog.js';
 
 const SETTING_KEYS = { AGENT_MODEL_SELECTION: 'agent.modelSelection' } as const;
-// src/config/settings/model-selection.ts ModelSelectionSchema, which settings-schema.ts uses for pool entries.
+const SUBAGENT_POOL_REASONING_EFFORTS = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+// settings-schema.ts TierModelPoolEntrySchema; reasoningEffort (set in settings.json) must survive load and save.
 const TierModelPoolEntrySchema = z.object({
   model: z.string().trim().min(1),
   provider: z.string().trim().min(1),
+  reasoningEffort: z.enum(SUBAGENT_POOL_REASONING_EFFORTS).optional(),
 });
 type TierModelPoolSetting = z.infer<typeof TierModelPoolEntrySchema>[];
 
-const SUBAGENT_POOL_REASONING_EFFORTS = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type SubagentPoolReasoningEffort = (typeof SUBAGENT_POOL_REASONING_EFFORTS)[number];
 export type SubagentPoolEntry = {
   model: string;

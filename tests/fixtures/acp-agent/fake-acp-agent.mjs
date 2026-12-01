@@ -301,8 +301,9 @@ const SCENARIOS = {
  * `{ kind, title, rawInput, locations?, output?, writes? }` that asks permission first and, when allowed, writes each
  * `{ path, content }` of `writes` itself (relative to the session's cwd, as a command's side effect would) and
  * completes with `output`. `{ connect: 'host:port' }` makes an HTTPS CONNECT through the sandbox's proxy and says
- * `Connect <target>: <status>.`; `{ mcp: { server?, tool, args? }, extraInput? }` asks permission as agy does for an MCP
- * tool and, when allowed, calls it on the session's stdio MCP server and says `MCP <tool>: <answer>`. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
+ * `Connect <target>: <status>.`; `{ mcp: { server?, tool, args? }, extraInput? }` asks permission as agy does for an
+ * MCP tool and, when allowed, calls it on the session's stdio MCP server (by default the session's first one) and
+ * says `MCP <tool>: <answer>`. A refusal ends the turn as agy's does; the next prompt resumes at the following step.
  */
 const decode = (text) => Buffer.from(text, 'base64').toString('utf8');
 
@@ -389,7 +390,8 @@ async function runScript(io, session) {
     }
     if (step.mcp !== undefined) {
       // As agy calls a client-supplied MCP server's tool (live, 1.5.21): permission first, titled `Run mcp_<server>_<tool>`.
-      const { server = 'term2', tool, args = {} } = step.mcp;
+      // The client's server by default: Term2 names its bridge server afresh for every run.
+      const { server = session.mcpServers?.[0]?.name ?? 'term2', tool, args = {} } = step.mcp;
       const id = `m${index}`;
       const title = `Run mcp_${server}_${tool}`;
       const rawInput = { toolSummary: step.summary ?? `calling ${tool}`, ...(step.extraInput ?? {}) };

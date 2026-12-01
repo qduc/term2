@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process, setTimeout, clearTimeout */
+/* global process, setTimeout, clearTimeout, Buffer */
 /**
  * The Term2 bridge's MCP server (docs/plans/subagents/acp-external-agents.md §6 Phase 4). An external agent (agy)
  * spawns it inside its contained run, from the `mcpServers` entry of `session/new`, and calls its tools over stdio.
@@ -11,12 +11,12 @@
  * or show. Plain JavaScript with Node built-ins only, so the sandbox runs it without a loader or `node_modules`.
  *
  * Environment (never argv, which any process can read): TERM2_BRIDGE_IN (calls to Term2), TERM2_BRIDGE_OUT
- * (answers), TERM2_BRIDGE_SECRET. Guards: a line over 64 KiB is refused; a call Term2 does not answer within 30 s
+ * (answers), TERM2_BRIDGE_SECRET. Guards: a line over 64 KiB is dropped as it arrives, in constant memory (anything in
+ * the sandbox can write the answers FIFO); a call Term2 does not answer within 30 s
  * fails with that reason (Term2 answers from memory, in milliseconds).
  */
 import fs from 'node:fs';
 import net from 'node:net';
-import readline from 'node:readline';
 
 const IN = process.env.TERM2_BRIDGE_IN;
 const OUT = process.env.TERM2_BRIDGE_OUT;
@@ -40,7 +40,7 @@ const TOOLS = [
   {
     name: 'term2_search_session',
     description:
-      'Search the Term2 conversation that delegated this task (its user and assistant messages) for whitespace-separated terms, any of which may match. Read-only. Use it when the task refers to something said earlier in that conversation.',
+      'Search the Term2 conversation that delegated this task (what the person typed and the assistant replied) for whitespace-separated terms, any of which may match. Read-only. Use it when the task refers to something said earlier in that conversation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -52,6 +52,37 @@ const TOOLS = [
     },
   },
 ];
+
+/** A newline splitter holding at most `max` bytes; a longer line is discarded up to its newline (term2-bridge.ts). */
+function splitLines(max, onLine) {
+  let held = [];
+  let length = 0;
+  let discarding = false;
+  return (chunk) => {
+    let start = 0;
+    for (let end = chunk.indexOf(0x0a, start); ; end = chunk.indexOf(0x0a, start)) {
+      const piece = chunk.subarray(start, end === -1 ? chunk.length : end);
+      if (!discarding && length + piece.length > max) {
+        held = [];
+        length = 0;
+        discarding = true;
+      }
+      if (end === -1) {
+        if (!discarding && piece.length) {
+          held.push(Buffer.from(piece));
+          length += piece.length;
+        }
+        return;
+      }
+      const line = discarding ? undefined : Buffer.concat([...held, piece]).toString('utf8');
+      held = [];
+      length = 0;
+      discarding = false;
+      start = end + 1;
+      if (line !== undefined) onLine(line);
+    }
+  };
+}
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const pending = new Map();
@@ -73,7 +104,7 @@ function open() {
   });
   writer.on('error', () => undefined);
   reader.on('error', () => undefined);
-  readline.createInterface({ input: reader }).on('line', (line) => {
+  const split = splitLines(MAX_LINE, (line) => {
     let answer;
     try {
       answer = JSON.parse(line);
@@ -86,6 +117,7 @@ function open() {
     pending.delete(answer.id);
     waiting(answer);
   });
+  reader.on('data', split);
   writer.unref();
   reader.unref();
   channel = { writer };
@@ -142,9 +174,8 @@ async function handle(message) {
     send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
 }
 
-const input = readline.createInterface({ input: process.stdin });
-input.on('line', (line) => {
-  if (line.length > MAX_LINE) return;
+const input = splitLines(MAX_LINE, (line) => {
+  if (!line.trim()) return;
   let message;
   try {
     message = JSON.parse(line);
@@ -153,4 +184,5 @@ input.on('line', (line) => {
   }
   void handle(message);
 });
-input.on('close', () => process.exit(0));
+process.stdin.on('data', input);
+process.stdin.on('end', () => process.exit(0));

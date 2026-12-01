@@ -16,6 +16,7 @@ import { DirectTaskActivity } from './task-activity.js';
 import { DirectSubagents } from './subagent.js';
 import { createDirectBranchDriver, type DirectNestedAuthority } from './branches.js';
 import { createExternalBranchDriver } from './external/external-branch.js';
+import { searchableHistory } from './external/parent-search.js';
 import type { ExternalNestedAuthority } from './external/external-agent-port.js';
 import { factFor } from './conversation-turn.js';
 import {
@@ -162,7 +163,7 @@ export class ConversationBackground {
               if (!this.journal.commit([this.runBudgets.costFact(turnId, record)]))
                 throw new Error(this.journal.failure!.message);
             },
-            parentHistory: () => this.journal.liveReplay().history,
+            parentHistory: () => searchableHistory(this.journal.liveReplay()),
           })
         : createDirectBranchDriver({
             createDeps: (branchTurnId) => ({

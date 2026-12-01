@@ -69,7 +69,7 @@ export function createExternalBranchDriver(options: {
    */
   readonly openBudget?: (turnId: TurnId) => boolean;
   readonly acceptCost?: (turnId: TurnId, record: ModelRequestCost) => void;
-  /** The parent conversation as its model sees it, for the bridge's read-only search (parent-search.ts). */
+  /** What the bridge's read-only search may read of the parent conversation (parent-search.ts `searchableHistory`). */
   readonly parentHistory?: () => readonly Item[];
 }): DirectSubagentDriver {
   const { external } = options.authority;
@@ -216,8 +216,8 @@ export function createExternalBranchDriver(options: {
         stop.abort();
       };
       // A refused destination is decided as a native sandboxed command's (§4.3 "Network grants"). A grant is written to
-      // the run at once, which applies it to the next connection; the agent hears of it when its prompt ends, in the
-      // continuation prompt, rather than from a steer that would cut short whatever it is doing (seen live, agy 1.5.21).
+      // the run at once and counts once srt has applied it (grant-channel.ts); the agent hears of it when its prompt
+      // ends, in the continuation prompt, not from a steer that would cut short its work (seen live, agy 1.5.21).
       const grantedTargets: string[] = [];
       const network = createNetworkRequests({
         grants: external.network,
@@ -230,10 +230,10 @@ export function createExternalBranchDriver(options: {
             }),
           refuse: (interaction, reason) => context.interact({ ...interaction, turnId }, background, reason),
         },
-        granted: (target) => {
+        granted: async (target) => {
           if (finished || signal.aborted || !run) return;
-          run.grantNetwork([target]);
-          grantedTargets.push(target);
+          if (await run.grantNetwork([target])) grantedTargets.push(target);
+          else context.progress(`The sandbox did not apply the network grant for ${target}\n`, 'tool_progress');
         },
       });
       const host: ExternalAgentHost = {

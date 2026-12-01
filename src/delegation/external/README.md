@@ -38,7 +38,8 @@ pinning, continuation, the pool draw) is `delegation/direct/external-subagent.ts
 | `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `ExternalExecutor` | What `run_subagent` calls: whether the executor is offered, `routable(role, mode, executor, remote)` (whether a pool's agy entry may take this spawn), and `prepare(input)` (`pooled` carries a drawn entry's model and effort), which validates the launch (role; a worker only in the background; a contained agent for a background run; local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
 | `quota-cooldown.ts` | `noteQuotaExhausted`, `quotaCooldown` | Per-process cool-down after a quota reply: until agy's reported reset (30 min if none, at most 8 days), `routable` is false so pools fall back to native; an explicit `executor` still launches and fails with agy's message. Not persisted (reason in the file). |
 | `network-grants.ts` | `createNetworkGrants({workspaceRoot, presentation}): ExternalNetworkGrants` | One run's refused destinations, decided by the native `sandbox_network_access` interaction and a per-run native approval scope (project store, allow once, allow for the project); a destination refused once is not asked again; at most 16 asked per run. |
-| `term2-bridge.ts` | `openTerm2Bridge({runDirectory, host}): Term2Bridge`, `BRIDGE_TOOLS`, `BRIDGE_TOOL_INPUTS`, `BRIDGE_SERVER_NAME`, `BRIDGE_SCRIPT` | Term2's end of the bridge: a FIFO pair in the run's private directory (`srt` refuses Unix sockets, E13), a per-run secret checked on every line, 5 calls/s (burst 20), 64 KiB lines, 16 KiB answers, 256 KiB unread cap. `server` is the `mcpServers` entry; `close()` before the run directory goes. |
+| `term2-bridge.ts` | `openTerm2Bridge({runDirectory, name, host}): Term2Bridge`, `bridgeServerName()`, `BRIDGE_TOOLS`, `BRIDGE_TOOL_INPUTS`, `BRIDGE_SCRIPT` | Term2's end of the bridge: a FIFO pair in the run's private directory (`srt` refuses Unix sockets, E13), a per-run secret checked on every line, 5 calls/s (burst 20), 64 KiB lines (a longer one discarded as it arrives, in constant memory), 16 KiB answers, 256 KiB unread cap; nothing a line does reaches the process. `server` is the `mcpServers` entry, named `term2_<12 hex>` per run (`bridgeServerName`, carried on `launch.bridgeServer`); `close()` before the run directory goes. |
+| `grant-channel.ts` | `createGrantChannel({granted, policy, write}): GrantChannel` (`accepts`, `grant`, `observe`, `close`) | A run's live network grants: each checked with srt's `SandboxRuntimeConfigSchema` before it joins the list, written one at a time, and counted only once srt answers `Config updated from control fd` (`Invalid config …` or 5 s without an answer: not applied). |
 | `term2-mcp-bridge.mjs` | (script) | The stdio MCP server agy spawns in its sandbox: lists the two tools and forwards each call over the FIFOs; Node built-ins only; secret from its environment, never argv. Copied into `dist/` by `scripts/build.mjs`. |
 | `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 
@@ -80,13 +81,17 @@ returns `{ start(launch, host) }`. A run:
   at its next step, so a run closed before it launched leaves no state file,
   directory or process. It resolves only after the launcher has exited, then
   sweeps the run's placeholders and ends `events`. It is idempotent.
-- `grantNetwork(domains)` writes the recomposed policy to the control channel.
+- `grantNetwork(domains)` writes the recomposed policy to the control channel
+  (`grant-channel.ts`) and resolves true once srt has applied it; false for an
+  entry srt's schema refuses, a line srt dropped, or no answer in 5 s.
 - Reads `srt`'s debug lines off stderr (kept out of the stderr tail): each
   refused destination, except the profile's `unaskedHosts`, is one
-  `sandbox_violation {kind: 'network', target, destination}` per run. A
+  `sandbox_violation {kind: 'network', target, destination}` per run. A host
+  srt could never allow (`myhost`, `example.com.`) is reported without a
+  `destination`, so nobody is asked for a grant that cannot apply. A
   prompt's end is reported after the event loop's current I/O, so a refusal
   line read in the same turn comes first.
-- When `launch.confined` and the host offers `bridge`, opens the Term2 bridge in
+- When `launch.bridgeServer` is set and the host offers `bridge`, opens the Term2 bridge in
   the run directory and passes its server in `mcpServers` of `session/new` and
   `session/resume`; `close()` closes it.
 
@@ -144,9 +149,10 @@ when missing so that runs sharing agy's data directory never wait on them.
 
 `createApprovalBridge({agentName, origin, profile, cwd, confined, mode, native, home, env, logBypass, logUnprojected, bridgeTool?})`
 answers each request in order (design §4.4). After the floor, a request
-`bridgeTool` names (agy: `antigravityBridgeTool`, an exact `Run
-mcp_term2_<tool>` of kind `other` with only `toolSummary` and the tool's
-declared input keys) is approved by policy and logged (rule `bridge`):
+`bridgeTool` names (agy: `antigravityBridgeTool(launch.bridgeServer)`, an
+exact `Run mcp_<server>_<tool>` for the run's own server, of kind `other` with
+only `toolSummary` and the tool's declared input keys) is approved by policy
+and logged (rule `bridge`):
 
 1. **Floor.** The paths a request names (its locations, every path-like input
    key, and for every command-like key the `rm`/`rmdir`/`unlink`/`mv`

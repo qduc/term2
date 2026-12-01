@@ -240,6 +240,7 @@ async function dialWithAutoStart(
 
 type HandshakeAttempt = (
   replacementSocketPath?: string,
+  upgradeProbe?: boolean,
 ) => Promise<
   | { readonly ok: true; readonly connected: ConnectedDaemonSocket }
   | { readonly ok: false; readonly error: ClientApiError; readonly socketPath: string }
@@ -250,15 +251,12 @@ type HandshakeAttempt = (
  * protocol but runs that installation's code. Before the flip an upgrade took effect at the
  * next launch; to keep that, an idle daemon is shut down and this client's own is started.
  * Idle means no turn, no background task and no other connected client, so nobody loses a
- * live session; a busy daemon stays in use and the caller is told how to replace it.
+ * live session. The caller decides whether it can keep using a busy daemon.
  */
 async function replaceIdleDaemonOfOtherVersion(
   connected: ConnectedDaemonSocket,
-  clientVersion: string,
   attemptHandshake: HandshakeAttempt,
-  onNotice: ((message: string) => void) | undefined,
-): Promise<ConnectedDaemonSocket> {
-  const daemonVersion = connected.welcome.daemonVersion;
+): Promise<ConnectedDaemonSocket | undefined> {
   try {
     const status = await sendSingleRpc(connected.socket, 'version-status-1', 'daemon.status', {});
     const counts = status.ok ? (status.result as Record<string, unknown>) : {};
@@ -283,13 +281,9 @@ async function replaceIdleDaemonOfOtherVersion(
     }
   } catch (error) {
     if (connected.socket.destroyed) throw error;
-    // The old daemon could not be asked; keep using it below.
+    // The old daemon could not be asked.
   }
-  onNotice?.(
-    `the running term2 daemon is version ${daemonVersion} and this term2 is ${clientVersion}; ` +
-      'it is in use (an active turn or another attached client), so it keeps serving until you run term2 daemon stop',
-  );
-  return connected;
+  return undefined;
 }
 
 export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Promise<ConnectedDaemonSocket> {
@@ -308,17 +302,18 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
   const clientVersion = options.clientVersion ?? installationVersion;
   const capabilities = options.capabilities ?? [...CLIENT_API_CAPABILITIES];
 
-  const attemptHandshake: HandshakeAttempt = async (replacementSocketPath) => {
+  const attemptHandshake: HandshakeAttempt = async (replacementSocketPath, upgradeProbe = false) => {
     // Deliberate replacement preserves the old endpoint even after shutdown removes its pointer.
     const resolveEndpoint = replacementSocketPath ? () => replacementSocketPath : resolveSocketPath;
     const { socket, socketPath } = await dialWithAutoStart(resolveEndpoint, {
-      allowAutoStart,
+      allowAutoStart: allowAutoStart && !upgradeProbe,
       deadlineMs,
       cliEntrypoint: options.cliEntrypoint,
       conversationsDir,
       stateDir,
       env,
     });
+    const requireProof = options.checkLaunchEnvironment && !upgradeProbe;
     try {
       const response = await sendSingleRpc(socket, 'hello-1', 'protocol.hello', {
         protocolVersion: options.protocolVersion ?? CLIENT_API_VERSION,
@@ -326,21 +321,16 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
         clientKind: options.clientKind,
         clientVersion,
         capabilities: [...capabilities],
-        launchEnvironmentProof: options.checkLaunchEnvironment
-          ? createLaunchEnvironmentProof(env, conversationsDir)
-          : undefined,
+        launchEnvironmentProof: requireProof ? createLaunchEnvironmentProof(env, conversationsDir) : undefined,
       });
       if (!response.ok) {
-        // Older daemons strictly validate hello and reject a proof format they don't support.
-        if (options.checkLaunchEnvironment && response.error.code === 'invalid_request') {
-          throw new Error(LAUNCH_ENVIRONMENT_UNVERIFIED);
-        }
         socket.destroy();
         return { ok: false, error: response.error, socketPath };
       }
       const welcome = CLIENT_API_SCHEMAS.protocolWelcomeResult.parse(response.result);
-      if (options.checkLaunchEnvironment && !welcome.launchEnvironmentVerified) {
-        throw new Error(LAUNCH_ENVIRONMENT_UNVERIFIED);
+      if (requireProof && !welcome.launchEnvironmentVerified) {
+        socket.destroy();
+        return { ok: false, error: { code: 'invalid_request', message: LAUNCH_ENVIRONMENT_UNVERIFIED }, socketPath };
       }
       return { ok: true, connected: { socket, socketPath, welcome } };
     } catch (error) {
@@ -354,7 +344,37 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
     if (first.connected.welcome.daemonVersion === clientVersion || !allowIdleUpgrade || !allowAutoStart) {
       return first.connected;
     }
-    return await replaceIdleDaemonOfOtherVersion(first.connected, clientVersion, attemptHandshake, options.onNotice);
+    const next = await replaceIdleDaemonOfOtherVersion(first.connected, attemptHandshake);
+    if (next) return next;
+    options.onNotice?.(
+      `the running term2 daemon is version ${first.connected.welcome.daemonVersion} and this term2 is ${clientVersion}; ` +
+        'it is in use (an active turn or another attached client), so it keeps serving until you run term2 daemon stop',
+    );
+    return first.connected;
+  }
+
+  if (options.checkLaunchEnvironment && first.error.code === 'invalid_request') {
+    // Legacy daemons can reject the proof format or omit verification in their welcome. A
+    // proofless hello may identify one for idle replacement, but must never back a launch.
+    if (allowIdleUpgrade && allowAutoStart) {
+      const probe = await attemptHandshake(first.socketPath, true).catch(() => undefined);
+      if (probe?.ok) {
+        const candidate = probe.connected;
+        try {
+          if (candidate.welcome.daemonVersion !== clientVersion) {
+            const next = await replaceIdleDaemonOfOtherVersion(candidate, attemptHandshake);
+            if (next) return next;
+            throw new Error(
+              `the running term2 daemon (${candidate.welcome.daemonVersion}) cannot verify this launch environment ` +
+                'and could not be replaced while idle; retry when it is idle, or stop it with `term2 daemon stop`',
+            );
+          }
+        } finally {
+          candidate.socket.destroy();
+        }
+      }
+    }
+    throw new Error(LAUNCH_ENVIRONMENT_UNVERIFIED);
   }
 
   if (

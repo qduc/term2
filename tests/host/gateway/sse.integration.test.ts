@@ -594,6 +594,15 @@ it('preserves provider error messages on a failed turn on the agent-wire-v2 stre
       retryable: false,
     },
   });
+  const fault = { kind: 'provider', message: 'Writer lost access', retryable: false } as const;
+  events.push({
+    sessionId: 'session-1',
+    seq: null,
+    occurredAt: null,
+    turnId: 'turn-2',
+    type: 'error',
+    payload: { scope: 'session', error: fault },
+  });
 
   const directory = await mkdtemp(path.join(os.tmpdir(), 'failed-turn-v2-'));
   const socketPath = path.join(directory, 'gateway.sock');
@@ -631,6 +640,23 @@ it('preserves provider error messages on a failed turn on the agent-wire-v2 stre
 
     // The v2 wire carries the provider's words on the failed turn.
     expect(JSON.stringify(received)).toContain('400 Request path cannot be relayed');
+
+    const live = raw.split('\n\n').filter((frame) => frame.startsWith('event: live\n'));
+    const envelope = { schemaVersion: 2, kind: 'live', sessionId: 'session-1' };
+    expect(live).toEqual(
+      [
+        { ...envelope, changes: [{ type: 'error', payload: { error: fault } }] },
+        {
+          ...envelope,
+          changes: [
+            {
+              type: 'turn_failed',
+              payload: { turnId: 'turn-2', outcome: 'failed', reason: 'provider_error', errorMessage: fault.message },
+            },
+          ],
+        },
+      ].map((frame) => `event: live\ndata: ${JSON.stringify(frame)}`),
+    );
 
     // The browser's view of a failed turn is checked by the failed-turn browser flow over direct-wire-v2.
   } finally {

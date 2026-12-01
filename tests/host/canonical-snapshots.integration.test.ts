@@ -9,7 +9,7 @@ import { createDirectInProcessHost } from '../../src/host/in-process-direct.js';
 import type { DirectConnection, DirectReplayConnection } from '../../src/host/in-process-direct-types.js';
 import type { WireEventBatch } from '../../src/host/in-process-direct-queue.js';
 import { ServerInteractions } from '../../src/host/server-interactions.js';
-import { encodeAgentWireV2 } from '../../src/host/server-wire-v2.js';
+import { agentWireV2Events, encodeAgentWireV2 } from '../../src/host/server-wire-v2.js';
 import type { ItemId, Model, ToolCallId } from '../../src/model/index.js';
 import { ModelFailure } from '../../src/model/failure.js';
 import { codexQuotaStatus } from '../../src/model/provider-quota.js';
@@ -38,19 +38,34 @@ async function fixture(stream: Model['stream'], tool?: Tool, approvalReview?: Ap
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const workspace = { root, target: 'local' as const, access: 'read_write' as const };
   const model: Model = { ref: { provider: 'fixture', model: 'canonical' }, contextWindow: 100_000, stream };
+  const profile = { id: 'fixture', version: '1', digest: 'fixture' };
+  const request = { instructions: 'Fixture', tools: tool ? [tool.spec] : [] };
+  const deps = {
+    models: { resolve: () => model, list: () => [model.ref] },
+    tools: { get: () => tool, available: () => (tool ? [tool] : []) },
+    toolContext: { workspace, settings: { get: () => undefined, watch: () => () => {} } },
+    ...(approvalReview ? { approvalReview } : {}),
+  };
   function start() {
     const sessions = createDirectSessionStore({
       directory: path.join(root, 'sessions'),
       resolveWorkspace: () => workspace,
-      createRuntime: () => ({
+      createRuntime: ({ configuration }) => ({
         appVersion: 'fixture',
-        profile: { id: 'fixture', version: '1', digest: 'fixture' },
-        request: { instructions: 'Fixture', tools: tool ? [tool.spec] : [] },
+        profile,
+        request: { ...request, temperature: configuration?.configuration.temperature },
         deps: {
-          models: { resolve: () => model, list: () => [model.ref] },
-          tools: { get: () => tool, available: () => (tool ? [tool] : []) },
-          toolContext: { workspace, settings: { get: () => undefined, watch: () => () => {} } },
-          ...(approvalReview ? { approvalReview } : {}),
+          ...deps,
+          configure: async ({ temperature }) => ({
+            configuration: { model: model.ref, temperature },
+            intent: { modelSelection: model.ref, reasoningEffort: 'default', temperature },
+            profile,
+            request: { ...request, temperature },
+            deps,
+            capabilities: {},
+            install() {},
+            dispose() {},
+          }),
         },
       }),
     });
@@ -202,7 +217,7 @@ it.each(['explicit', 'legacy'] as const)(
   },
 );
 
-it('sidebar activity agrees with the accepted cut and names dormant task interruption separately', async () => {
+async function sidebarAfterRecovery(command: 'rewind' | 'configure') {
   const next = gate();
   const owner = await fixture(async function* () {
     await next.wait;
@@ -263,7 +278,8 @@ it('sidebar activity agrees with the accepted cut and names dormant task interru
   }
   const taskOwner = await owner.restart();
   const dormantTask = await taskOwner.index.get(principal, owner.id);
-  const interruptedTask = (await taskOwner.host.connect(principal, owner.id)).snapshot;
+  const connection = await taskOwner.host.connect(principal, owner.id);
+  const interruptedTask = connection.snapshot;
   const attachedTask = await taskOwner.index.get(principal, owner.id);
   expect(dormantTask).toMatchObject({
     status: 'interrupted',
@@ -275,7 +291,67 @@ it('sidebar activity agrees with the accepted cut and names dormant task interru
   expect(interruptedTask.tasks).toMatchObject([
     { status: 'interrupted', outcomeUnobserved: true, result: { kind: 'interrupted', reason: 'outcome_unobserved' } },
   ]);
-});
+
+  const afterRecovery = client(connection, interruptedTask);
+  const commandId = 'recover-without-a-turn';
+  if (command === 'rewind') {
+    const targets = await connection.send({ type: 'list_rewind_targets' });
+    if (!targets.ok || targets.kind !== 'rewind_targets' || !targets.targets[0])
+      throw new Error('Missing rewind target');
+    expect(await connection.send({ type: 'rewind', commandId, targetId: targets.targets[0].id })).toMatchObject({
+      ok: true,
+      receipt: { outcome: { kind: 'rewound' } },
+    });
+  } else {
+    expect(await connection.send({ type: 'configure', commandId, configuration: { temperature: 0.5 } })).toMatchObject({
+      ok: true,
+      receipt: { outcome: { kind: 'configured' } },
+    });
+  }
+  const finished = await afterRecovery.until((batch) =>
+    batch.events.some((event) => event.type === 'task_changed' && event.payload.change === 'task_finished'),
+  );
+  expect(finished.tasks[0]?.outcomeUnobserved).toBeUndefined();
+  const recovered = await afterRecovery.until(keep);
+  const recoveredIndex = await taskOwner.index.get(principal, owner.id);
+  const replayed = (await reattach({ ...owner, host: taskOwner.host }, settled)).snapshot;
+  await taskOwner.host.dispose();
+  const reopened = (await (await owner.restart()).host.connect(principal, owner.id)).snapshot;
+  const read = (snapshot: WireSnapshot) => ({
+    status: snapshot.status,
+    seq: snapshot.seq,
+    reopened: snapshot.reopenedInterruption,
+    tasks: snapshot.tasks.map(({ status, result, outcomeUnobserved }) => ({ status, result, outcomeUnobserved })),
+  });
+  const expected = {
+    status: 'idle',
+    seq: reopened.seq,
+    reopened: undefined,
+    tasks: [
+      {
+        status: 'interrupted',
+        result: { kind: 'interrupted', reason: 'outcome_unobserved' },
+        outcomeUnobserved: undefined,
+      },
+    ],
+  };
+  expect({
+    live: read(recovered),
+    replay: read(replayed),
+    cold: read(reopened),
+    sidebar: recoveredIndex?.status,
+  }).toEqual({
+    live: expected,
+    replay: expected,
+    cold: expected,
+    sidebar: 'idle',
+  });
+}
+
+it.each(['rewind', 'configure'] as const)(
+  'sidebar activity and dormant task recovery agree after %s',
+  sidebarAfterRecovery,
+);
 
 it('approval advice comes from the accepted open; review progress and wait availability are overlays', async () => {
   const review = gate();
@@ -419,16 +495,36 @@ it('writer fault is a session interruption, never a turn result, while an accept
     seq: live.seq,
   });
   expect(cold.sessionFault).toBeUndefined();
-  const error = observer.batches.flatMap(({ events }) => events).find((event) => event.type === 'error');
-  expect(error).toMatchObject({ turnId: interrupted, seq: null, payload: { scope: 'session' } });
-  const compat = parseAgentEventEnvelopeV2(encodeAgentWireV2(error!, new ServerInteractions()), owner.id);
-  expect(compat).toMatchObject({
-    kind: 'live',
-    changes: [
-      { type: 'error', payload: { error: live.lastError } },
-      { type: 'turn_failed', payload: { turnId: interrupted, reason: 'interrupted' } },
-    ],
-  });
+  for (const batches of [observer.batches, replay.batches]) {
+    const errors = batches.flatMap(({ events }) => events).filter(({ type }) => type === 'error');
+    expect(errors).toEqual([
+      expect.objectContaining({ turnId: interrupted, seq: null, payload: { scope: 'session', error: live.lastError } }),
+    ]);
+    const interactions = new ServerInteractions();
+    const compat = errors.flatMap((error) =>
+      Array.from(agentWireV2Events(error), (event) =>
+        parseAgentEventEnvelopeV2(encodeAgentWireV2(event, interactions), owner.id),
+      ),
+    );
+    const envelope = { schemaVersion: 2, kind: 'live', sessionId: owner.id };
+    expect(compat).toEqual([
+      { ...envelope, changes: [{ type: 'error', payload: { error: live.lastError } }] },
+      {
+        ...envelope,
+        changes: [
+          {
+            type: 'turn_failed',
+            payload: {
+              turnId: interrupted,
+              outcome: 'failed',
+              reason: 'provider_error',
+              errorMessage: live.lastError?.message,
+            },
+          },
+        ],
+      },
+    ]);
+  }
   expect(await result).toMatchObject({ exitCode: 1, outcome: 'error', turnId: interrupted, finalText: '' });
   expect(stdout.join('')).toContain('changed by another program');
   expect(

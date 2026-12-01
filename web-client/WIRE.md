@@ -285,8 +285,9 @@ connection-local evidence, never advance a checkpoint and disappear on disconnec
 hydration rather than becoming replayable history.
 
 Only at the pinned agent-wire v2 boundary, a scoped writer fault with a turn ID
-maps to **live `error` and `turn_failed`** (`reason: 'interrupted'`), without a
-final answer, timestamp or cursor. Native Term2 does not emit a synthetic
+maps to the original **separate live `error` and `turn_failed` frames** (writer
+faults use `reason: 'provider_error'`), without a final answer, timestamp or
+cursor. Native Term2 does not emit a synthetic
 `turn_ended`. The same name in an accepted envelope retains the existing durable meaning; envelope kind
 must not be lost. `presentTerm2SessionView` overlays live failed activity/error
 on the existing actual turn only. It creates no turn/result and does not mutate

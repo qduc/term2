@@ -7,7 +7,7 @@ import type { WireEventBatch } from './in-process-direct-queue.js';
 import type { ServerInteraction, ServerInteractions } from './server-interactions.js';
 import { snapshotEvent } from '../protocol/state.js';
 import type { WireBudgetRequest, WireEvent, WireInteraction, WireSnapshot } from '../protocol/wire.js';
-import type { AgentWireV2Envelope } from './server-wire-v2.js';
+import { agentWireV2Events, type AgentWireV2Envelope } from './server-wire-v2.js';
 import type { ServerResult } from './server-contracts.js';
 import { sessionResyncPayload } from './daemon/session-resync.js';
 
@@ -74,7 +74,9 @@ export function agentWireV2EventStream(
     format: 'agent-wire-v2',
     snapshot: false,
     acceptedIds: true,
-    units: () => connection.events,
+    async *units() {
+      for await (const event of connection.events) yield* agentWireV2Events(event);
+    },
     open: () => ({ first: [] }),
     size: () => 1,
     encode(event) {

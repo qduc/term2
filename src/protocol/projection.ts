@@ -36,7 +36,9 @@ import { withRootShares } from './fold/branch-fold.js';
 export type DirectProtocolUpdate = DirectSessionUpdate;
 type FactUpdate = Extract<DirectProtocolUpdate, { type: 'fact' }>;
 export class DirectProjection {
+  /** Fact/transient fold; a published snapshot is never an input to this fold. */
   #state: WireSnapshot;
+  #published: WireSnapshot;
   #queue: DirectQueueState;
   #workspace: DirectSessionState['workspace'];
   /** Translators only (branch facts to child events); the branch state clients read is the fold's. */
@@ -53,6 +55,7 @@ export class DirectProjection {
   >();
   private constructor(state: Pick<DirectSessionState, 'id' | 'model' | 'workspace'>) {
     this.#state = emptyWireSnapshot(state);
+    this.#published = this.#state;
     this.#workspace = state.workspace;
     this.#queue = createDirectQueueState();
   }
@@ -60,9 +63,9 @@ export class DirectProjection {
   static forReplay(state: Pick<DirectSessionState, 'id' | 'model' | 'workspace'>): DirectProjection {
     return new DirectProjection(state);
   }
-  /** One public root/branch cut, exactly what the shared fold holds; no log read or second clock is introduced. */
+  /** The current client cut, including the latest synchronization and any events since. */
   get snapshot(): WireSnapshot {
-    return this.#state;
+    return this.#published;
   }
 
   /** Updates arrive once in Session publication order; never called from a tool body. */
@@ -123,31 +126,28 @@ export class DirectProjection {
       events = this.#fact(update);
     }
     events = events.map((event) => ({ ...event, occurredAt: update.type === 'fact' ? update.at ?? null : null }));
-    for (const event of events) this.#state = reduceWireEvent(this.#state, event);
-    if (update.type === 'fact') this.#state = { ...this.#state, seq: update.seq };
+    const shared = this.#published === this.#state;
+    this.#state = this.#advance(this.#state, update, events);
+    this.#published = shared ? this.#state : this.#advance(this.#published, update, events);
     return events;
+  }
+  #advance(state: WireSnapshot, update: DirectProtocolUpdate, events: readonly WireEvent[]): WireSnapshot {
+    for (const event of events) state = reduceWireEvent(state, event);
+    return update.type === 'fact' ? { ...state, seq: update.seq } : state;
   }
   /** Apply an atomic captured state AFTER its accepted prefix; no domain event is accepted here. */
   synchronize(state: DirectSessionState): readonly WireEvent[] {
-    const snapshot = snapshotDirectState(state, this.#state);
+    const snapshot = withRootShares(this.#state, snapshotDirectState(state, this.#state));
     const fault = snapshot.sessionFault;
-    const previous = this.#state.sessionFault;
+    const previous = this.#published.sessionFault;
     const freshError =
       fault && (fault.error.kind !== previous?.error.kind || fault.error.message !== previous?.error.message);
     // A poisoned writer can release event-driven clients, but it cannot settle an accepted turn.
-    const events: readonly WireEvent[] = [
+    this.#published = snapshot;
+    return [
       ...(freshError ? [this.#event('error', { error: fault.error, scope: 'session' }, null, fault.turnId)] : []),
-      // Branch state is not Session state: keep what the fold holds, with its shares of the new root re-selected.
-      this.#event(
-        'snapshot',
-        { snapshot: withRootShares(this.#state, { ...snapshot, branches: this.#state.branches ?? [] }) },
-        null,
-        null,
-      ),
+      this.#event('snapshot', { snapshot }, null, null),
     ];
-
-    for (const event of events) this.#state = reduceWireEvent(this.#state, event);
-    return events;
   }
   #event<K extends WireEventType>(
     type: K,

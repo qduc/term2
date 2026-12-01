@@ -105,6 +105,9 @@ is an independent runtime observation (`codexQuota`, `codexFiveHourQuota`), not
 part of accepted usage. Sidebar activity uses the snapshot's waits and task
 states when attached; the catalogue computes a dormant summary without opening
 the session, applying the same interruption policy (no live waits or tasks).
+The published cut advances like a client until the next synchronization. It is
+never fed back into the projection's fact/transient fold, so recovery can remove
+the overlay even when it does not start a new turn.
 
 Accepted retries name the prior root turn in `supersededTurnId`. A retry of an
 interrupted turn without an accepted terminal must not mark an earlier failure

@@ -66,8 +66,8 @@
       "reason": "Verbatim copy of legacy source/components/message/command-message-helpers.ts, the parsers and labels CommandMessage and its renderers share. The apply_patch summary moved to presentation/utils/apply-patch-display.ts so the transcript and the approval preview parse the same arguments."
     },
     "src/clients/tui/menus/use-subagent-pool-selection.ts": {
-      "lines": 749,
-      "reason": "Port of source/hooks/use-subagent-pool-selection.ts with only imports changed; kept whole so it stays diffable against the legacy oracle. One line returns catalogUnavailable from the catalog state this hook already owns, so the model menu can tell a failed catalog from an empty favorites filter."
+      "lines": 750,
+      "reason": "Port of source/hooks/use-subagent-pool-selection.ts with only imports changed; kept whole so it stays diffable against the legacy oracle. One line returns catalogUnavailable from the catalog state this hook already owns, so the model menu can tell a failed catalog from an empty favorites filter. One line keeps a tier entry's reasoningEffort (an Antigravity pool entry's, set in settings.json) in this hook's mirror of the settings schema, so loading and saving a tier pool no longer strip it."
     },
     "src/clients/tui/session.tsx": {
       "lines": 555,
@@ -106,8 +106,12 @@
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
     "src/config/settings/settings-schema.ts": {
-      "lines": 1423,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ten lines declare `agent.cachePreservingEffort` through the mandatory setting touchpoints (schema with description, key, typed field, default, runtime-modifiable list). Ten lines add the `unattended` approval mode value and declare `shell.unattendedEscapeReview` through the same mandatory touchpoints. Five lines move `shell.maxOutputChars` to `tools.maxOutputChars` with an exported minimum-1000 schema (reused by the legacy-value migration) and its model-facing description. Eleven lines narrow `shell.autoApproveMode` to the four-mode matrix and declare `shell.showReview` through the same mandatory setting touchpoints. The file is one schema of many small setting declarations; splitting it by settings group is the seam when it is next restructured. Thirty-four lines declare `externalAgents.antigravity` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/acp-external-agents.md §4.5) through the same mandatory touchpoints; its group schema is the seed of a per-group split."
+      "lines": 1426,
+      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ten lines declare `agent.cachePreservingEffort` through the mandatory setting touchpoints (schema with description, key, typed field, default, runtime-modifiable list). Ten lines add the `unattended` approval mode value and declare `shell.unattendedEscapeReview` through the same mandatory touchpoints. Five lines move `shell.maxOutputChars` to `tools.maxOutputChars` with an exported minimum-1000 schema (reused by the legacy-value migration) and its model-facing description. Eleven lines narrow `shell.autoApproveMode` to the four-mode matrix and declare `shell.showReview` through the same mandatory setting touchpoints. The file is one schema of many small setting declarations; splitting it by settings group is the seam when it is next restructured. Thirty-four lines declare `externalAgents.antigravity` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/acp-external-agents.md §4.5) through the same mandatory touchpoints; its group schema is the seed of a per-group split. Three lines let a tier pool entry carry `reasoningEffort` (an `antigravity` entry routes subagent spawns to agy with its own thought level, §4.5 D4)."
+    },
+    "src/session/external/external-branch.ts": {
+      "lines": 507,
+      "reason": "The external branch driver projects one external agent run into branch facts: events to steps and tool calls, approvals, steers, refusal continuations and the settle rule are one state machine over the same run-local state (the newest prompt, the pending refusal, the person's refusal, `finished`). Phase 4's network grants moved their decision tracking out (network-requests.ts) and the bridge host's search out (parent-search.ts); what stays is the grant's resume, which writes to that same state, so splitting it further would pass most of the driver's locals across a module boundary. Lower the ceiling when the event projection (onEvent) moves into its own module."
     },
     "src/app/source-tools.ts": {
       "lines": 531,

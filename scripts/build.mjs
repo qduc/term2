@@ -23,7 +23,12 @@ if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
 
 // Runtime assets tsc does not emit, copied to the same place under dist/.
-for (const asset of ['src/session/prompts', 'src/model/providers/provider-presets.json'])
+// The Term2 bridge's MCP server is plain JavaScript an external agent runs from its sandbox (term2-bridge.ts).
+for (const asset of [
+  'src/session/prompts',
+  'src/model/providers/provider-presets.json',
+  'src/delegation/external/term2-mcp-bridge.mjs',
+])
   fs.cpSync(path.join(repo, asset), path.join(dist, asset), { recursive: true });
 // package.json bin.term2. Importing the entry (rather than spawning it) keeps argv[1], used by
 // restart, on this file. Enabling Node's compile cache first gives the entry's loader

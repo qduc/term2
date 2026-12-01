@@ -14,20 +14,26 @@ Types only; nothing here names a protocol, a sandbox or a vendor.
 - `ExternalAgentLaunch`: role, prompt, system-prompt append, `cwd`, `write`,
   config options, `resumeSessionId`, `confined`.
 - `ExternalAgentHost`: `signal` (abort cancels the run), `approve(ExternalApproval)`,
-  `ask(ExternalQuestion)`.
+  `ask(ExternalQuestion)`, and optional `bridge` (`ExternalBridgeHost`:
+  `progress(message)` and `searchSession(query, limit)`, what the Term2 bridge's
+  tools may show and read; offered to contained runs only).
 - `ExternalAgentRun`: `events` (ends after the process exits), `steer`,
   `continueAfterRefusal`, `grantNetwork`, `close()` (resolves after the
   process has exited).
 - `ExternalAgentEvent`: `text`, `thought`, `tool_seen` (a repeat is an update),
   `tool_done`, `usage` (each prompt's, superseded ones included, with its
-  prompt index), `sandbox_violation`, `waiting` (the run has not started and
+  prompt index), `sandbox_violation` (`kind`, grant `target`, and for a
+  refused connection its `destination`), `waiting` (the run has not started and
   waits on something outside it; shown as progress), `session`, and
   `prompt_ended` (the newest prompt's `ExternalStop`, with its index).
 - `ExternalNestedAuthority`, the `external` field of `DirectNestedAuthority`:
   `runner`, `launch`, `approve` (the approval seam, given the branch's
   `interact`, `refuse` and whether it runs in the background), and optional
   `ask` (given `interact` and, in the background, `askOrchestrator`;
-  questions are declined without it).
+  questions are declined without it), and optional `network`
+  (`ExternalNetworkGrants`: whether a refused destination is granted, given an
+  approval context). `ExternalStop`'s `quota_exhausted` carries agy's
+  `message` and `resetsInMs`.
 - Steering goes through the task, not the authority: the driver installs a
   handler with `DirectTaskContext.steer` once the run starts and removes it
   when it finishes; `background.ts` `message()` hands it a text sent without
@@ -93,11 +99,36 @@ prompt, unless the refusal limit is reached or `approve` returned `stop`. A
 background run whose approval cannot be answered fails with the native
 "a background run can't ask" error.
 
-Outcome mapping is `stopOutcome()`; it follows the design's table.
+Outcome mapping is `stopOutcome()`; it follows the design's table. A quota
+failure says the pools run on their native models until the reset.
+
+Network grants (`network-requests.ts`): each violation target is shown once
+per run; a network one with a destination goes to `authority.external.network`
+with an approval context whose unanswerable interaction ends the run like any
+approval (`settledOnInteraction` in the background). A grant is written to the
+run (`grantNetwork`) at once; once the containment has applied it, it is
+announced in the continuation prompt when the prompt ends (a grant srt did not
+apply is shown as progress and never announced) (`networkGrantNotice`, before any refusal continuation), never as
+a steer; a person's reject or the refusal limit resumes nothing. The run
+settles only after every open decision is in.
+
+The bridge host (`parent-search.ts` `bridgeHost`): `progress` shows a line
+(C0 and C1 control characters stripped, at most 500 characters);
+`searchSession` ranks by distinct terms matched (at most 20 terms,
+500-character query, 10 results, 300-character snippets, newest first) over
+`searchableHistory`: messages a person typed and the parent model's replies.
+A user item counts when a queue record admitted it whose origin is on an
+explicit allow-list: `tui`, `cli`, `acp`, `api`, or a Discord human. These do
+not count: `control` (a rollover brief, an orchestrator, the control socket),
+a Discord agent or reaction, and a record with no origin. User-role items Term2 writes
+itself (background completions with their tool output, the personal-memory
+snapshot) are never searched. `conversation-background.ts` passes
+`searchableHistory(liveReplay())` as `parentHistory`.
 
 ## Tests
 
 `tests/session/external/external-branch.integration.test.ts`: every fixture
 scenario through a real Session, reopened from its log by a fresh store.
 `tests/cli/antigravity-executor.e2e.test.ts`: the approval bridge and the
-refusal limit through the built CLI.
+refusal limit through the built CLI. `tests/cli/antigravity-routing.e2e.test.ts`:
+network grants and the bridge host through the built CLI.

@@ -12,6 +12,7 @@ import { client, ndJsonStream, RequestError } from '@agentclientprotocol/sdk';
 import { DeltaRedactor, redactTokensDeep } from './token-redaction.js';
 import type {
   ContentBlock,
+  McpServer,
   CreateElicitationRequest,
   CreateElicitationResponse,
   ElicitationPropertySchema,
@@ -43,6 +44,13 @@ export type AcpOpenRequest = {
   readonly resumeSessionId?: string;
   /** Agent-specific `_meta` for `session/new` and `session/resume` (the system-prompt extension). */
   readonly meta?: Readonly<Record<string, unknown>>;
+  /** stdio MCP servers the agent spawns for this session (the Term2 bridge, term2-bridge.ts); none by default. */
+  readonly mcpServers?: readonly {
+    readonly name: string;
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly env: readonly { readonly name: string; readonly value: string }[];
+  }[];
   readonly config: Readonly<Record<string, string>>;
   readonly clientVersion: string;
 };
@@ -162,10 +170,16 @@ export function connectAcpSession(
         }),
       );
       const meta = request.meta ? { _meta: { ...request.meta } } : {};
+      const mcpServers: McpServer[] = (request.mcpServers ?? []).map((server) => ({
+        name: server.name,
+        command: server.command,
+        args: [...server.args],
+        env: server.env.map((variable) => ({ ...variable })),
+      }));
       if (request.resumeSessionId) {
         const resumeId = request.resumeSessionId;
         await call(() =>
-          agent.request('session/resume', { sessionId: resumeId, cwd: request.cwd, mcpServers: [], ...meta }),
+          agent.request('session/resume', { sessionId: resumeId, cwd: request.cwd, mcpServers, ...meta }),
         ).catch((error: unknown) => {
           // agy answers a session it no longer has with an internal error; the parent can only start afresh.
           if (error instanceof AcpFailure && error.code === INTERNAL_ERROR)
@@ -177,7 +191,7 @@ export function connectAcpSession(
         });
         sessionId = resumeId;
       } else {
-        const created = await call(() => agent.request('session/new', { cwd: request.cwd, mcpServers: [], ...meta }));
+        const created = await call(() => agent.request('session/new', { cwd: request.cwd, mcpServers, ...meta }));
         sessionId = created.sessionId;
       }
       for (const [configId, value] of Object.entries(request.config)) {

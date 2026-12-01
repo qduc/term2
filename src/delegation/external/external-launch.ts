@@ -31,6 +31,7 @@ import {
   ANTIGRAVITY_ROLES,
   ANTIGRAVITY_TESTED_VERSION,
   antigravityArgv,
+  antigravityBridgeTool,
   antigravityLogFile,
   antigravitySessionMeta,
   antigravityThoughtLevel,
@@ -40,6 +41,9 @@ import {
 } from './antigravity.js';
 import { createApprovalBridge, type ApprovalBridgeOptions } from './approval-bridge.js';
 import { probeContainment } from './containment.js';
+import { createNetworkGrants } from './network-grants.js';
+import { noteQuotaExhausted, quotaCooldown } from './quota-cooldown.js';
+import { BRIDGE_SCRIPT, bridgeServerName } from './term2-bridge.js';
 
 const VERSION_TIMEOUT_MS = 10_000;
 const VERSION_CACHE_MS = 10 * 60_000;
@@ -75,6 +79,8 @@ export type ExternalLaunchInput = {
   readonly failure?: string;
   /** Formats a background run's completion notice. */
   readonly report?: DirectNestedAuthority['report'];
+  /** A tier pool's agy entry drew this run (design §4.5): its model and effort replace the defaults. */
+  readonly pooled?: { readonly model: string; readonly reasoningEffort?: string };
 };
 
 export type AntigravityReadiness =
@@ -208,8 +214,10 @@ export function createAntigravityRunner(
       allowReadExtra: [
         ...(settings.get('sandbox.allowReadExtra') ?? []),
         ...getProjectAllowReadStore(launch.cwd).load(),
-        // Under `readPolicy: strict` the binary is unreadable otherwise.
+        // Under `readPolicy: strict` the binary is unreadable otherwise; so are Node and the bridge's MCP server.
         command,
+        process.execPath,
+        BRIDGE_SCRIPT,
       ],
       home,
     }),
@@ -217,7 +225,12 @@ export function createAntigravityRunner(
     env: settings.get('externalAgents.antigravity.env') ?? {},
     sessionMeta: (launch) => antigravitySessionMeta(launch.systemAppend),
     clientVersion: buildVersion,
-    classifyEnd: classifyAntigravityEnd,
+    // A quota reply makes the pools skip agy until it resets (quota-cooldown.ts), whoever launched the run.
+    classifyEnd: (stop, text) => {
+      const end = classifyAntigravityEnd(stop, text);
+      if (end.stop === 'quota_exhausted') noteQuotaExhausted('antigravity', end);
+      return end;
+    },
   });
 }
 
@@ -231,6 +244,19 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
   return {
     /** Whether `run_subagent` offers `executor`: the setting is on and the workspace is local. */
     offered: (remote: boolean): boolean => settings.get('externalAgents.antigravity.enabled') === true && !remote,
+
+    /**
+     * Whether a tier pool's agy entry may take this spawn (design §4.5, §4.8; D4): enabled here, a role agy runs (a
+     * worker only in the background), the model did not ask for `executor: "native"`, no quota cool-down, and agy
+     * ready and contained (a supervised run needs a person, so pools skip it). Checked only for a pool with an agy entry.
+     */
+    async routable(role: string, mode: 'foreground' | 'background', executor: string | undefined, remote: boolean) {
+      if (executor === 'native' || settings.get('externalAgents.antigravity.enabled') !== true || remote) return false;
+      if (!ANTIGRAVITY_ROLES.has(role) || (role === 'worker' && mode !== 'background')) return false;
+      if (quotaCooldown('antigravity')) return false;
+      const readiness = await antigravityReadiness(settings, { remote });
+      return readiness.ok && readiness.confined;
+    },
 
     /** The display request and the external authority for one launch; throws a reason the model reads. */
     async prepare(input: ExternalLaunchInput): Promise<{
@@ -270,11 +296,12 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         });
       }
       await writeAntigravityProfile(home);
-      const model = settings.get('externalAgents.antigravity.defaultModel');
-      const thoughtLevel = antigravityThoughtLevel(definition.reasoningEffort);
+      const model = input.pooled?.model ?? settings.get('externalAgents.antigravity.defaultModel');
+      const thoughtLevel = antigravityThoughtLevel(input.pooled?.reasoningEffort ?? definition.reasoningEffort);
       const cwd = input.workspace.root;
       // A read-only role's sandbox has no writable project path; a worker's has its workspace or worktree.
       const write = definition.canWrite === true;
+      const bridgeServer = readiness.confined ? bridgeServerName() : undefined;
       const launch: ExternalAgentLaunch = {
         agentId: 'antigravity',
         role: role,
@@ -285,6 +312,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         config: { model, ...(thoughtLevel ? { thought_level: thoughtLevel } : {}) },
         ...(input.resume ? { resumeSessionId: input.resume.externalSessionId } : {}),
         confined: readiness.confined,
+        ...(bridgeServer ? { bridgeServer } : {}),
       };
       const approve = createApprovalBridge({
         agentName: 'Antigravity',
@@ -299,6 +327,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         env: process.env,
         logBypass: (data) => logger.info('Antigravity request approved by policy without asking', data),
         logUnprojected: (data) => logger.warn('Antigravity request input is not a known shape; a person decides', data),
+        ...(bridgeServer ? { bridgeTool: antigravityBridgeTool(bridgeServer) } : {}),
       });
       // Shown only: the run's model, its task and no Term2 tools (the external driver runs no model loop).
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({
@@ -328,6 +357,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         containment: readiness.containment,
         model,
         ...(input.resume ? { resumes: input.resume.externalSessionId } : {}),
+        ...(input.pooled ? { routedBy: 'pool' } : {}),
       });
       const authority: DirectNestedAuthority = Object.freeze({
         request,
@@ -337,7 +367,21 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
         label: task,
         ...(input.failure !== undefined ? { failure: input.failure } : {}),
         ...(input.report ? { report: input.report } : {}),
-        external: { runner: runnerFor(readiness.command), launch, approve, ask: createExternalAsker() },
+        external: {
+          runner: runnerFor(readiness.command),
+          launch,
+          approve,
+          ask: createExternalAsker(),
+          // A destination the sandbox refused is asked as a native sandboxed command's is (§4.3).
+          ...(readiness.confined
+            ? {
+                network: createNetworkGrants({
+                  workspaceRoot: cwd,
+                  presentation: { origin: 'antigravity', agentName: 'Antigravity' },
+                }),
+              }
+            : {}),
+        },
       });
       return { request, authority, definition };
     },

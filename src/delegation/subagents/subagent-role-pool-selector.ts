@@ -1,7 +1,8 @@
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import type { SubagentDefinition, SupportedSubagentRole } from './types.js';
 import { getSubagentPoolSettingKeyForRole } from './subagent-pool-config.js';
-import { toTierModelPoolEntries } from '../../session/agent-runtime/model-resolver.js';
+import { toTierModelPoolEntries, type TierModelPoolEntry } from '../../session/agent-runtime/model-resolver.js';
+import { isExternalAgentEntry } from '../../config/settings/model-selection.js';
 
 const POOL_ENTRY_COOLDOWN_MS = 10 * 60 * 1000;
 export type PoolEntryFailure = 'balance' | 'authentication';
@@ -37,7 +38,17 @@ export class SubagentRolePoolSelector {
     this.#unhealthy.set(entryKey(entry), { until: this.now() + POOL_ENTRY_COOLDOWN_MS, failure });
   }
 
-  resolveForSpawn(role: SupportedSubagentRole, definition: SubagentDefinition): SubagentDefinition {
+  /**
+   * `external` says whether an external agent's entry (`isExternalAgentEntry`) may take this spawn (design §4.5, D4):
+   * absent or false skips it like an unhealthy entry, except that a pool of only skipped external entries returns
+   * `definition`, the role's native model, instead of failing. A picked external entry keeps its own
+   * `reasoningEffort`; a native entry changes only the provider and model, as before.
+   */
+  resolveForSpawn(
+    role: SupportedSubagentRole,
+    definition: SubagentDefinition,
+    external?: (entry: TierModelPoolEntry) => boolean,
+  ): SubagentDefinition {
     // Mentor fans a question out across every `agent.mentorPool` entry
     // (`delegation/direct/subagent-callbacks.ts`); it never round-robins, so this selector must not touch
     // it even though the settings UI keys mentor to the same pool-editor
@@ -53,7 +64,11 @@ export class SubagentRolePoolSelector {
     for (let offset = 0; offset < entries.length; offset++) {
       const index = (cursor + offset) % entries.length;
       const entry = entries[index]!;
-      const candidate = { ...definition, ...entry };
+      const routed = isExternalAgentEntry(entry);
+      if (routed && !external?.(entry)) continue;
+      const candidate: SubagentDefinition = routed
+        ? { ...definition, ...entry, reasoningEffort: entry.reasoningEffort ?? definition.reasoningEffort }
+        : { ...definition, provider: entry.provider, model: entry.model };
       const health = this.#unhealthy.get(entryKey(candidate));
       if (health && health.until > this.now()) {
         failures.push(`${candidate.provider}/${candidate.model}: ${health.failure}`);
@@ -62,7 +77,15 @@ export class SubagentRolePoolSelector {
       this.#cursors.set(role, index + 1);
       return candidate;
     }
+    // Every entry was an external agent this spawn may not use: the role's native model.
+    if (!failures.length) return definition;
     throw new Error(`No healthy model in ${settingKey} pool: ${failures.join('; ')}`);
+  }
+
+  /** True when the role's pool holds an external agent's entry right now. */
+  hasExternal(role: SupportedSubagentRole): boolean {
+    const settingKey = role === 'mentor' ? undefined : getSubagentPoolSettingKeyForRole(role);
+    return settingKey ? toTierModelPoolEntries(this.settings.getDynamic(settingKey)).some(isExternalAgentEntry) : false;
   }
 
   /** True when the role has a configured, non-empty pool right now. */

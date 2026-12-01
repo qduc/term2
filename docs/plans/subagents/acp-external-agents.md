@@ -1,17 +1,19 @@
 # Antigravity as a first-class Term2 subagent executor
 
-**Status: Phases 1–3 implemented; Phase 4 planned.** The owner decided
+**Status: Phases 1–4 implemented.** The owner decided
 [D1–D6](#9-decisions-for-the-owner) on 2026-12-01, all as recommended.
 Phase 1 (containment launcher, ACP core, session seam, fake agent),
 Phase 2 (`run_subagent` runs explorer and reviewer on agy in the foreground,
-in every approval mode, behind `externalAgents.antigravity.enabled`) and
+in every approval mode, behind `externalAgents.antigravity.enabled`),
 Phase 3 (background runs, workers in pinned worktrees, questions, steering,
-continuation across a restart, subscription usage) are built. Where they
-depart from this design, the section concerned says so under "Phase 1
-found", and
+continuation across a restart, subscription usage) and Phase 4 (tier pools
+that route roles to agy with quota fallback, network grants, the Term2 bridge)
+are built. Where they depart from this design, the section concerned says so
+under "Phase N found", and
 [Phase 1](#phase-1-containment-launcher-acp-core-and-session-seam-fake-agent),
-[Phase 2](#phase-2-agy-executor-for-read-only-roles-in-the-foreground-all-approval-modes)
-and [Phase 3](#phase-3-background-parallel-runs-questions-steering-continuation-usage)
+[Phase 2](#phase-2-agy-executor-for-read-only-roles-in-the-foreground-all-approval-modes),
+[Phase 3](#phase-3-background-parallel-runs-questions-steering-continuation-usage)
+and [Phase 4](#phase-4-automatic-routing-network-grants-term2-bridge)
 list the departures. The design is
 dated 2026-12-01 and was made against Term2 `main` at `f65691d0d`, the Google
 Antigravity CLI (`agy`) 1.5.20, `@agentclientprotocol/sdk` 1.4.0 and
@@ -444,6 +446,8 @@ Quotas refresh every 5 hours, up to a weekly limit, on Pro and Ultra
                                                  update + permission + elicitation translation
                           approval-bridge.ts     ExternalApproval → floors → native projection → native decision or interaction
                           term2-mcp-bridge.mjs   stdio MCP server agy spawns in-sandbox (Phase 4)
+                          term2-bridge.ts        its Term2 end: a FIFO pair in the run's private directory
+                          network-grants.ts      a refused destination → the native sandbox network approval
                           antigravity.ts         constants: argv, version range, hosts, profile, write floors
                   │ implements the port
  session/      external/external-agent-port.ts   protocol-neutral port types
@@ -509,7 +513,7 @@ export type ExternalAgentRun = {
   readonly events: AsyncIterable<ExternalAgentEvent>; // ends once the process has exited
   steer(text: string): Promise<void>;   // a prompt sent while busy; the runner tracks the current prompt
   continueAfterRefusal(reason: string): Promise<void>; // a prompt sent after a policy refusal ended the turn
-  grantNetwork(domains: readonly string[]): void;      // control-fd update (confined only)
+  grantNetwork(domains: readonly string[]): Promise<boolean>; // control-fd update (confined only); true once srt applied it
   close(): Promise<{ code: number | null; signal: string | null; stderrTail: string }>; // shutdown ladder
 };
 
@@ -607,7 +611,7 @@ changes. The composed result was checked command by command **[probe]**:
 
 | Policy part | Change for agy |
 | --- | --- |
-| `network` | **Replace only the domain lists.** The base's `deniedDomains: ['*']` is checked first by `srt` and would block agy. Use `allowedDomains` = `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `www.googleapis.com`, `oauth2.googleapis.com` plus the session's granted sandbox domains, with `deniedDomains: []` and `strictAllowlist: true`. Keep the base's `allowLocalBinding` and `allowUnixSockets`, adding the Phase 4 bridge socket to the latter. |
+| `network` | **Replace only the domain lists.** The base's `deniedDomains: ['*']` is checked first by `srt` and would block agy. Use `allowedDomains` = `daily-cloudcode-pa.googleapis.com`, `aicode.googleapis.com`, `www.googleapis.com`, `oauth2.googleapis.com` plus the session's granted sandbox domains, with `deniedDomains: []` and `strictAllowlist: true`. Keep the base's `allowLocalBinding` and `allowUnixSockets`. (Phase 4 found: on Linux `srt` ignores `allowUnixSockets` and its seccomp filter refuses every `socket(AF_UNIX)` in the sandbox (E13), so the bridge uses a FIFO pair, not a socket.) |
 | `filesystem.allowWrite` | Add `~/.gemini/antigravity-cli`. agy rewrites `bin/agentapi` before every command, so the directory cannot be narrower **[probe]**. |
 | `filesystem.denyWrite` | Keep the base floor (`.term2`, the network-approval state). Add `~/.gemini/config`, `~/.gemini/antigravity-cli/{settings.json,skills,builtin,updater,plugins}` and the Term2 profile file. When `cwd` is writable, also add `<cwd>/{.agents,.agent,_agents,_agent}`. |
 | `filesystem.denyRead` | The base floor, unchanged. agy's own token, `~/.gemini/antigravity-cli/antigravity-oauth-token`, is not on it and stays readable *to agy*. Term2 itself never opens it. The floor's `~/.gemini/oauth_creds.json` belongs to Gemini CLI, which agy does not use. |
@@ -685,6 +689,50 @@ command. In Phase 4 the runner parses these into `sandbox_violation` events.
 The driver then raises Term2's existing **network approval** interaction for
 the domain. An approved domain is written to the control channel as a full
 config and is remembered with the session's other sandbox network grants.
+(Phase 4: the native sandbox keeps no grant list that could seed the launch
+policy. An "allow for this project" answer is stored as a hash of host and
+port, which answers a lookup but cannot be listed, so a remembered destination
+is granted without asking on its first refused connection, and the agent
+retries.)
+
+**Phase 4 found.** `srt`'s CLI has no ask callback: under `strictAllowlist` it
+refuses at once, and only its debug output (`-d`) names the destination
+(`[SandboxDebug] No matching config rule, denying: host:port`). So:
+
+- The runner runs `srt -d`, keeps those lines out of the stderr tail, and turns
+  each refused destination into one `sandbox_violation` per run
+  (`containment.ts` `parseRefusedConnection`). Hosts agy reaches for no task
+  (its account avatar, `lh3.googleusercontent.com`, seen live) are
+  `unaskedHosts`: refused as before, never asked about.
+- `network-grants.ts` decides it with the native shell's own code: the
+  `sandbox_network_access` interaction (`askSandboxNetworkAccess`, extracted
+  from `beginForegroundSandboxNetworkApproval`) and a per-run
+  `createSandboxNetworkApprovalScope`, so a project-allowed destination is
+  granted at once, "allow for this project" is stored where the shell reads
+  it, and "allow once" holds for the rest of the run. The approval route
+  applies per mode exactly as for a native command, including a background
+  run's: outside Unattended its approval is refused before the Always bypass,
+  so the run fails with "sandbox_network_access needed approval; a background
+  run can't ask", as a native background child does. A destination refused
+  once is not asked again in the run; at most 16 are asked per run (a forged
+  stderr line can ask no more than a real connection would).
+- `srt` has already refused the connection, so a grant is written to the
+  control channel at once (the next connection uses it: live, `npm`'s own
+  retry succeeded) and the agent is told in the continuation prompt when its
+  prompt ends, beside any refusal continuation.
+- `srt` drops a whole control line when one entry fails its schema (a dotless
+  host such as `myhost`, or `example.com.`), and it keeps the old config. A
+  grant that joined the list anyway made every later line fail too, while the
+  agent was told access was granted. So `grant-channel.ts` checks each grant
+  with `srt`'s own `SandboxRuntimeConfigSchema` before it joins the list. It
+  counts a grant only once `srt` answers `Config updated from control fd`, and
+  takes `Invalid config on control fd` or no answer within 5 s as not applied.
+  The agent is told only of applied grants. A refused host that `srt` could
+  never allow is shown and not asked. A steer was tried first: it
+  cut short agy's in-flight work and agy answered the bare notice with an
+  empty reply (live, 1.5.21). The run settles only once every open decision
+  is in, and the runner reports a prompt's end after the event loop's
+  current I/O so a refusal line read in the same turn is never missed.
 
 **Shutdown sequence.** Shutdown goes in three steps:
 
@@ -849,6 +897,15 @@ When agy is not enabled, the schema and description are byte-identical to
 model:'gemini-4-neon', reasoningEffort:'high'}`. A role whose tier pool draws
 an agy entry runs on agy with no change to what the model asked for. Routing a
 pool to agy is opt-in per tier (D4).
+
+**Phase 4 found.** The selector offers an agy entry only when the spawn could
+run there (`routable`: enabled, local, explorer/reviewer/worker, a worker only
+in the background, no `executor: "native"`, no quota cool-down, agy ready and
+contained; a supervised run needs a person, so pools skip it); otherwise it
+falls back to the pool's native entries, or the role's own model when the pool
+holds only agy. A drawn agy entry keeps its own `reasoningEffort`; native
+consumers of the tier (ancillary model resolution, the first-entry pick) never
+see agy entries.
 
 **How each role maps to agy:**
 
@@ -1112,7 +1169,7 @@ evidence.
 | SSH workspace | Not offered. |
 | Headless run | Contained mode only, with the non-interactive approval policy. Requests that need a person are refused. |
 | Version below 1.5.20 | Refused. agy updates itself (§2.2), so versions newer than the tested one are the normal case. They run, log one warning per version, and rely on the canary and doctor. |
-| Quota exhausted | The pool marks agy unavailable until the reported reset time (30 min if none is parsed) and falls back to native. An explicit `executor` request fails with agy's message. |
+| Quota exhausted | The pool marks agy unavailable until the reported reset time (30 min if none is parsed) and falls back to native. An explicit `executor` request fails with agy's message. The cool-down lives in the Term2 process and is not persisted: a restart costs at most one pool-drawn run that ends at once with the quota reply, while a file would be cross-process state an agent could forge, holding reset times that go stale (`quota-cooldown.ts`). |
 | Not signed in | Sign-in hint: run `agy` or `agy acp --login`. |
 
 ## 5. Security model
@@ -1137,6 +1194,13 @@ including Always and runs with no approvals at all:
   readable only for `~/.gemini` and the shell's own exceptions.
 - **Network.** agy can reach only its Google API hosts and domains that have
   been granted.
+- **Term2 bridge (Phase 4).** The bridge's MCP server holds no authority: Term2
+  checks the run's secret (in its environment, never argv) on every line. It
+  answers only from messages a person typed into the parent conversation and
+  the parent model's replies. Its two tools are approved by policy after the
+  floor, and only on an exact match: kind `other`, `Run mcp_<server>_<tool>`
+  with the run's own random server name, and only the input keys the tool
+  declares.
 - **Processes.** No process survives the run's owner.
 
 The composed policy and the PID namespace were verified on Linux with agy
@@ -1541,7 +1605,7 @@ the same branch):
 - Network approvals and live grants over `--control-fd`.
 - A `term2-mcp-bridge` exposing `term2_report_progress` and
   `term2_search_session` over a per-run Unix socket. The socket path goes in
-  `allowUnixSockets`.
+  `allowUnixSockets`. (Built over a FIFO pair instead: E13.)
 
 **Acceptance.**
 
@@ -1552,6 +1616,64 @@ the same branch):
 3. In an agy worker, `npm install` raises a network approval. Once approved,
    the install succeeds without a restart.
 4. agy calls `term2_search_session`, and the result is used.
+
+**Done (Phase 4).** All four acceptance criteria hold, through the built
+CLI against the fake agent (`tests/cli/antigravity-routing.e2e.test.ts`) and
+live against agy 1.5.21 (`.handoff/agy-executor/phase-4.md`). Departures:
+
+- **The bridge is a FIFO pair, not a Unix socket (E13).** `srt` refuses
+  `socket(AF_UNIX)` in the sandbox on Linux (`EPERM`, live from agy's MCP
+  child); a FIFO in the run's private directory opens as a file, both ways.
+  `term2-bridge.ts` makes `<state>/runs/<id>/bridge/{in,out}` (mode 600, in a
+  0700 directory outside every writable root and unreadable to other runs),
+  checks a 32-byte per-run secret on every line, admits 5 calls a second
+  (bursts of 20), drops lines over 64 KiB, caps an answer at 16 KiB and stops
+  queuing answers a client does not read past 256 KiB. Anything in the sandbox
+  can open the FIFO, so a line over the cap is discarded as it arrives, up to
+  its newline, in constant memory. A newline-delimited reader that checks
+  length only after the newline grew Term2 by 100 MB for 96 MiB of
+  `/dev/zero`.
+- **Bridge input cannot hold Term2's event loop.** A newline flood from a
+  process without the secret held the loop for 11 s. Each refused line threw
+  in `JSON.parse`, and every line was handled in one synchronous callback.
+  Three defences now apply:
+  - A line must start with the protocol's exact framing and the run's secret
+    (`{"v":1,"secret":"<hex>",`), compared in constant time before anything
+    is parsed.
+  - Input is handled in turns of 256 work units: one per line or chunk, plus
+    one per KiB handed to the parser. The stream pauses between turns and
+    resumes on `setImmediate`.
+  - After 1,000 refused lines or 4 MiB of refused input in a run, the bridge
+    is closed for that run and logged once. The run goes on without it. The
+    agent's MCP server answers each later call at once with "Term2 closed the
+    bridge for this run".
+
+  Under a 3 s flood of empty lines, short junk or 64 KiB junk, the longest
+  event-loop stall stayed at 5–6 ms, which is the monitor's resolution.
+- **What `term2_search_session` reads.** Messages a person typed into the
+  parent conversation and the parent model's replies. The search uses an
+  allow-list: a user item counts only when a queue record admitted it and
+  that record's origin is a person's. The allowed origins are `tui`, `cli`,
+  `acp`, `api` and a Discord human. A record with no origin does not count;
+  no submission in this tree lacks one. Term2 writes several things into the history as user-role
+  items, and none of them is searched: background task and shell completions
+  (they carry tool output), the personal-memory snapshot, a rollover brief and
+  an orchestrator's message. A search over every user item returned a
+  background report's `GITHUB_TOKEN=ghp_…` (verifier, Phase 4). Tool output
+  and reasoning are not searched either.
+- **Bridge calls are approved by policy.** agy asks permission for every MCP
+  call (kind `other`, titled `Run mcp_<server>_<tool>`, input `toolSummary`
+  only). Asking would add a prompt, and fail every background Ask run, for a
+  tool that grants nothing. A lookalike is decided as any unprojected request.
+  Lookalikes include another server, extra input keys, and the bare name
+  `term2`. The server is named `term2_<12 hex>` afresh for each run, so a
+  server from agy's own configuration cannot take the name.
+- **Network grants** resume the agent with the continuation prompt, not a
+  steer (§4.3 "Phase 4 found").
+- **The quota cool-down is not persisted** (§4.8).
+- The containment probe gives each `srt` its own `TMPDIR`: concurrent probes
+  collided on `srt-mux-1-0.sock` (`EADDRINUSE`) and cached "unavailable" for
+  the process.
 
 **Effort estimate.** Phase 1 about 3 days, Phase 2 about 3, Phase 3 about 3,
 Phase 4 about 2.5. Each estimate includes verification and the live probes.
@@ -1580,7 +1702,7 @@ include this document's conclusions.
 | E9 | For each agy tool, what are the exact request inputs (so the projection table can be pinned)? Do browser and URL tools, and permissions forwarded from agy's own subagents, still ask under strict, and are they contained? | Phase 2 smoke |
 | E10 | How much memory and startup time does each contained agy cost with N in parallel? | Whether a concurrency cap is needed |
 | E11 | Is a clean cancel (with no steer pending) immediate and `cancelled`? | Cancel guard |
-| E13 | Is an Unix socket from `allowUnixSockets` reachable from agy's MCP child under `unshare` and `srt`? | Phase 4 bridge |
+| E13 | Is an Unix socket from `allowUnixSockets` reachable from agy's MCP child under `unshare` and `srt`? **Settled (Phase 4): no.** `connect` fails `EPERM` (seccomp), live from agy 1.5.21's MCP child; a FIFO pair in the run's private directory works both ways, so the bridge uses one. | Phase 4 bridge |
 | E16 | Does agy actually need `oauth2.googleapis.com` to refresh an expired token? (It is reachable, but no probe has seen agy contact it yet.) | Keep it on the allowlist until a refresh is observed |
 | E15 | Gemini safety-filter responses: what is the exact wording or stop reason, so they can be detected? | Outcome mapping |
 

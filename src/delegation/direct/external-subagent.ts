@@ -17,6 +17,9 @@ import { loadRoleDefinition, resolveSubagentSearchViaShell } from '../subagents/
 import type { ISubagentClient } from '../subagents/subagent-client-types.js';
 import { SubagentToolFactory, SubagentToolPolicy } from '../subagents/tool-policy.js';
 import type { SubagentDefinition } from '../subagents/types.js';
+import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
+import { isExternalAgentEntry } from '../../config/settings/model-selection.js';
+import type { SubagentRolePoolSelector } from '../subagents/subagent-role-pool-selector.js';
 import { pinWorkerWorktree } from '../subagents/worker-worktree.js';
 import type { AnyToolDefinition, ToolRegistry } from '../../tools/types.js';
 import { checkoutChanges, customisationWarning, snapshotCheckout } from './checkout-changes.js';
@@ -52,12 +55,38 @@ export type ExternalSubagentDeps = {
   readonly retain: (registry: DecidingRegistry, policies: ToolApprovalPolicyRegistry) => void;
 };
 
+/**
+ * A role's tier pool draw (design §4.5, D4). An external agent's entry is offered only when its executor may take this
+ * spawn (`routable`: enabled, the role, the mode, no quota cool-down, contained), so whenever it cannot, the pool
+ * falls back to its native entries, or the role's own model. A drawn external entry keeps its provider
+ * (`isPooledExternal`); the caller then launches it as `pooled`.
+ */
+export async function drawFromPool(
+  deps: {
+    readonly pool: SubagentRolePoolSelector;
+    readonly external: ExternalExecutor;
+    readonly executionContext: ExecutionContext;
+  },
+  params: Launch,
+  mode: 'foreground' | 'background',
+  loaded: SubagentDefinition,
+): Promise<SubagentDefinition> {
+  const role = SUBAGENT_ROLES.find((candidate) => candidate === params.role);
+  if (!role) return loaded;
+  const remote = deps.executionContext.isRemote();
+  const routable = deps.pool.hasExternal(role) && (await deps.external.routable(role, mode, params.executor, remote));
+  return deps.pool.resolveForSpawn(role, loaded, () => routable);
+}
+
+export const isPooledExternal = (definition: SubagentDefinition): boolean => isExternalAgentEntry(definition);
+
 export async function prepareExternalSubagent(
   deps: ExternalSubagentDeps,
   params: Launch,
   mode: 'foreground' | 'background',
   prior: PriorSession<SubagentDefinition> | undefined,
 ) {
+  const { pooled } = params;
   const { settings } = deps;
   const context = deps.current();
   const remote = deps.executionContext.isRemote();
@@ -133,6 +162,7 @@ export async function prepareExternalSubagent(
     ...(resume ? { resume } : {}),
     ...(failure !== undefined ? { failure } : {}),
     ...(report ? { report } : {}),
+    ...(pooled ? { pooled: { model: pooled.model, reasoningEffort: pooled.reasoningEffort } } : {}),
   });
   evidence.maxTurns = prepared.definition.maxTurns;
   return { ...prepared, evidence: evidence as ExecutionEvidence };

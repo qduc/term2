@@ -16,7 +16,6 @@ import { redactGoogleTokens } from './token-redaction.js';
 import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 import { SANDBOX_TEMP_DIR } from '../../shared/utils/shell/temp-dir.js';
 import type {
   ExternalAgentEvent,
@@ -28,11 +27,15 @@ import type {
   ExternalStop,
 } from '../../session/external/external-agent-port.js';
 import { AcpFailure, connectAcpSession, type AcpPromptResult, type AcpSession } from './acp-session.js';
+import { openTerm2Bridge, type Term2Bridge } from './term2-bridge.js';
+import { createGrantChannel, type GrantChannel } from './grant-channel.js';
 import {
   CONTROL_FD,
   composeContainmentPolicy,
   containedCommand,
-  controlLine,
+  privateRuns,
+  grantPattern,
+  parseRefusedConnection,
   prepareProfilePaths,
   type ContainmentPolicyOptions,
   type ContainmentProfile,
@@ -116,8 +119,12 @@ function startRun(
   let child: ChildProcess | undefined;
   let acp: AcpSession | undefined;
   let state: ContainedRunState | undefined;
-  let policyOptions: ContainmentPolicyOptions | undefined;
+  let grants: GrantChannel | undefined;
+  let bridge: Term2Bridge | undefined;
   let stderrTail = '';
+  let stderrPartial = '';
+  // Each refused destination is reported once per run: the agent may retry it many times, and a grant ends them.
+  const refusedTargets = new Set<string>();
   let latest = 0;
   // The text streamed since the newest prompt was sent, for `classifyEnd`; bounded, since only a short reply is read.
   let promptText = '';
@@ -137,7 +144,14 @@ function startRun(
     if (ended) return;
     ended = true;
     if (cancelTimer) clearTimeout(cancelTimer);
-    events.push({ type: 'prompt_ended', prompt: latest, result: options.classifyEnd?.(result, promptText) ?? result });
+    const end = {
+      type: 'prompt_ended' as const,
+      prompt: latest,
+      result: options.classifyEnd?.(result, promptText) ?? result,
+    };
+    // After this turn of the event loop's I/O: srt logs a refused connection before the agent hears of it, but a
+    // stdout read handled first would settle the run before the stderr line read in the same turn is seen.
+    setImmediate(() => events.push(end));
   };
   // Only the newest prompt's end is reported: a steer supersedes the prompt before it, which ends early. Every
   // prompt's usage is reported, a superseded one's included: it was spent.
@@ -190,9 +204,14 @@ function startRun(
     if (launch.confined) {
       if (path.join(runDirectory, `claude-socks-${'0'.repeat(16)}.sock`).length > 107)
         throw new Error(`The state directory path is too long for srt's proxy sockets: ${options.stateDirectory}`);
-      policyOptions = { ...options.policy(launch), profile: options.profile, cwd: launch.cwd, write: launch.write };
-      await prepareProfilePaths(options.profile, policyOptions.home ?? os.homedir());
-      const policy = privateRuns(composeContainmentPolicy(policyOptions), runsDirectory, runDirectory);
+      const base = { ...options.policy(launch), profile: options.profile, cwd: launch.cwd, write: launch.write };
+      await prepareProfilePaths(options.profile, base.home ?? os.homedir());
+      const compose = (granted: readonly string[]) =>
+        privateRuns(composeContainmentPolicy({ ...base, grantedDomains: granted }), runsDirectory, runDirectory);
+      const policy = compose(base.grantedDomains ?? []);
+      // Before the spawn, a grant's write throws, and the grant is reported as not applied.
+      const write = (line: string) => void (child!.stdio[CONTROL_FD] as Writable).write(line);
+      grants = await createGrantChannel({ granted: base.grantedDomains ?? [], policy: compose, write });
       // The private `runs/` (N2) and the state files are only private while no run can write them.
       const exposing = writableRootContaining(policy, options.stateDirectory);
       if (exposing)
@@ -202,6 +221,9 @@ function startRun(
       mkdirSync(scratch, { recursive: true, mode: 0o700 });
       env.TMPDIR = runDirectory;
       env.CLAUDE_CODE_TMPDIR = scratch;
+      // In the run's private directory, so close() removes it with the run (closed first).
+      if (host.bridge && launch.bridgeServer)
+        bridge = await openTerm2Bridge({ runDirectory, name: launch.bridgeServer, host: host.bridge });
       stillWanted();
       // Waits while another live run holds a placeholder this run would share (B1); the record follows the check.
       state = await states.admit(
@@ -236,9 +258,35 @@ function startRun(
       await states.record(runId, state);
     }
     launched.resolve();
+    // srt gone: a grant's write fails (EPIPE) instead of throwing into the process, and the grant is not applied.
+    child.stdio[CONTROL_FD]?.on('error', () => grants?.close());
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
-      stderrTail = redactGoogleTokens(stderrTail + chunk).slice(-4000);
+      const lines = (stderrPartial + chunk).split('\n');
+      stderrPartial = lines.pop() ?? '';
+      // Bounded: an unterminated line past 64 KiB is no refusal, and its start goes to the tail as it is.
+      if (stderrPartial.length > 65_536) {
+        lines.push(stderrPartial.slice(0, 4000));
+        stderrPartial = '';
+      }
+      for (const line of lines) {
+        // srt's debug output (`-d`) is not the agent's: only a refused connection is read out of it.
+        if (!line.startsWith('[SandboxDebug]')) stderrTail = redactGoogleTokens(`${stderrTail}${line}\n`).slice(-4000);
+        grants?.observe(line);
+        const refused = parseRefusedConnection(line);
+        const target =
+          refused && !options.profile.unaskedHosts?.includes(refused.host.toLowerCase()) && grantPattern(refused);
+        if (!target || refusedTargets.has(target)) continue;
+        refusedTargets.add(target);
+        // A host srt cannot allow (`myhost`, `example.com.`) is shown, not asked: no grant could follow a yes.
+        if (grants?.accepts(target) === false)
+          events.push({
+            type: 'sandbox_violation',
+            kind: 'network',
+            target: `${target} (not a host the sandbox can allow)`,
+          });
+        else events.push({ type: 'sandbox_violation', kind: 'network', target, destination: refused });
+      }
     });
     child.on('error', (error) => {
       stderrTail += `\n${error.message}`;
@@ -261,6 +309,7 @@ function startRun(
         clientVersion: options.clientVersion,
         ...(launch.resumeSessionId ? { resumeSessionId: launch.resumeSessionId } : {}),
         ...(meta ? { meta } : {}),
+        ...(bridge ? { mcpServers: [bridge.server] } : {}),
       }),
       options.readyTimeoutMs ?? READY_TIMEOUT_MS,
       exited.promise,
@@ -312,6 +361,8 @@ function startRun(
           (child.kill('SIGKILL'), await exited.promise);
       } else if (child) exit = await exited.promise;
       if (state) await states.finish(runId, state).catch(() => undefined);
+      bridge?.close();
+      grants?.close();
       await rm(runDirectory, { recursive: true, force: true }).catch(() => undefined);
       await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       events.end();
@@ -328,12 +379,7 @@ function startRun(
       await ready.promise;
       await send(text);
     },
-    grantNetwork(domains) {
-      const control = child?.stdio[CONTROL_FD] as Writable | null | undefined;
-      if (!policyOptions || !control) return;
-      policyOptions = { ...policyOptions, grantedDomains: [...(policyOptions.grantedDomains ?? []), ...domains] };
-      control.write(controlLine(privateRuns(composeContainmentPolicy(policyOptions), runsDirectory, runDirectory)));
-    },
+    grantNetwork: (domains) => grants?.grant(domains) ?? Promise.resolve(false),
     close,
   };
 }
@@ -343,22 +389,6 @@ function startRun(
  * goes to that child, `srt` (the PID namespace's init, which handles it): it forwards it to the agent and removes
  * its placeholders before it exits, and `unshare` exits with it.
  */
-/**
- * The policy with every other run's srt directory unreadable, so no run can reach another run's proxy sockets (N2).
- * The run's own directory is read back: srt binds its bridge socket before the filesystem rules, which would hide it.
- */
-function privateRuns(policy: SandboxRuntimeConfig, runsDirectory: string, own: string): SandboxRuntimeConfig {
-  const { filesystem } = policy;
-  return {
-    ...policy,
-    filesystem: {
-      ...filesystem,
-      denyRead: [...filesystem.denyRead, runsDirectory],
-      allowRead: [...(filesystem.allowRead ?? []), own],
-    },
-  };
-}
-
 function terminate(child: ChildProcess, confined: boolean): void {
   let target: number | undefined;
   if (confined && child.pid) {

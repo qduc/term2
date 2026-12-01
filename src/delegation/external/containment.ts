@@ -23,6 +23,8 @@ import { createSandboxRuntimeConfig, type SandboxReadPolicy } from '../../tools/
 export type ContainmentProfile = {
   /** The only hosts the agent may reach before Term2 grants more. */
   readonly allowedDomains: readonly string[];
+  /** Hosts the agent reaches on its own, for no task (agy's account avatar): refused, and never asked about. */
+  readonly unaskedHosts?: readonly string[];
   /** Readable even under `sandbox.readPolicy: strict` (the agent's own data, login and configuration). */
   readonly readExtra: readonly string[];
   /** Writable in every run, whatever the role (the agent's data directory). */
@@ -113,6 +115,22 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
  * Create the profile's `prepare` paths that are missing. Only an absent path is created (`lstat`, so a dangling
  * symlink the user made stays as it is); a path that cannot be created is left to the admission wait.
  */
+/**
+ * `policy` with every other run's srt directory unreadable, so no run can reach another run's proxy sockets (N2).
+ * The run's own directory is read back: it holds the run's bridge FIFOs, which the filesystem rules would hide.
+ */
+export function privateRuns(policy: SandboxRuntimeConfig, runsDirectory: string, own: string): SandboxRuntimeConfig {
+  const { filesystem } = policy;
+  return {
+    ...policy,
+    filesystem: {
+      ...filesystem,
+      denyRead: [...filesystem.denyRead, runsDirectory],
+      allowRead: [...(filesystem.allowRead ?? []), own],
+    },
+  };
+}
+
 export async function prepareProfilePaths(profile: ContainmentProfile, home: string): Promise<void> {
   const missing = (target: string) =>
     lstat(target).then(
@@ -153,6 +171,8 @@ export function containedCommand(policyPath: string, argv: readonly string[]): {
       '--',
       process.execPath,
       sandboxRuntimeCli(),
+      // Debug output carries the proxy's refusals, the only signal of a blocked connection (parseRefusedConnection).
+      '-d',
       '-s',
       policyPath,
       '--control-fd',
@@ -161,6 +181,26 @@ export function containedCommand(policyPath: string, argv: readonly string[]): {
       ...argv,
     ],
   };
+}
+
+/**
+ * A destination the run's proxy refused, read from one line of `srt -d`'s stderr: sandbox-runtime 0.0.83 logs
+ * `[SandboxDebug] No matching config rule, denying: <host>:<port>` when a connection matches no allowed domain, for
+ * HTTP CONNECT, plain HTTP and SOCKS alike. The agent's own stderr shares the stream, so a line can be forged; a
+ * forged one only asks for what a real attempt would (network-grants.ts). Anything else is undefined.
+ */
+export function parseRefusedConnection(line: string): { host: string; port: number } | undefined {
+  const match = /^\[SandboxDebug\] No matching config rule, denying: (.+):(\d{1,5})$/.exec(line.trimEnd());
+  if (!match) return undefined;
+  const host = match[1]!.replace(/^\[(.*)\]$/, '$1');
+  const port = Number(match[2]);
+  if (!host || host.length > 253 || !/^[A-Za-z0-9._:-]+$/.test(host) || port < 1 || port > 65535) return undefined;
+  return { host, port };
+}
+
+/** A destination as srt's allowlist reads it, `host:port` (an IPv6 literal in brackets). */
+export function grantPattern(destination: { readonly host: string; readonly port: number }): string {
+  return `${destination.host.includes(':') ? `[${destination.host}]` : destination.host}:${destination.port}`;
 }
 
 /** One line on the control channel: the whole config, which replaces the running one (network lists apply next). */
@@ -217,10 +257,14 @@ async function runProbe(): Promise<{ result: ContainmentAvailability; transient?
 
 class ProbeTimeout extends Error {}
 
-/** One probe step; 30 s, against roughly a second observed (E1), ends a step that hangs. */
+/**
+ * One probe step; 30 s, against roughly a second observed (E1), ends a step that hangs. srt's TMPDIR is the probe's
+ * own scratch: every contained srt is PID 1 of its namespace, so concurrent probes sharing one collided on
+ * `srt-mux-1-0.sock` (EADDRINUSE, seen with parallel e2e files), as runs did before they got their own (acp-runner.ts).
+ */
 function run(command: string, args: readonly string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { cwd, timeout: 30_000 }, (error, stdout, stderr) => {
+    execFile(command, args, { cwd, timeout: 30_000, env: { ...process.env, TMPDIR: cwd } }, (error, stdout, stderr) => {
       if (error?.killed) reject(new ProbeTimeout(`${path.basename(command)} did not finish within 30 s`));
       else if (error)
         reject(new Error(`${path.basename(command)} failed: ${(stderr || error.message).trim().slice(0, 500)}`));

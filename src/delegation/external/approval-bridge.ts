@@ -24,7 +24,8 @@
  *    much.
  * 4. **No native tool.** A projected request the native side has no tool for (or whose input the tool rejects) is
  *    approved only by the Always bypass, as native tool policy would; otherwise it is raised.
- * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode.
+ * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode. The one
+ *    exception, after the floor: a call of the Term2 bridge's own tools (`bridgeTool`) is approved by policy.
  * 6. **Gate.** A projected request approved by any of these then meets what the native call meets before it acts
  *    (`gate`: plan mode's interceptor, and a worker tool's own checks such as its write boundary); a message refuses
  *    it by policy, as the native call would have ended with that error.
@@ -76,6 +77,11 @@ export type ApprovalBridgeOptions = {
   readonly logBypass: (data: Record<string, unknown>) => void;
   /** Warn-level record of an input shape that is not one of E9's, so was not projected; once per shape per run. */
   readonly logUnprojected?: (data: Record<string, unknown>) => void;
+  /**
+   * The Term2 bridge tool a request calls, if it is one (contained runs with the bridge only). It is approved by policy
+   * after the floor: the bridge only shows progress and reads what the session lets it (term2-bridge.ts).
+   */
+  readonly bridgeTool?: (approval: ExternalApproval) => string | undefined;
 };
 
 /** The native approval a projected call would need (agent-core's `ApprovalRequirement`, read structurally). */
@@ -100,6 +106,11 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
     const interaction = interactionFor(approval, projection, options);
     const floor = floorViolation(approval, projection, options);
     if (floor) return refused(await context.refuse(interaction, floor), floor);
+    const bridged = options.bridgeTool?.(approval);
+    if (bridged) {
+      options.logBypass({ rule: 'bridge', agentCallId: approval.agentCallId, toolName: bridged });
+      return { decision: 'approve', by: 'policy' };
+    }
     const native = projection ? await nativeDecision(options, projection) : undefined;
     if (native?.kind === 'deny') return refused(await context.refuse(interaction, native.reason), native.reason);
     const mode = options.mode();

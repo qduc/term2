@@ -16,10 +16,9 @@ import { SubagentToolFactory, SubagentToolPolicy } from '../subagents/tool-polic
 import type { ValidationCapture } from '../subagents/validation-evidence.js';
 import type { SubagentResult, SubagentDefinition, SubagentRunHandle } from '../subagents/types.js';
 import type { NestedSubagentResult } from '../../tools/subagents/types.js';
-import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
 import { DirectSubagentSessions, type PriorSession } from './subagent-sessions.js';
 import { createExternalExecutor, type ExternalExecutor } from '../external/external-launch.js';
-import { prepareExternalSubagent, type DecidingRegistry } from './external-subagent.js';
+import { drawFromPool, isPooledExternal, prepareExternalSubagent, type DecidingRegistry } from './external-subagent.js';
 import { agentSpecDefinition } from './agent-spec-definition.js';
 import { SUBAGENT_RUN_NAME_PATTERN, SubagentRegistryError } from '../../tools/subagents/launch-contract.js';
 import { pinWorkerWorktree } from '../subagents/worker-worktree.js';
@@ -149,8 +148,8 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     } else {
       if (!params.role || !params.task) throw new Error('Subagent launch requires a role/task or agent_spec');
       const loaded = loadRoleDefinition(params.role, settings);
-      const pooledRole = SUBAGENT_ROLES.find((role) => role === params.role);
-      definition = pooledRole ? pool.resolveForSpawn(pooledRole, loaded) : loaded;
+      definition = await drawFromPool({ pool, external, ...options }, params, mode, loaded);
+      if (isPooledExternal(definition)) return prepareExternal({ ...params, pooled: definition }, mode);
       task = params.task;
       if (definition.role === 'mentor' && !params.mentorConsultation) {
         const mentors = SubagentPoolEntrySchema.array().parse(settings.get('agent.mentorPool'));

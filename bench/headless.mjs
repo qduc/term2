@@ -846,6 +846,12 @@ row('R11', 'directness: the real executable loads none of the forbidden modules'
       [],
       'forbidden modules loaded',
     );
+    // srt's package costs every launch ~90 ms to load; only a sandboxed run needs it (grant-channel.ts).
+    assert.deepEqual(
+      loaded.filter((url) => url.includes('/@anthropic-ai/sandbox-runtime/')),
+      [],
+      'a plain turn loaded the sandbox runtime',
+    );
   } finally {
     await s.close();
   }

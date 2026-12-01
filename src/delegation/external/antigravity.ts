@@ -7,8 +7,9 @@ import { randomBytes } from 'node:crypto';
 import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ExternalStop } from '../../session/external/external-agent-port.js';
+import type { ExternalApproval, ExternalStop } from '../../session/external/external-agent-port.js';
 import type { ContainmentProfile } from './containment.js';
+import { BRIDGE_TOOL_INPUTS, BRIDGE_TOOLS } from './term2-bridge.js';
 
 /** The Term2-owned agy profile directory under `~/.gemini/antigravity-cli` (D1). */
 export const ANTIGRAVITY_PROFILE = 'term2';
@@ -41,6 +42,8 @@ const ANTIGRAVITY_HOSTS = [
 
 export const ANTIGRAVITY_CONTAINMENT: ContainmentProfile = {
   allowedDomains: ANTIGRAVITY_HOSTS,
+  // agy fetches the signed-in account's avatar at startup (live, 1.5.21); refused in every phase, it changes nothing.
+  unaskedHosts: ['lh3.googleusercontent.com'],
   // Under `sandbox.readPolicy: strict` home is unreadable; agy needs its own data, login and configuration.
   readExtra: ['~/.gemini'],
   // agy rewrites bin/agentapi before every command, so its data directory cannot be narrower (probe "narrow policy").
@@ -99,6 +102,24 @@ export function antigravityArgv(command: string, logFile: string): string[] {
   return [command, 'acp', '--cli_dir_name', ANTIGRAVITY_PROFILE, '--disable-telemetry', '--log-file', logFile];
 }
 
+/**
+ * The Term2 bridge tool an agy request calls, if it is exactly one of the run's bridge server (`server`, random per
+ * run). agy names a client-supplied MCP server's tool `mcp_<server>_<tool>`, titles its permission request
+ * `Run <that>`, gives it kind `other`, and its input carries `toolSummary` (live, 1.5.21, probe E13); a request with a
+ * command, paths or other input keys is not a bridge call.
+ */
+export function antigravityBridgeTool(server: string): (approval: ExternalApproval) => string | undefined {
+  return (approval) => {
+    if (approval.kind !== 'other' || approval.command !== undefined || approval.paths.length) return undefined;
+    const name = approval.name.startsWith('Run ') ? approval.name.slice(4) : approval.name;
+    const tool = BRIDGE_TOOLS.find((candidate) => name === `mcp_${server}_${candidate}`);
+    const input = approval.rawInput ?? {};
+    if (!tool || typeof input !== 'object' || input === null || Array.isArray(input)) return undefined;
+    const keys = ['toolSummary', ...BRIDGE_TOOL_INPUTS[tool]];
+    return Object.keys(input).every((key) => keys.includes(key)) ? tool : undefined;
+  };
+}
+
 /** `_meta` for `session/new`: the role framing, appended to agy's own system prompt (probe "bridge"). */
 export function antigravitySessionMeta(systemAppend: string): Record<string, unknown> {
   return { antigravity: { systemPrompt: { append: systemAppend } } };
@@ -141,8 +162,12 @@ export function classifyAntigravityEnd(stop: ExternalStop, text: string): Extern
   if (stop.stop !== 'end_turn') return stop;
   const reply = text.trim();
   if (/^⚠?\s*Individual quota reached/i.test(reply)) {
-    const resetsInMs = durationMs(/Resets in\s+([0-9hms ]+)/i.exec(reply)?.[1]);
-    return { stop: 'quota_exhausted', ...(resetsInMs !== undefined ? { resetsInMs } : {}) };
+    const resetsInMs = durationMs(/Resets in\s+([0-9dhms ]+)/i.exec(reply)?.[1]);
+    return {
+      stop: 'quota_exhausted',
+      message: reply.slice(0, 300),
+      ...(resetsInMs !== undefined ? { resetsInMs } : {}),
+    };
   }
   if (reply.length < 600 && SAFETY_FILTER.test(reply)) return { stop: 'filtered' };
   return stop;
@@ -151,14 +176,14 @@ export function classifyAntigravityEnd(stop: ExternalStop, text: string): Extern
 /** E15: the wording of agy's safety-filter reply, pinned by the Phase 2 live smoke. */
 const SAFETY_FILTER = /^⚠?\s*(?:This|Your) (?:request|prompt|response) (?:was|has been) (?:blocked|filtered)/i;
 
-/** "4h7m38s" as milliseconds; undefined when nothing parses. */
+/** "4h7m38s" (a weekly limit may read "2d3h") as milliseconds; undefined when nothing parses. */
 function durationMs(value: string | undefined): number | undefined {
   if (!value) return undefined;
   let total = 0;
   let matched = false;
-  for (const [, amount, unit] of value.matchAll(/(\d+)\s*([hms])/g)) {
+  for (const [, amount, unit] of value.matchAll(/(\d+)\s*([dhms])/g)) {
     matched = true;
-    total += Number(amount) * (unit === 'h' ? 3_600_000 : unit === 'm' ? 60_000 : 1000);
+    total += Number(amount) * (unit === 'd' ? 86_400_000 : unit === 'h' ? 3_600_000 : unit === 'm' ? 60_000 : 1000);
   }
   return matched ? total : undefined;
 }

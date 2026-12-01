@@ -8,16 +8,20 @@ design and its rationale are
 [docs/plans/subagents/acp-external-agents.md](../../../docs/plans/subagents/acp-external-agents.md);
 this file states the interface the code keeps.
 
-**Status.** Phase 3: `run_subagent` offers `executor: "antigravity"` for
+**Status.** Phase 4: `run_subagent` offers `executor: "antigravity"` for
 explorer and reviewer (foreground or background) and worker (background only,
 in the workspace or a pinned worktree), in every approval mode, when
 `externalAgents.antigravity.enabled` is set and the workspace is local. A
 background run can be steered with `send_message`, its questions go to a
 person (foreground) or the parent model (background), it continues with
 `continue_run_id` (across a restart), and its usage is recorded as subscription
-spend. Automatic pool routing, network grants and the Term2 bridge are Phase 4.
-The direct launcher's half (worker decisions, worktree pinning, continuation)
-is `delegation/direct/external-subagent.ts`.
+spend. A tier pool entry `{provider: "antigravity", model, reasoningEffort?}`
+routes pooled spawns to agy (`routable`) and back to native models during a
+quota cool-down (`quota-cooldown.ts`); a contained run's refused connections
+raise Term2's own sandbox network approval (`network-grants.ts`), and agy can
+call the Term2 bridge's `term2_report_progress` and `term2_search_session`
+(`term2-bridge.ts`). The direct launcher's half (worker decisions, worktree
+pinning, continuation, the pool draw) is `delegation/direct/external-subagent.ts`.
 
 ## Files
 
@@ -25,13 +29,18 @@ is `delegation/direct/external-subagent.ts`.
 | --- | --- | --- |
 | `acp-runner.ts` | `createAcpRunner(options): ExternalAgentRunner` | One contained process per run: environment allowlist, launch, ready deadline, newest-prompt tracking for steers, cancel, the shutdown ladder, placeholder bookkeeping. |
 | `acp-session.ts` | `connectAcpSession`, `AcpFailure` | The only importer of `@agentclientprotocol/sdk` here. Translates ACP to port events and back; decides nothing. |
-| `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `prepareProfilePaths`, `probeContainment`, `ContainmentProfile` | The launch argv and the composed `srt` policy, the profile's prepared paths, the control-channel line, and the availability probe. |
+| `containment.ts` | `composeContainmentPolicy`, `containedCommand`, `controlLine`, `CONTROL_FD`, `prepareProfilePaths`, `probeContainment`, `parseRefusedConnection`, `grantPattern`, `ContainmentProfile` | The launch argv (`srt -d`) and the composed `srt` policy, the profile's prepared paths, the control-channel line, a refused connection read from `srt`'s debug output and its grant pattern, and the availability probe (each `srt` with its own `TMPDIR`). |
 | `containment-sweep.ts` | `ContainedRunStates`, `placeholderCandidates`, `placeholderDenies`, `writableRoots` | Admits a run only while no live run holds a placeholder it would share, records which paths may receive one, and removes them after a run, or on the next start after a crash. |
 | `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta`, `ANTIGRAVITY_ROLES`, `ANTIGRAVITY_PROFILE`, `writeAntigravityProfile`, `ANTIGRAVITY_MIN_VERSION`, `ANTIGRAVITY_TESTED_VERSION`, `compareVersions`, `antigravityThoughtLevel`, `classifyAntigravityEnd` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration and own login files, argv, system-prompt `_meta`, the Term2 profile (`strict`, no non-workspace access; written atomically before each launch), the version range, the role and effort mapping, and how a turn's end reads (sign-in required, quota with its reset time, safety filter). |
 | `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction, then the native call's checks. See Approval bridge. |
 | `external-asker.ts` | `createExternalAsker(agentName?): ExternalAsker` | Where a question goes: a person through the `ask_user` question UI (foreground) or the parent model through `askOrchestrator` (background); the answer is mapped back onto the agent's question IDs. |
 | `token-redaction.ts` | `redactGoogleTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth token shapes removed from everything the agent reports, before Term2 logs it or a model reads it. |
-| `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `ExternalExecutor` | What `run_subagent` calls: whether the executor is offered, and `prepare(input)`, which validates the launch (role; a worker only in the background; a contained agent for a background run; local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
+| `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `ExternalExecutor` | What `run_subagent` calls: whether the executor is offered, `routable(role, mode, executor, remote)` (whether a pool's agy entry may take this spawn), and `prepare(input)` (`pooled` carries a drawn entry's model and effort), which validates the launch (role; a worker only in the background; a contained agent for a background run; local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
+| `quota-cooldown.ts` | `noteQuotaExhausted`, `quotaCooldown` | Per-process cool-down after a quota reply: until agy's reported reset (30 min if none, at most 8 days), `routable` is false so pools fall back to native; an explicit `executor` still launches and fails with agy's message. Not persisted (reason in the file). |
+| `network-grants.ts` | `createNetworkGrants({workspaceRoot, presentation}): ExternalNetworkGrants` | One run's refused destinations, decided by the native `sandbox_network_access` interaction and a per-run native approval scope (project store, allow once, allow for the project); a destination refused once is not asked again; at most 16 asked per run. |
+| `term2-bridge.ts` | `openTerm2Bridge({runDirectory, name, host, log?, refusedLimits?}): Term2Bridge`, `bridgeServerName()`, `BRIDGE_TOOLS`, `BRIDGE_TOOL_INPUTS`, `BRIDGE_SCRIPT` | Term2's end of the bridge: a FIFO pair in the run's private directory (`srt` refuses Unix sockets, E13), a per-run secret checked on every line as an exact framing prefix, compared in constant time before any parsing, input handled in turns of 256 work units with the stream paused between them (bridge input never holds the event loop), the bridge closed for the run after 1,000 refused lines or 4 MiB refused (logged once), 5 calls/s (burst 20), 64 KiB lines (a longer one discarded as it arrives, in constant memory), 16 KiB answers, 256 KiB unread cap; nothing a line does reaches the process. `refusedLimits` overrides the abuse limits. `server` is the `mcpServers` entry, named `term2_<12 hex>` per run (`bridgeServerName`, carried on `launch.bridgeServer`); `close()` before the run directory goes. |
+| `grant-channel.ts` | `createGrantChannel({granted, policy, write}): Promise<GrantChannel>` (`accepts`, `grant`, `observe`, `close`) | A run's live network grants (it loads srt's package itself, so a CLI launch does not): each checked with srt's `SandboxRuntimeConfigSchema` before it joins the list, written one at a time, and counted only once srt answers `Config updated from control fd` (`Invalid config …` or 5 s without an answer: not applied). |
+| `term2-mcp-bridge.mjs` | (script) | The stdio MCP server agy spawns in its sandbox: lists the two tools and forwards each call over the FIFOs; Node built-ins only; secret from its environment, never argv. Copied into `dist/` by `scripts/build.mjs`. |
 | `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 
 ## Runner contract
@@ -72,7 +81,19 @@ returns `{ start(launch, host) }`. A run:
   at its next step, so a run closed before it launched leaves no state file,
   directory or process. It resolves only after the launcher has exited, then
   sweeps the run's placeholders and ends `events`. It is idempotent.
-- `grantNetwork(domains)` writes the recomposed policy to the control channel.
+- `grantNetwork(domains)` writes the recomposed policy to the control channel
+  (`grant-channel.ts`) and resolves true once srt has applied it; false for an
+  entry srt's schema refuses, a line srt dropped, or no answer in 5 s.
+- Reads `srt`'s debug lines off stderr (kept out of the stderr tail): each
+  refused destination, except the profile's `unaskedHosts`, is one
+  `sandbox_violation {kind: 'network', target, destination}` per run. A host
+  srt could never allow (`myhost`, `example.com.`) is reported without a
+  `destination`, so nobody is asked for a grant that cannot apply. A
+  prompt's end is reported after the event loop's current I/O, so a refusal
+  line read in the same turn comes first.
+- When `launch.bridgeServer` is set and the host offers `bridge`, opens the Term2 bridge in
+  the run directory and passes its server in `mcpServers` of `session/new` and
+  `session/resume`; `close()` closes it.
 
 `classifyEnd(stop, text)` lets the agent's facts reread a prompt's end with
 the text streamed since that prompt (agy reports a quota stop as an ordinary
@@ -126,8 +147,12 @@ when missing so that runs sharing agy's data directory never wait on them.
 
 ## Approval bridge
 
-`createApprovalBridge({agentName, origin, profile, cwd, confined, mode, native, home, env, logBypass, logUnprojected})`
-answers each request in order (design §4.4):
+`createApprovalBridge({agentName, origin, profile, cwd, confined, mode, native, home, env, logBypass, logUnprojected, bridgeTool?})`
+answers each request in order (design §4.4). After the floor, a request
+`bridgeTool` names (agy: `antigravityBridgeTool(launch.bridgeServer)`, an
+exact `Run mcp_<server>_<tool>` for the run's own server, of kind `other` with
+only `toolSummary` and the tool's declared input keys) is approved by policy
+and logged (rule `bridge`):
 
 1. **Floor.** The paths a request names (its locations, every path-like input
    key, and for every command-like key the `rm`/`rmdir`/`unlink`/`mv`
@@ -195,5 +220,9 @@ shutdown, cancel, placeholders) and
 branch) run the scripted agent `tests/fixtures/acp-agent/fake-acp-agent.mjs`
 under the real launcher. `tests/cli/antigravity-executor.e2e.test.ts` runs the
 built CLI with a wrapper standing in for `agy` (the same fixture): the bridge in
-Ask, Unattended and Always, the refusal limit, and the quota mapping. Linux
-only.
+Ask, Unattended and Always, the refusal limit, and the quota mapping.
+`tests/cli/antigravity-routing.e2e.test.ts` covers Phase 4: pool spread, the
+quota cool-down and its reset, network grants per mode, the Term2 bridge and
+lookalike bridge calls. `tests/delegation/external/term2-bridge.integration.test.ts`
+runs the real MCP server script over real FIFOs, with hostile clients (no or
+a wrong secret, oversized and malformed lines, a flood). Linux only.

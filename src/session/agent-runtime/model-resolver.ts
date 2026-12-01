@@ -1,7 +1,7 @@
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import type { ModelPolicy, ExactModelPolicy } from './types.js';
 import { TierModelPoolEntrySchema, type TierModelPoolSetting } from '../../config/settings/settings-schema.js';
-import { ModelSelectionSchema } from '../../config/settings/model-selection.js';
+import { isExternalAgentEntry, ModelSelectionSchema } from '../../config/settings/model-selection.js';
 
 export type AncillaryModelTier = 'smart' | 'balanced' | 'cheap' | 'chore';
 
@@ -49,8 +49,11 @@ export function toTierModelPoolEntries(value: unknown): TierModelPoolEntry[] {
   return TierModelPoolEntrySchema.array().parse(value);
 }
 
+/** The tier's native models: an external agent's entry routes subagent spawns only (SubagentRolePoolSelector). */
 function getTierModelPoolEntries(tier: AncillaryModelTier, settings: ISettingsService): TierModelPoolEntry[] {
-  return toTierModelPoolEntries(settings.getDynamic(`agent.${tier}Model`));
+  return toTierModelPoolEntries(settings.getDynamic(`agent.${tier}Model`))
+    .filter((entry) => !isExternalAgentEntry(entry))
+    .map(({ provider, model }) => ({ provider, model }));
 }
 
 export function resolveAncillaryModelTier(tier: AncillaryModelTier, settings: ISettingsService): ExactModelPolicy {

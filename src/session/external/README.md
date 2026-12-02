@@ -37,9 +37,10 @@ Types only; nothing here names a protocol, a sandbox or a vendor.
   approval context). `ExternalStop`'s `quota_exhausted` carries agy's
   `message` and `resetsInMs`.
 - Steering goes through the task, not the authority: the driver installs a
-  handler with `DirectTaskContext.steer` once the run starts and removes it
-  when it finishes; `background.ts` `message()` hands it a text sent without
-  `reply_to` (no question pending) and answers `delivery: "steered"`.
+  handler with `DirectTaskContext.steer` once the run starts; `background.ts`
+  `message()` hands it text sent without `reply_to` (no question pending).
+  An accepted steer returns `delivery: "steered"`; a run shutting down or
+  already settled returns `not_active`.
 
 ## Driver (`external-branch.ts`)
 
@@ -60,7 +61,10 @@ model loop; it turns events into the native branch vocabulary:
 - Text and thought share one model step with the assistant and reasoning items
   that close it; each step ends with `model_response_completed`.
 - A steer or a refusal continuation is a user item without a model step,
-  inside the one branch turn (a branch never logs `turn_started`).
+  inside the one branch turn (a branch never logs `turn_started`). The
+  shared agent-token redactor covers initial prompts, role framing, steers,
+  and refusal continuations before dispatch, as well as the branch's initial
+  input and additional user items. It does not change parent tool-call args.
 - The run settles only on the newest prompt's end: the driver counts the
   prompts it has sent and skips a `prompt_ended` for an older one, which a
   steer sent after that prompt ended but before the driver read its end

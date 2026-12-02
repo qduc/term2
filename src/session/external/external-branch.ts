@@ -15,6 +15,7 @@ import type { TurnId } from '../../engine/index.js';
 import type { ExecutionId, NestedRunRequest, NestedRunResult } from '../../tools/index.js';
 import type { Item, ItemId, ModelError, StopReason, ToolCallId } from '../../model/index.js';
 import type { ModelRequestCost } from '../../shared/cost/model-cost.js';
+import { redactAgentTokens, redactTokensDeep } from '../../shared/lib/agent-token-redaction.js';
 import type { DirectBranchFact, DirectExternalSessionFact, DirectTurnFact, Fact } from '../facts.js';
 import type { DirectSubagentContext, DirectSubagentDriver } from '../subagent.js';
 import type { DirectNestedAuthority } from '../branches.js';
@@ -81,7 +82,9 @@ export function createExternalBranchDriver(options: {
       if (options.authority.failure !== undefined) throw new Error(options.authority.failure);
       const background = request.mode === 'background';
       const budgeted = options.openBudget?.(turnId) === true;
-      const local: Fact[] = [{ type: 'turn_started', turnId, input: request.items }];
+      // The external branch gets a redacted copy; the parent's tool-call record is unchanged.
+      const input = redactTokensDeep(request.items);
+      const local: Fact[] = [{ type: 'turn_started', turnId, input }];
       options.accept({
         type: 'branch_started',
         branchId,
@@ -89,7 +92,7 @@ export function createExternalBranchDriver(options: {
         turnId,
         parentTurnId: options.parentTurnId,
         rootTurnId: options.rootTurnId,
-        input: request.items,
+        input,
       });
       const emit = (fact: BranchFact): void => {
         options.accept({ type: 'branch_event', branchId, fact });
@@ -165,13 +168,15 @@ export function createExternalBranchDriver(options: {
         if (stepOpen && stepHasTools) closeStep('tool_use');
         stepOpen = true;
       };
-      const userItem = (message: string): void => {
+      const recordPrompt = (message: string): string => {
+        const text = redactAgentTokens(message);
         closeStep('end_turn');
         emit({
           type: 'item',
           turnId,
-          item: { type: 'user_message', id: randomUUID() as ItemId, content: [{ type: 'text', text: message }] },
+          item: { type: 'user_message', id: randomUUID() as ItemId, content: [{ type: 'text', text }] },
         });
+        return text;
       };
       const settleCall = (call: Call, ok: boolean, output: string): void => {
         call.done = true;
@@ -399,15 +404,23 @@ export function createExternalBranchDriver(options: {
       let exit: ExternalAgentExit | undefined;
       let driverError: unknown;
       try {
-        run = external.runner.start(external.launch, host);
+        const { launch } = external;
+        run = external.runner.start(
+          {
+            ...launch,
+            prompt: redactAgentTokens(launch.prompt),
+            systemAppend: redactAgentTokens(launch.systemAppend),
+          },
+          host,
+        );
         context.steer((message) => {
           if (finished || signal.aborted) return false;
-          userItem(message);
+          const prompt = recordPrompt(message);
           sent += 1;
           // The steer resumes the agent itself, so a refusal before it needs no continuation prompt of its own.
           pendingRefusal = undefined;
           // A steer that cannot go out ends with the run itself, which reports that failure as its last prompt.
-          void run?.steer(message).catch(() => undefined);
+          void run?.steer(prompt).catch(() => undefined);
           return true;
         });
         for await (const event of run.events) {
@@ -433,13 +446,14 @@ export function createExternalBranchDriver(options: {
             // A policy refusal ended the agent's turn, or a destination it was refused is now granted: one prompt resumes
             // the rest of the task (§4.4 step 8, §4.3). A person's reject or the refusal limit resumes nothing.
             pendingRefusal = undefined;
-            const message = [
-              ...grants.map(networkGrantNotice),
-              ...(continuation !== undefined ? [refusalContinuation(continuation)] : []),
-            ].join('\n');
-            userItem(message);
+            const prompt = recordPrompt(
+              [
+                ...grants.map(networkGrantNotice),
+                ...(continuation !== undefined ? [refusalContinuation(continuation)] : []),
+              ].join('\n'),
+            );
             sent += 1;
-            await run.continueAfterRefusal(message);
+            await run.continueAfterRefusal(prompt);
             continue;
           }
           result = event.result;
@@ -451,7 +465,8 @@ export function createExternalBranchDriver(options: {
         driverError = error;
       } finally {
         finished = true;
-        context.steer(undefined);
+        // Until the task settles, report closing runs as inactive, not as lacking steering support.
+        context.steer(() => false);
         try {
           exit = await run?.close();
         } catch (error) {
@@ -490,7 +505,7 @@ export function createExternalBranchDriver(options: {
       };
       emit(fact as BranchFact);
 
-      const produced = replay(local, { recoverQueue: false }).history.slice(request.items.length);
+      const produced = replay(local, { recoverQueue: false }).history.slice(input.length);
       const counts = new Map<string, number>();
       for (const item of local)
         if (item.type === 'tool_started') counts.set(item.toolName, (counts.get(item.toolName) ?? 0) + 1);

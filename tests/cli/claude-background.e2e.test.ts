@@ -1,8 +1,8 @@
 /**
  * Claude Code in the background (docs/plans/subagents/claude-code-external-agent.md §8, Phase 5b): a background
  * explorer through the built headless CLI, its question to the parent model, Claude's own background work refused by
- * policy, its searches decided as a native subagent's, and its usage recorded as subscription spend. A loopback root
- * model answers by rule from what it was sent; the scripted stream-json CLI (tests/fixtures/claude-agent/
+ * policy, steering, crash recovery, and its usage recorded as subscription spend. A loopback root model answers
+ * by rule from what it was sent; the scripted stream-json CLI (tests/fixtures/claude-agent/
  * fake-claude.mjs), driven by the real Agent SDK, stands in for `claude` behind the real containment launcher.
  *
  * The outside paths in the scripts are data: the fixture only reports them as tool calls and runs nothing a test does
@@ -13,12 +13,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { claudeProjectSlug } from '../../src/delegation/external/claude/index.js';
 import { probeContainment } from '../../src/delegation/external/containment/containment.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { getProviderIds } from '../../src/model/providers/index.js';
+import { alive, eventually, recordedLauncher } from '../helpers/fake-acp-agent.js';
 import { createTestChildEnv, testCliPath } from '../helpers/terminal-e2e.js';
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -31,12 +32,16 @@ type Message = { role: string; content?: unknown };
 type Call = { readonly name: string; readonly args: Record<string, unknown> };
 /** The root model's answer to one request: tool calls, or text that ends its turn. */
 type Reply = { readonly calls: readonly Call[] } | { readonly text: string };
-type Brain = (request: { readonly messages: readonly Message[]; readonly main: number }) => Reply;
+type Brain = (request: { readonly messages: readonly Message[]; readonly main: number }) => Reply | Promise<Reply>;
+type CliResult = { status: number | null; signal: NodeJS.Signals | null; output: string };
 
 let server: http.Server | null = null;
 let root = '';
+const children = new Map<ChildProcess, Promise<CliResult>>();
 
 afterEach(async () => {
+  for (const child of children.keys()) child.kill('SIGKILL');
+  await Promise.allSettled(children.values());
   server?.closeAllConnections();
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
   server = null;
@@ -59,7 +64,15 @@ function startProvider(brain: Brain): Promise<{ baseUrl: string; seen: Message[]
     }
     let body = '';
     req.on('data', (chunk) => (body += String(chunk)));
-    req.on('end', () => {
+    req.on(
+      'end',
+      () =>
+        void respond().catch((error: unknown) => {
+          res.writeHead(500);
+          res.end(String(error));
+        }),
+    );
+    async function respond() {
       const parsed = JSON.parse(body) as { tools?: unknown[]; messages?: Message[] };
       const id = `chatcmpl-${Math.random().toString(16).slice(2)}`;
       let delta: Record<string, unknown>;
@@ -69,7 +82,7 @@ function startProvider(brain: Brain): Promise<{ baseUrl: string; seen: Message[]
       else {
         const messages = parsed.messages ?? [];
         seen.push(messages);
-        const reply = brain({ messages, main: main++ });
+        const reply = await brain({ messages, main: main++ });
         if ('calls' in reply) {
           delta = {
             role: 'assistant',
@@ -89,12 +102,15 @@ function startProvider(brain: Brain): Promise<{ baseUrl: string; seen: Message[]
       ];
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(`${frames.map((frame) => `data: ${JSON.stringify(frame)}\n`).join('\n')}\ndata: [DONE]\n\n`);
-    });
+    }
   });
   return new Promise((resolve) => {
     server!.listen(0, '127.0.0.1', () => {
       const address = server!.address();
-      resolve({ baseUrl: `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1`, seen });
+      resolve({
+        baseUrl: `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1`,
+        seen,
+      });
     });
   });
 }
@@ -102,17 +118,20 @@ function startProvider(brain: Brain): Promise<{ baseUrl: string; seen: Message[]
 type World = Awaited<ReturnType<typeof world>>;
 
 /** A scratch HOME with `~/.claude`, a workspace, a directory outside it, settings and the root model. */
-async function world(brain: Brain, options: { readonly agent?: object } = {}) {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-claude-bg-')));
+async function world(brain: Brain, options: { readonly agent?: object; readonly crashFixture?: boolean } = {}) {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cbg-')));
   const home = path.join(root, 'home');
-  const workspace = path.join(root, 'w');
   const outside = path.join(root, 'outside');
   const tmp = path.join(root, 'tmp');
+  // Read-only roles normally leave no workspace placeholders. This crash-only workspace lives in the fixture's
+  // writable sandbox scratch root so srt installs a real placeholder for its built-in workspace denies.
+  const workspace = options.crashFixture ? path.join(tmp, 'home', 'term2-nodejs', 'w') : path.join(root, 'w');
   for (const dir of [path.join(home, '.claude'), workspace, outside, tmp]) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"fixture":"login"}\n');
   fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
   fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside\n');
-  const agentLog = path.join(home, '.claude', 'projects', claudeProjectSlug(workspace), 'fake-claude.log');
+  const transcripts = path.join(home, '.claude', 'projects', claudeProjectSlug(workspace));
+  const agentLog = path.join(transcripts, 'fake-claude.log');
   const wrapper = path.join(root, 'claude');
   fs.writeFileSync(wrapper, `#!/bin/sh\nexec '${process.execPath}' '${fixture}' "$@"\n`, { mode: 0o755 });
   const { baseUrl, seen } = await startProvider(brain);
@@ -151,9 +170,9 @@ async function world(brain: Brain, options: { readonly agent?: object } = {}) {
       externalAgents: { claude: { enabled: true, command: wrapper, env: { FAKE_CLAUDE_LOG: agentLog } } },
     }),
   );
-  /** One headless Term2 process; it exits once its background runs have settled and been reported. */
-  const run = async (mode: Mode) => {
-    const child = spawn('node', [builtCli, '--approval-mode', mode, 'Start'], {
+  /** A headless Term2 process and its completion. Teardown reaps it even if an assertion fails mid-turn. */
+  const start = (mode: Mode, args = ['Start']) => {
+    const child = spawn('node', [builtCli, '--approval-mode', mode, ...args], {
       cwd: workspace,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -162,12 +181,17 @@ async function world(brain: Brain, options: { readonly agent?: object } = {}) {
     child.stdout.on('data', (chunk) => (output += String(chunk)));
     child.stderr.on('data', (chunk) => (output += String(chunk)));
     const killer = setTimeout(() => child.kill('SIGKILL'), RUN_TIMEOUT_MS);
-    const status = await new Promise<number | null>((resolve, reject) => {
+    const completion = new Promise<CliResult>((resolve, reject) => {
       child.on('error', reject);
-      child.on('close', resolve);
-    }).finally(() => clearTimeout(killer));
-    return { status, output };
+      child.on('close', (status, signal) => resolve({ status, signal, output }));
+    }).finally(() => {
+      clearTimeout(killer);
+      children.delete(child);
+    });
+    children.set(child, completion);
+    return { child, completion };
   };
+  const run = (mode: Mode, args?: string[]) => start(mode, args).completion;
   const agentEvents = () =>
     fs.existsSync(agentLog)
       ? fs
@@ -176,17 +200,27 @@ async function world(brain: Brain, options: { readonly agent?: object } = {}) {
           .filter(Boolean)
           .map((line) => JSON.parse(line) as Record<string, unknown>)
       : [];
-  const facts = () =>
+  const facts = (): (Record<string, unknown> & { conversation: string })[] =>
     (fs.existsSync(conversations) ? fs.readdirSync(conversations, { recursive: true, encoding: 'utf8' }) : [])
       .filter((name) => name.endsWith('.jsonl'))
-      .flatMap((name) => fs.readFileSync(path.join(conversations, name), 'utf8').split('\n').filter(Boolean))
-      .map((line) => JSON.parse(line) as { fact?: Record<string, unknown> } & Record<string, unknown>)
-      .map((entry) => entry.fact ?? entry);
+      .flatMap((name) =>
+        fs
+          .readFileSync(path.join(conversations, name), 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => {
+            const entry = JSON.parse(line) as { fact?: Record<string, unknown> } & Record<string, unknown>;
+            return { ...(entry.fact ?? entry), conversation: path.basename(name, '.jsonl') };
+          }),
+      );
   return {
     home,
     workspace,
     outside,
     seen,
+    transcripts,
+    stateDirectory: path.join(root, 'd', 'term2-nodejs', 'external-agents'),
+    start,
     run,
     agentEvents,
     facts,
@@ -222,7 +256,191 @@ const once =
   ({ main }) =>
     main === 0 ? { calls: [call] } : { text: 'NOTED' };
 
+const agentSessions = (w: World) => w.facts().filter((fact) => fact['type'] === 'branch_external_session');
+const continuation = (runId: string, task: string): Call => ({
+  name: 'run_subagent',
+  args: { execution: 'background', role: 'explorer', continue_run_id: runId, task }, // Executor comes from the log.
+});
+
 describe.skipIf(process.platform !== 'linux')('Claude Code in the background', () => {
+  it.each(['fold', 'next', 'unidentified'] as const)(
+    'steers a running tool through send_message (%s result coverage)',
+    { timeout: 120_000 },
+    async (mode) => {
+      expect(await probeContainment()).toMatchObject({ available: true });
+      const token = `1//${'a'.repeat(30)}`;
+      const key = `sk-ant-oat01-${'b'.repeat(30)}`;
+      const taskText = script([{ steer: mode }, { say: `Reviewed ${token}` }]);
+      const message = `Check the second file instead of ${key}.`;
+      const scrubbedTask = script([{ steer: mode }, { say: 'Reviewed [REDACTED Google token]' }]);
+      const scrubbedMessage = 'Check the second file instead of [REDACTED Anthropic token].';
+      const w: World = await world(async ({ main }) => {
+        if (main === 0) return { calls: [background({ name: 'steerme', task: taskText })] };
+        if (main === 1) {
+          await eventually(
+            () => w.agentEvents().some((event) => event['event'] === 'waiting-for-steer'),
+            'Claude to be inside its tool call',
+            20_000,
+          );
+          return {
+            calls: [
+              {
+                name: 'run_code',
+                args: {
+                  description: 'Steer the run',
+                  code: `const ack = JSON.parse(await tools.send_message(${JSON.stringify({
+                    target: 'steerme',
+                    message,
+                  })})); return { ack, docs: await tools.describe('send_message') };`,
+                },
+              },
+            ],
+          };
+        }
+        return { text: 'NOTED' };
+      });
+      const { status, output } = await w.run('always');
+      expect(status, output).toBe(0);
+      expect(sent(w)).toMatch(/"delivery"\s*:\s*"steered"/);
+      const prompts = w.agentEvents().filter((event) => event['event'] === 'prompt');
+      const [first, steer] = prompts;
+      expect(prompts).toHaveLength(2);
+      expect(first?.['text']).toBe(scrubbedTask);
+      expect(steer?.['text']).toBe(scrubbedMessage);
+      const facts = w.facts();
+      expect(facts.find((fact) => fact['type'] === 'branch_started')).toMatchObject({
+        input: [{ type: 'user_message', content: [{ type: 'text', text: scrubbedTask }] }],
+      });
+      expect(facts).toContainEqual(
+        expect.objectContaining({
+          type: 'branch_event',
+          fact: expect.objectContaining({
+            type: 'item',
+            item: expect.objectContaining({ type: 'user_message', content: [{ type: 'text', text: scrubbedMessage }] }),
+          }),
+        }),
+      );
+      const results = w.agentEvents().filter((event) => event['event'] === 'result');
+      const [task] = finishedTasks(w);
+      if (mode === 'unidentified') {
+        expect(task?.result.kind).toBe('failed');
+        expect(task?.result.error?.message).toContain('did not identify which user messages');
+      } else {
+        expect(task?.result.kind, output).toBe('completed');
+        expect(results.map((event) => event['consumed'])).toEqual(
+          mode === 'fold' ? [[first?.['uuid'], steer?.['uuid']]] : [[first?.['uuid']], [steer?.['uuid']]],
+        );
+        expect(sent(w)).toContain(
+          mode === 'fold' ? `Applied steer: ${scrubbedMessage}` : `Continued: ${scrubbedMessage}`,
+        );
+      }
+      expect(sent(w)).toContain('a run on Claude Code receives it at once');
+    },
+  );
+
+  it(
+    'resumes the interrupted Claude transcript by ID after a SIGKILL and sweeps the old containment state',
+    { timeout: 120_000 },
+    async () => {
+      expect(await probeContainment()).toMatchObject({ available: true });
+      let resume: Call | undefined;
+      const w = await world(
+        ({ main }) => {
+          if (main === 0)
+            return { calls: [background({ task: script([{ remember: 'PRICKLY-PEAR' }, { hold: true }]) })] };
+          if (resume) {
+            const call = resume;
+            resume = undefined;
+            return { calls: [call] };
+          }
+          return { text: 'NOTED' };
+        },
+        { crashFixture: true },
+      );
+      const placeholder = path.join(w.workspace, '.claude');
+      expect(fs.existsSync(placeholder)).toBe(false);
+      // Without --in-process this would kill only the headless client, not its daemon or the Claude run.
+      const original = w.start('always', ['--in-process', 'Start']);
+      await eventually(
+        () => agentSessions(w).length === 1 && w.outcomes().includes('1:allow'),
+        'the session ID to be durable and its tool to be in flight',
+        20_000,
+      );
+      const [session] = agentSessions(w);
+      const runId = String(session?.['taskId']);
+      const conversation = String(session?.conversation);
+      const sessionId = String(session?.['externalSessionId']);
+      expect(fs.existsSync(path.join(w.transcripts, `${sessionId}.jsonl`))).toBe(true);
+      expect(fs.lstatSync(placeholder).isDirectory()).toBe(true);
+      const launcher = await recordedLauncher(w.stateDirectory);
+      const [oldRecord] = fs.readdirSync(w.stateDirectory).filter((name) => name.endsWith('.json'));
+      expect(finishedTasks(w)).toEqual([]);
+      original.child.kill('SIGKILL');
+      expect((await original.completion).signal).toBe('SIGKILL');
+      await eventually(() => !alive(launcher), 'the killed CLI’s contained launcher to die', 5_000);
+      expect(fs.existsSync(placeholder)).toBe(true);
+      expect(fs.existsSync(path.join(w.stateDirectory, oldRecord!))).toBe(true);
+      resume = continuation(runId, 'What did you remember?');
+      const { status, output } = await w.run('always', ['--in-process', '--resume', conversation, 'Continue']);
+      expect(status, output).toBe(0);
+      expect(agentSessions(w).map((fact) => fact['externalSessionId'])).toEqual([sessionId, sessionId]);
+      expect(
+        w
+          .agentEvents()
+          .filter((event) => event['event'] === 'resume')
+          .map((event) => event['sessionId']),
+      ).toEqual([sessionId]);
+      expect(finishedTasks(w).map((fact) => [fact.taskId, fact.result.kind])).toEqual([
+        [runId, 'interrupted'],
+        [runId, 'completed'],
+      ]);
+      expect(sent(w)).toContain('Recalled PRICKLY-PEAR.');
+      expect(fs.existsSync(placeholder)).toBe(false);
+      expect(fs.existsSync(path.join(w.stateDirectory, oldRecord!))).toBe(false);
+      expect(fs.readdirSync(path.join(w.stateDirectory, 'runs'))).toEqual([]);
+    },
+  );
+
+  it.each(['missing', 'different'] as const)(
+    'does not silently switch sessions when resuming Claude (%s)',
+    { timeout: 120_000 },
+    async (kind) => {
+      expect(await probeContainment()).toMatchObject({ available: true });
+      let resume: Call | undefined;
+      const w = await world(({ main }) => {
+        if (main === 0) return { calls: [background({ task: script([{ remember: 'PLUM' }, { say: 'Saved.' }]) })] };
+        if (resume) {
+          const call = resume;
+          resume = undefined;
+          return { calls: [call] };
+        }
+        return { text: 'NOTED' };
+      });
+      const first = await w.run('always');
+      expect(first.status, first.output).toBe(0);
+      const [session] = agentSessions(w);
+      const runId = String(session?.['taskId']);
+      const transcript = path.join(w.transcripts, `${session?.['externalSessionId']}.jsonl`);
+      expect(fs.existsSync(transcript)).toBe(true);
+      if (kind === 'missing') fs.unlinkSync(transcript);
+      resume = continuation(runId, `scenario:script ${JSON.stringify({ init: { session_id: 'wrong-session-id' } })}`);
+      const second = await w.run('always', ['--resume', String(session?.conversation), 'Continue']);
+      expect(second.status, second.output).toBe(0);
+      expect(agentSessions(w)).toHaveLength(1);
+      if (kind === 'missing') {
+        expect(w.agentEvents().filter((event) => event['event'] === 'start')).toHaveLength(1);
+        expect(sent(w)).toContain('no longer has this session in the current workspace');
+      } else {
+        expect(
+          finishedTasks(w).map((fact) => fact.result.kind),
+          `${second.output}\n${JSON.stringify(w.facts().slice(-10))}`,
+        ).toEqual(['completed', 'failed']);
+        expect(sent(w)).toContain('opened a different session instead of resuming');
+      }
+      expect(sent(w)).toContain('start a new run without continue_run_id');
+    },
+  );
+
   it('refuses filesystem-wide globs and globs that climb above a wildcard', { timeout: 180_000 }, async () => {
     expect(await probeContainment()).toMatchObject({ available: true });
     const w = await world(

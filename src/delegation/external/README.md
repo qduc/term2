@@ -40,10 +40,14 @@ installed beside Term2 (an optional peer dependency Term2 does not ship:
 `npm install -g @anthropic-ai/claude-agent-sdk@0.3.333 --os=none`, where
 `--os=none` skips the SDK's bundled 414 MB binary); a launch or doctor
 without it says so. A background run's question goes to the parent model;
-its usage is recorded as subscription spend (provider `claude`). Claude's own
-background work (`run_in_background` on `Bash` or `Agent`) and `Bash`'s
-`dangerouslyDisableSandbox` are refused by policy. Steering, continuation, workers, pools, network grants and the Term2
-bridge are not wired for Claude yet. `term2 doctor claude` checks it.
+its usage is recorded as subscription spend (provider `claude`). `send_message`
+streams a new user message to an active background run. `continue_run_id`
+reopens the same Claude session, even after a Term2 restart, provided the
+transcript still exists in the current workspace's Claude project directory.
+Claude's own background work (`run_in_background` on `Bash` or `Agent`) and
+`Bash`'s `dangerouslyDisableSandbox` are refused by policy. Workers, pools,
+network grants and the Term2 bridge are not wired for Claude yet.
+`term2 doctor claude` checks it.
 
 ## Files
 
@@ -59,7 +63,7 @@ bridge are not wired for Claude yet. `term2 doctor claude` checks it.
 | `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction, then the native call's checks. See Approval bridge. |
 | `approval-floor.ts` | `floorViolation(approval, projection, options)`, `searchedRoots(projection, home, cwd)`, `FloorOptions` | The bridge's step 1: credential paths and login-file text, searches rooted at or above a credential path, paths through another process's `/proc` view, and (not for reads) Term2's approval floor and the agent's own configuration and customisation roots. A violation is a policy refusal; nothing here asks. |
 | `external-asker.ts` | `createExternalAsker(agentName?, origin?): ExternalAsker` | Where a question goes: a person through the `ask_user` question UI (foreground) or the parent model through `askOrchestrator` (background); the answer is mapped back onto the agent's question IDs. |
-| `token-redaction.ts` | `redactAgentTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth and Anthropic (`sk-ant-oat/ort/api/admin`) token shapes removed from everything the agent reports, before Term2 logs it or a model reads it; a delta holds back a possible token prefix until the next one. |
+| `shared/lib/agent-token-redaction.ts` | `redactAgentTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth and Anthropic (`sk-ant-oat/ort/api/admin`) token shapes removed from agent reports and outgoing prompts; a delta holds back a possible token prefix until the next one. |
 | `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `agentVersion`, `systemAppend`, `defaultStateDirectory`, `ExternalExecutor`, `ExternalExecutorId` | What `run_subagent` calls: `offered(remote)` (the executors offered: `antigravity`, `claude`), and `prepare(input)` dispatches `input.executor === 'claude'` to `claude/claude-launch.ts`; for agy, `routable(role, mode, executor, remote)` (whether a pool's agy entry may take this spawn), and `prepare(input)` (`pooled` carries a drawn entry's model and effort), which validates the launch (role; a worker only in the background; a contained agent for a background run; local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
 | `quota-cooldown.ts` | `noteQuotaExhausted`, `quotaCooldown` | Per-process cool-down after a quota reply: until agy's reported reset (30 min if none, at most 8 days), `routable` is false so pools fall back to native; an explicit `executor` still launches and fails with agy's message. Not persisted (reason in the file). |
 | `network-grants.ts` | `createNetworkGrants({workspaceRoot, presentation}): ExternalNetworkGrants` | One run's refused destinations, decided by the native `sandbox_network_access` interaction and a per-run native approval scope (project store, allow once, allow for the project); a destination refused once is not asked again; at most 16 asked per run. |
@@ -148,6 +152,16 @@ only.
 Permission answers pick the request's `allow_once` or `reject_once` option,
 never an `*_always` one. What to answer is the host's `approve`; this folder
 holds no approval policy.
+
+For Claude, `connectClaudeSession()` streams UUID-stamped user messages to the
+SDK. A result settles the prompts named in `user_message_uuids` (falling back
+to `user_message_uuid`); a result for an older prompt cannot settle a newer
+steer. If a successful result names no prompt and more than one is pending,
+the run fails rather than treating an unconfirmed steer as answered. A policy
+refusal reaches Claude as the tool result, so it can continue in the same turn
+without an injected prompt. A person's refusal or the refusal limit still stops
+it. Resume uses the logged session ID, never the most recent session, and rejects
+an `init` reporting a different ID.
 
 ## Policy
 
@@ -319,7 +333,7 @@ only `toolSummary` and the tool's declared input keys; Claude: a foreground
    check refuses too.
 
 Everything agy reports (text and thought deltas, tool titles, inputs and
-output, permission requests, questions, stderr) passes `token-redaction.ts`
+output, permission requests, questions, stderr) passes the shared agent-token redactor
 first: Google access (`ya29.`) and refresh (`1//`) token shapes become
 `[REDACTED Google token]`, with a delta's open tail held until the next event
 so a token split across deltas is caught too. Every prompt end's message

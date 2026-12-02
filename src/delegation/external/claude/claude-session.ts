@@ -32,7 +32,7 @@ import type {
 } from '../../../session/external/external-agent-port.js';
 import type { AgentConnection, ConnectIo, PromptOutcome } from '../containment/contained-process.js';
 import { Deferred, EventQueue } from '../../../shared/lib/async-primitives.js';
-import { redactAgentTokens, redactTokensDeep } from '../token-redaction.js';
+import { redactAgentTokens, redactTokensDeep } from '../../../shared/lib/agent-token-redaction.js';
 import type { ClaudeSdk } from './claude-sdk.js';
 import {
   CLAUDE_TOOL_ALIASES,
@@ -283,6 +283,10 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
       case 'system':
         if (message.subtype === 'init') {
           checkInit(message as unknown as Record<string, unknown>);
+          if (launch.resumeSessionId && message.session_id !== launch.resumeSessionId)
+            return fail(
+              'Claude Code opened a different session instead of resuming; start a new run without continue_run_id.',
+            );
           if (!failure && !sessionReported && (sessionReported = true))
             io.emit({
               type: 'session',
@@ -350,7 +354,11 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
   };
 
   const settle = (message: Extract<SDKMessage, { type: 'result' }>): void => {
-    const consumed = ((message as { user_message_uuids?: unknown }).user_message_uuids as string[] | undefined) ?? [];
+    const consumed = message.user_message_uuids?.length
+      ? message.user_message_uuids
+      : message.user_message_uuid
+      ? [message.user_message_uuid]
+      : undefined;
     const raw = message as unknown as Record<string, unknown>;
     const end: ClaudeTurnEnd = {
       subtype: message.subtype,
@@ -372,8 +380,13 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     const outcome: PromptOutcome = { stop, ...(usage ? { usage } : {}) };
     // A steer folded into the running turn is consumed by its result: every consumed prompt settles, and the turn's
     // usage counts once, on the last of them.
-    // A CLI that does not list them (older than the probes) consumed everything sent so far.
-    const settled = consumed.length ? consumed.filter((uuid) => pending.has(uuid)) : [...pending.keys()];
+    // Some results only echo the triggering UUID. Without either field, a run-level failure can end all prompts;
+    // a successful result without coverage is ambiguous if a steer might still be queued.
+    if (!consumed && pending.size > 1 && stop.stop === 'end_turn')
+      return fail(
+        'Claude Code did not identify which user messages its result answered; the run could not settle safely.',
+      );
+    const settled = consumed ? consumed.filter((uuid) => pending.has(uuid)) : [...pending.keys()];
     settled.forEach((uuid, index) => {
       const prompt = pending.get(uuid)!;
       pending.delete(uuid);

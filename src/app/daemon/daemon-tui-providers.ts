@@ -16,6 +16,7 @@ import type { RemoteDirectHost } from '../../host/daemon/remote-direct-host.js';
 import { getProviderCredentialSettingKey } from '../../model/provider-credentials.js';
 import { getProvider } from '../../model/providers/index.js';
 import { isOAuthAccountProvider, oauthLoginCommand } from '../../model/providers/oauth-accounts.js';
+import { loginFromMenu } from '../menu-oauth-login.js';
 import { PROVIDER_PRESETS } from '../../model/providers/provider-presets.js';
 import {
   PROVIDER_TYPES,
@@ -189,6 +190,12 @@ export function createDaemonProviderMenu(
       }));
     },
     loginCommand: (id) => (isOAuthAccountProvider(id) ? oauthLoginCommand(id) : ''),
+    async login(sessionId, id, options) {
+      await loginFromMenu(id, options);
+      // The login wrote the account store from this process. `listAccounts` reads the session's projection, which
+      // the daemon builds from that store when asked: ask for a fresh one for the session and for the global scope.
+      await Promise.all([store.refresh(sessionId), store.refresh()]).catch(() => undefined);
+    },
     removeAccount(id, account) {
       if (id !== 'codex' && id !== 'grok') return false;
       store.trackPending(

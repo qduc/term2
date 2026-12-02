@@ -32,7 +32,7 @@ On Linux, sandboxed shell commands also need `bubblewrap` (`bwrap`), `socat`, an
 Choose one authentication path:
 
 ```bash
-# ChatGPT / Codex: complete the browser login
+# ChatGPT / Codex: complete the browser login (or use /providers → Add Provider → Codex inside term2)
 term2 --codex-login
 
 # Or OpenAI API: set your own API key in this shell

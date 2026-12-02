@@ -13,6 +13,7 @@ const getProviderWizardPromptLabel = (phase: ProviderSelectionPhase): string | u
   if (phase === 'wizard_name') return 'Enter Provider Name: ';
   if (phase === 'wizard_url') return 'Enter Base API URL: ';
   if (phase === 'wizard_key') return 'Enter API Key: ';
+  if (phase === 'account_login') return 'Paste redirected URL: ';
   return undefined;
 };
 
@@ -48,7 +49,10 @@ export function ProviderMenuSession({ frame, active, controller, interactions, s
         if (!('type' in event)) return;
 
         const editingWizard =
-          providers.phase === 'wizard_name' || providers.phase === 'wizard_url' || providers.phase === 'wizard_key';
+          providers.phase === 'wizard_name' ||
+          providers.phase === 'wizard_url' ||
+          providers.phase === 'wizard_key' ||
+          providers.phase === 'account_login';
         if (
           event.type === 'input' ||
           (event.type === 'command' && (event.command === 'left' || event.command === 'right'))
@@ -71,7 +75,8 @@ export function ProviderMenuSession({ frame, active, controller, interactions, s
             if (
               providers.phase === 'wizard_name' ||
               providers.phase === 'wizard_url' ||
-              providers.phase === 'wizard_key'
+              providers.phase === 'wizard_key' ||
+              providers.phase === 'account_login'
             ) {
               providers.handleTextInputSubmit(textFromInput(event));
             } else {
@@ -103,6 +108,7 @@ export function ProviderMenuSession({ frame, active, controller, interactions, s
       fieldErrors={providers.fieldErrors}
       selectedProviderName={providers.selectedProviderName}
       draft={providers.draft}
+      login={providers.login}
       allowCodexSelection={codexSelectable}
     />
   );

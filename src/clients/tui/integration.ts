@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { Readable } from 'node:stream';
 import type { WireEvent, WireSnapshot } from '../../protocol/wire.js';
 import type { DirectConnection, DirectReplayConnection } from '../../host/in-process-direct-types.js';
 
@@ -275,6 +276,18 @@ export type MenuProviderPreset = {
 export type MenuOAuthAccount = { id: string; label: string; isSelected: boolean; isInUse: boolean };
 
 /**
+ * What the menu gives a provider's browser login. `onAuthorizationUrl` receives the sign-in link to show;
+ * lines written to `pasteInput` are the redirected localhost URL (or its code) for a host whose browser cannot
+ * reach this process; `onPasteRejected` says why a pasted line was not usable. Aborting `signal` cancels.
+ */
+export type MenuOAuthLogin = {
+  readonly signal: AbortSignal;
+  readonly pasteInput: Readable;
+  readonly onAuthorizationUrl: (url: string) => void;
+  readonly onPasteRejected: (message: string) => void;
+};
+
+/**
  * The legacy provider services the `/providers` manager calls (provider-service,
  * provider-management-session, provider-credentials, oauth-accounts). Writes go
  * where legacy writes them, the persistent settings file. Lookups read settings
@@ -317,6 +330,12 @@ export interface TuiProviderMenu {
   isOAuthAccountProvider(providerId: string): boolean;
   listAccounts(sessionId: string, providerId: string): MenuOAuthAccount[];
   loginCommand(providerId: string): string;
+  /**
+   * Browser login that adds an account without leaving the TUI. Runs in the TUI process, which shares the
+   * account store with the daemon. Resolves once the account is stored (and visible to `listAccounts`);
+   * rejects with the login's own message, or `<Provider> login cancelled` after `signal` aborts.
+   */
+  login(sessionId: string, providerId: string, options: MenuOAuthLogin): Promise<void>;
   removeAccount(providerId: string, accountId: string): boolean;
   setActiveAccount(providerId: string, accountId: string): boolean;
   sessionAccount(sessionId: string, providerId: string): string | null;

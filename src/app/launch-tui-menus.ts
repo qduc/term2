@@ -39,6 +39,7 @@ import {
 } from '../config/settings/subagent-pool-config.js';
 import { getWorkspaceEntries, getWorkspaceEntriesMeta, refreshWorkspaceEntries } from './file-service.js';
 import { copyToClipboard } from '../shared/utils/clipboard.js';
+import { loginFromMenu } from './menu-oauth-login.js';
 import type { LoggingService } from '../session/logging/logging-service.js';
 
 import type { ISettingsService } from '../shared/service-interfaces.js';
@@ -194,6 +195,7 @@ function createProviderMenu(
     listAccounts: (sessionId, id) =>
       isOAuthAccountProvider(id) ? listOAuthAccounts(id, sessionAccount(sessionId, id)) : [],
     loginCommand: (id) => (isOAuthAccountProvider(id) ? oauthLoginCommand(id) : ''),
+    login: (_sessionId, id, options) => loginFromMenu(id, options),
     removeAccount: (id, account) => isOAuthAccountProvider(id) && removeOAuthAccount(id, account),
     setActiveAccount: (id, account) => isOAuthAccountProvider(id) && setActiveOAuthAccount(id, account),
     sessionAccount,

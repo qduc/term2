@@ -1,5 +1,18 @@
-import { getActiveCodexAccount, listCodexAccounts, removeCodexAccount, setActiveCodexAccount } from './codex-auth.js';
-import { getActiveGrokAccount, listGrokAccounts, removeGrokAccount, setActiveGrokAccount } from './grok-auth.js';
+import {
+  getActiveCodexAccount,
+  listCodexAccounts,
+  loginToCodex,
+  removeCodexAccount,
+  setActiveCodexAccount,
+} from './codex-auth.js';
+import {
+  getActiveGrokAccount,
+  listGrokAccounts,
+  loginToGrok,
+  removeGrokAccount,
+  setActiveGrokAccount,
+} from './grok-auth.js';
+import type { PkceLoginOptions } from './oauth-pkce.js';
 
 /**
  * The provider-neutral view of stored OAuth logins, so the account switcher UI
@@ -47,6 +60,16 @@ export function listOAuthAccounts(
 
 export function setActiveOAuthAccount(providerId: OAuthAccountProviderId, accountId: string): boolean {
   return providerId === 'codex' ? setActiveCodexAccount(accountId) : setActiveGrokAccount(accountId);
+}
+
+/**
+ * Runs the provider's browser login and stores the result as an account, selected for the next session.
+ * Resolves only after the person finishes in the browser (or pastes the redirect), so it is a long,
+ * human-paced call; abort it through `options.signal`.
+ */
+export async function loginOAuthAccount(providerId: OAuthAccountProviderId, options: PkceLoginOptions): Promise<void> {
+  if (providerId === 'codex') await loginToCodex(options);
+  else await loginToGrok(options);
 }
 
 export function removeOAuthAccount(providerId: OAuthAccountProviderId, accountId: string): boolean {

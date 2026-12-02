@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PassThrough } from 'node:stream';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInputContext } from './input-context.js';
 import { useSelection } from './use-selection.js';
 import type {
@@ -16,6 +17,11 @@ import { providerEditor, useProviderDraft } from './use-provider-editor.js';
 type OAuthAccountProviderId = string;
 /** The menu's handle on legacy settings: only the session it reads, through `menus.providers`. */
 type SettingsService = { readonly sessionId: string };
+
+/** What the sign-in screen shows: the link once the provider has produced it, and why a pasted line was refused. */
+export type ProviderLoginView = { url: string | null; pasteMessage: string | null };
+
+type LoginRun = { abort: AbortController; paste: PassThrough };
 
 export type { CustomProviderDraft, ProviderSelectionItem, ProviderSelectionMenuItem, ProviderSelectionPhase };
 
@@ -58,6 +64,19 @@ export const useProviderSelection = (
   const [scrollOffset, setScrollOffset] = useState(0);
   const [accountProviderId, setAccountProviderId] = useState<OAuthAccountProviderId | null>(null);
   const [accounts, setAccounts] = useState<OAuthAccountSummary[]>([]);
+  const [login, setLogin] = useState<ProviderLoginView | null>(null);
+  const loginRun = useRef<LoginRun | null>(null);
+
+  const cancelLogin = useCallback(() => {
+    const run = loginRun.current;
+    loginRun.current = null;
+    run?.abort.abort();
+    run?.paste.destroy();
+    setLogin(null);
+  }, []);
+
+  // A login holds a loopback port and a pending browser callback: never outlive the menu.
+  useEffect(() => cancelLogin, [cancelLogin]);
 
   const activeItems = useMemo(
     (): ProviderSelectionMenuItem[] =>
@@ -169,6 +188,66 @@ export const useProviderSelection = (
     options,
   );
 
+  const startLogin = useCallback(() => {
+    if (!accountProviderId || loginRun.current) return;
+    const providerId = accountProviderId;
+    const run: LoginRun = { abort: new AbortController(), paste: new PassThrough() };
+    loginRun.current = run;
+    const current = () => loginRun.current === run;
+    setErrorMessage(null);
+    setInput('');
+    setLogin({ url: null, pasteMessage: null });
+    setPhase('account_login');
+    api
+      .login(sessionId, providerId, {
+        signal: run.abort.signal,
+        pasteInput: run.paste,
+        onAuthorizationUrl: (url) => {
+          if (current()) setLogin({ url, pasteMessage: null });
+        },
+        onPasteRejected: (message) => {
+          if (current()) setLogin((view) => (view ? { ...view, pasteMessage: message } : view));
+        },
+      })
+      .then(
+        () => {
+          if (!current()) return;
+          cancelLogin();
+          setAccounts(listOAuthAccounts(providerId));
+          setPhase('accounts');
+          setSelectedIndex(0);
+          options?.onSystemMessage?.(`Logged in to ${getProviderLabel(providerId) ?? providerId}.`);
+        },
+        (error: unknown) => {
+          if (!current()) return;
+          cancelLogin();
+          setAccounts(listOAuthAccounts(providerId));
+          setPhase('accounts');
+          setErrorMessage(error instanceof Error ? error.message : String(error));
+        },
+      );
+  }, [
+    accountProviderId,
+    api,
+    cancelLogin,
+    getProviderLabel,
+    listOAuthAccounts,
+    options,
+    sessionId,
+    setInput,
+    setSelectedIndex,
+  ]);
+
+  const submitPastedRedirect = useCallback(
+    (text: string) => {
+      const run = loginRun.current;
+      if (!run || !text.trim()) return;
+      setInput('');
+      run.paste.write(`${text.trim()}\n`);
+    },
+    [setInput],
+  );
+
   const selectItem = useCallback(() => {
     const listCount = activeItems.length;
     if (listCount === 0) return;
@@ -196,6 +275,10 @@ export const useProviderSelection = (
       }
     } else if (phase === 'accounts') {
       const item = activeItems[index];
+      if (item?.kind === 'add-provider') {
+        startLogin();
+        return;
+      }
       if (!item || item.kind !== 'account' || !accountProviderId) return;
       if (item.isSelected) {
         close();
@@ -217,13 +300,27 @@ export const useProviderSelection = (
     } else {
       editor.select(index, activeItems);
     }
-  }, [phase, selectedIndex, items, activeItems, accountProviderId, close, options, setSelectedIndex, editor]);
+  }, [
+    phase,
+    selectedIndex,
+    items,
+    activeItems,
+    accountProviderId,
+    close,
+    options,
+    setSelectedIndex,
+    editor,
+    startLogin,
+  ]);
 
   const goBack = useCallback(() => {
     setErrorMessage(null);
     setInput('');
     if (phase === 'list') {
       close();
+    } else if (phase === 'account_login') {
+      cancelLogin();
+      setPhase('accounts');
     } else if (phase === 'accounts') {
       setErrorMessage(null);
       setPhase('list');
@@ -233,9 +330,15 @@ export const useProviderSelection = (
     } else {
       editor.goBack();
     }
-  }, [phase, close, setInput, setSelectedIndex, editor]);
+  }, [phase, close, cancelLogin, setInput, setSelectedIndex, editor]);
 
-  const handleTextInputSubmit = editor.submit;
+  const handleTextInputSubmit = useCallback(
+    (text: string) => {
+      if (phase === 'account_login') submitPastedRedirect(text);
+      else editor.submit(text);
+    },
+    [phase, submitPastedRedirect, editor],
+  );
 
   const requestDelete = useCallback(() => {
     if (phase === 'accounts') {
@@ -277,7 +380,7 @@ export const useProviderSelection = (
   const getActiveItems = useCallback(() => activeItems, [activeItems]);
 
   const selectedProviderName =
-    phase === 'accounts' && accountProviderId
+    (phase === 'accounts' || phase === 'account_login') && accountProviderId
       ? getProviderLabel(accountProviderId) ?? accountProviderId
       : editingOriginalName ?? undefined;
 
@@ -294,6 +397,7 @@ export const useProviderSelection = (
     draftModified,
     discardFromPhase,
     selectedProviderName,
+    login,
     open,
     close,
     moveUp,

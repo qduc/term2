@@ -9,6 +9,8 @@ import type {
 export type ProviderSelectionPhase =
   | 'list'
   | 'accounts'
+  /** Browser login in progress: the sign-in link, and a line for a pasted redirect. */
+  | 'account_login'
   | 'presets'
   | 'edit_fields'
   | 'wizard_name'
@@ -79,13 +81,12 @@ export function buildProviderMenuItems(
   api: TuiProviderMenu,
   sessionId: string,
 ): ProviderSelectionMenuItem[] {
-  const { phase, input, items, draft, editingOriginalName, accounts, accountProviderId } = state;
+  const { phase, input, items, draft, editingOriginalName, accounts } = state;
   const PROVIDER_TYPES = api.types as CustomProviderDraft['type'][];
   const PROVIDER_PRESETS = api.presets();
   const getProvider = (_id: string) => true; // presets() already holds only registered built-ins
   const isProviderBuiltIn = api.isBuiltIn;
   const isProviderDisabled = (id: string) => api.isDisabled(sessionId, id);
-  const oauthLoginCommand = api.loginCommand;
 
   switch (phase) {
     case 'list':
@@ -110,17 +111,7 @@ export function buildProviderMenuItems(
           .map((preset) => ({ kind: 'preset' as const, id: preset.id, label: preset.name, docsUrl: preset.docsUrl })),
         { kind: 'action' as const, label: 'Custom endpoint' },
       ];
-    case 'accounts': {
-      if (accounts.length === 0) {
-        return [
-          {
-            kind: 'note' as const,
-            label: accountProviderId
-              ? `No accounts stored. Run \`${oauthLoginCommand(accountProviderId)}\` to add one.`
-              : 'No accounts stored.',
-          },
-        ];
-      }
+    case 'accounts':
       return [
         ...accounts.map((account) => ({
           kind: 'account' as const,
@@ -129,14 +120,9 @@ export function buildProviderMenuItems(
           isSelected: account.isSelected,
           isInUse: account.isInUse,
         })),
-        {
-          kind: 'note' as const,
-          label: accountProviderId
-            ? `Add another with \`${oauthLoginCommand(accountProviderId)}\``
-            : 'Add another by logging in again',
-        },
+        // Logging in happens here, in the TUI; `term2 --<provider>-login` stays as the out-of-app route.
+        { kind: 'add-provider' as const, label: accounts.length === 0 ? 'Log in' : 'Add another account' },
       ];
-    }
     case 'wizard_type':
       return PROVIDER_TYPES.map((type) => ({ kind: 'type' as const, label: type }));
     case 'edit_fields': {

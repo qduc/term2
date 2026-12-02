@@ -211,11 +211,21 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
 }
 
 function install(tarball: string): string {
-  const prefix = join(root, 'prefix');
-  const result = spawnSync('npm', ['install', '-g', '--no-audit', '--no-fund', '--prefix', prefix, tarball], {
-    encoding: 'utf8',
-    cwd: root,
-  });
+  const installInto = (prefix: string, offline: boolean) =>
+    spawnSync(
+      'npm',
+      ['install', '-g', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : []), '--prefix', prefix, tarball],
+      { encoding: 'utf8', cwd: root },
+    );
+  const offline = process.env.TERM2_SMOKE_TRY_OFFLINE === 'true';
+  let prefix = join(root, offline ? 'offline-prefix' : 'prefix');
+  let result = installInto(prefix, offline);
+  // An exact cache hit can still lack an npm response. Retry that cache miss in a clean prefix.
+  if (offline && result.status !== 0 && /^npm (?:error|ERR!) code ENOTCACHED\r?$/m.test(result.stderr ?? '')) {
+    console.log('[release-smoke] npm cache incomplete, retrying with registry access.');
+    prefix = join(root, 'prefix');
+    result = installInto(prefix, false);
+  }
   if (result.status !== 0) fail(`npm install of ${tarball} failed:\n${result.stderr}`);
   const cli = join(prefix, 'bin', 'term2');
   console.log(`[release-smoke] installed ${cliVersion(cli)} from ${tarball}`);

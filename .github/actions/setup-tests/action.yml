@@ -5,7 +5,7 @@ inputs:
     description: Install the search binary needed by integration cases.
     default: 'false'
   web-client:
-    description: Also install the web-client workspace, for gateway cases that import its server modules.
+    description: Also install the web-client workspace, for web builds and typechecking.
     default: 'false'
 runs:
   using: composite
@@ -83,9 +83,8 @@ runs:
         const hash = createHash('sha256').update(JSON.stringify(canonical(manifests.map(pick)))).digest('hex');
         console.log(`hash=${hash}`);
         NODE
-    # Only the gateway cases (integration lane) import web-client server modules.
-    # Its Next.js, SWC and icon packages doubled the cached installation (76 MB to
-    # 162 MB compressed, 28k to 44k files) that every other job restored unused.
+    # Gateway integration imports web-client server modules using the root
+    # dependencies. Only web builds and typechecking need its full installation.
     - name: Restore locked dependency installation
       id: deps
       uses: actions/cache@v6

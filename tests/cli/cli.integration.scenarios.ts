@@ -538,7 +538,7 @@ function expectSecondCallRefused(run: Awaited<ReturnType<typeof runApprovalReuse
   expect(results[1]?.content).toContain('Blocked by safety heuristics (RED)');
   return { calls, results };
 }
-export function registerCliScenarios(group: 'startup' | 'headless'): void {
+export function registerCliScenarios(group: 'startup' | 'goals' | 'headless' | 'shell'): void {
   if (group === 'startup') {
     it.each(['plan', 'pair', 'mentor', 'orchestrator'].flatMap((name) => [name, `builtin:${name}`]))(
       'CLI rejects dropped explicit profile %s before any provider request',
@@ -801,7 +801,8 @@ fs.createWriteStream = (filename, options) => {
         );
       }
     });
-
+  }
+  if (group === 'goals') {
     it('CLI validates goal flags before startup', async () => {
       const { status, stderr } = await spawnCli(
         [cliPath(), '--goal-criteria', 'must pass'],
@@ -1512,7 +1513,8 @@ fs.createWriteStream = (filename, options) => {
         expect(goals.at(-1)!.goal!.outcome).toBe(explicit ? 'Replacement' : 'Original');
       }
     });
-
+  }
+  if (group === 'startup') {
     it('CLI supports the advertised -h and -v aliases', () => {
       const env = createTestChildEnv({ HOME: testDir, DISABLE_LOGGING: '1' });
       expect(execFileSync('node', [cliPath(), '-h'], { env, encoding: 'utf8' })).toContain('Usage');
@@ -2201,7 +2203,8 @@ fs.createWriteStream = (filename, options) => {
         fs.rmSync(tempHome, { recursive: true, force: true });
       }
     });
-
+  }
+  if (group === 'shell') {
     it.each([
       ['the provider repeats call_0', 'call_0'],
       ['the provider repeats its own id', 'toolu_repeated'],

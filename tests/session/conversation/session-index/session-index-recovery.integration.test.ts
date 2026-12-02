@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { createConversationLogWriter } from '../../../helpers/conversation-log-w
 import { setConversationsDirForTest } from '../../../../src/session/conversation/conversation-persistence.js';
 import { SessionBrowser, type SessionBrowserContext } from '../../../../src/session/conversation/session-browser.js';
 import { SessionIndexDatabase } from '../../../../src/session/conversation/session-index/session-index-database.js';
-import { SessionIndexService } from '../../../../src/session/conversation/session-index/session-index-service.js';
+import { SessionIndexService as SourceSessionIndexService } from '../../../../src/session/conversation/session-index/session-index-service.js';
 import { SCHEMA_VERSION } from '../../../../src/session/conversation/session-index/session-index-schema.js';
 import { deltaSidecarPathFor } from '../../../../src/session/logging/conversation-log-events.js';
 
@@ -123,6 +123,19 @@ function createV2Database(targetPath: string) {
 }
 
 describe.each(['direct', 'worker'] as const)('SessionIndex Recovery Matrix (%s)', (backend) => {
+  let SessionIndexService = SourceSessionIndexService;
+  beforeAll(async () => {
+    if (backend !== 'worker') return;
+    // Integration setup builds the CLI. Exercise its shipped worker entry point
+    // instead of re-transpiling the source graph in every fresh worker thread.
+    const entry = new URL(
+      '../../../../dist/src/session/conversation/session-index/session-index-service.js',
+      import.meta.url,
+    );
+    const built: { SessionIndexService: typeof SourceSessionIndexService } = await import(entry.href);
+    SessionIndexService = built.SessionIndexService;
+  });
+
   it('process restart: cleanly initializes pre-existing index with zero re-reconciliation and exact canonical parity', async () => {
     writeSession('session-restart-1', '/project-restart', undefined, 'quantum mechanics explanation');
     writeSession('session-restart-2', '/project-restart', undefined, 'general relativity principles');

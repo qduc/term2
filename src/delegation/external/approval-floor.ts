@@ -127,17 +127,15 @@ function globRoot(projection: Projection | undefined, home: string): string[] {
 }
 
 /**
- * Every directory a projected search walks, in every form on the way to it (approval-bridge.ts step 4): a grep's path,
- * a glob's fixed leading directories per brace alternative. A search the session has no native tool for gets the native
- * read decision for each of them.
+ * Every directory a projected search may walk, in every form on the way to it (approval-bridge.ts step 4): its path,
+ * and a glob's fixed leading directories per brace alternative (an absolute pattern's own root too, whichever of the
+ * two the agent searches). A search the session has no native tool for gets the native read decision for each.
  */
 export function searchedRoots(projection: Projection, home: string, cwd: string): string[] {
-  const roots =
-    projection.toolName === 'glob'
-      ? globRoot(projection, home)
-      : typeof projection.input.path === 'string'
-      ? [expandUserPath(projection.input.path, home)]
-      : [];
+  const roots = [
+    ...(typeof projection.input.path === 'string' ? [expandUserPath(projection.input.path, home)] : []),
+    ...globRoot(projection, home),
+  ];
   return [...new Set(roots.flatMap((root) => pathForms(root, cwd)))];
 }
 

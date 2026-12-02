@@ -267,12 +267,25 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
     },
   );
 
-  it(
-    'fails a background explorer in Ask mode at a search outside the workspace, as a native background child',
+  it.each([
+    [
+      'a Grep path',
+      (w: { outside: string; workspace: string }) => ({ tool: 'Grep', input: { pattern: 'x', path: w.outside } }),
+    ],
+    // An absolute pattern inside the workspace does not hide the directory the Glob is given.
+    [
+      'a Glob path beside an absolute workspace pattern',
+      (w: { outside: string; workspace: string }) => ({
+        tool: 'Glob',
+        input: { pattern: `${w.workspace}/*.md`, path: w.outside },
+      }),
+    ],
+  ])(
+    'fails a background explorer in Ask mode at a search outside the workspace (%s), as a native background child',
     { timeout: 180_000 },
-    async () => {
+    async (_label, outsideStep) => {
       expect(await probeContainment()).toMatchObject({ available: true });
-      let outside = '';
+      const late: { step?: unknown } = {};
       const w = await world(({ main }) =>
         main === 0
           ? {
@@ -280,7 +293,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
                 background({
                   task: script([
                     { tool: 'Grep', input: { pattern: 'hello', path: 'README.md' } },
-                    { tool: 'Grep', input: { pattern: 'outside', path: outside } },
+                    late.step,
                     { say: 'Never reached.' },
                   ]),
                 }),
@@ -288,7 +301,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
             }
           : { text: 'NOTED' },
       );
-      outside = w.outside;
+      late.step = outsideStep(w);
       const { output } = await w.run('off');
       const [task] = finishedTasks(w);
       expect(task?.result.kind, output).toBe('failed');

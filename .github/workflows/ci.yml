@@ -222,7 +222,7 @@ jobs:
           node scripts/check-surface-parity.mjs
           node scripts/check-baselines.mjs
       - name: Run static repository guards
-        run: pnpm exec node scripts/run-ci-lane.mjs quality
+        run: node scripts/run-ci-lane.mjs quality
       # Bounded generated properties over approvals, history, opaque lanes, the native log and the wire
       # (docs/experiments/generated-verification/README.md). They import src/ through tsx and need
       # no build. The seed is fixed so a red run is a change in this pull request, not a new sample;
@@ -283,10 +283,9 @@ jobs:
         id: tree
         if: ${{ success() && github.event_name == 'pull_request' && !inputs.ref }}
         env:
-          GH_TOKEN: ${{ github.token }}
           INERT: ${{ needs.changes.result == 'success' && needs.changes.outputs.run == 'false' }}
         run: |
-          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
           mkdir -p "$RUNNER_TEMP/tested-tree" && echo "$GITHUB_SHA $tree" > "$RUNNER_TEMP/tested-tree/tree.txt"
           echo "marker=ci-$([[ "$INERT" == true ]] && echo inert || echo tested)-tree-$tree" >> "$GITHUB_OUTPUT"
       - name: Upload the tested-tree marker
@@ -320,7 +319,7 @@ jobs:
         # sandbox instead of accepting a sandbox refusal (see tests/clients/acp/v1.integration.test.ts).
         env:
           TERM2_ACP_REQUIRE_SHELL_SUCCESS: '1'
-        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/3 --emit-only
+        run: /usr/bin/time -v node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/3 --emit-only
 
   # The benches and packed-tarball smoke check read only a fresh build, not test output.
   # Running the tarball smoke check here reuses this runner's build and keeps e2e under 2m.
@@ -409,7 +408,7 @@ jobs:
       - name: Run E2E shard ${{ matrix.shard }}/4
         env:
           RUN_SHELL_SANDBOX_INTEGRATION: '1'
-        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/4 --emit-only
+        run: /usr/bin/time -v node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/4 --emit-only
       - name: Check golden parity
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('dist/.term2-build-provenance.json') != '' && matrix.shard == 1 }}
         run: node parity/run.mjs check --cli dist/cli.js
@@ -429,7 +428,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
       - uses: ./.github/actions/setup-tests
       - name: Run provider black-box shard ${{ matrix.shard }}/3
-        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs provider-black-box --shard=${{ matrix.shard }}/3 --emit-only
+        run: /usr/bin/time -v node scripts/run-ci-lane.mjs provider-black-box --shard=${{ matrix.shard }}/3 --emit-only
 
   # The only lane that opens a browser: Chromium drives the built `term2-web` (gateway plus web UI)
   # against a loopback model double and requires the same transcript before and after a page reload
@@ -459,6 +458,9 @@ jobs:
             test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
             test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Build the web UI
+        env:
+          # Bench packs the same sources and performs Next's production typecheck.
+          TERM2_WEB_SKIP_TYPECHECK: '1'
         run: node scripts/build-web.mjs
       # The browser build is tied to the Playwright version, not to the whole lockfile.
       - name: Read the locked Playwright version

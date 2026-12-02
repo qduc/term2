@@ -14,16 +14,29 @@ const dist = path.join(repo, 'dist');
 const inputs = buildInputs(repo, 'direct');
 // Never certify obsolete modules left behind by a source deletion, a failed build or an older layout.
 fs.rmSync(dist, { recursive: true, force: true });
-// CI test jobs only need the emitted files. Quality typechecks the same
-// project independently, and bench and release builds keep the full check.
-const typecheck = !process.argv.includes('--emit-only');
-const tscArgs = ['exec', 'tsc', '-p', 'tsconfig.build.json'];
-if (!typecheck) tscArgs.push('--noCheck');
-const result = spawnSync('pnpm', tscArgs, {
-  cwd: repo,
-  stdio: 'inherit',
-  shell: process.platform === 'win32',
-});
+// CI test jobs only need runtime files. Call the pinned compiler directly and
+// leave declaration emit to the full build used by bench and release.
+const emitOnly = process.argv.includes('--emit-only');
+const result = emitOnly
+  ? spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('./bin/tsc', import.meta.resolve('typescript-7/package.json'))),
+        '-p',
+        'tsconfig.build.json',
+        '--noCheck',
+        '--declaration',
+        'false',
+        '--declarationMap',
+        'false',
+      ],
+      { cwd: repo, stdio: 'inherit' },
+    )
+  : spawnSync('pnpm', ['exec', 'tsc', '-p', 'tsconfig.build.json'], {
+      cwd: repo,
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+    });
 if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
 

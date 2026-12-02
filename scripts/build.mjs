@@ -14,7 +14,12 @@ const dist = path.join(repo, 'dist');
 const inputs = buildInputs(repo, 'direct');
 // Never certify obsolete modules left behind by a source deletion, a failed build or an older layout.
 fs.rmSync(dist, { recursive: true, force: true });
-const result = spawnSync('pnpm', ['exec', 'tsc', '-p', 'tsconfig.build.json'], {
+// CI test jobs only need the emitted files. Quality typechecks the same
+// project independently, and bench and release builds keep the full check.
+const typecheck = !process.argv.includes('--emit-only');
+const tscArgs = ['exec', 'tsc', '-p', 'tsconfig.build.json'];
+if (!typecheck) tscArgs.push('--noCheck');
+const result = spawnSync('pnpm', tscArgs, {
   cwd: repo,
   stdio: 'inherit',
   shell: process.platform === 'win32',

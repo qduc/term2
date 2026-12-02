@@ -20,7 +20,7 @@ export default defineConfig({
   fullyParallel: true,
   // Each hosted runner has four vCPUs. The isolated flows share one web build
   // and use the full runner while their model doubles and servers wait on I/O.
-  workers: process.env.CI ? 4 : undefined,
+  workers: process.env.CI ? 5 : undefined,
   forbidOnly: Boolean(process.env.CI),
   // A flow that passes only on a second attempt is a finding, not a pass.
   retries: 0,

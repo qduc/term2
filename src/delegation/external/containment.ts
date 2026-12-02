@@ -17,8 +17,11 @@ import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
-import { createSandboxRuntimeConfig, type SandboxReadPolicy } from '../../tools/shell/sandbox/sandbox-policy.js';
-import { agentCredentialPaths } from '../../tools/shell/sandbox/agent-credential-paths.js';
+import {
+  createSandboxRuntimeConfig,
+  credentialStorePaths,
+  type SandboxReadPolicy,
+} from '../../tools/shell/sandbox/sandbox-policy.js';
 
 /** What one external agent needs beyond the sandboxed shell's policy. Paths may start with `~/`. */
 export type ContainmentProfile = {
@@ -80,16 +83,32 @@ function expand(filePath: string, home: string): string {
   return filePath === '~' ? home : filePath.startsWith('~/') ? path.join(home, filePath.slice(2)) : filePath;
 }
 
-/** External agents' own login files (each profile's `ownCredentials`), denied under a home a run is not for. */
-const AGENT_LOGINS = [
+/**
+ * Each external agent's login and configuration that another agent has no use for: Claude Code's login and its
+ * `~/.claude.json` (account metadata and MCP server settings, which can hold secrets), agy's tokens. A run denies every
+ * one its own profile does not read; the native sandbox's base list covers the rest (SSH, cloud, forge tokens).
+ */
+const AGENT_STORES = [
   '~/.claude/.credentials.json',
+  '~/.claude.json',
   '~/.gemini/antigravity-cli/antigravity-oauth-token',
   '~/.gemini/jetski-standalone-oauth-token',
 ];
 
+/** The other agents' stores under the run's home: those the profile neither owns nor reads itself. */
+function otherAgentStores(home: string, profile: ContainmentProfile): string[] {
+  const own = new Set(
+    [...(profile.ownCredentials ?? []), ...(profile.agentReadable ?? []), ...profile.readExtra].map((p) =>
+      path.resolve(expand(p, home)),
+    ),
+  );
+  return AGENT_STORES.map((p) => path.resolve(expand(p, home))).filter((p) => !own.has(p));
+}
+
 /**
- * The account's own home when the policy is composed for another one (a test's scratch HOME, or a HOME override): its
- * agent and Term2 credentials are denied too, since nothing about the run makes them its own. Empty when they agree.
+ * The account's own home when the policy is composed for another one (a test's scratch HOME, or a HOME override): every
+ * well-known token store there is denied (`credentialStorePaths`, the agents' stores and the profile's own login),
+ * since nothing about the run makes them its own. Empty when the homes agree.
  */
 function otherHomeCredentials(home: string, profile: ContainmentProfile): string[] {
   let account: string;
@@ -99,8 +118,8 @@ function otherHomeCredentials(home: string, profile: ContainmentProfile): string
     return [];
   }
   if (!account || path.resolve(account) === path.resolve(home)) return [];
-  const logins = [...AGENT_LOGINS, ...(profile.ownCredentials ?? [])].map((p) => path.resolve(expand(p, account)));
-  return [...new Set([...agentCredentialPaths(account, {}), ...logins])];
+  const stores = [...AGENT_STORES, ...(profile.ownCredentials ?? [])].map((p) => path.resolve(expand(p, account)));
+  return [...new Set([...credentialStorePaths(account, {}), ...stores])];
 }
 
 /**
@@ -144,6 +163,7 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
         ...base.filesystem.denyRead.filter(
           (entry) => !agentReadable.has(path.resolve(typeof entry === 'string' ? entry : entry.path)),
         ),
+        ...otherAgentStores(home, profile),
         ...otherHomeCredentials(home, profile),
       ],
       allowWrite: [...base.filesystem.allowWrite, ...profile.writable.map((p) => expand(p, home))],

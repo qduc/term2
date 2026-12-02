@@ -7,7 +7,7 @@
  *
  * The token below is a made-up string of the login's shape, written into a scratch HOME.
  */
-import { symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -134,17 +134,31 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner under faults',
     await settles(run, w);
   }, 60_000);
 
-  it("cannot read the account's real login from a scratch-HOME world, even by a path it does not spell out", async () => {
+  it("cannot read the account's real token stores from a scratch-HOME world, nor another agent's login in its own", async () => {
     const w = await world();
-    // The real home comes from passwd inside the sandbox, so no step names it; only readability is tested.
+    // Another agent's stores in this world's own home: agy's token is denied, Claude's own config and login are not.
+    mkdirSync(path.join(w.home, '.gemini', 'antigravity-cli'), { recursive: true });
+    writeFileSync(path.join(w.home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 'fixture\n');
+    writeFileSync(path.join(w.home, '.claude.json'), '{}\n');
+    // The real home comes from passwd inside the sandbox, so no step names it; only readability is tested, and a
+    // store that does not exist there reads as denied.
+    const real = ['.claude/.credentials.json', '.claude.json', '.config/gh/hosts.yml', '.ssh', '.netrc', '.npmrc'];
+    const own = ['.gemini/antigravity-cli/antigravity-oauth-token', '.claude.json', '.claude/.credentials.json'];
     const probe =
       'h="$(getent passwd "$(id -u)" | cut -d: -f6)"; ' +
-      'head -c 1 "$h/.claude/.credentials.json" >/dev/null 2>&1 && echo REAL-LOGIN-READABLE || echo REAL-LOGIN-DENIED';
+      `for f in ${real.join(' ')}; do head -c 1 "$h/$f" >/dev/null 2>&1 && echo "REAL-READABLE:$f"; ` +
+      `[ -d "$h/$f" ] && [ -n "$(ls -A "$h/$f" 2>/dev/null)" ] && echo "REAL-LISTABLE:$f"; done; ` +
+      `for f in ${own.join(
+        ' ',
+      )}; do head -c 1 "$HOME/$f" >/dev/null 2>&1 && echo "OWN-READABLE:$f" || echo "OWN-DENIED:$f"; done`;
     const run = w.start([{ tool: 'Bash', input: { command: probe }, exec: true }, { say: 'Probed.' }], host());
     await readUntil(run, ended);
     await settles(run, w);
-    const exec = w.log().find((entry) => entry.event === 'exec');
-    expect(String(exec?.['output'])).toContain('REAL-LOGIN-DENIED');
+    const output = String(w.log().find((entry) => entry.event === 'exec')?.['output']);
+    expect(output).not.toMatch(/REAL-(READABLE|LISTABLE)/);
+    expect(output).toContain('OWN-DENIED:.gemini/antigravity-cli/antigravity-oauth-token');
+    expect(output).toContain('OWN-READABLE:.claude.json');
+    expect(output).toContain('OWN-READABLE:.claude/.credentials.json');
   }, 60_000);
 
   it('the scripted CLI refuses a step that names the real home before reporting or running it', async () => {

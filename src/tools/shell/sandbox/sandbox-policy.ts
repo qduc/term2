@@ -197,22 +197,13 @@ function isPathProtected(target: string, home: string): boolean {
   return false;
 }
 
-export function createSandboxRuntimeConfig(options: CreateSandboxRuntimeConfigOptions = {}): SandboxRuntimeConfig {
-  const home = options.home ?? os.homedir();
-  const readPolicy = options.readPolicy ?? 'standard';
-  const workspaceRoot = fs.realpathSync(options.cwd ?? getActiveWorkspaceRoot());
-  const tmpDir = options.tmpDir ?? SANDBOX_TEMP_DIR;
-  const appCacheDir = path.join(home, '.cache', 'term2-nodejs');
-  const safeHomeReadPaths = [
-    path.join(home, '.gitconfig'),
-    path.join(home, '.config', 'git'),
-    path.join(home, '.npm'),
-    path.join(home, 'Library', 'pnpm'),
-    path.join(home, '.local', 'share', 'pnpm'),
-    path.join(home, '.pnpm-store'),
-    resolveCurrentRuntimeRoot(home),
-  ].filter((filePath): filePath is string => Boolean(filePath));
-  const credentialFiles = [
+/**
+ * Well-known token and secret stores under `home` that no sandboxed command reads (SSH and cloud keys, registry and
+ * forge tokens, shell history), plus Term2's and other agents' credentials (`agentCredentialPaths`). Exported so a
+ * policy composed for another home can deny the account's own stores too (delegation/external/containment.ts).
+ */
+export function credentialStorePaths(home: string, env: NodeJS.ProcessEnv): string[] {
+  return [
     path.join(home, '.ssh'),
     path.join(home, '.aws'),
     path.join(home, '.azure'),
@@ -231,8 +222,26 @@ export function createSandboxRuntimeConfig(options: CreateSandboxRuntimeConfigOp
     path.join(home, '.gemrc'),
     path.join(home, '.config', 'hub'),
     path.join(home, '.docker', 'config.json'),
-    ...agentCredentialPaths(home, options.env ?? process.env),
+    ...agentCredentialPaths(home, env),
   ];
+}
+
+export function createSandboxRuntimeConfig(options: CreateSandboxRuntimeConfigOptions = {}): SandboxRuntimeConfig {
+  const home = options.home ?? os.homedir();
+  const readPolicy = options.readPolicy ?? 'standard';
+  const workspaceRoot = fs.realpathSync(options.cwd ?? getActiveWorkspaceRoot());
+  const tmpDir = options.tmpDir ?? SANDBOX_TEMP_DIR;
+  const appCacheDir = path.join(home, '.cache', 'term2-nodejs');
+  const safeHomeReadPaths = [
+    path.join(home, '.gitconfig'),
+    path.join(home, '.config', 'git'),
+    path.join(home, '.npm'),
+    path.join(home, 'Library', 'pnpm'),
+    path.join(home, '.local', 'share', 'pnpm'),
+    path.join(home, '.pnpm-store'),
+    resolveCurrentRuntimeRoot(home),
+  ].filter((filePath): filePath is string => Boolean(filePath));
+  const credentialFiles = credentialStorePaths(home, options.env ?? process.env);
   const defaultCredentialEnvVars = [
     'AWS_ACCESS_KEY_ID',
     'AWS_SECRET_ACCESS_KEY',

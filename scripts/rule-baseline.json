@@ -979,11 +979,6 @@
       "reason": "Recorded by Verifier V4 (F7) when the settle regex was tightened to the real settle/ack helpers; a bare wait* call no longer counts as a settle. Not audited site by site, at lines 341. Fix: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
     },
     {
-      "file": "tests/cli/approval-mode.e2e.test.ts",
-      "count": 5,
-      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 433, 935, 954, 967, 1073 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
-    },
-    {
       "file": "tests/cli/bang-shell.e2e.test.ts",
       "count": 1,
       "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 123 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
@@ -1052,6 +1047,11 @@
       "file": "tests/cli/slash-commands.e2e.test.ts",
       "count": 2,
       "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 314, 334 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
+    },
+    {
+      "file": "tests/cli/terminal-approval-fixture.ts",
+      "count": 5,
+      "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 433, 935, 954, 967, 1073 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
     },
     {
       "file": "tests/cli/tool-output.e2e.test.ts",

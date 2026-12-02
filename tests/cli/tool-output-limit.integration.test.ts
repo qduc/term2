@@ -112,70 +112,95 @@ async function runCalls(maxOutputChars: number | undefined) {
 const trimmedCharacters = (text: string) => Number(/\.\.\. \[(\d+) characters trimmed\] \.\.\./.exec(text)?.[1]);
 const trimmedLines = (text: string) => Number(/\.\.\. \[(\d+) lines trimmed\] \.\.\./.exec(text)?.[1]);
 
+function expectCutResults(
+  results: Awaited<ReturnType<typeof runCalls>>,
+  limit: number | undefined,
+  cut: readonly string[],
+) {
+  for (const call of CALLS) {
+    const { text, saved } = results[call.id]!;
+    if (cut.includes(call.id)) {
+      expect(saved, `${call.id} is cut, with the saved-output note`).toBeDefined();
+      expect(text.length, call.id).toBeLessThanOrEqual(limit ?? 20000);
+    } else {
+      expect(saved, `${call.id} is not cut`).toBeUndefined();
+      expect(text, call.id).not.toMatch(/trimmed|truncated/);
+    }
+  }
+  // What passes whole is the command's own output, byte for byte.
+  if (!cut.includes('long line')) expect(results['long line']!.text).toContain(LONG_LINE);
+  if (!cut.includes('many lines')) expect(results['many lines']!.text).toContain(MANY_LINES);
+  if (!cut.includes('run_code')) expect(results.run_code!.text).toContain(SCRIPT_TEXT);
+  if (!cut.includes('read_file')) expect(results.read_file!.text).toContain('300: line 300 ');
+  expect(results.short!.text).toContain(SHORT);
+}
+
 describe.concurrent('tools.maxOutputChars', () => {
-  it('cuts shell output to the limit, keeping both ends and saving the whole', { timeout: 30_000 }, async () => {
-    const limit = 1000;
-    const { 'long line': line, 'many lines': lines } = await runCalls(limit);
+  it(
+    'cuts shell, run_code, and read_file outputs to 1000 characters and saves their full contents',
+    { timeout: 30_000 },
+    async () => {
+      const limit = 1000;
+      const results = await runCalls(limit);
+      expectCutResults(results, limit, ['long line', 'many lines', 'run_code', 'read_file', 'read_file long line']);
+      const { 'long line': line, 'many lines': lines } = results;
 
-    // One long line: characters are trimmed from the middle; the model sees both markers and is told how many went.
-    expect(line!.text.length).toBeLessThanOrEqual(limit);
-    expect(line!.text).toContain(`${HEAD}-`);
-    expect(line!.text).toContain(`-${TAIL}`);
-    expect(trimmedCharacters(line!.text)).toBeGreaterThan(LONG_LINE.length - limit);
-    expect(trimmedCharacters(line!.text)).toBeLessThan(LONG_LINE.length);
-    expect(line!.saved?.inScratch).toBe(true);
-    expect(line!.saved?.contents).toContain(LONG_LINE);
+      // One long line: characters are trimmed from the middle; the model sees both markers and is told how many went.
+      expect(line!.text.length).toBeLessThanOrEqual(limit);
+      expect(line!.text).toContain(`${HEAD}-`);
+      expect(line!.text).toContain(`-${TAIL}`);
+      expect(trimmedCharacters(line!.text)).toBeGreaterThan(LONG_LINE.length - limit);
+      expect(trimmedCharacters(line!.text)).toBeLessThan(LONG_LINE.length);
+      expect(line!.saved?.inScratch).toBe(true);
+      expect(line!.saved?.contents).toContain(LONG_LINE);
 
-    // Many short lines: whole lines are dropped from the middle, the first and the last survive.
-    expect(lines!.text.length).toBeLessThanOrEqual(limit);
-    expect(lines!.text).toContain('row 1\n');
-    expect(lines!.text).toContain('row 400');
-    expect(lines!.text).not.toContain('row 200\n');
-    expect(trimmedLines(lines!.text)).toBeGreaterThan(200);
-    expect(trimmedLines(lines!.text)).toBeLessThan(400);
-    expect(lines!.saved?.contents).toContain(MANY_LINES);
-    expect(lines!.text).toMatch(/\(\d+ lines\)$/);
-  });
+      // Many short lines: whole lines are dropped from the middle, the first and the last survive.
+      expect(lines!.text.length).toBeLessThanOrEqual(limit);
+      expect(lines!.text).toContain('row 1\n');
+      expect(lines!.text).toContain('row 400');
+      expect(lines!.text).not.toContain('row 200\n');
+      expect(trimmedLines(lines!.text)).toBeGreaterThan(200);
+      expect(trimmedLines(lines!.text)).toBeLessThan(400);
+      expect(lines!.saved?.contents).toContain(MANY_LINES);
+      expect(lines!.text).toMatch(/\(\d+ lines\)$/);
 
-  it('cuts run_code output at the end, and read_file output at the end', { timeout: 30_000 }, async () => {
-    const limit = 1000;
-    const { run_code: script, read_file: file, 'read_file long line': oneLine } = await runCalls(limit);
+      const { run_code: script, read_file: file, 'read_file long line': oneLine } = results;
 
-    expect(script!.text.length).toBeLessThanOrEqual(limit);
-    expect(script!.text).toContain(`${HEAD}-`);
-    expect(script!.text).not.toContain(`-${TAIL}`);
-    expect(script!.text).toContain(
-      `[truncated: output was ${script!.saved!.contents.length} characters, ${
-        script!.saved!.contents.length - limit
-      } over the ${limit} limit, so the end was cut.`,
-    );
-    expect(script!.saved?.contents).toContain(SCRIPT_TEXT);
+      expect(script!.text.length).toBeLessThanOrEqual(limit);
+      expect(script!.text).toContain(`${HEAD}-`);
+      expect(script!.text).not.toContain(`-${TAIL}`);
+      expect(script!.text).toContain(
+        `[truncated: output was ${script!.saved!.contents.length} characters, ${
+          script!.saved!.contents.length - limit
+        } over the ${limit} limit, so the end was cut.`,
+      );
+      expect(script!.saved?.contents).toContain(SCRIPT_TEXT);
 
-    expect(file!.text.length).toBeLessThanOrEqual(limit);
-    expect(file!.text).toContain('line 1 ');
-    expect(file!.text).not.toContain('line 300 ');
-    expect(file!.saved?.contents).toContain('line 300 ');
+      expect(file!.text.length).toBeLessThanOrEqual(limit);
+      expect(file!.text).toContain('line 1 ');
+      expect(file!.text).not.toContain('line 300 ');
+      expect(file!.saved?.contents).toContain('line 300 ');
 
-    // The result says by itself that it is cut and which lines it has: the last numbered line present is the one
-    // the marker names, and the header no longer claims the whole range as present.
-    const numbered = [...file!.text.matchAll(/^(\d+): line \d+ z+$/gm)].map((match) => Number(match[1]));
-    const shown = numbered[numbered.length - 1]!;
-    expect(shown).toBeGreaterThan(1);
-    expect(shown).toBeLessThan(300);
-    expect(numbered).toEqual(Array.from({ length: shown }, (_, index) => index + 1));
-    expect(file!.text).toContain(`[truncated: showing lines 1-${shown} of 1-300`);
-    expect(file!.text.split('\n')[0]).not.toContain('[lines 1-300]');
+      // The result says by itself that it is cut and which lines it has: the last numbered line present is the one
+      // the marker names, and the header no longer claims the whole range as present.
+      const numbered = [...file!.text.matchAll(/^(\d+): line \d+ z+$/gm)].map((match) => Number(match[1]));
+      const shown = numbered[numbered.length - 1]!;
+      expect(shown).toBeGreaterThan(1);
+      expect(shown).toBeLessThan(300);
+      expect(numbered).toEqual(Array.from({ length: shown }, (_, index) => index + 1));
+      expect(file!.text).toContain(`[truncated: showing lines 1-${shown} of 1-300`);
+      expect(file!.text.split('\n')[0]).not.toContain('[lines 1-300]');
 
-    // A file that is one line longer than the limit: the model gets the start of that line, not nothing.
-    expect(oneLine!.text.length).toBeLessThanOrEqual(limit);
-    expect(oneLine!.text).toContain(`1: ${HEAD}-xxxx`);
-    expect(oneLine!.text).not.toContain(`-${TAIL}`);
-    expect(oneLine!.text).toContain('[truncated: showing the start of line 1 of 1-1;');
-    expect(oneLine!.saved?.contents).toContain(LONG_LINE);
-  });
+      // A file that is one line longer than the limit: the model gets the start of that line, not nothing.
+      expect(oneLine!.text.length).toBeLessThanOrEqual(limit);
+      expect(oneLine!.text).toContain(`1: ${HEAD}-xxxx`);
+      expect(oneLine!.text).not.toContain(`-${TAIL}`);
+      expect(oneLine!.text).toContain('[truncated: showing the start of line 1 of 1-1;');
+      expect(oneLine!.saved?.contents).toContain(LONG_LINE);
+    },
+  );
 
   it.each([
-    { limit: 1000, cut: ['long line', 'many lines', 'run_code', 'read_file', 'read_file long line'] },
     { limit: 5000, cut: ['read_file'] },
     { limit: undefined, cut: [] as string[] },
   ])(
@@ -183,22 +208,7 @@ describe.concurrent('tools.maxOutputChars', () => {
     { timeout: 30_000 },
     async ({ limit, cut }) => {
       const results = await runCalls(limit);
-      for (const call of CALLS) {
-        const { text, saved } = results[call.id]!;
-        if (cut.includes(call.id)) {
-          expect(saved, `${call.id} is cut, with the saved-output note`).toBeDefined();
-          expect(text.length, call.id).toBeLessThanOrEqual(limit ?? 20000);
-        } else {
-          expect(saved, `${call.id} is not cut`).toBeUndefined();
-          expect(text, call.id).not.toMatch(/trimmed|truncated/);
-        }
-      }
-      // What passes whole is the command's own output, byte for byte.
-      if (!cut.includes('long line')) expect(results['long line']!.text).toContain(LONG_LINE);
-      if (!cut.includes('many lines')) expect(results['many lines']!.text).toContain(MANY_LINES);
-      if (!cut.includes('run_code')) expect(results.run_code!.text).toContain(SCRIPT_TEXT);
-      if (!cut.includes('read_file')) expect(results.read_file!.text).toContain('300: line 300 ');
-      expect(results.short!.text).toContain(SHORT);
+      expectCutResults(results, limit, cut);
     },
   );
 });

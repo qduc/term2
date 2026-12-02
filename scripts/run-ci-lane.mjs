@@ -1,6 +1,6 @@
 // Runs one CI lane (or one shard of it) through Vitest.
 //
-//   node scripts/run-ci-lane.mjs <lane> [--shard=i/n] [--list] [--prebuilt] [--durations-out=<vitest json file>]
+//   node scripts/run-ci-lane.mjs <lane> [--shard=i/n] [--list] [--prebuilt|--emit-only] [--durations-out=<vitest json file>]
 //
 // Shards are balanced by measured duration (scripts/ci-test-durations.json, see
 // scripts/ci-duration-plan.mjs). Refresh that map with scripts/update-ci-durations.mjs; the
@@ -44,7 +44,7 @@ function parseShard(argv) {
 
 const shard = parseShard(process.argv.slice(3));
 // Keep the reported plan and every Vitest project on the same worker count.
-const maxWorkers = 3;
+const maxWorkers = 4;
 const env = {
   ...process.env,
   CI: '1',
@@ -63,7 +63,9 @@ if (!listOnly && prebuilt && lane !== 'quality') assertFreshBuild(process.cwd(),
 const build =
   !listOnly && !prebuilt && lane !== 'quality'
     ? new Promise((done, fail) => {
-        const child = spawn(process.execPath, ['scripts/build.mjs'], { env, stdio: 'inherit' });
+        const args = ['scripts/build.mjs'];
+        if (process.argv.includes('--emit-only')) args.push('--emit-only');
+        const child = spawn(process.execPath, args, { env, stdio: 'inherit' });
         child.on('error', (error) => fail(new Error(`CLI build failed: ${error.message}`)));
         child.on('exit', (code, signal) =>
           code === 0 ? done() : fail(new Error(`CLI build failed: ${signal ?? code}`)),

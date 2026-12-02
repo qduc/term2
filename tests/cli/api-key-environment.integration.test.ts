@@ -306,22 +306,16 @@ describe.concurrent('API keys from the environment, through the built CLI', () =
     }
 
     it.each(cases)('$type: $variable authenticates the model request', { timeout: TIMEOUT }, async (entry) => {
-      const { run, requests } = await custom(entry, { env: { [entry.variable]: 'env-custom-key' } });
+      const { run, requests, all } = await custom(entry, { env: { [entry.variable]: 'env-custom-key' } });
       expect(run.status, describeRun(run)).toBe(0);
       expect(run.stdout).toContain('hello');
       expect(requests.map((request) => request.url)).toEqual([entry.path]);
       expect(requests.map((request) => credentialOf(entry.type, request))).toEqual([
         expected(entry.type, 'env-custom-key'),
       ]);
-    });
 
-    it(
-      'google: lists models with the key in x-goog-api-key, and no request URL carries the key',
-      { timeout: TIMEOUT },
-      async () => {
-        const entry = cases[1];
-        const { run, all } = await custom(entry, { env: { [entry.variable]: 'env-custom-key' } });
-        expect(run.status, describeRun(run)).toBe(0);
+      if (entry.type === 'google') {
+        // Model discovery uses the same header as inference and never puts the key in the URL.
         const lists = all.filter((request) => request.method === 'GET');
         expect(
           lists.map((request) => request.url),
@@ -329,8 +323,8 @@ describe.concurrent('API keys from the environment, through the built CLI', () =
         ).toEqual(['/v1beta/models']);
         expect(lists.map((request) => header(request, 'x-goog-api-key'))).toEqual(['env-custom-key']);
         expect(all.map((request) => request.url).join('\n')).not.toContain('env-custom-key');
-      },
-    );
+      }
+    });
 
     it.each(cases)(
       '$type: when settings.json also has an apiKey for the provider, that one is sent, not $variable',

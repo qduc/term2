@@ -29,8 +29,9 @@ call the Term2 bridge's `term2_report_progress` and `term2_search_session`
 (`term2-bridge.ts`). The direct launcher's half (worker decisions, worktree
 pinning, continuation, the pool draw) is `delegation/direct/external-subagent.ts`.
 
-Claude Code (Phase 5a): `executor: "claude"` runs explorer and reviewer in the
-foreground only, read-only, in every approval mode, when
+Claude Code (Phase 5b, in progress): `executor: "claude"` runs explorer and
+reviewer, read-only, in the foreground or (contained only) the background, in
+every approval mode, when
 `externalAgents.claude.enabled` is set and the workspace is local; it uses the
 user's own signed-in `claude` (a claude.ai login; API keys, Bedrock and Vertex
 are refused) and the model from `externalAgents.claude.defaultModel`. It
@@ -38,9 +39,11 @@ needs `@anthropic-ai/claude-agent-sdk` at exactly the pinned version
 installed beside Term2 (an optional peer dependency Term2 does not ship:
 `npm install -g @anthropic-ai/claude-agent-sdk@0.3.333 --os=none`, where
 `--os=none` skips the SDK's bundled 414 MB binary); a launch or doctor
-without it says so. No
-steering, continuation, pools, network grants or Term2 bridge yet (Phase 5b).
-`term2 doctor claude` checks it.
+without it says so. A background run's question goes to the parent model;
+its usage is recorded as subscription spend (provider `claude`). Claude's own
+background work (`run_in_background` on `Bash` or `Agent`) is refused by
+policy. Steering, continuation, workers, pools, network grants and the Term2
+bridge are not wired for Claude yet. `term2 doctor claude` checks it.
 
 ## Files
 
@@ -54,7 +57,7 @@ steering, continuation, pools, network grants or Term2 bridge yet (Phase 5b).
 | `containment/link-guard.ts` | `guardedLinks(denies, roots)`, `LinkLedger` (`restore(links, roots)`, `unsettled()`), `withoutCovered`, `describeRestoredLink`, `isAtOrUnder`, `GuardedLink`, `RestoredLink` (`restored`, `failed`, `refused`), `DirectoryIdentity` | Protected links: every symbolic link on the way to a write deny whose directory is writable (srt protects the target, not the link), recorded with its root's and directories' identities before launch and, once the run is gone, put back through verified directory descriptors if replaced, or left untouched and reported when a directory on the way changed. See Protected links. |
 | `antigravity.ts` | `ANTIGRAVITY_CONTAINMENT`, `antigravityArgv`, `antigravitySessionMeta`, `ANTIGRAVITY_ROLES`, `ANTIGRAVITY_PROFILE`, `writeAntigravityProfile`, `ANTIGRAVITY_MIN_VERSION`, `ANTIGRAVITY_TESTED_VERSION`, `compareVersions`, `antigravityThoughtLevel`, `classifyAntigravityEnd` | Facts about agy from the probes: its hosts, readable and writable data, protected configuration and own login files, argv, system-prompt `_meta`, the Term2 profile (`strict`, no non-workspace access; written atomically before each launch), the version range, the role and effort mapping, and how a turn's end reads (sign-in required, quota with its reset time, safety filter). |
 | `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction, then the native call's checks. See Approval bridge. |
-| `approval-floor.ts` | `floorViolation(approval, projection, options)`, `FloorOptions` | The bridge's step 1: credential paths and login-file text, searches rooted at or above a credential path, paths through another process's `/proc` view, and (not for reads) Term2's approval floor and the agent's own configuration and customisation roots. A violation is a policy refusal; nothing here asks. |
+| `approval-floor.ts` | `floorViolation(approval, projection, options)`, `searchedRoots(projection, home, cwd)`, `FloorOptions` | The bridge's step 1: credential paths and login-file text, searches rooted at or above a credential path, paths through another process's `/proc` view, and (not for reads) Term2's approval floor and the agent's own configuration and customisation roots. A violation is a policy refusal; nothing here asks. |
 | `external-asker.ts` | `createExternalAsker(agentName?, origin?): ExternalAsker` | Where a question goes: a person through the `ask_user` question UI (foreground) or the parent model through `askOrchestrator` (background); the answer is mapped back onto the agent's question IDs. |
 | `token-redaction.ts` | `redactAgentTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth and Anthropic (`sk-ant-oat/ort/api/admin`) token shapes removed from everything the agent reports, before Term2 logs it or a model reads it; a delta holds back a possible token prefix until the next one. |
 | `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `agentVersion`, `systemAppend`, `defaultStateDirectory`, `ExternalExecutor`, `ExternalExecutorId` | What `run_subagent` calls: `offered(remote)` (the executors offered: `antigravity`, `claude`), and `prepare(input)` dispatches `input.executor === 'claude'` to `claude/claude-launch.ts`; for agy, `routable(role, mode, executor, remote)` (whether a pool's agy entry may take this spawn), and `prepare(input)` (`pooled` carries a drawn entry's model and effort), which validates the launch (role; a worker only in the background; a contained agent for a background run; local), checks readiness (binary, version, containment under `confinement`) and builds the external nested authority. |
@@ -65,11 +68,11 @@ steering, continuation, pools, network grants or Term2 bridge yet (Phase 5b).
 | `term2-mcp-bridge.mjs` | (script) | The stdio MCP server agy spawns in its sandbox: lists the two tools and forwards each call over the FIFOs; Node built-ins only; secret from its environment, never argv. Copied into `dist/` by `scripts/build.mjs`. |
 | `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 | `claude/index.ts` | `createClaudeExecutor`, `createClaudeRunner`, `diagnoseClaude`, `claudeProjectSlug` | Claude Code's public face; the files below are internal to `claude/`. |
-| `claude/claude-code.ts` | `claudeContainment`, `claudeEnv`, `forbiddenClaudeEnv`, `CLAUDE_SHAPES`, `claudePolicyTool`, `claudeRoleTools`, `claudeToolKind`, `claudeLoginProblem`, `classifyClaudeEnd`, versions | Facts about Claude Code from the probes: hosts, readable and writable data (only `~/.claude/projects/<slug>` is writable, its `memory/` protected; the login file is `agentReadable`), the pinned environment (no auto-update, nonessential traffic, auto memory or background tasks), the input shapes projected onto native tools, the foreground `Agent` approved by policy, login readiness and how a turn's end reads. |
+| `claude/claude-code.ts` | `claudeContainment`, `claudeEnv`, `forbiddenClaudeEnv`, `CLAUDE_SHAPES`, `claudePolicyTool`, `claudePolicyRefusal`, `claudeRoleTools`, `claudeToolKind`, `claudeLoginProblem`, `claudeTurnUsage`, `classifyClaudeEnd`, versions | Facts about Claude Code from the probes: hosts, readable and writable data (only `~/.claude/projects/<slug>` is writable, its `memory/` protected; the login file is `agentReadable`), the pinned environment (no auto-update, nonessential traffic, auto memory or background tasks), the input shapes projected onto native tools, the foreground `Agent` approved by policy, Claude's own background work (`run_in_background` on `Bash`/`Agent`, any value but `false`) refused by policy, login readiness, a turn's usage (the change in the process's cumulative `modelUsage`, so subagents and side calls count; `usage` when it is absent) and how a turn's end reads. |
 | `claude/claude-sdk.ts` | `loadClaudeSdk(): Promise<ClaudeSdkLoad>`, `CLAUDE_SDK_VERSION`, `ClaudeSdk` | The only runtime importer of `@anthropic-ai/claude-agent-sdk`, an optional peer dependency kept out of the bundle: resolves it beside Term2, checks the version equals the pin, imports that file once per process; a missing, different or broken install is a typed result whose reason names the install command. Readiness and doctor call it; a launch never imports the SDK at start-up. |
 | `claude/claude-session.ts` | `connectClaudeSession(io, options): AgentConnection` | Imports the SDK's types only; `options.sdk` is the loaded module, so `connect` spawns synchronously. Pins the `query()` options (`settingSources: []`, `strictMcpConfig`, `permissionMode: 'default'`, a PreToolUse hook that asks for every call, `canUseTool`), checks the launch (initialize answer and every `system/init`: mode, hooks applied, first-party login, no API key, MCP server, foreign tool or plugin) and the run (a tool result whose call never passed `canUseTool`), turns SDK messages into port events, and fails a pending prompt when the CLI dies mid-turn. Decides nothing. |
 | `claude/claude-runner.ts` | `createClaudeRunner(options): ExternalAgentRunner` | Claude's connection over `contained-process.ts` (`continuesAfterRefusal`: a policy refusal is the call's result and the turn goes on). |
-| `claude/claude-launch.ts` | `createClaudeExecutor`, `claudeReadiness`, `claudeAuthStatus`, `createClaudeCodeRunner` | Readiness (local, the Agent SDK at the pin, binary, version, environment, slug length, `claude auth status --json` run uncontained with a scrubbed environment, containment; a contained run refuses a login expiring within 15 minutes) and `prepare` (explorer or reviewer, foreground, read-only; role framing plus the project instructions a native subagent gets). |
+| `claude/claude-launch.ts` | `createClaudeExecutor`, `claudeReadiness`, `claudeAuthStatus`, `createClaudeCodeRunner` | Readiness (local, the Agent SDK at the pin, binary, version, environment, slug length, `claude auth status --json` run uncontained with a scrubbed environment, containment; a contained run refuses a login expiring within 15 minutes) and `prepare` (explorer or reviewer, read-only, foreground or, contained only, background; role framing with the background question line, plus the project instructions a native subagent gets). |
 | `claude/claude-doctor.ts` | `diagnoseClaude` | `term2 doctor claude [--no-live]`, as for agy. |
 
 ## Runner contract
@@ -237,12 +240,14 @@ agy started outside Term2 in that window loads it. Design §5 residual risk 12.
 
 ## Approval bridge
 
-`createApprovalBridge({agentName, origin, profile, cwd, confined, mode, native, home, env, logBypass, logUnprojected, bridgeTool?})`
+`createApprovalBridge({agentName, origin, profile, cwd, confined, mode, native, home, env, logBypass, logUnprojected, bridgeTool?, policyRefusal?, shapes?})`
 answers each request in order (design §4.4). After the floor, a request
+`policyRefusal` names a reason for (Claude: `claudePolicyRefusal`, its own
+background work) is refused by policy through `refuse`; then a request
 `bridgeTool` names (agy: `antigravityBridgeTool(launch.bridgeServer)`, an
 exact `Run mcp_<server>_<tool>` for the run's own server, of kind `other` with
-only `toolSummary` and the tool's declared input keys) is approved by policy
-and logged (rule `bridge`):
+only `toolSummary` and the tool's declared input keys; Claude: a foreground
+`Agent`) is approved by policy and logged (rule `bridge`):
 
 1. **Floor.** The paths a request names (its locations, every path-like input
    key, and for every command-like key the `rm`/`rmdir`/`unlink`/`mv`
@@ -267,7 +272,9 @@ and logged (rule `bridge`):
    one per brace alternative, in every form above) contains a credential
    path, so `Grep ~`, `Glob ~/.claude/**` and `Glob {~/.claude/*,x}` reach
    the floor in every mode. A shell command can still read the login
-   by a spelling the text check misses (Claude design §11.4). A floor hit goes through the approval
+   by a spelling the text check misses (Claude design §11.4). Other `/proc`
+   entries of the agent (`/proc/2/environ`, `/proc/2/mem`) are not refused:
+   they reach nothing an approved shell command cannot (the same residual). A floor hit goes through the approval
    context's `refuse`, so it is recorded and counted toward the task's refusal
    limit in every mode; the Always bypass never sees it.
 2. **Projection** (contained runs only, strict): only an input whose keys are
@@ -288,7 +295,16 @@ and logged (rule `bridge`):
    through `refuse`. A contained shell is judged by the native (sandboxed)
    shell.
 4. **No native tool.** A projected request the session has no tool for, or
-   whose input the tool rejects, is approved only by the Always bypass.
+   whose input the tool rejects, is approved only by the Always bypass. A
+   projected search (`glob`, `grep`: Claude's Glob and Grep) in a session
+   whose search runs through the shell gets instead the native `read_file`
+   decision for every directory it walks (`searchedRoots`: a grep's path, a
+   glob's fixed leading directories per brace alternative, each in every
+   form on the way): all `none` is approved by policy, a `deny` refuses,
+   anything else is raised, and no `read_file` tool leaves the Always rule. A
+   native subagent's search tools keep the same workspace boundary as
+   `read_file`, so a workspace search passes and one outside asks (and
+   fails a background run in Ask mode), as natively.
 5. **Interaction.** Otherwise a task interaction: projected requests carry the
    native tool name and input; an unprojected one (or any request of a
    supervised run) is `antigravity.<slug>` with `requiresExplicitUser`, which
@@ -332,10 +348,13 @@ runs the real MCP server script over real FIFOs, with hostile clients (no or
 a wrong secret, oversized and malformed lines, a flood). Claude Code:
 `tests/delegation/external/claude-runner.integration.test.ts` (pinned flags,
 containment, the launch and run canaries, refusals, questions, cancel, quota,
-steering) and `claude-runner-faults.integration.test.ts` (overlap, cancel at
+steering, per-turn usage) and `claude-runner-faults.integration.test.ts` (overlap, cancel at
 each await, crashes at each step, a symlink to the login file) drive the real
 Agent SDK against the scripted stream-json CLI
 `tests/fixtures/claude-agent/fake-claude.mjs` (world in
 `tests/helpers/fake-claude-world.ts`) under the real launcher;
 `tests/cli/claude-executor.e2e.test.ts` runs the built CLI with it in each
-approval mode. Linux only.
+approval mode, and `tests/cli/claude-background.e2e.test.ts` runs background
+explorers through the headless CLI (searches decided as native reads in Ask
+and Unattended, the background-work refusal, a question to the parent model,
+usage as subscription spend). Linux only.

@@ -1,8 +1,8 @@
 # Claude Code as a second external executor (Phase 5 addendum)
 
-**Status: Phase 5a implemented (branch `feat/claude-executor-p5`, awaiting its
-independent verifier); Phase 5b not started.** [§12](#12-phase-5a-as-built)
-records what 5a built and where it departs from this design. This addendum extends
+**Status: Phase 5a merged (#569, #570, #571); Phase 5b in progress, one PR per
+part.** [§12](#12-phase-5a-as-built) records what 5a built and where it departs
+from this design; [§13](#13-phase-5b-as-built) does the same for 5b. This addendum extends
 [acp-external-agents.md](acp-external-agents.md) (the agy design, Phases 1–4
 built) with Claude Code as a second executor behind the same port. It is
 dated 2026-12-02 and was made against Term2 `main` at `b57109751`, the
@@ -620,7 +620,9 @@ login restricts Term2's own executor, not the binary, but is noted.
    one in any form on the way to the file (a workspace symlink, `Grep ~`,
    `Glob ~/.claude/**`, a brace alternative), and any path through another
    process's `/proc` view (`/proc/2/root/…`, the sandbox root as the agent
-   sees it, which Term2's process cannot resolve), but it
+   sees it, which Term2's process cannot resolve; the agent's other entries,
+   `/proc/2/environ` and `/proc/2/mem`, are not refused, since they reach
+   nothing a shell command cannot), but it
    cannot recognise every spelling a shell accepts (`cd ~/.claude && cat
    .cred""entials.json`, variables, `find -exec`). In Ask mode with the
    native sandbox on, such a command is auto-approved as native would
@@ -773,6 +775,58 @@ agy's suites unchanged; a temporary byte-identity check of the
 smoke with Haiku in each approval mode, a workspace that tries to bypass
 Term2 (bypass mode, allow rules, an allow-all hook, an MCP server, a
 `CLAUDE.md`) and `term2 doctor claude`.
+
+## 13. Phase 5b as built
+
+Built in parts, each on its own branch from `main` with its own verifier.
+
+### Part 1: background explorer and reviewer, usage, refusals
+
+Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
+
+- **Background explorer and reviewer.** `execution: "background"` is offered
+  for both roles when the run is contained; a supervised run stays in the
+  foreground, as agy's does. The role framing gains agy's background line, so
+  `AskUserQuestion` reaches the parent model through `askOrchestrator`. The
+  `run_subagent` text names the executor without "foreground only"; with
+  Claude Code off it is unchanged.
+- **Claude's own background work is refused by policy** (D-C3). A `Bash` or
+  `Agent` call with `run_in_background` set to anything but `false` is refused
+  after the floor, through the bridge's new `policyRefusal` step: Claude hears
+  the refusal as the call's result and carries on, and the refusal counts
+  toward the refusal limit. Before, it was unprojected, so a person decided
+  (and a background Ask run failed on it). `dangerouslyDisableSandbox` and
+  `Agent`'s `isolation` and `model` stay unprojected, as §6 had them: a person
+  decides.
+- **Glob and Grep where the session searches through the shell.** §12 left
+  them asking in Ask mode, which would fail a background Ask explorer on its
+  first workspace search. A native explorer in that session still gets
+  `glob`/`grep` (always: `tool-policy.ts` keeps them for a read-only
+  explorer; under `app.searchViaShell: auto` every subagent gets them), with
+  `read_file`'s workspace boundary. A native reviewer under `on` searches
+  through the shell, whose path analysis likewise marks an absolute path
+  outside the workspace for review. So the bridge now decides such a search as
+  the native `read_file` decision for every directory it walks: Grep's `path`,
+  and Glob's fixed leading directories per brace alternative, each in every
+  form on the way to it (links walked as the kernel walks them). All `none`
+  approves by policy; a `deny` refuses; anything else asks. Outside the
+  workspace it still asks, so a background Ask run fails there, as a native
+  one does. A session with its own `glob`/`grep` keeps their decision.
+- **Usage.** §7's `inputTokens` summed cache reads into the input while
+  `cachedReadTokens` carried them again, and `usageCost` adds the two, so 5a's
+  cost record counted cache reads twice. The port's convention is now written
+  down (`inputTokens` uncached, `cachedReadTokens` cached; agy reports them so
+  live, with cached reads larger than the input). A turn's usage is also no
+  longer only the main loop's: it is the change in `modelUsage`, which Claude
+  Code keeps per model and cumulative for the process (probe logs `steer`,
+  `permC`, `hello`), so subagents, Claude Code's own side calls and an
+  interrupted turn (whose `usage` reads 0, probe `steer`) count. `usage` is
+  the fallback when a CLI omits `modelUsage`; a resumed process starts from
+  zero (probe `resume`).
+- **Gate fixes folded in.** The containment modules moved to
+  `src/delegation/external/containment/` and the floor to
+  `approval-floor.ts`, as pure moves in their own commits; both ceilings are
+  gone.
 
 ## Appendix A: probe log
 

@@ -538,7 +538,9 @@ function expectSecondCallRefused(run: Awaited<ReturnType<typeof runApprovalReuse
   expect(results[1]?.content).toContain('Blocked by safety heuristics (RED)');
   return { calls, results };
 }
-export function registerCliScenarios(group: 'startup' | 'goals' | 'headless' | 'shell'): void {
+export function registerCliScenarios(
+  group: 'startup' | 'goals' | 'headless' | 'shell' | 'profiles' | 'unattended' | 'sandbox-writes',
+): void {
   if (group === 'startup') {
     it.each(['plan', 'pair', 'mentor', 'orchestrator'].flatMap((name) => [name, `builtin:${name}`]))(
       'CLI rejects dropped explicit profile %s before any provider request',
@@ -2349,7 +2351,9 @@ fs.createWriteStream = (filename, options) => {
         ]);
       },
     );
+  }
 
+  if (group === 'profiles') {
     it.each([
       'flag',
       'config',
@@ -2543,7 +2547,9 @@ fs.createWriteStream = (filename, options) => {
         }
       },
     );
+  }
 
+  if (group === 'unattended') {
     it.for(['bare', 'full', 'standard'])(
       'headless %s completion in an unsupported workspace reports missing verification',
       async (profile) => {
@@ -2626,6 +2632,19 @@ fs.createWriteStream = (filename, options) => {
       },
     );
 
+    it('headless auto-approve at home refuses without printing or waiting for a question', async () => {
+      const result = await spawnCli(
+        [cliPath(), '--auto-approve', '--profile', 'bare', 'Reply'],
+        createTestChildEnv({ HOME: testDir, DISABLE_LOGGING: '1' }),
+        testDir,
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Headless startup refused');
+      expect(result.stdout + result.stderr).not.toContain('Continue?');
+    });
+  }
+
+  if (group === 'sandbox-writes') {
     // These run the real sandbox (bubblewrap on Linux, Seatbelt on macOS) with default settings. They are
     // not skipped when it is missing: the shell then asks for approval instead of running, which fails
     // the exit and denial assertions below, so a lane without the sandbox tools fails loudly.
@@ -2710,17 +2729,6 @@ fs.createWriteStream = (filename, options) => {
       } finally {
         await mock.close();
       }
-    });
-
-    it('headless auto-approve at home refuses without printing or waiting for a question', async () => {
-      const result = await spawnCli(
-        [cliPath(), '--auto-approve', '--profile', 'bare', 'Reply'],
-        createTestChildEnv({ HOME: testDir, DISABLE_LOGGING: '1' }),
-        testDir,
-      );
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('Headless startup refused');
-      expect(result.stdout + result.stderr).not.toContain('Continue?');
     });
   }
 }

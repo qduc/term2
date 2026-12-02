@@ -49,7 +49,7 @@ const credentialFile = () => path.join(sandbox.configDir, 'grok-auth.json');
 /** The TUI, open on Grok's accounts screen (no account stored yet). */
 async function openGrokAccounts(): Promise<TerminalSession> {
   const idlePath = path.join(sandbox.root, 'idle');
-  const env = { ...sandbox.env(auth.origin), [HARNESS_IDLE_ENV]: idlePath };
+  const env = { ...sandbox.env(auth.origin), [HARNESS_IDLE_ENV]: idlePath, CI: 'false' };
   const settingsDir = resolveSettingsDirectory({ homeDir: sandbox.home, env });
   fs.mkdirSync(settingsDir, { recursive: true });
   fs.writeFileSync(
@@ -101,10 +101,12 @@ const waitForNew = (terminal: TerminalSession, since: number, needle: string) =>
 /**
  * A menu draws a frame before it re-registers its key handler for that frame, so an Enter sent the instant
  * a frame shows can still be handled against the previous frame's selection and phase (the wrong provider
- * opens). Nothing publishes the end of that gap for menus; 300 ms had no such failure in 20 runs.
+ * opens). Nothing publishes the end of that gap for menus.
  */
-// sleep-ok: no menu-ready signal exists; see above
-const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+async function settle(): Promise<void> {
+  // sleep-ok: frame-to-key-handler gap; no pause failed 5 of 5 runs, 300 ms 0 of 10+, and no menu-ready signal exists
+  await new Promise((resolve) => setTimeout(resolve, 300));
+}
 
 /** Types a line into the login prompt and submits it. Text and Enter arrive separately: one chunk reads as a paste. */
 async function submitLine(terminal: TerminalSession, line: string): Promise<void> {

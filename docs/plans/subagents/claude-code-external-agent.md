@@ -217,8 +217,10 @@ also denies the API key); `settings.env` may not name them.
 
 The SDK bundles its own `claude` (414 MB, `claude-agent-sdk-linux-x64`, an
 optional dependency). Term2 uses the user's installed binary instead, which
-is the one they signed in with and keep updated; the pin installs with
-`--no-optional` semantics where the package manager allows (decision D-C6).
+is the one they signed in with and keep updated. Term2 does not ship the SDK
+at all (decision D-C6, as revised): it is an optional peer dependency the
+user installs beside Term2, loaded only when the executor launches or doctor
+runs (`claude/claude-sdk.ts`).
 
 **Roles.**
 
@@ -595,7 +597,7 @@ login restricts Term2's own executor, not the binary, but is noted.
 | D-C3 | Claude's own background work and `Agent` subagents. | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`; allow foreground `Agent` (approved by policy, inner calls decided individually); refuse background `Bash`/`Agent`. |
 | D-C4 | Project instructions: `settingSources: []` drops the workspace `CLAUDE.md`. | Match native subagents: if they receive project instructions, pass the same text in `systemAppend`; never load `CLAUDE.md` through Claude's settings. |
 | D-C5 | Logins other than a claude.ai subscription (API key, Bedrock, Vertex). | Refuse in Phase 5 (PAYG would need explicit opt-in and pricing); readiness reports why. |
-| D-C6 | The SDK's bundled 414 MB binary (optional dependency). | Use the user's `claude`; exclude the optional platform package from Term2's install if the lockfile allows, otherwise accept the disk cost. Pin `@anthropic-ai/claude-agent-sdk` at exactly `0.3.333`. |
+| D-C6 | The SDK's bundled 414 MB binary (optional dependency). | Use the user's `claude`; exclude the optional platform package from Term2's install if the lockfile allows, otherwise accept the disk cost. Pin `@anthropic-ai/claude-agent-sdk` at exactly `0.3.333`. **Revised after 5a (coordinator):** an npm install of Term2 pulled the binary (pnpm's `ignoredOptionalDependencies` covers only the workspace) and the bundle inlined the SDK's code. The SDK is now an optional peer dependency at the exact pin (a devDependency for the workspace), external to the bundle and lazily imported; a missing or different version is a typed launch and doctor error naming `npm install -g @anthropic-ai/claude-agent-sdk@0.3.333 --os=none`. `--os=none` because npm 11 ignores `--omit=optional` on a global install (measured: 464 MB with it, 69 MB with `--os=none`). The SDK's code is never bundled or vendored: its licence is Anthropic's terms. |
 | D-C7 | The agy symlink finding (§5.8). | Fix in a separate agy PR before Phase 5a lands. |
 
 ## 11. Security residual risks
@@ -751,6 +753,14 @@ the role framing (agy's `systemAppend`) plus `getAgentsInstructions(cwd)`
   the way to the file, links followed as the kernel walks them, so a
   workspace link into `/proc` (or `link/..`) is caught as well. Nesting Claude Code's sandbox
   failed (§11.4), so shell reads of the login remain a documented residual.
+
+**After 5a landed: the SDK is not shipped.** `@anthropic-ai/claude-agent-sdk`
+moved from a dependency to an optional peer dependency (D-C6 as revised):
+`claude/claude-sdk.ts` loads it lazily during readiness, so `claude-session.ts`
+imports only its types and still spawns synchronously, and the bundle keeps it
+external. Measured with a packed tarball installed into scratch npm prefixes:
+Term2 alone 639 MB; with the SDK beside it (`--os=none`) 707 MB; before, the
+SDK and its 414 MB binary came with every install.
 
 **Evidence** (details in `.handoff/agy-executor/phase-5a.md`): the
 integration suites (`claude-runner`, `claude-runner-faults`) and the e2e

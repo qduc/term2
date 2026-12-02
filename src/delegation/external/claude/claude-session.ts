@@ -1,6 +1,6 @@
 /**
- * One Claude Code session over the Claude Agent SDK. This is the only module that imports
- * `@anthropic-ai/claude-agent-sdk` (docs/plans/subagents/claude-code-external-agent.md §3). It pins the `query()`
+ * One Claude Code session over the Claude Agent SDK, which `claude-sdk.ts` loads beforehand (this module imports only
+ * its types, so `connect` spawns synchronously) (docs/plans/subagents/claude-code-external-agent.md §3). It pins the `query()`
  * options that make every tool call reach Term2 (§4.1), turns SDK messages into port events, turns `canUseTool` into
  * `host.approve` / `host.ask`, and runs the two canaries:
  *
@@ -14,16 +14,15 @@
  * Term2 judged as `updatedInput`, never `updatedPermissions`, so Claude Code remembers no rule.
  */
 import { randomUUID } from 'node:crypto';
-import {
-  query,
-  type CanUseTool,
-  type HookCallback,
-  type Options,
-  type PermissionResult,
-  type Query,
-  type SDKMessage,
-  type SDKUserMessage,
-  type SpawnedProcess,
+import type {
+  CanUseTool,
+  HookCallback,
+  Options,
+  PermissionResult,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
+  SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { ChildProcess } from 'node:child_process';
 import type {
@@ -34,6 +33,7 @@ import type {
 import type { AgentConnection, ConnectIo, PromptOutcome } from '../contained-process.js';
 import { Deferred, EventQueue } from '../../../shared/lib/async-primitives.js';
 import { redactAgentTokens, redactTokensDeep } from '../token-redaction.js';
+import type { ClaudeSdk } from './claude-sdk.js';
 import {
   CLAUDE_TOOL_ALIASES,
   classifyClaudeEnd,
@@ -43,6 +43,8 @@ import {
 } from './claude-code.js';
 
 export type ClaudeSessionOptions = {
+  /** The loaded SDK (claude-sdk.ts). */
+  readonly sdk: ClaudeSdk;
   /** The user's own `claude` (resolved path); never the SDK's bundled binary. */
   readonly command: string;
   /** The tools the role is offered. */
@@ -235,7 +237,7 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     ...(launch.resumeSessionId ? { resume: launch.resumeSessionId } : {}),
     stderr: () => undefined,
   };
-  const q: Query = query({ prompt: input, options: sdkOptions });
+  const q: Query = options.sdk.query({ prompt: input, options: sdkOptions });
 
   const offered = new Set(options.tools);
   const checkInit = (init: Record<string, unknown>): void => {

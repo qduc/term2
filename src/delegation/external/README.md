@@ -31,7 +31,12 @@ Claude Code (Phase 5a): `executor: "claude"` runs explorer and reviewer in the
 foreground only, read-only, in every approval mode, when
 `externalAgents.claude.enabled` is set and the workspace is local; it uses the
 user's own signed-in `claude` (a claude.ai login; API keys, Bedrock and Vertex
-are refused) and the model from `externalAgents.claude.defaultModel`. No
+are refused) and the model from `externalAgents.claude.defaultModel`. It
+needs `@anthropic-ai/claude-agent-sdk` at exactly the pinned version
+installed beside Term2 (an optional peer dependency Term2 does not ship:
+`npm install -g @anthropic-ai/claude-agent-sdk@0.3.333 --os=none`, where
+`--os=none` skips the SDK's bundled 414 MB binary); a launch or doctor
+without it says so. No
 steering, continuation, pools, network grants or Term2 bridge yet (Phase 5b).
 `term2 doctor claude` checks it.
 
@@ -58,9 +63,10 @@ steering, continuation, pools, network grants or Term2 bridge yet (Phase 5b).
 | `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 | `claude/index.ts` | `createClaudeExecutor`, `createClaudeRunner`, `diagnoseClaude`, `claudeProjectSlug` | Claude Code's public face; the files below are internal to `claude/`. |
 | `claude/claude-code.ts` | `claudeContainment`, `claudeEnv`, `forbiddenClaudeEnv`, `CLAUDE_SHAPES`, `claudePolicyTool`, `claudeRoleTools`, `claudeToolKind`, `claudeLoginProblem`, `classifyClaudeEnd`, versions | Facts about Claude Code from the probes: hosts, readable and writable data (only `~/.claude/projects/<slug>` is writable, its `memory/` protected; the login file is `agentReadable`), the pinned environment (no auto-update, nonessential traffic, auto memory or background tasks), the input shapes projected onto native tools, the foreground `Agent` approved by policy, login readiness and how a turn's end reads. |
-| `claude/claude-session.ts` | `connectClaudeSession(io, options): AgentConnection` | The only importer of `@anthropic-ai/claude-agent-sdk`. Pins the `query()` options (`settingSources: []`, `strictMcpConfig`, `permissionMode: 'default'`, a PreToolUse hook that asks for every call, `canUseTool`), checks the launch (initialize answer and every `system/init`: mode, hooks applied, first-party login, no API key, MCP server, foreign tool or plugin) and the run (a tool result whose call never passed `canUseTool`), turns SDK messages into port events, and fails a pending prompt when the CLI dies mid-turn. Decides nothing. |
+| `claude/claude-sdk.ts` | `loadClaudeSdk(): Promise<ClaudeSdkLoad>`, `CLAUDE_SDK_VERSION`, `ClaudeSdk` | The only runtime importer of `@anthropic-ai/claude-agent-sdk`, an optional peer dependency kept out of the bundle: resolves it beside Term2, checks the version equals the pin, imports that file once per process; a missing, different or broken install is a typed result whose reason names the install command. Readiness and doctor call it; a launch never imports the SDK at start-up. |
+| `claude/claude-session.ts` | `connectClaudeSession(io, options): AgentConnection` | Imports the SDK's types only; `options.sdk` is the loaded module, so `connect` spawns synchronously. Pins the `query()` options (`settingSources: []`, `strictMcpConfig`, `permissionMode: 'default'`, a PreToolUse hook that asks for every call, `canUseTool`), checks the launch (initialize answer and every `system/init`: mode, hooks applied, first-party login, no API key, MCP server, foreign tool or plugin) and the run (a tool result whose call never passed `canUseTool`), turns SDK messages into port events, and fails a pending prompt when the CLI dies mid-turn. Decides nothing. |
 | `claude/claude-runner.ts` | `createClaudeRunner(options): ExternalAgentRunner` | Claude's connection over `contained-process.ts` (`continuesAfterRefusal`: a policy refusal is the call's result and the turn goes on). |
-| `claude/claude-launch.ts` | `createClaudeExecutor`, `claudeReadiness`, `claudeAuthStatus`, `createClaudeCodeRunner` | Readiness (local, binary, version, environment, slug length, `claude auth status --json` run uncontained with a scrubbed environment, containment; a contained run refuses a login expiring within 15 minutes) and `prepare` (explorer or reviewer, foreground, read-only; role framing plus the project instructions a native subagent gets). |
+| `claude/claude-launch.ts` | `createClaudeExecutor`, `claudeReadiness`, `claudeAuthStatus`, `createClaudeCodeRunner` | Readiness (local, the Agent SDK at the pin, binary, version, environment, slug length, `claude auth status --json` run uncontained with a scrubbed environment, containment; a contained run refuses a login expiring within 15 minutes) and `prepare` (explorer or reviewer, foreground, read-only; role framing plus the project instructions a native subagent gets). |
 | `claude/claude-doctor.ts` | `diagnoseClaude` | `term2 doctor claude [--no-live]`, as for agy. |
 
 ## Runner contract

@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { claudeProjectSlug } from '../../../src/delegation/external/claude/index.js';
+import { CLAUDE_SDK_VERSION, claudeProjectSlug, loadClaudeSdk } from '../../../src/delegation/external/claude/index.js';
 import { probeContainment } from '../../../src/delegation/external/containment.js';
 import type { ExternalAgentRun } from '../../../src/session/external/external-agent-port.js';
 import { alive, eventually, readUntil, recordedLauncher } from '../../helpers/fake-acp-agent.js';
@@ -20,6 +20,22 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
   beforeAll(async () => {
     expect(await probeContainment()).toMatchObject({ available: true });
   }, 30_000);
+
+  it('loads the optional peer Agent SDK at exactly the version package.json pins', async () => {
+    const manifest = JSON.parse(readFileSync(path.join(import.meta.dirname, '../../../package.json'), 'utf8')) as {
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+      devDependencies?: Record<string, string>;
+      dependencies?: Record<string, string>;
+    };
+    const name = '@anthropic-ai/claude-agent-sdk';
+    expect(manifest.peerDependencies?.[name]).toBe(CLAUDE_SDK_VERSION);
+    expect(manifest.peerDependenciesMeta?.[name]?.optional).toBe(true);
+    expect(manifest.devDependencies?.[name]).toBe(CLAUDE_SDK_VERSION);
+    expect(manifest.dependencies?.[name]).toBeUndefined();
+    const sdk = await loadClaudeSdk();
+    expect(sdk.ok && sdk.version).toBe(CLAUDE_SDK_VERSION);
+  });
 
   it('drives a contained run: pinned flags, every call through approve, exact input, usage and the session', async () => {
     const w = await world();

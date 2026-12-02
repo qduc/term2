@@ -240,9 +240,6 @@ importers:
       '@ai-sdk/provider':
         specifier: ^3.0.10
         version: 3.0.10
-      '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.333
-        version: 0.3.333(@anthropic-ai/sdk@1.15.0(zod@4.1.13))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.1.13))(zod@4.1.13)
       '@modelcontextprotocol/client':
         specifier: 2.0.0
         version: 2.0.0
@@ -322,6 +319,9 @@ importers:
         specifier: ^4.1.13
         version: 4.1.13
     devDependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: 0.3.333
+        version: 0.3.333(@anthropic-ai/sdk@1.15.0(zod@4.1.13))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.1.13))(zod@4.1.13)
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.83
         version: 0.0.83(patch_hash=ffdc8560198091fa598d876e0edbb4361b055eac4c92d19ac214377fb443b1c1)

@@ -74,6 +74,16 @@ failure-path acceptance and honest source/environment attribution still matter.
 [profile-display findings](bare-profile-display-2026-10-24.md) retain their concrete
 reproductions and limitations.
 
+When changing CI sharding, check full runs at the same worker count, not just
+the moved files. In [the CLI shell split trial](https://github.com/qduc/term2/pull/584),
+all 29 moved cases passed, but an unchanged daemon test missed its one-second
+idle window while sharing a runner with a concurrent daemon-launch matrix. The
+same run also hit a bridge event-loop timing failure seen on earlier shards.
+Compare the affected tests' overlap with baseline job logs before attributing a
+failure to product behavior or dismissing it as a flake. Report both time to the
+last required check (including queueing) and time in the code steps: an unsplit
+control ran every test successfully but still failed the integration time gate.
+
 Exhaustive former task, defect, test-run and frozen measurement records remain in
 git history before this cleanup (source snapshot `42724797`). They are historical
 evidence, not append targets. Do not treat a missing record as zero effort, zero

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { defineConfig, type UserConfig } from 'vitest/config';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
@@ -14,19 +15,23 @@ const plan: { tier: string; files: string[] }[] = JSON.parse(process.env.TERM2_C
 const maxWorkers = Number(process.env.TERM2_CI_MAX_WORKERS);
 if (!Number.isInteger(maxWorkers) || maxWorkers < 1) throw new Error('Expected a positive CI worker count');
 
-// Vitest's default order runs projects by name before duration, so a long file in a later
-// project (provider-session-stateless in the integration lane) waited for every earlier file
-// and became the lane's tail. Order all files by recorded duration, longest first; files
-// without one keep the default order ahead of them. Projects already share the worker pool.
-// Durations come from the results cache the setup action restores per lane; the cache
-// accessor BaseSequencer itself uses is missing from Vitest's public typings.
+// Use the same known file weights for balancing shards and ordering their workers.
+// The restored cache can weigh files that have yet to be added to the committed map.
+const durations: Record<string, Record<string, number>> = JSON.parse(
+  readFileSync(new URL('./scripts/ci-test-durations.json', import.meta.url), 'utf8'),
+);
 class LongestFirstSequencer extends BaseSequencer {
   override async sort(files: TestSpecification[]) {
     const cache = (
       this.ctx as unknown as { cache: { getFileTestResults(key: string): { duration: number } | undefined } }
     ).cache;
-    const duration = (file: TestSpecification) =>
-      cache.getFileTestResults(`${file.project.name}:${relative(this.ctx.config.root, file.moduleId)}`)?.duration;
+    const duration = (file: TestSpecification) => {
+      const tier = file.project.name;
+      const path = relative(this.ctx.config.root, file.moduleId).replaceAll('\\', '/');
+      const expected = durations[tier]?.[path];
+      if (expected !== undefined) return expected * 1000;
+      return cache.getFileTestResults(`${tier}:${relative(this.ctx.config.root, file.moduleId)}`)?.duration;
+    };
     return (await super.sort(files)).sort((a, b) => {
       const [x, y] = [duration(a), duration(b)];
       return x === undefined || y === undefined ? (x === undefined ? 0 : 1) - (y === undefined ? 0 : 1) : y - x;

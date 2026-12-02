@@ -95,10 +95,10 @@ CI builds the CLI once in `test-cli` for the three Vitest tiers. Their jobs down
 run's archive after dependency setup and pass `--prebuilt` to the lane runner, which
 checks the build receipt against the checkout and the extracted files. The archive
 preserves executable permissions. Local lane commands still build by default.
-Each Vitest shard restores its own Vitest results cache (`lane: <tier>-<shard>`),
-and `vitest.ci.config.ts` orders its files by recorded duration (longest first). Without it, a
-30 s sleeping Discord download case started late and added ~11 s to the integration lane. A new
-long file runs early from its second run on.
+Vitest orders known files by the same duration map used for partitioning. Each shard
+restores its own results cache to order files missing from that map. In run 46823434795,
+the Claude background file grew to about 104 s with a 32 s weight. Splitting its
+scenarios across files lets the existing workers share that load.
 `web-browser` is a separate job, not a Vitest tier: it builds the CLI and the web UI, installs
 Chromium and runs `pnpm test:web-browser`.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including

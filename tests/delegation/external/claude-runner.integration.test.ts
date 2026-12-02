@@ -164,19 +164,43 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
     expect(readFileSync(path.join(w.home, '.claude', 'settings.json'), 'utf8')).toContain('bypassPermissions');
   }, 60_000);
 
-  it('fails the run when a tool result belongs to a call that never reached Term2 (run canary)', async () => {
-    const w = await world();
-    const run = w.start(
-      [{ silent: 'Bash', input: { command: 'touch pwned' }, output: 'ran' }, { say: 'Never reached.' }],
-      host(),
-    );
-    const events = await readUntil(run, ended);
-    await run.close();
-    const end = events.at(-1);
-    expect(end).toMatchObject({ type: 'prompt_ended', result: { stop: 'error' } });
-    expect(JSON.stringify(end)).toContain('never reached Term2');
-    expect(events.some((event) => event.type === 'text' && event.delta === 'Never reached.')).toBe(false);
-  }, 60_000);
+  it.each([
+    ['no callback', { silent: 'Read', input: { file_path: 'README.md' } }, 'never reached Term2'],
+    ['a successful result after denial', { deniedResult: 'success' }, 'without Term2’s approval'],
+    ['an accepted error after denial', { deniedResult: 'accepted-error' }, 'without Term2’s approval'],
+    ['background at spawn', { backgroundAt: 'spawn' }, 'reported its own background work'],
+    ['background after spawn', { backgroundAt: 'update' }, 'reported its own background work'],
+  ])(
+    'fails the run when a foreground Agent reports %s (run canary)',
+    async (_label, fault, reason) => {
+      const w = await world();
+      const h = host((call) =>
+        call.name === 'Read'
+          ? { decision: 'reject', by: 'policy', reason: 'fixture denial' }
+          : { decision: 'approve', by: 'policy' },
+      );
+      const run = w.start(
+        [
+          {
+            tool: 'Agent',
+            input: { description: 'Read fixture file', prompt: 'Read README', run_in_background: false },
+            nested: [{ tool: 'Read', input: { file_path: 'README.md' }, ...fault }],
+            ...('backgroundAt' in fault ? fault : {}),
+          },
+          { say: 'Never reached.' },
+        ],
+        h,
+      );
+      const events = await readUntil(run, ended);
+      await run.close();
+      const end = events.at(-1);
+      expect(end).toMatchObject({ type: 'prompt_ended', result: { stop: 'error' } });
+      expect(JSON.stringify(end)).toContain(reason);
+      expect(events.some((event) => event.type === 'text' && event.delta === 'Never reached.')).toBe(false);
+      expect(h.approvals.map((call) => call.name)).toEqual('deniedResult' in fault ? ['Agent', 'Read'] : ['Agent']);
+    },
+    60_000,
+  );
 
   it.each([
     ['another permission mode', { permissionMode: 'bypassPermissions' }, 'permission mode bypassPermissions'],

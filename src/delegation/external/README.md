@@ -29,7 +29,7 @@ call the Term2 bridge's `term2_report_progress` and `term2_search_session`
 (`term2-bridge.ts`). The direct launcher's half (worker decisions, worktree
 pinning, continuation, the pool draw) is `delegation/direct/external-subagent.ts`.
 
-Claude Code (Phase 5b, in progress): `executor: "claude"` runs explorer and
+Claude Code: `executor: "claude"` runs explorer and
 reviewer read-only in the foreground or (contained only) the background, and
 worker only in the contained background in a pinned worktree, in every approval mode, when
 `externalAgents.claude.enabled` is set and the workspace is local; it uses the
@@ -77,6 +77,14 @@ Claude's own background work (`run_in_background` on `Bash` or `Agent`) and
   The launch and per-call checks require the exact randomized server identity
   and SDK provenance. A bridge handler consumes one same-turn permission for
   its tool and effective input before reaching the Term2 host.
+- **Claude's own subagents.** In containment, the strict foreground `Agent`
+  (alias `Task`) wrapper is approved after the credential floor, but each
+  inner call still goes through the usual Term2 approval path and the same
+  sandbox. No wrapper is allowed in supervised mode, and `isolation`, `model`,
+  `effort`, and `mode` overrides are refused. A result reported as successful
+  or accepted without a Term2 allow, or a task reported as backgrounded,
+  stops the run. The agent's own `/proc/2/environ` and `/proc/2/mem` reads
+  are not separately refused; see the Claude design's §11.4 login read residual.
 
 ## Files
 
@@ -103,7 +111,7 @@ Claude's own background work (`run_in_background` on `Bash` or `Agent`) and
 | `claude/index.ts` | `createClaudeExecutor`, `createClaudeRunner`, `diagnoseClaude`, `claudeProjectSlug` | Claude Code's public face; the files below are internal to `claude/`. |
 | `claude/claude-code.ts` | `claudeContainment`, `claudeEnv`, `forbiddenClaudeEnv`, `claudeProjectionShapes`, `claudePolicyTool`, `claudePolicyRefusal`, `claudeRoleTools`, `claudeToolKind`, `claudeLoginProblem`, `claudeTurnUsage`, `classifyClaudeEnd`, versions | Facts about Claude Code from the probes: hosts, readable and writable data (under the agent's home, only `~/.claude/projects/<slug>` is writable, its `memory/` protected; the login file is `agentReadable`), the pinned environment (no auto-update, nonessential traffic, auto memory or background tasks), the input shapes projected onto native tools, the foreground `Agent` approved by policy, Claude's own background work (`run_in_background` on `Bash`/`Agent`) and `Bash`'s `dangerouslyDisableSandbox` (any value but `false`) refused by policy, login readiness, a turn's usage (the change in the process's cumulative `modelUsage`, so subagents and side calls count; `usage` when it is absent) and how a turn's end reads. |
 | `claude/claude-sdk.ts` | `loadClaudeSdk(): Promise<ClaudeSdkLoad>`, `CLAUDE_SDK_VERSION`, `ClaudeSdk` | The only runtime importer of `@anthropic-ai/claude-agent-sdk`, an optional peer dependency kept out of the bundle: resolves it beside Term2, checks the version equals the pin, imports that file once per process; a missing, different or broken install is a typed result whose reason names the install command. Readiness and doctor call it; a launch never imports the SDK at start-up. |
-| `claude/claude-session.ts` | `connectClaudeSession(io, options): AgentConnection` | Imports the SDK's types only; `options.sdk` is the loaded module, so `connect` spawns synchronously. Pins the `query()` options (`settingSources: []`, `strictMcpConfig`, `permissionMode: 'default'`, a PreToolUse hook that asks for every call, `canUseTool`), checks the launch (initialize answer and every `system/init`: mode, hooks applied, first-party login, no API key, foreign MCP server, tool or plugin) and the run (a tool result whose call never passed `canUseTool`), turns SDK messages into port events, and fails a pending prompt when the CLI dies mid-turn. |
+| `claude/claude-session.ts` | `connectClaudeSession(io, options): AgentConnection` | Imports the SDK's types only; `options.sdk` is the loaded module, so `connect` spawns synchronously. Pins the `query()` options (`settingSources: []`, `strictMcpConfig`, `permissionMode: 'default'`, a PreToolUse hook that asks for every call, `canUseTool`), checks the launch (initialize answer and every `system/init`: mode, hooks applied, first-party login, no API key, foreign MCP server, tool or plugin) and the run (successful or accepted tool result without `allow`, or reported background task), turns SDK messages into port events, and fails a pending prompt when the CLI dies mid-turn. |
 | `claude/claude-bridge.ts` | `claudeBridgeToolNames`, `claudeBridgeTool`, `createClaudeBridge` | Registers only the two shared bridge capabilities with the pinned SDK for a contained run. Checks the exact tool name, server identity, `source: 'sdk'`, and bounded schema. A handler requires one permission for the effective arguments in this turn even if the CLI sends raw MCP RPC; the adapter bounds outstanding permissions (20) and host calls (5 per second, burst 20). The host owns progress sanitization and parent-history scope. |
 | `claude/claude-runner.ts` | `createClaudeRunner(options): ExternalAgentRunner` | Claude's connection over `contained-process.ts` (`continuesAfterRefusal`: a policy refusal is the call's result and the turn goes on). |
 | `claude/claude-launch.ts` | `createClaudeExecutor`, `claudeReadiness`, `claudeAuthStatus`, `createClaudeCodeRunner` | Readiness (local, the Agent SDK at the pin, binary, version, environment, slug length, `claude auth status --json` run uncontained with a scrubbed environment, containment; a contained run refuses a login expiring within 15 minutes) and `prepare` (read-only explorer/reviewer; contained background-only worker on a trusted pin; role framing plus project instructions). |

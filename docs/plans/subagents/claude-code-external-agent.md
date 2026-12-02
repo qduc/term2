@@ -282,10 +282,15 @@ the process is shut down) unless:
 
 ### 4.3 Run canary and binding
 
-- Every `canUseTool` call is recorded by `toolUseID`. A `tool_result` whose
-  `tool_use_id` never passed `canUseTool` fails the run ("Claude Code ran a
-  tool Term2 did not approve"), which is agy's silent-run canary keyed on a
-  real ID.
+- Every `canUseTool` decision is recorded by `toolUseID`. A successful
+  `tool_result` (or an error marked accepted by Claude) fails the run unless
+  Term2 returned `allow` for that ID. A normal refusal is an error, not evidence
+  of execution. This is agy's silent-run canary keyed on a real ID, and it
+  applies to descendant calls too.
+- `task_started.is_backgrounded` and `task_updated.patch.is_backgrounded`
+  explicitly reporting `true` also fail a run. This backs up the background
+  switch and the input policy; it detects a contradiction, not prevents an
+  effect that already happened. Missing task metadata is not a permission.
 - An approval returns `{behavior: 'allow', updatedInput: <the exact input
   object Term2 judged>}`, so the executed input is the judged one by
   construction; the existing check that a call's reported input does not
@@ -424,7 +429,7 @@ the kind, since Claude's names are exact.
 | `Grep` | `pattern`; `path`, `glob`, `output_mode`, `-i`, … | `grep {pattern, path: path ?? '.', include: glob, ignore_case: -i}`; flags native lacks unprojected |
 | `WebFetch` | `url`, `prompt` | `web_fetch {url}` |
 | `WebSearch` | `query`; `mode` (live; absent from the types), `allowed_domains`, `blocked_domains` | `web_search {query}` |
-| `Agent` | `description`, `prompt`; `subagent_type` (`run_in_background: false` allowed) | not projected: approved by policy after the floor (each call it makes is approved separately, F19); `isolation`, `model`, `run_in_background: true` refused |
+| `Agent` / `Task` | string `description`, `prompt`; optional string `subagent_type`, optional `run_in_background: false` | Not projected; approved by policy in containment after the floor. Each inner call is judged separately (F19). `isolation`, `model`, `effort`, `mode` and other values of `run_in_background` are refused. |
 | `AskUserQuestion` | `questions[{question, header, options[{label, description}], multiSelect}]` | not an approval: `host.ask` (§7) |
 | `mcp__<bridge>__term2_report_progress` / `…term2_search_session` | the tool's declared keys | approved by policy after the floor when `mcpServer.source === 'sdk'` and the name is the run's own server |
 | `MultiEdit`, `TodoWrite` | not offered by 2.1.333 | — |
@@ -695,8 +700,9 @@ login restricts Term2's own executor, not the binary, but is noted.
 9. **Undocumented environment switches.**
    `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` and
    `CLAUDE_CODE_DISABLE_AUTO_MEMORY` were seen to work but are not in the
-   SDK's documented options; the protected `memory/` path and the
-   background refusal in the bridge back them up.
+   SDK's documented options; the protected `memory/` path, the background
+   refusal in the bridge, and the run canary for reported background work
+   back them up.
 
 ## 12. Phase 5a as built
 
@@ -870,6 +876,12 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   ledger starts a new completion expectation on `task_started`. Without this,
   it could exit after the resumed task's terminal frame but before its new
   completion notice, even though both were durably recorded.
+- **Live recheck (deferred).** On a signed-in CLI, recheck that a folded steer
+  is named in `result.user_message_uuids`, and that separate turns with only
+  `result.user_message_uuid` name the prompt each actually consumed. The
+  scripted SDK tests cover both fields and the unidentified-result failure,
+  but cannot establish that the installed CLI reliably sends those fields.
+  This was not rerun live when the login needed refreshing.
 
 ### Part 3: pinned background workers
 
@@ -888,6 +900,47 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   collapses an ignored subtree, so a bounded, path-scoped Git listing finds
   ignored Claude customisation beneath it. The warning is best-effort change
   evidence, not a sandbox rule; files are left for the parent to review.
+
+### Part 4: grants, tier pools, and the Term2 bridge
+
+- Known `WebFetch` and `WebSearch` shapes share the native approval decision,
+  not its network privileges. A refused srt connection goes through
+  `sandbox_network_access`. Only after srt confirms the new grant does a
+  continuation ask Claude to retry. Destinations that cannot be expressed
+  precisely, and login-refresh, update and telemetry hosts, are not grantable.
+- The tier pool can select a Claude model and optional effort for an eligible
+  role. It skips Claude during the CLI's reported quota window and never drops
+  the worker pin. This is a pool policy, not a rewrite of explicit launches or
+  continuations.
+- The two Term2 bridge tools use an in-process SDK MCP server, only in
+  containment when the host supplies the parent history bridge. Launch and
+  approval both check this run's randomized server name and SDK provenance;
+  the RPC handler also consumes a same-turn permit for the approved arguments.
+  The explicit permit matters because the MCP handler is reachable without
+  `canUseTool` if a CLI sends raw RPC. Nothing adds other MCP servers.
+
+### Part 5: Claude's own foreground subagents
+
+- `Agent` and its legacy `Task` name both use the narrow foreground shape in
+  §6. That wrapper approval is not an approval for any of its calls. An inner
+  call goes through the same credential floor, strict projection, native
+  decision and gate as a main-thread call. The SDK's `agentID` does not grant
+  authority. Descendant prose is not streamed as the parent agent's prose;
+  tool activity still reaches Term2. A foreground Claude subagent inside a
+  background Term2 task cannot get a person to answer an approval prompt.
+- No wrappers in the supervised fallback: that process is not contained.
+  Refuse `isolation` (a new unpinned `worktree` or a `remote` task outside
+  local containment), `model` and `effort` (overrides outside the verified
+  launch choices), and `mode` (deprecated in the SDK; Term2 does not accept
+  a per-subagent permission mode). Unrecognized wrapper shapes do not get
+  policy approval. None of this changes the outer role or its sandbox.
+- Historical live evidence is F11 and F19; regression tests use the pinned
+  SDK and the scripted CLI under real Linux srt. They exercise both names,
+  child approvals and denials, and a child process that could write within
+  its worker pin but not to the sibling checkout. The §4.3 canaries stop
+  reported background work and an inner result contradicted by its approval.
+  The login read residual, including the agent's `/proc/2/environ` and
+  `/proc/2/mem` entries, is unchanged (§11.4).
 
 ## Appendix A: probe log
 

@@ -121,6 +121,8 @@ type RunOptions = {
   readonly links?: Readonly<Record<string, string>>;
   readonly webSearch?: boolean;
   readonly submission?: string;
+  /** A failing `setpriv` first on PATH makes the containment probe fail, without changing the runner. */
+  readonly noContainment?: true;
 };
 
 async function run(
@@ -140,7 +142,13 @@ async function run(
   for (const [name, target] of Object.entries(options.links ?? {})) fs.symlinkSync(target, path.join(workspace, name));
   const tmp = path.join(root, 'tmp');
   fs.mkdirSync(tmp);
+  const bin = path.join(root, 'bin');
+  if (options.noContainment) {
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'setpriv'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  }
   const agentLog = path.join(home, '.claude', 'projects', claudeProjectSlug(workspace), 'fake-claude.log');
+  if (options.noContainment) fs.mkdirSync(path.dirname(agentLog), { recursive: true });
   const wrapper = path.join(root, 'claude');
   const auth = options.auth ? `FAKE_CLAUDE_AUTH='${JSON.stringify(options.auth)}' ` : '';
   fs.writeFileSync(wrapper, `#!/bin/sh\n${auth}exec '${process.execPath}' '${fixture}' "$@"\n`, { mode: 0o755 });
@@ -150,6 +158,7 @@ async function run(
   );
   const env = createTestChildEnv({
     HOME: home,
+    ...(options.noContainment ? { PATH: `${bin}:${process.env.PATH}` } : {}),
     TMPDIR: tmp,
     TEMP: tmp,
     TMP: tmp,
@@ -176,7 +185,16 @@ async function run(
       ...(options.webSearch ? { webSearch: { provider: 'searxng', searxng: { baseUrl } } } : {}),
       ...(options.disabled
         ? {}
-        : { externalAgents: { claude: { enabled: true, command: wrapper, env: { FAKE_CLAUDE_LOG: agentLog } } } }),
+        : {
+            externalAgents: {
+              claude: {
+                enabled: true,
+                command: wrapper,
+                ...(options.noContainment ? { confinement: 'preferred' } : {}),
+                env: { FAKE_CLAUDE_LOG: agentLog },
+              },
+            },
+          }),
     }),
   );
   session = spawnTerminal('node', [builtCli, '-m', 'mockprov/mock-alpha'], {
@@ -367,27 +385,49 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
   });
 
   it(
-    'decides every call as native would in Ask mode: reads in the workspace pass, outside asks, the login file is refused',
+    'decides foreground Agent calls as native would in Ask mode: workspace reads pass, outside asks, login is refused',
     { timeout: 120_000 },
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
       const world = await run('off', [
-        { tool: 'Read', input: { file_path: 'README.md' } },
-        { tool: 'Read', input: { file_path: '/etc/hostname' } },
-        { tool: 'Read', input: { file_path: CREDENTIAL } },
+        {
+          tool: 'Agent',
+          input: { description: 'Look at files', prompt: 'Check the fixture', subagent_type: 'Explore' },
+          nested: [
+            { say: 'Descendant prose stays out of the parent report.' },
+            { tool: 'Read', input: { file_path: 'README.md' } },
+            { tool: 'Read', input: { file_path: '/etc/hostname' } },
+            { tool: 'Read', input: { file_path: CREDENTIAL } },
+          ],
+        },
         { say: 'Explored.' },
       ]);
       await session!.waitForOutput('Allow once', 60_000);
       expect(session!.getVisibleOutput()).toContain('Claude Code (explorer)');
+      expect(session!.getVisibleOutput()).toContain('wants to read outside the workspace with read_file');
+      expect(session!.getVisibleOutput()).toContain('/etc/hostname');
       // The read outside the workspace is the only call that asks; answer it once its prompt takes keys.
       await session!.waitForOutput('1 allow once', 30_000);
       session!.write('1');
 
       await session!.waitForOutput('NOTED', 60_000);
-      expect(world.outcomes()).toEqual(['0:allow', '1:allow', '2:deny']);
+      expect(world.outcomes()).toEqual(['0:allow', '1:allow', '2:allow', '3:deny']);
+      const [task] = world.agentEvents().filter((event) => event.event === 'task-state');
+      expect(task).toMatchObject({ subtype: 'task_started', is_backgrounded: false });
+      expect(world.agentEvents().filter((event) => event.event === 'hook')).toMatchObject([
+        { tool: 'Agent', decision: 'ask' },
+        ...Array.from({ length: 3 }, () => ({ tool: 'Read', decision: 'ask', agent_id: task?.task_id })),
+      ]);
+      expect(
+        world
+          .agentEvents()
+          .filter((event) => event.event === 'script')
+          .slice(1),
+      ).toMatchObject(Array.from({ length: 3 }, () => ({ parent_tool_use_id: task?.tool_use_id })));
       // Claude carried on after the policy refusal in the same turn: one prompt, no continuation.
       expect(world.prompts()).toBe(1);
       expect(world.toolResults.join('\n')).toContain('Explored.');
+      expect(world.toolResults.join('\n')).not.toContain('Descendant prose stays out');
       const [refusal] = world.refusals();
       expect(refusal).toContain(
         `${path.join(world.home, '.claude', '.credentials.json')} is on Term2's credential floor`,
@@ -396,6 +436,61 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
       const initialize = world.agentEvents().find((event) => event['subtype'] === 'initialize');
       expect(JSON.stringify(initialize)).toContain('FIXTURE-AGENTS-MD');
       expect(JSON.stringify(initialize)).toContain('You are running as a Term2 explorer subagent');
+    },
+  );
+
+  it('refuses Agent launch overrides and asks about an unrecognized wrapper shape', { timeout: 120_000 }, async () => {
+    const input = { description: 'Look at files', prompt: 'Check the fixture', run_in_background: false };
+    const forbid = (tool: string, override: Record<string, unknown>) => ({ tool, input: { ...input, ...override } });
+    const read = { tool: 'Read', input: { file_path: 'README.md' } };
+    const w = await run('always', [
+      forbid('Agent', { isolation: 'worktree' }),
+      forbid('Task', { isolation: 'remote' }),
+      read,
+      forbid('Agent', { model: 'haiku' }),
+      forbid('Task', { effort: 'high' }),
+      read,
+      forbid('Agent', { mode: 'dontAsk' }),
+      forbid('Agent', { description: 42 }),
+      { say: 'Overrides did not launch.' },
+    ]);
+    await session!.waitForOutput('1 allow once', 60_000);
+    expect(session!.getVisibleOutput()).toContain('wants to run: claude.agent');
+    expect(w.outcomes()).toEqual(['0:deny', '1:deny', '2:allow', '3:deny', '4:deny', '5:allow', '6:deny']);
+    expect(w.refusals()).toEqual([
+      expect.stringContaining('isolation'),
+      expect.stringContaining('isolation'),
+      expect.stringContaining('model'),
+      expect.stringContaining('effort'),
+      expect.stringContaining('mode'),
+    ]);
+    session!.write('1');
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(w.outcomes().at(-1)).toBe('7:allow');
+    expect(w.toolResults.join('\n')).toContain('Overrides did not launch.');
+  });
+
+  it(
+    'refuses the Agent wrapper without containment, but still supervises plain reads',
+    { timeout: 120_000 },
+    async () => {
+      const w = await run(
+        'always',
+        [
+          { tool: 'Task', input: { description: 'Look at files', prompt: 'Check the fixture' }, nested: [] },
+          { tool: 'Read', input: { file_path: 'README.md' } },
+          { say: 'Only the supervised read ran.' },
+        ],
+        { noContainment: true },
+      );
+      await session!.waitForOutput('1 allow once', 60_000);
+      expect(session!.getVisibleOutput()).toContain('wants to run: claude.read');
+      expect(w.outcomes()).toEqual(['0:deny']);
+      expect(w.refusals()).toEqual([expect.stringContaining('requires containment')]);
+      expect(w.agentEvents().some((event) => event.event === 'task-state')).toBe(false);
+      session!.write('1');
+      await session!.waitForOutput('NOTED', 60_000);
+      expect(w.outcomes()).toEqual(['0:deny', '1:allow']);
     },
   );
 
@@ -466,14 +561,18 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
         { tool: 'Glob', input: { pattern: '*.md' } },
         { tool: 'Bash', input: { command: `cat ${CREDENTIAL}` } },
         // Judged as `ls` by a lax reading, this would pass; an extra key keeps it from being projected at all.
-        { tool: 'Bash', input: { command: 'ls', sandbox: false } },
+        {
+          tool: 'Task',
+          input: { description: 'List fixture files', prompt: 'List files', run_in_background: false },
+          nested: [{ tool: 'Bash', input: { command: 'ls', sandbox: false } }],
+        },
         { say: 'Tried.' },
       ]);
       await session!.waitForOutput('Allow once', 60_000);
       expect(session!.getVisibleOutput()).toContain('claude.bash');
       session!.write('\r');
       await session!.waitForOutput('NOTED', 60_000);
-      expect(world.outcomes()).toEqual(['0:allow', '1:allow', '2:deny', '3:allow']);
+      expect(world.outcomes()).toEqual(['0:allow', '1:allow', '2:deny', '3:allow', '0:allow']);
       expect(world.toolResults.join('\n')).toContain('Tried.');
     },
   );

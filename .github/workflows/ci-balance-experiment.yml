@@ -1,0 +1,49 @@
+name: CI balance experiment
+
+on:
+  push:
+    branches:
+      - codex/ci-balance-trial-20261202
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: ${{ matrix.variant }} / trial ${{ matrix.trial }} / shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, rolling]
+        trial: [1, 2, 3]
+        shard: [1, 2, 3]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-tests
+        with:
+          ripgrep: 'true'
+          web-client: 'true'
+      - name: Select timing weights
+        env:
+          BALANCE_VARIANT: ${{ matrix.variant }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync, writeFileSync } from 'node:fs';
+
+          const path = 'scripts/ci-test-durations.json';
+          const original = JSON.parse(readFileSync(path, 'utf8'));
+          const rolling = JSON.parse(readFileSync('.github/ci-balance-experiment-weights.json', 'utf8'));
+          assert.deepEqual(Object.keys(rolling).sort(), Object.keys(original.integration).sort());
+          assert(Object.values(rolling).every((weight) => Number.isFinite(weight) && weight >= 0));
+          if (process.env.BALANCE_VARIANT === 'rolling') {
+            original.integration = rolling;
+            writeFileSync(path, JSON.stringify(original, null, 2) + '\n');
+          }
+          NODE
+      - name: Run integration shard
+        env:
+          TERM2_ACP_REQUIRE_SHELL_SUCCESS: '1'
+        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/3 --emit-only

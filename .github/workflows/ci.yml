@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: true
 
 # Each tier keeps its configuration and module isolation. The lane runner
-# assigns every discovered file once; only behavioral lanes and bench build dist/.
+# assigns every discovered file once. The Vitest shards share one fresh CLI build.
 jobs:
   # Docs-only pull requests used to pay for the whole matrix. Inert means prose
   # and known evidence/image formats the tests never read. Unknown docs formats
@@ -235,7 +235,7 @@ jobs:
   # Explicit status handling also covers push/workflow_call's skipped changes job.
   # An unexpected skipped, failed or cancelled lane must never make this pass.
   port:
-    needs: [changes, already-tested, quality, integration, bench, e2e, provider-black-box, web-browser]
+    needs: [changes, already-tested, quality, test-cli, integration, bench, e2e, provider-black-box, web-browser]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -249,6 +249,7 @@ jobs:
           const tested = needs['already-tested'].result === 'success' && needs['already-tested'].outputs.tested === 'true';
           const inert = tested || (needs.changes.result === 'success' && needs.changes.outputs.run === 'false');
           const expected = { quality: tested ? 'skipped' : 'success',
+            'test-cli': inert ? 'skipped' : 'success',
             integration: inert ? 'skipped' : 'success',
             bench: inert ? 'skipped' : 'success',
             e2e: inert ? 'skipped' : 'success',
@@ -293,13 +294,37 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  integration:
+  test-cli:
     needs: [changes, already-tested]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-tests
+      - name: Build the CLI
+        run: node scripts/build.mjs
+      # Preserve executable bits in vendored helpers and the hidden build receipt.
+      - name: Archive the CLI build
+        run: tar -cf "$RUNNER_TEMP/test-cli.tar" dist
+      - name: Upload the CLI build
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-cli
+          path: ${{ runner.temp }}/test-cli.tar
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  integration:
+    needs: [changes, already-tested, test-cli]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' && needs.test-cli.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -318,12 +343,19 @@ jobs:
         run: |
           node scripts/build-web-fold.mjs
           pnpm --dir web-client exec tsc --noEmit
-      - name: Run integration shard ${{ matrix.shard }}/4
+      - name: Download the CLI build
+        uses: actions/download-artifact@v8
+        with:
+          name: test-cli
+          path: ${{ runner.temp }}
+      - name: Extract the CLI build
+        run: tar -xf "$RUNNER_TEMP/test-cli.tar"
+      - name: Run integration shard ${{ matrix.shard }}/3
         # This job installs bubblewrap and socat, so the ACP shell cases must run their command in the
         # sandbox instead of accepting a sandbox refusal (see tests/clients/acp/v1.integration.test.ts).
         env:
           TERM2_ACP_REQUIRE_SHELL_SUCCESS: '1'
-        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/4
+        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/3 --prebuilt
 
   # The benches and packed-tarball smoke check read only a fresh build, not test output.
   # Running the tarball smoke check here reuses this runner's build and keeps e2e under 2m.
@@ -376,12 +408,12 @@ jobs:
           pnpm release:smoke --tgz "$RUNNER_TEMP"/term2-pack/*.tgz
 
   e2e:
-    needs: [changes, already-tested]
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
+    needs: [changes, already-tested, test-cli]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' && needs.test-cli.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     # Ubuntu 24.04 hosted runners reject bubblewrap loopback setup with RTM_NEWADDR EPERM;
     # sandbox-network.e2e.test.ts needs bubblewrap and socat on ubuntu-22.04.
     runs-on: ubuntu-22.04
@@ -391,21 +423,28 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
       - uses: ./.github/actions/setup-tests
-        id: setup
         with:
           ripgrep: 'true'
           lane: e2e-${{ matrix.shard }}
-      - name: Run E2E shard ${{ matrix.shard }}/4
+      - name: Download the CLI build
+        uses: actions/download-artifact@v8
+        with:
+          name: test-cli
+          path: ${{ runner.temp }}
+      - name: Extract the CLI build
+        id: cli
+        run: tar -xf "$RUNNER_TEMP/test-cli.tar"
+      - name: Run E2E shard ${{ matrix.shard }}/3
         env:
           RUN_SHELL_SANDBOX_INTEGRATION: '1'
-        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/4
+        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/3 --prebuilt
       - name: Check golden parity
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 }}
+        if: ${{ !cancelled() && steps.cli.outcome == 'success' && matrix.shard == 1 }}
         run: node parity/run.mjs check --cli dist/cli.js
 
   provider-black-box:
-    needs: [changes, already-tested]
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
+    needs: [changes, already-tested, test-cli]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' && needs.test-cli.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -419,8 +458,15 @@ jobs:
       - uses: ./.github/actions/setup-tests
         with:
           lane: provider-black-box-${{ matrix.shard }}
+      - name: Download the CLI build
+        uses: actions/download-artifact@v8
+        with:
+          name: test-cli
+          path: ${{ runner.temp }}
+      - name: Extract the CLI build
+        run: tar -xf "$RUNNER_TEMP/test-cli.tar"
       - name: Run provider black-box shard ${{ matrix.shard }}/3
-        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs provider-black-box --shard=${{ matrix.shard }}/3
+        run: /usr/bin/time -v pnpm exec node scripts/run-ci-lane.mjs provider-black-box --shard=${{ matrix.shard }}/3 --prebuilt
 
   # The only lane that opens a browser: Chromium drives the built `term2-web` (gateway plus web UI)
   # against a loopback model double and requires the same transcript before and after a page reload

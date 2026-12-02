@@ -138,8 +138,21 @@ synchronization snapshot replaces active task text with what a fresh attach at
 that publication cut would see, then live deltas continue. The snapshot carries
 the text even if some live chunks arrived while disconnected; the chunks
 themselves are not replayed. Normal end of the observation is EOF.
-The `direct` and `agent-wire-v2` compatibility formats still signal iterator
-failure by interrupting the response instead of sending this control frame.
+
+For `format=direct` (response format `direct-wire-v1`) and
+`format=agent-wire-v2`, an observation failure can interrupt the response
+without `session.resync_required` or a new cursor. The disconnect is
+indistinguishable from a network drop and does not mean the turn or session
+finished. Do not apply an incomplete SSE frame.
+
+Reconnect to the same session's event stream with the same format and send the
+last fully applied SSE ID as `Last-Event-ID` (or `?after=<seq>`). For
+`agent-wire-v2`, this is the sequence of the last fully applied accepted batch,
+not a live frame. If no usable cursor is available or the server reports
+that replay is unavailable, start from a fresh view: reconnect without a
+cursor for `direct` or [hydrate before reopening SSE](../../../contracts/14-agent-wire-v2-server.md#hydration)
+for `agent-wire-v2`. This does not recover every missed event or replay
+live-only updates.
 
 ---
 

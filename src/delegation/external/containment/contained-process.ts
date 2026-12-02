@@ -28,7 +28,7 @@ import type {
   ExternalAgentRunner,
   ExternalStop,
 } from '../../../session/external/external-agent-port.js';
-import { redactAgentTokens } from '../token-redaction.js';
+import { redactAgentTokens } from '../../../shared/lib/agent-token-redaction.js';
 import { createGrantChannel, type GrantChannel } from './grant-channel.js';
 import {
   CONTROL_FD,

@@ -32,7 +32,7 @@ import type {
 } from '../../../session/external/external-agent-port.js';
 import type { AgentConnection, ConnectIo, PromptOutcome } from '../containment/contained-process.js';
 import { Deferred, EventQueue } from '../../../shared/lib/async-primitives.js';
-import { redactAgentTokens, redactTokensDeep } from '../token-redaction.js';
+import { redactAgentTokens, redactTokensDeep } from '../../../shared/lib/agent-token-redaction.js';
 import type { ClaudeSdk } from './claude-sdk.js';
 import {
   CLAUDE_TOOL_ALIASES,

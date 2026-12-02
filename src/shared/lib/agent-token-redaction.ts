@@ -1,8 +1,7 @@
 /**
- * OAuth and API token shapes, removed from everything an external agent reports (text and thought deltas, tool titles,
- * inputs and output, permission requests, stderr) before Term2 logs it or a model reads it. The floor refuses a command
- * that names an agent's login files (approval-bridge.ts); this is the second line, for a token that reaches output
- * anyway. Every agent's output is checked for every shape: a Claude run can print a Google token, and the reverse.
+ * OAuth and API token shapes, removed from prompts sent to external agents and from their reports before Term2
+ * logs those events or a model reads them. The approval floor also refuses commands that name an agent's login
+ * files. Both directions check every shape: Claude can see a Google token, and the reverse.
  *
  * Shapes:
  * - Google issues access tokens with the `ya29.` prefix and refresh tokens with the `1//` prefix (the forms in Google's

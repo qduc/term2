@@ -463,23 +463,50 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
   it('steers a background run through send_message: a mid-turn user item, and the newest prompt is the result', async () => {
     const world = await fakeAgentWorld();
     worlds.push(world);
-    const h = harness(world);
+    let closing!: () => void;
+    const closeStarted = new Promise<void>((resolve) => (closing = resolve));
+    let release!: () => void;
+    const closeReleased = new Promise<void>((resolve) => (release = resolve));
+    const h = harness(world, {
+      runner: (inner) => ({
+        start(spec, host) {
+          const run = inner.start(spec, host);
+          return Object.assign(Object.create(run) as typeof run, {
+            async close() {
+              closing();
+              await closeReleased;
+              return run.close();
+            },
+          });
+        },
+      }),
+    });
     const session = await h.store().create(h.workspace, h.model.ref);
     sessions.push(session);
     const finished = taskFinished(session);
-    await launch(session, { prompt: 'scenario:steer', mode: 'background' });
-    // Steer once the first prompt's text is recorded, so the steer lands mid-turn.
-    await eventually(
-      () => facts(session).some((fact) => fact.type === 'branch_event' && fact.fact.type === 'text_delta'),
-      'the first text',
-    );
-    const [runId] = h.runIds;
-    await rootCall(session, `steer ${JSON.stringify({ target: runId, message: '  Also check B ' })}`);
+    try {
+      await launch(session, { prompt: 'scenario:steer', mode: 'background' });
+      // Steer once the first prompt's text is recorded, so the steer lands mid-turn.
+      await eventually(
+        () => facts(session).some((fact) => fact.type === 'branch_event' && fact.fact.type === 'text_delta'),
+        'the first text',
+      );
+      const [runId] = h.runIds;
+      await rootCall(session, `steer ${JSON.stringify({ target: runId, message: '  Also check B ' })}`);
+      // Hold shutdown after the final prompt and before task_finished: the run can no longer take a steer.
+      await closeStarted;
+      expect(facts(session).some((fact) => fact.type === 'task_finished')).toBe(false);
+      await rootCall(session, `steer ${JSON.stringify({ target: runId, message: 'During shutdown' })}`);
+    } finally {
+      release();
+    }
     await finished;
+    const [runId] = h.runIds;
     // A settled run takes no more steering.
     await rootCall(session, `steer ${JSON.stringify({ target: runId, message: 'Too late' })}`);
     expect(h.steers).toEqual([
       { ok: true, runId, status: 'running', delivery: 'steered' },
+      { ok: false, code: 'not_active', target: runId },
       { ok: false, code: 'not_active', target: runId },
     ]);
     const all = await reopen(h, session);
@@ -502,24 +529,61 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     const session = await h.store().create(h.workspace, h.model.ref);
     sessions.push(session);
     const finished = taskFinished(session);
-    await launch(session, { prompt: 'scenario:text', mode: 'background' });
-    await firstEnded;
-    const [runId] = h.runIds;
-    await rootCall(session, `steer ${JSON.stringify({ target: runId, message: 'Also check B' })}`);
-    release();
+    const taskToken = `ya29.${'a'.repeat(30)}`;
+    const steerToken = `sk-ant-oat01-${'b'.repeat(30)}`;
+    const taskPrompt = `scenario:text ${taskToken}`;
+    const steerText = `Also check B ${steerToken}`;
+    const scrubbedPrompt = 'scenario:text [REDACTED Google token]';
+    const scrubbedSteer = 'Also check B [REDACTED Anthropic token]';
+    try {
+      await launch(session, { prompt: taskPrompt, mode: 'background' });
+      await firstEnded;
+      await rootCall(session, `steer ${JSON.stringify({ target: h.runIds[0], message: steerText })}`);
+    } finally {
+      release();
+    }
     await finished;
+    const [runId] = h.runIds;
     expect(h.steers).toEqual([{ ok: true, runId, status: 'running', delivery: 'steered' }]);
     const all = await reopen(h, session);
+    expect(
+      world
+        .log()
+        .filter((entry) => entry.event === 'prompt')
+        .map((entry) => entry.text),
+    ).toEqual([expect.stringContaining(scrubbedPrompt), scrubbedSteer]);
+    expect(all.find((fact) => fact.type === 'branch_started')).toMatchObject({
+      input: [{ type: 'user_message', content: [{ type: 'text', text: scrubbedPrompt }] }],
+    });
+    expect(all).toContainEqual(
+      expect.objectContaining({
+        type: 'item',
+        item: expect.objectContaining({
+          type: 'tool_call',
+          toolName: 'launch',
+          input: { prompt: taskPrompt, mode: 'background' },
+        }),
+      }),
+    );
+    expect(all).toContainEqual(
+      expect.objectContaining({
+        type: 'item',
+        item: expect.objectContaining({
+          type: 'tool_call',
+          toolName: 'steer',
+          input: { target: runId, message: steerText },
+        }),
+      }),
+    );
     const branch = expectNativeBranchShape(all, runId!);
     expect(texts(branch)).toEqual([
       'agent: Hello from the fixture.',
-      'user: Also check B',
-      'agent: Follow-up: Also check B',
+      `user: ${scrubbedSteer}`,
+      `agent: Follow-up: ${scrubbedSteer}`,
     ]);
-    expect(world.log().filter((entry) => entry.event === 'prompt')).toHaveLength(2);
     const task = all.find((fact) => fact.type === 'task_finished');
     expect(task).toMatchObject({ result: { kind: 'completed' } });
-    expect(JSON.stringify(task)).toContain('Follow-up: Also check B');
+    expect(JSON.stringify(task)).toContain(`Follow-up: ${scrubbedSteer}`);
   }, 30_000);
 
   it('sends no refusal continuation when a steer went out after the refusal', async () => {

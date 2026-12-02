@@ -268,10 +268,14 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
     { timeout: 120_000 },
     async (mode) => {
       expect(await probeContainment()).toMatchObject({ available: true });
-      const message = 'Check the second file instead.';
+      const token = `1//${'a'.repeat(30)}`;
+      const key = `sk-ant-oat01-${'b'.repeat(30)}`;
+      const taskText = script([{ steer: mode }, { say: `Reviewed ${token}` }]);
+      const message = `Check the second file instead of ${key}.`;
+      const scrubbedTask = script([{ steer: mode }, { say: 'Reviewed [REDACTED Google token]' }]);
+      const scrubbedMessage = 'Check the second file instead of [REDACTED Anthropic token].';
       const w: World = await world(async ({ main }) => {
-        if (main === 0)
-          return { calls: [background({ name: 'steerme', task: script([{ steer: mode }, { say: 'Reviewed.' }]) })] };
+        if (main === 0) return { calls: [background({ name: 'steerme', task: taskText })] };
         if (main === 1) {
           await eventually(
             () => w.agentEvents().some((event) => event['event'] === 'waiting-for-steer'),
@@ -301,7 +305,21 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
       const prompts = w.agentEvents().filter((event) => event['event'] === 'prompt');
       const [first, steer] = prompts;
       expect(prompts).toHaveLength(2);
-      expect(steer?.['text']).toBe(message);
+      expect(first?.['text']).toBe(scrubbedTask);
+      expect(steer?.['text']).toBe(scrubbedMessage);
+      const facts = w.facts();
+      expect(facts.find((fact) => fact['type'] === 'branch_started')).toMatchObject({
+        input: [{ type: 'user_message', content: [{ type: 'text', text: scrubbedTask }] }],
+      });
+      expect(facts).toContainEqual(
+        expect.objectContaining({
+          type: 'branch_event',
+          fact: expect.objectContaining({
+            type: 'item',
+            item: expect.objectContaining({ type: 'user_message', content: [{ type: 'text', text: scrubbedMessage }] }),
+          }),
+        }),
+      );
       const results = w.agentEvents().filter((event) => event['event'] === 'result');
       const [task] = finishedTasks(w);
       if (mode === 'unidentified') {
@@ -312,7 +330,9 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
         expect(results.map((event) => event['consumed'])).toEqual(
           mode === 'fold' ? [[first?.['uuid'], steer?.['uuid']]] : [[first?.['uuid']], [steer?.['uuid']]],
         );
-        expect(sent(w)).toContain(mode === 'fold' ? `Applied steer: ${message}` : `Continued: ${message}`);
+        expect(sent(w)).toContain(
+          mode === 'fold' ? `Applied steer: ${scrubbedMessage}` : `Continued: ${scrubbedMessage}`,
+        );
       }
       expect(sent(w)).toContain('a run on Claude Code receives it at once');
     },

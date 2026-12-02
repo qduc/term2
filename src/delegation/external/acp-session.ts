@@ -9,7 +9,7 @@
  */
 import { Readable, Writable } from 'node:stream';
 import { client, ndJsonStream, RequestError } from '@agentclientprotocol/sdk';
-import { DeltaRedactor, redactTokensDeep } from './token-redaction.js';
+import { DeltaRedactor, redactTokensDeep } from '../../shared/lib/agent-token-redaction.js';
 import type {
   ContentBlock,
   McpServer,
@@ -92,7 +92,7 @@ export function connectAcpSession(
       work.then(resolve, reject).finally(() => pending.delete(cancel));
     });
 
-  // Google tokens never pass this point (token-redaction.ts); a delta's open tail waits for the next event.
+  // Redact known token shapes; a delta's open tail waits for the next event.
   const deltas = { text: new DeltaRedactor(), thought: new DeltaRedactor() };
   const flush = (): void => {
     for (const type of ['text', 'thought'] as const) {

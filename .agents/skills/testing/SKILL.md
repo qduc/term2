@@ -92,8 +92,9 @@ The setup action installs only `@qduc/term2` and its workspace dependencies unle
 `web-client: 'true'`; only `integration` and `bench` do, for gateway cases that import
 web-client server modules and the packed web UI smoke check.
 The Vitest and browser jobs emit their own CLI with `--emit-only` to avoid waiting
-on a build job and artifact transfer. Quality typechecks the same production project
-in parallel. Bench and release builds keep the full compiler check. The bench
+on a build job and artifact transfer. These jobs emit JavaScript and source maps
+with the pinned native compiler. Quality typechecks the same production project
+in parallel. Bench and release builds keep the full compiler check and declarations. The bench
 runner packs first, then overlaps its headless checks with the clean install and
 replay of the packed tarball.
 Vitest orders known files by the same duration map used for partitioning and starts
@@ -101,8 +102,9 @@ new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
 `web-browser` emits the CLI, builds the web UI, installs Chromium and runs
-`pnpm test:web-browser` on five workers in one job. Quality typechecks the web client
-after building the shared fold for generated verification.
+`pnpm test:web-browser` on five workers in one job. The packed build in Bench runs
+Next.js's production typecheck for the same tree. Quality also typechecks the web
+client after building the shared fold for generated verification.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including
 `web-browser` (or skips justified by an inert pull request or an already-tested tree), and that every lane/shard stays within
 `scripts/ci-budget.json`.

@@ -438,7 +438,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
       const on = await run('off', [{ say: 'On.' }]);
       await session!.waitForOutput('NOTED', 60_000);
       const onTool = JSON.stringify(on.tools.find((tool) => JSON.stringify(tool).includes('"run_subagent"')));
-      expect(onTool).toContain('\\"claude\\" runs explorer or reviewer (foreground only) on Claude Code');
+      expect(onTool).toContain('\\"claude\\" runs explorer or reviewer on Claude Code');
       expect(onTool).not.toContain('antigravity');
     },
   );

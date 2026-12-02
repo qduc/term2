@@ -36,7 +36,11 @@ export type ExternalAgentEvent =
       readonly output: string;
       readonly paths: readonly string[];
     }
-  /** One prompt's usage, superseded prompts included; `prompt` is its 1-based index in the run. */
+  /**
+   * One prompt's usage, superseded prompts included; `prompt` is its 1-based index in the run. `inputTokens` are the
+   * input tokens not read from a cache (agy reports them so, live) and `cachedReadTokens` those read from one; the
+   * prompt's whole input is their sum (external-outcome.ts `usageCost`).
+   */
   | {
       readonly type: 'usage';
       readonly prompt: number;

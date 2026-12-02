@@ -56,8 +56,10 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
     expect(events).toContainEqual({
       type: 'usage',
       prompt: 1,
-      inputTokens: 115,
-      outputTokens: 7,
+      // The change in cumulative modelUsage: the main model's uncached input (10 + 5 written to the cache) and a side
+      // model's 20; cache reads apart.
+      inputTokens: 35,
+      outputTokens: 10,
       cachedReadTokens: 100,
       thoughtTokens: 2,
     });
@@ -250,6 +252,33 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
     const loginEnd = (await readUntil(login, ended)).at(-1);
     await login.close();
     expect(JSON.stringify(loginEnd)).toContain('Claude Code is not signed in');
+  }, 60_000);
+
+  it("reports each turn's own share of the cumulative modelUsage, or the main loop's usage without it", async () => {
+    // Two turns in one process: modelUsage keeps growing, and each turn reports only its change.
+    const w = await world();
+    const run = w.start([{ say: 'One.' }], host());
+    const first = await readUntil(run, ended);
+    await run.steer('again');
+    const events = [
+      ...first,
+      ...(await readUntil(run, (event) => event.type === 'prompt_ended' && event.prompt === 2)),
+    ];
+    await run.close();
+    const perTurn = { inputTokens: 35, outputTokens: 10, cachedReadTokens: 100, thoughtTokens: 2 };
+    expect(events.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', prompt: 1, ...perTurn },
+      { type: 'usage', prompt: 2, ...perTurn },
+    ]);
+
+    // A CLI that omits modelUsage: the main loop's usage, cache reads apart from the uncached input.
+    const bare = await world({ FAKE_CLAUDE_MODEL_USAGE: 'off' });
+    const plain = bare.start([{ say: 'One.' }], host());
+    const plainEvents = await readUntil(plain, ended);
+    await plain.close();
+    expect(plainEvents.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', prompt: 1, inputTokens: 15, outputTokens: 7, cachedReadTokens: 100, thoughtTokens: 2 },
+    ]);
   }, 60_000);
 
   it('folds a steer sent during a call into the running turn and settles it with that turn', async () => {

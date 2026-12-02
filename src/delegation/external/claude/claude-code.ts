@@ -16,7 +16,7 @@ import type { ContainmentProfile } from '../containment/containment.js';
 export const CLAUDE_MIN_VERSION = '2.1.333';
 export const CLAUDE_TESTED_VERSION = '2.1.333';
 
-/** Term2 roles Claude Code runs in Phase 5a: the read-only explorer and reviewer, in the foreground. */
+/** Term2 roles Claude Code runs: the read-only explorer and reviewer, in the foreground or (contained) the background. */
 export const CLAUDE_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer']);
 
 /**
@@ -232,6 +232,23 @@ export function claudePolicyTool(approval: ExternalApproval): string | undefined
   return 'Agent';
 }
 
+/**
+ * Why Term2 refuses a call by policy, after the floor; undefined when it does not. Claude Code's own background work
+ * (`run_in_background` on `Bash` or `Agent`, D-C3) would keep running after the turn's `result`, outside what Term2
+ * tracks for the run; Term2's background runs are the background semantics. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`
+ * should already stop it, an undocumented switch this backs up (§11 risk 9). Any value but `false` counts.
+ */
+export function claudePolicyRefusal(approval: ExternalApproval): string | undefined {
+  if (approval.name !== 'Bash' && approval.name !== 'Agent' && approval.name !== 'Task') return undefined;
+  const raw = approval.rawInput;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const background = (raw as Record<string, unknown>).run_in_background;
+  if (background === undefined || background === false) return undefined;
+  return `Term2 refuses Claude Code's own background work (run_in_background): it would keep running after this turn, outside what Term2 tracks. Run the ${
+    approval.name === 'Bash' ? 'command' : 'subagent'
+  } in the foreground instead.`;
+}
+
 const CLAUDE_SIGN_IN_HINT = 'Claude Code is not signed in. Run `claude` once in a terminal to sign in, then try again.';
 const CLAUDE_REFRESH_HINT =
   'Claude Code’s login expires soon, and a contained run cannot refresh it. Run `claude` once in a terminal to refresh your login, then try again.';
@@ -260,6 +277,74 @@ export function claudeLoginProblem(status: ClaudeAuthStatus, now = Date.now()): 
   const expires = status.loginExpiresAt ? Date.parse(status.loginExpiresAt) : Number.NaN;
   if (Number.isFinite(expires) && expires - now < CLAUDE_LOGIN_MARGIN_MS) return CLAUDE_REFRESH_HINT;
   return undefined;
+}
+
+/** Tokens Claude Code reports for the process so far, summed over models. */
+export type ClaudeSpend = {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheCreation: number;
+};
+export const NO_CLAUDE_SPEND: ClaudeSpend = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
+
+/** One prompt's tokens as the port counts them: `inputTokens` excludes cache reads, which `cachedReadTokens` holds. */
+export type ClaudePromptUsage = {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedReadTokens: number;
+  readonly thoughtTokens: number;
+};
+
+const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
+/**
+ * A turn's usage from its `result` (§7). `usage` covers the main loop's calls only; `modelUsage` holds every model's
+ * tokens for the process so far: the subagents' and Claude Code's own side calls included, and an interrupted turn's,
+ * whose `usage` reads 0 (probe logs `steer`, `permC`, `hello`, 2.1.333). So a turn's spend is the change in
+ * `modelUsage` since the last `result` (`before`), and `usage` only when a CLI omits `modelUsage`. A resumed session's
+ * process starts from zero (probe `resume`).
+ */
+export function claudeTurnUsage(
+  result: Record<string, unknown>,
+  before: ClaudeSpend,
+): { readonly usage?: ClaudePromptUsage; readonly spent: ClaudeSpend } {
+  const usage = record(result.usage);
+  const thoughtTokens = count(record(usage?.output_tokens_details)?.thinking_tokens);
+  const models = Object.values(record(result.modelUsage) ?? {}).flatMap((entry): Record<string, unknown>[] => {
+    const model = record(entry);
+    return model ? [model] : [];
+  });
+  if (models.length) {
+    const spent: ClaudeSpend = {
+      input: models.reduce((sum, model) => sum + count(model.inputTokens), 0),
+      output: models.reduce((sum, model) => sum + count(model.outputTokens), 0),
+      cacheRead: models.reduce((sum, model) => sum + count(model.cacheReadInputTokens), 0),
+      cacheCreation: models.reduce((sum, model) => sum + count(model.cacheCreationInputTokens), 0),
+    };
+    const delta = (key: keyof ClaudeSpend) => Math.max(0, spent[key] - before[key]);
+    return {
+      spent,
+      usage: {
+        inputTokens: delta('input') + delta('cacheCreation'),
+        outputTokens: delta('output'),
+        cachedReadTokens: delta('cacheRead'),
+        thoughtTokens,
+      },
+    };
+  }
+  if (!usage) return { spent: before };
+  return {
+    spent: before,
+    usage: {
+      inputTokens: count(usage.input_tokens) + count(usage.cache_creation_input_tokens),
+      outputTokens: count(usage.output_tokens),
+      cachedReadTokens: count(usage.cache_read_input_tokens),
+      thoughtTokens,
+    },
+  };
 }
 
 /** What a `result` and the run's last signals say, as Term2's stop (§7, failure mapping). */

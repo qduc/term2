@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process */
+/* global process, structuredClone */
 /**
  * A scripted Claude Code CLI standing in for `claude` in repository tests
  * (docs/plans/subagents/claude-code-external-agent.md §8, Phase 5a). It speaks the stream-json protocol the real Agent
@@ -116,6 +116,23 @@ function toolResult(id, content, isError, accepted) {
   });
 }
 
+// `modelUsage` is cumulative for the process and covers every model (live 2.1.333): each turn the main model spends
+// what `usage` reports and a side model (a subagent, or Claude Code's own side call) spends more. Unset with
+// $FAKE_CLAUDE_MODEL_USAGE=off, as a CLI that omits it.
+const spent = {
+  'claude-fake-1': { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
+  'claude-fake-side': { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
+};
+function modelUsage() {
+  if (process.env.FAKE_CLAUDE_MODEL_USAGE === 'off') return {};
+  const add = (model, tokens) => {
+    for (const [key, value] of Object.entries(tokens)) spent[model][key] += value;
+  };
+  add('claude-fake-1', { inputTokens: 10, outputTokens: 7, cacheReadInputTokens: 100, cacheCreationInputTokens: 5 });
+  add('claude-fake-side', { inputTokens: 20, outputTokens: 3 });
+  return structuredClone(spent);
+}
+
 function result(subtype, text, extra = {}) {
   const consumed = turn.consumed;
   send({
@@ -136,7 +153,7 @@ function result(subtype, text, extra = {}) {
       output_tokens: 7,
       output_tokens_details: { thinking_tokens: 2 },
     },
-    modelUsage: {},
+    modelUsage: modelUsage(),
     permission_denials: [],
     uuid: randomUUID(),
     user_message_uuid: consumed[0],

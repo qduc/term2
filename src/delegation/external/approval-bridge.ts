@@ -24,9 +24,13 @@
  *    contained `shell` is judged by the native (sandboxed) shell; with the sandbox off native asks for at least as
  *    much.
  * 4. **No native tool.** A projected request the native side has no tool for (or whose input the tool rejects) is
- *    approved only by the Always bypass, as native tool policy would; otherwise it is raised.
- * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode. The one
- *    exception, after the floor: a call of the Term2 bridge's own tools (`bridgeTool`) is approved by policy.
+ *    approved only by the Always bypass, as native tool policy would; otherwise it is raised. A search (`glob`,
+ *    `grep`) in a session whose own search runs through the shell gets instead the native `read_file` decision for
+ *    every directory it walks, in every form on the way (`searchedRoots`): a native subagent's search tools keep the
+ *    same workspace boundary, so a workspace search passes and one outside asks, as native's would.
+ * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode. Two
+ *    exceptions, both after the floor: a call the agent's own policy refuses (`policyRefusal`) is refused by policy,
+ *    and a call of the Term2 bridge's own tools (`bridgeTool`) is approved by policy.
  * 6. **Gate.** A projected request approved by any of these then meets what the native call meets before it acts
  *    (`gate`: plan mode's interceptor, and a worker tool's own checks such as its write boundary); a message refuses
  *    it by policy, as the native call would have ended with that error.
@@ -43,7 +47,7 @@ import type {
   ExternalApprover,
   ExternalDecision,
 } from '../../session/external/external-agent-port.js';
-import { floorViolation } from './approval-floor.js';
+import { floorViolation, searchedRoots } from './approval-floor.js';
 import type { ContainmentProfile } from './containment/containment.js';
 
 export type ApprovalBridgeOptions = {
@@ -78,6 +82,8 @@ export type ApprovalBridgeOptions = {
    * after the floor: the bridge only shows progress and reads what the session lets it (term2-bridge.ts).
    */
   readonly bridgeTool?: (approval: ExternalApproval) => string | undefined;
+  /** Why the agent's own policy refuses a request (step 5), after the floor and before anything else; undefined: no. */
+  readonly policyRefusal?: (approval: ExternalApproval) => string | undefined;
   /** The agent's pinned input shapes (step 2); absent: agy's (E9). */
   readonly shapes?: readonly ProjectionShape[];
 };
@@ -104,6 +110,8 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
     const interaction = interactionFor(approval, projection, options);
     const floor = floorViolation(approval, projection, options);
     if (floor) return refused(await context.refuse(interaction, floor), floor);
+    const policy = options.policyRefusal?.(approval);
+    if (policy) return refused(await context.refuse(interaction, policy), policy);
     const bridged = options.bridgeTool?.(approval);
     if (bridged) {
       options.logBypass({ rule: 'bridge', agentCallId: approval.agentCallId, toolName: bridged });
@@ -155,10 +163,29 @@ async function nativeDecision(
 ): Promise<NativeApproval | undefined> {
   if (!options.native) return undefined;
   try {
-    return (await options.native(projection.toolName, projection.input)) ?? undefined;
+    const own = await options.native(projection.toolName, projection.input);
+    if (own || !SEARCH_TOOLS.has(projection.toolName)) return own ?? undefined;
+    return combined(
+      await Promise.all(
+        searchedRoots(projection, options.home, options.cwd).map((root) =>
+          options.native!('read_file', { path: root }),
+        ),
+      ),
+    );
   } catch {
     return { kind: 'ask' };
   }
+}
+
+const SEARCH_TOOLS = new Set(['glob', 'grep']);
+
+/** One decision for several reads: a refusal wins, then asking; all without asking is none; any undecided, none at all. */
+function combined(decisions: readonly (NativeApproval | undefined)[]): NativeApproval | undefined {
+  if (!decisions.length || decisions.some((decision) => decision === undefined)) return undefined;
+  return (
+    decisions.find((decision) => decision!.kind === 'deny') ??
+    decisions.find((decision) => decision!.kind !== 'none') ?? { kind: 'none' }
+  );
 }
 
 function stopped(decision: InteractionDecision): boolean {

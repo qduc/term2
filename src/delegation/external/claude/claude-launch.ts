@@ -1,5 +1,5 @@
 /**
- * The Claude Code executor (docs/plans/subagents/claude-code-external-agent.md §3, §8 Phase 5a): turns a
+ * The Claude Code executor (docs/plans/subagents/claude-code-external-agent.md §3, §8): turns a
  * `run_subagent` launch with `executor: "claude"` into an external nested authority. It decides whether Claude Code
  * can run here (enabled, a local workspace, the user's own binary and its version, a subscription login that will not
  * expire mid-run, containment or the supervised fallback), maps the Term2 role onto Claude Code (system-prompt
@@ -36,6 +36,7 @@ import {
   CLAUDE_TESTED_VERSION,
   claudeContainment,
   claudeLoginProblem,
+  claudePolicyRefusal,
   claudePolicyTool,
   claudeProjectSlug,
   forbiddenClaudeEnv,
@@ -214,8 +215,8 @@ export function createClaudeCodeRunner(
 }
 
 /** The role framing for Claude Code: agy's, plus exactly the project instructions a native subagent gets (D-C4). */
-function claudeSystemAppend(role: string, roleFile: string, cwd: string): string {
-  return `${systemAppend(role, roleFile, false, false)}${getAgentsInstructions(cwd)}`;
+function claudeSystemAppend(role: string, roleFile: string, cwd: string, background: boolean): string {
+  return `${systemAppend(role, roleFile, false, background)}${getAgentsInstructions(cwd)}`;
 }
 
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -246,14 +247,15 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
       const role = SUBAGENT_ROLES.find((candidate) => candidate === params.role);
       if (!role || !CLAUDE_ROLES.has(role))
         throw new Error(`Claude Code runs only the explorer and reviewer roles, not "${params.role}".`);
-      if (mode !== 'foreground')
-        throw new Error(
-          'Claude Code runs an explorer or reviewer only in the foreground for now; use execution: "foreground".',
-        );
       const definition = loadRoleDefinition(role, settings);
       const cwd = input.workspace.root;
       const readiness = await claudeReadiness(settings, { remote: input.remote, cwd });
       if (!readiness.ok) throw new Error(readiness.reason);
+      // Supervised (§5.6): a person decides every call, so a run nobody watches is not offered, as for agy.
+      if (!readiness.confined && mode === 'background')
+        throw new Error(
+          `Claude Code cannot be contained on this machine (${readiness.containment}), so it runs only in the foreground, supervised; use execution: "foreground".`,
+        );
       if (compareVersions(readiness.version, CLAUDE_TESTED_VERSION) > 0 && !warnedVersions.has(readiness.version)) {
         warnedVersions.add(readiness.version);
         logger.warn('Claude Code is newer than the version Term2 was tested with', {
@@ -269,7 +271,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         agentId: 'claude',
         role,
         prompt: task,
-        systemAppend: claudeSystemAppend(role, definition.instructions, cwd),
+        systemAppend: claudeSystemAppend(role, definition.instructions, cwd, mode === 'background'),
         cwd,
         write: false,
         config: { model, ...(effort ? { effort } : {}) },
@@ -291,6 +293,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         logUnprojected: (data) => logger.warn('Claude Code request input is not a known shape; a person decides', data),
         shapes: CLAUDE_SHAPES,
         bridgeTool: claudePolicyTool,
+        policyRefusal: claudePolicyRefusal,
       });
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({
         mode,

@@ -41,16 +41,18 @@ The experiment README contains the testing policy and decision criteria; histori
 references point to tag `unit-suite-baseline`.
 
 **GitHub-first workflow:** Work in isolated branches/worktrees and deliver changes
-through PRs. Do not merge locally into `main` or push directly to it. Non-draft
-PRs from this repository get GitHub auto-merge (`.github/workflows/auto-merge.yml`)
-and squash-merge once required checks pass, so open a PR only when it is ready
-to land. The user's standing preference: open PRs non-draft and let auto-merge
-land them; don't hold work as a draft for review unless the user asks for that.
-The agent that opens a PR owns it until it merges: watch its CI checks and
-auto-merge state, and fix failures the PR introduced (pushing to the same
-branch) until the checks pass or a failure is shown to be pre-existing on `main`.
-Do not merge a PR by hand or bypass checks unless explicitly asked. Commit
-completed work without waiting for the user to ask.
+through PRs. Do not merge locally into `main` or push directly to it. Commit
+completed work on the branch without waiting for the user to ask, **but wait for
+the user's explicit go-ahead before creating a PR** (whether draft or non-draft):
+non-draft PRs from this repository get GitHub auto-merge
+(`.github/workflows/auto-merge.yml`) and squash-merge once required checks pass,
+so opening PRs autonomously—especially across multi-slice or iterative work—lands
+unreviewed bursts onto `main`. Once the user gives the go-ahead to open a PR,
+open it non-draft and let auto-merge land it (don't hold it as a draft unless the
+user asks for that). The agent that opens a PR owns it until it merges: watch its
+CI checks and auto-merge state, and fix failures the PR introduced (pushing to the
+same branch) until the checks pass or a failure is shown to be pre-existing on
+`main`. Do not merge a PR by hand or bypass checks unless explicitly asked.
 Preserve the shared checkout and other agents’ work.
 
 ## Parallel work isolation

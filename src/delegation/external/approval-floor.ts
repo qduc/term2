@@ -122,7 +122,13 @@ function globRoot(projection: Projection | undefined, home: string): string[] {
     const expanded = expandUserPath(alternative, home);
     const parts = expanded.split('/');
     const firstGlob = parts.findIndex((part) => /[*?[{]/.test(part));
-    if (firstGlob !== -1 && parts.slice(firstGlob + 1).includes('..')) return '/';
+    // Don't depend on the agent's glob engine's escape rules: a '..' suffix with either dot escaped
+    // may be traversal, even in the wildcard segment itself (e.g. `*\..`).
+    if (
+      firstGlob !== -1 &&
+      parts.slice(firstGlob).some((part) => part === '..' || /(?:\\+\.(?:\\+)?\.|\.\\+\.)$/.test(part))
+    )
+      return '/';
     const literal = parts.slice(0, firstGlob === -1 ? parts.length - 1 : firstGlob).join('/');
     // Unnormalised, so the floor walks `link/..` as the kernel does.
     return path.isAbsolute(expanded) ? literal || '/' : `${base}/${literal || '.'}`;

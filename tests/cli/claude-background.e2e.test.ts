@@ -234,6 +234,11 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
             { tool: 'Glob', input: { pattern: '*.md' } }, // Break the refusal streak.
             { tool: 'Glob', input: { pattern: '*/../../x/*' } },
             { tool: 'Glob', input: { pattern: '~/*/../../x/*' } },
+            { tool: 'Glob', input: { pattern: '*.md' } },
+            { tool: 'Glob', input: { pattern: '*\\..' } },
+            { tool: 'Glob', input: { pattern: '*/\\../x' } },
+            { tool: 'Glob', input: { pattern: '*.md' } },
+            { tool: 'Glob', input: { pattern: '*/\\.\\./x' } },
             { say: 'Searches decided.' },
           ]),
         }),
@@ -241,9 +246,20 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
     );
     const { status, output } = await w.run('off');
     expect(status, output).toBe(0);
-    expect(w.outcomes(), sent(w).slice(-4_000)).toEqual(['0:deny', '1:deny', '2:allow', '3:deny', '4:deny']);
+    expect(w.outcomes(), sent(w).slice(-4_000)).toEqual([
+      '0:deny',
+      '1:deny',
+      '2:allow',
+      '3:deny',
+      '4:deny',
+      '5:allow',
+      '6:deny',
+      '7:deny',
+      '8:allow',
+      '9:deny',
+    ]);
     const reasons = refusals(w);
-    expect(reasons).toHaveLength(4);
+    expect(reasons).toHaveLength(7);
     for (const reason of reasons) expect(reason).toContain("a search of / reaches Term2's credential floor");
     expect(finishedTasks(w).map((task) => task.result.kind)).toEqual(['completed']);
   });

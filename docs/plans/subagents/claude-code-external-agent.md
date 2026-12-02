@@ -817,7 +817,9 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   workspace it still asks, so a background Ask run fails there, as a native
   one does. The floor treats a root-level wildcard or a `..` segment after a
   wildcard as a search of `/`, and refuses it before considering any native
-  decision. A session with its own `glob`/`grep` keeps their decision.
+   decision. It also refuses an escaped `..` suffix at or after the wildcard
+   rather than depend on the agent's glob escape rules. A session with its own
+   `glob`/`grep` keeps their decision.
 - **Usage.** §7's `inputTokens` summed cache reads into the input while
   `cachedReadTokens` carried them again, and `usageCost` adds the two, so 5a's
   cost record counted cache reads twice. The port's convention is now written

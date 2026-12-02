@@ -234,7 +234,10 @@ jobs:
           pnpm verify:generated --seed 424242
       - name: Typecheck web client
         if: needs.changes.outputs.run != 'false'
-        run: pnpm --dir web-client exec tsc --noEmit
+        working-directory: web-client
+        run: |
+          node node_modules/next/dist/bin/next typegen
+          node node_modules/typescript/bin/tsc --noEmit
 
   # Preserve the existing check name without serializing quality behind tests.
   # Explicit status handling also covers push/workflow_call's skipped changes job.
@@ -313,7 +316,6 @@ jobs:
       - uses: ./.github/actions/setup-tests
         with:
           ripgrep: 'true'
-          web-client: 'true'
       - name: Run integration shard ${{ matrix.shard }}/3
         # This job installs bubblewrap and socat, so the ACP shell cases must run their command in the
         # sandbox instead of accepting a sandbox refusal (see tests/clients/acp/v1.integration.test.ts).
@@ -345,16 +347,8 @@ jobs:
       # What users install is the tarball, not the checkout: pack the build this job just created,
       # install it outside the repository, launch the web UI and replay a recorded provider turn.
       # publish.yml runs the same two commands before it publishes.
-      - name: Restore Next.js build cache for packed web UI
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        uses: actions/cache@v6
-        with:
-          path: web-client/.next/cache
-          key: test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'web-client/**') }}
-          restore-keys: |
-            test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
-            test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Restore npm cache for packed tarball smoke install
+        id: smoke-cache
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/cache@v6
         with:
@@ -364,11 +358,14 @@ jobs:
       - name: Pack the production build
         id: pack
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          TERM2_WEB_SKIP_TYPECHECK: '1'
         run: pnpm pack --pack-destination "$RUNNER_TEMP/term2-pack"
       - name: Check the headless path and packed tarball
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           npm_config_prefer_offline: 'true'
+          TERM2_SMOKE_TRY_OFFLINE: ${{ steps.smoke-cache.outputs.cache-hit }}
           PACK_OUTCOME: ${{ steps.pack.outcome }}
         run: |
           # Only overlap headless checks with smoke's install and replay. The CPU-heavy
@@ -448,34 +445,25 @@ jobs:
           web-client: 'true'
       - name: Build the CLI
         run: node scripts/build.mjs --emit-only
-      # Same key as the bench lane's packed build: both run `next build` on the same sources.
-      - name: Restore Next.js build cache for web UI
-        uses: actions/cache@v6
-        with:
-          path: web-client/.next/cache
-          key: test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'web-client/**') }}
-          restore-keys: |
-            test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
-            test-web-next-cache-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Build the web UI
         env:
-          # Bench packs the same sources and performs Next's production typecheck.
+          # Quality generates Next's route types and typechecks the same sources.
           TERM2_WEB_SKIP_TYPECHECK: '1'
         run: node scripts/build-web.mjs
       # The browser build is tied to the Playwright version, not to the whole lockfile.
       - name: Read the locked Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Restore Chromium for Playwright
+      - name: Restore headless Chromium for Playwright
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: test-playwright-chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+          key: test-playwright-chromium-shell-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       # A restored browser skips the download. No --with-deps: the ubuntu-22.04 image ships Google Chrome and the
       # libraries it needs, and the apt step that flag adds (mostly fonts) took 116 s on a 190 kB/s mirror in the
       # lane's first run, more than the lane's whole budget.
-      - name: Install Chromium
-        run: pnpm exec playwright install chromium
+      - name: Install headless Chromium
+        run: node node_modules/@playwright/test/cli.js install --only-shell chromium
       - name: Run browser flows
         env:
           TERM2_WEB_FLOW_OUTPUT: ${{ runner.temp }}/term2-web-flows

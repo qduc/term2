@@ -88,9 +88,9 @@ duration overstates a file whose cases run concurrently. `bench` owns `bench/hea
 `bench/hops.mts`, and packed-tarball smoke; `e2e` shard 1 owns golden parity.
 `bench/headless.mjs` runs its isolated rows through a core-sized pool (`HEADLESS_CONCURRENCY=1`
 for serial debugging); serially it added ~30 s to the integration lane's critical path.
-The setup action installs only `@qduc/term2` and its workspace dependencies unless a job passes
-`web-client: 'true'`; only `integration` and `bench` do, for gateway cases that import
-web-client server modules and the packed web UI smoke check.
+The setup action installs only `@qduc/term2` and its workspace dependencies unless a job requests
+the web-client installation. Gateway integration uses web-client source with the root dependencies.
+Quality, Bench and web-browser need the full installation for web typechecking and builds.
 The Vitest and browser jobs emit their own CLI with `--emit-only` to avoid waiting
 on a build job and artifact transfer. These jobs emit JavaScript and source maps
 with the pinned native compiler. Quality typechecks the same production project
@@ -102,9 +102,9 @@ new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
 `web-browser` emits the CLI, builds the web UI, installs Chromium and runs
-`pnpm test:web-browser` on five workers in one job. The packed build in Bench runs
-Next.js's production typecheck for the same tree. Quality also typechecks the web
-client after building the shared fold for generated verification.
+`pnpm test:web-browser` on five workers in one job. Quality builds the shared fold,
+generates Next.js route types and typechecks the web client for both CI web builds.
+Release builds run the full Next.js build, including its production typecheck.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including
 `web-browser` (or skips justified by an inert pull request or an already-tested tree), and that every lane/shard stays within
 `scripts/ci-budget.json`.

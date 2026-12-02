@@ -118,13 +118,20 @@ function toolResult(id, content, isError, accepted) {
 
 // `modelUsage` is cumulative for the process and covers every model (live 2.1.333): each turn the main model spends
 // what `usage` reports and a side model (a subagent, or Claude Code's own side call) spends more. Unset with
-// $FAKE_CLAUDE_MODEL_USAGE=off, as a CLI that omits it.
+// $FAKE_CLAUDE_MODEL_USAGE=off, as a CLI that omits it, or reset on the second result with `reset`.
 const spent = {
   'claude-fake-1': { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
   'claude-fake-side': { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
 };
+let resultCount = 0;
 function modelUsage() {
   if (process.env.FAKE_CLAUDE_MODEL_USAGE === 'off') return {};
+  if (++resultCount === 2 && process.env.FAKE_CLAUDE_MODEL_USAGE === 'reset') {
+    for (const model of Object.values(spent)) {
+      for (const key of Object.keys(model)) model[key] = 0;
+    }
+    return structuredClone(spent);
+  }
   const add = (model, tokens) => {
     for (const [key, value] of Object.entries(tokens)) spent[model][key] += value;
   };

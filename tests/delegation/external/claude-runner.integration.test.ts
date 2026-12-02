@@ -281,6 +281,22 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
     ]);
   }, 60_000);
 
+  it('falls back to per-turn usage on a modelUsage reset and uses the new baseline for the next turn', async () => {
+    const w = await world({ FAKE_CLAUDE_MODEL_USAGE: 'reset' });
+    const run = w.start([{ say: 'One.' }], host());
+    const events = await readUntil(run, ended);
+    for (const prompt of [2, 3]) {
+      await run.steer(`prompt ${prompt}`);
+      events.push(...(await readUntil(run, (event) => event.type === 'prompt_ended' && event.prompt === prompt)));
+    }
+    await run.close();
+    expect(events.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', prompt: 1, inputTokens: 35, outputTokens: 10, cachedReadTokens: 100, thoughtTokens: 2 },
+      { type: 'usage', prompt: 2, inputTokens: 15, outputTokens: 7, cachedReadTokens: 100, thoughtTokens: 2 },
+      { type: 'usage', prompt: 3, inputTokens: 35, outputTokens: 10, cachedReadTokens: 100, thoughtTokens: 2 },
+    ]);
+  }, 60_000);
+
   it('folds a steer sent during a call into the running turn and settles it with that turn', async () => {
     const w = await world();
     let steered: Promise<void> | undefined;

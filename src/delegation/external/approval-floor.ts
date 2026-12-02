@@ -111,18 +111,21 @@ function namesAgentCredential(command: string, profile: ContainmentProfile): boo
 
 /**
  * A projected glob's fixed leading directories (`~/.claude/**` searches `~/.claude`), resolved against its path, one
- * per brace alternative (`{/a/*,b}` searches `/a` and `.`); too many alternatives search `/`, which the floor refuses.
+ * per brace alternative (`{/a/*,b}` searches `/a` and `.`). Too many alternatives or traversal beyond a wildcard
+ * can't be bounded by a literal prefix; treat them as a search of `/`, which the floor refuses.
  */
 function globRoot(projection: Projection | undefined, home: string): string[] {
   const pattern = projection?.toolName === 'glob' ? projection.input.pattern : undefined;
   if (typeof pattern !== 'string') return [];
   const base = typeof projection?.input.path === 'string' ? expandUserPath(projection.input.path, home) : '.';
   return (expandBraces(pattern) ?? ['/']).map((alternative) => {
-    const parts = expandUserPath(alternative, home).split('/');
+    const expanded = expandUserPath(alternative, home);
+    const parts = expanded.split('/');
     const firstGlob = parts.findIndex((part) => /[*?[{]/.test(part));
+    if (firstGlob !== -1 && parts.slice(firstGlob + 1).includes('..')) return '/';
     const literal = parts.slice(0, firstGlob === -1 ? parts.length - 1 : firstGlob).join('/');
     // Unnormalised, so the floor walks `link/..` as the kernel does.
-    return path.isAbsolute(literal) ? literal : `${base}/${literal || '.'}`;
+    return path.isAbsolute(expanded) ? literal || '/' : `${base}/${literal || '.'}`;
   });
 }
 
@@ -146,7 +149,7 @@ function within(target: string, root: string): boolean {
 function expandUserPath(target: string, home: string): string {
   if (target === '~' || target === '$HOME' || target === '${HOME}') return home;
   for (const prefix of ['~/', '$HOME/', '${HOME}/'])
-    if (target.startsWith(prefix)) return path.join(home, target.slice(prefix.length));
+    if (target.startsWith(prefix)) return `${home}/${target.slice(prefix.length)}`;
   return target;
 }
 

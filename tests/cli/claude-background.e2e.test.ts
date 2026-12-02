@@ -223,6 +223,31 @@ const once =
     main === 0 ? { calls: [call] } : { text: 'NOTED' };
 
 describe.skipIf(process.platform !== 'linux')('Claude Code in the background', () => {
+  it('refuses filesystem-wide globs and globs that climb above a wildcard', { timeout: 180_000 }, async () => {
+    expect(await probeContainment()).toMatchObject({ available: true });
+    const w = await world(
+      once(
+        background({
+          task: script([
+            { tool: 'Glob', input: { pattern: '/**' } },
+            { tool: 'Glob', input: { pattern: '/*' } },
+            { tool: 'Glob', input: { pattern: '*.md' } }, // Break the refusal streak.
+            { tool: 'Glob', input: { pattern: '*/../../x/*' } },
+            { tool: 'Glob', input: { pattern: '~/*/../../x/*' } },
+            { say: 'Searches decided.' },
+          ]),
+        }),
+      ),
+    );
+    const { status, output } = await w.run('off');
+    expect(status, output).toBe(0);
+    expect(w.outcomes(), sent(w).slice(-4_000)).toEqual(['0:deny', '1:deny', '2:allow', '3:deny', '4:deny']);
+    const reasons = refusals(w);
+    expect(reasons).toHaveLength(4);
+    for (const reason of reasons) expect(reason).toContain("a search of / reaches Term2's credential floor");
+    expect(finishedTasks(w).map((task) => task.result.kind)).toEqual(['completed']);
+  });
+
   it(
     'runs a background explorer in Ask mode: workspace searches pass, its own background work and sandbox escape are refused by policy',
     { timeout: 180_000 },
@@ -241,6 +266,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
               { tool: 'Grep', input: { pattern: 'hello', output_mode: 'content' } },
               // Claude Code's own sandbox is always off inside Term2's: the flag means nothing, so it is refused too.
               { tool: 'Bash', input: { command: 'ls', dangerouslyDisableSandbox: true } },
+              { tool: 'Task', input: { description: 'look', prompt: 'look around', subagent_type: 'Explore' } },
               { say: 'Explored in the background.' },
             ]),
           }),
@@ -250,9 +276,9 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
       expect(status, output).toBe(0);
       expect(
         finishedTasks(w).map((task) => task.result.kind),
-        output,
+        `${output}\n${sent(w).slice(-4_000)}`,
       ).toEqual(['completed']);
-      expect(w.outcomes()).toEqual(['0:allow', '1:deny', '2:deny', '3:allow', '4:deny']);
+      expect(w.outcomes()).toEqual(['0:allow', '1:deny', '2:deny', '3:allow', '4:deny', '5:allow']);
       const reasons = refusals(w);
       expect(reasons).toHaveLength(3);
       for (const reason of reasons.slice(0, 2))

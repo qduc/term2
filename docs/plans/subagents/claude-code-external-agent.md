@@ -799,8 +799,9 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   `dangerouslyDisableSandbox` is refused the same way (coordinator, as §6
   had it): Claude Code's own sandbox is always off inside Term2's (§5.7), so
   the flag changes nothing, and the reason tells Claude to retry without it.
-  `Agent`'s `isolation` and `model` stay unprojected (a person decides) until
-  part 5 decides Claude's own subagents.
+  `Agent` (also named `Task`) has the same policy under either name. Its
+  `isolation` and `model` stay unprojected (a person decides) until part 5
+  decides Claude's own subagents.
 - **Glob and Grep where the session searches through the shell.** §12 left
   them asking in Ask mode, which would fail a background Ask explorer on its
   first workspace search. A native explorer in that session still gets
@@ -814,7 +815,9 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   form on the way to it (links walked as the kernel walks them). All `none`
   approves by policy; a `deny` refuses; anything else asks. Outside the
   workspace it still asks, so a background Ask run fails there, as a native
-  one does. A session with its own `glob`/`grep` keeps their decision.
+  one does. The floor treats a root-level wildcard or a `..` segment after a
+  wildcard as a search of `/`, and refuses it before considering any native
+  decision. A session with its own `glob`/`grep` keeps their decision.
 - **Usage.** §7's `inputTokens` summed cache reads into the input while
   `cachedReadTokens` carried them again, and `usageCost` adds the two, so 5a's
   cost record counted cache reads twice. The port's convention is now written
@@ -824,8 +827,8 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   Code keeps per model and cumulative for the process (probe logs `steer`,
   `permC`, `hello`), so subagents, Claude Code's own side calls and an
   interrupted turn (whose `usage` reads 0, probe `steer`) count. `usage` is
-  the fallback when a CLI omits `modelUsage`; a resumed process starts from
-  zero (probe `resume`).
+  the fallback when a CLI omits `modelUsage` or its counters decrease; a
+  resumed process starts from zero (probe `resume`).
 - **Gate fixes folded in.** The containment modules moved to
   `src/delegation/external/containment/` and the floor to
   `approval-floor.ts`, as pure moves in their own commits; both ceilings are

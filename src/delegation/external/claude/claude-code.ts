@@ -223,7 +223,7 @@ export const CLAUDE_SHAPES: readonly ProjectionShape[] = [
  * is not.
  */
 export function claudePolicyTool(approval: ExternalApproval): string | undefined {
-  if (approval.name !== 'Agent' || approval.kind !== 'other') return undefined;
+  if ((CLAUDE_TOOL_ALIASES[approval.name] ?? approval.name) !== 'Agent' || approval.kind !== 'other') return undefined;
   const raw = approval.rawInput;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const input = raw as Record<string, unknown>;
@@ -244,7 +244,8 @@ export function claudePolicyTool(approval: ExternalApproval): string | undefined
  *   background run, which cannot ask, would fail on it).
  */
 export function claudePolicyRefusal(approval: ExternalApproval): string | undefined {
-  if (approval.name !== 'Bash' && approval.name !== 'Agent' && approval.name !== 'Task') return undefined;
+  const tool = CLAUDE_TOOL_ALIASES[approval.name] ?? approval.name;
+  if (tool !== 'Bash' && tool !== 'Agent') return undefined;
   const raw = approval.rawInput;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const set = (key: string) => {
@@ -253,9 +254,9 @@ export function claudePolicyRefusal(approval: ExternalApproval): string | undefi
   };
   if (set('run_in_background'))
     return `Term2 refuses Claude Code's own background work (run_in_background): it would keep running after this turn, outside what Term2 tracks. Run the ${
-      approval.name === 'Bash' ? 'command' : 'subagent'
+      tool === 'Bash' ? 'command' : 'subagent'
     } in the foreground instead.`;
-  if (approval.name === 'Bash' && set('dangerouslyDisableSandbox'))
+  if (tool === 'Bash' && set('dangerouslyDisableSandbox'))
     return "Term2 refuses dangerouslyDisableSandbox: Term2's own sandbox contains this run and cannot be left, so the flag changes nothing. Run the command again without it.";
   return undefined;
 }
@@ -315,8 +316,8 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
  * A turn's usage from its `result` (§7). `usage` covers the main loop's calls only; `modelUsage` holds every model's
  * tokens for the process so far: the subagents' and Claude Code's own side calls included, and an interrupted turn's,
  * whose `usage` reads 0 (probe logs `steer`, `permC`, `hello`, 2.1.333). So a turn's spend is the change in
- * `modelUsage` since the last `result` (`before`), and `usage` only when a CLI omits `modelUsage`. A resumed session's
- * process starts from zero (probe `resume`).
+ * `modelUsage` since the last `result` (`before`). Fall back to `usage` if `modelUsage` is missing or its counters
+ * decreased, in which case the current counters are the new baseline. A resumed process starts from zero (probe `resume`).
  */
 export function claudeTurnUsage(
   result: Record<string, unknown>,
@@ -328,14 +329,16 @@ export function claudeTurnUsage(
     const model = record(entry);
     return model ? [model] : [];
   });
-  if (models.length) {
-    const spent: ClaudeSpend = {
-      input: models.reduce((sum, model) => sum + count(model.inputTokens), 0),
-      output: models.reduce((sum, model) => sum + count(model.outputTokens), 0),
-      cacheRead: models.reduce((sum, model) => sum + count(model.cacheReadInputTokens), 0),
-      cacheCreation: models.reduce((sum, model) => sum + count(model.cacheCreationInputTokens), 0),
-    };
-    const delta = (key: keyof ClaudeSpend) => Math.max(0, spent[key] - before[key]);
+  const spent = models.length
+    ? {
+        input: models.reduce((sum, model) => sum + count(model.inputTokens), 0),
+        output: models.reduce((sum, model) => sum + count(model.outputTokens), 0),
+        cacheRead: models.reduce((sum, model) => sum + count(model.cacheReadInputTokens), 0),
+        cacheCreation: models.reduce((sum, model) => sum + count(model.cacheCreationInputTokens), 0),
+      }
+    : before;
+  const delta = (key: keyof ClaudeSpend) => spent[key] - before[key];
+  if (models.length && (Object.keys(spent) as (keyof ClaudeSpend)[]).every((key) => delta(key) >= 0))
     return {
       spent,
       usage: {
@@ -345,10 +348,9 @@ export function claudeTurnUsage(
         thoughtTokens,
       },
     };
-  }
-  if (!usage) return { spent: before };
+  if (!usage) return { spent };
   return {
-    spent: before,
+    spent,
     usage: {
       inputTokens: count(usage.input_tokens) + count(usage.cache_creation_input_tokens),
       outputTokens: count(usage.output_tokens),

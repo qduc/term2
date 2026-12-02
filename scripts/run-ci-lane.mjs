@@ -1,6 +1,6 @@
 // Runs one CI lane (or one shard of it) through Vitest.
 //
-//   node scripts/run-ci-lane.mjs <lane> [--shard=i/n] [--list] [--durations-out=<vitest json file>]
+//   node scripts/run-ci-lane.mjs <lane> [--shard=i/n] [--list] [--prebuilt] [--durations-out=<vitest json file>]
 //
 // Shards are balanced by measured duration (scripts/ci-test-durations.json, see
 // scripts/ci-duration-plan.mjs). Refresh that map with scripts/update-ci-durations.mjs; the
@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertFreshBuild } from './build-provenance.mjs';
 import { driftWarnings, observedSeconds, partitionFiles } from './ci-duration-plan.mjs';
 
 // Each CI lane owns exactly one test tier; heavy tiers run in parallel shards via --shard=i/n.
@@ -55,10 +56,12 @@ const env = {
 // locked executable directly; pnpm exec may relink dependencies before a run.
 const vitest = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
 const [tier, config] = tiers[lane];
+const prebuilt = process.argv.includes('--prebuilt');
+if (!listOnly && prebuilt && lane !== 'quality') assertFreshBuild(process.cwd(), 'direct');
 
 // The build and inventory discovery are independent; overlap them before running tests.
 const build =
-  !listOnly && lane !== 'quality'
+  !listOnly && !prebuilt && lane !== 'quality'
     ? new Promise((done, fail) => {
         const child = spawn(process.execPath, ['scripts/build.mjs'], { env, stdio: 'inherit' });
         child.on('error', (error) => fail(new Error(`CLI build failed: ${error.message}`)));

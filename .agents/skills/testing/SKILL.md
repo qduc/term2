@@ -70,11 +70,10 @@ matches an inert run's tree and the parent's `main` run passed). When `main` mov
 merge, the trees differ and everything runs. A skipped `main` run cites the pull request run
 that is its evidence; rerunning it skips again.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
-`integration` and `e2e` each shard that inventory across four runners
-(`scripts/run-ci-lane.mjs <lane> --shard=i/4`); `provider-black-box` uses three. At three
-shards E2E ran at 121 / 120 / 109 s (run 46795535280), and integration exceeded the
-120 s budget even after rebalancing by observed duration (124 s, run 46796096706).
-The extra shards restore headroom without raising the cap in `scripts/ci-budget.json`.
+`integration` and `provider-black-box` each shard their inventory across three runners
+(`scripts/run-ci-lane.mjs <lane> --shard=i/3`). E2E uses four. In the first shared-build
+trial (run 46822586717), integration fit under the 120 s code-time budget on three runners,
+while one of the three E2E shards spent 127 s running tests.
 Files are assigned by measured
 duration (longest-first greedy onto the lightest shard, from `scripts/ci-test-durations.json`; a
 file missing from the map weighs the tier's median), so adding a file moves only that file instead
@@ -92,7 +91,11 @@ for serial debugging); serially it added ~30 s to the integration lane's critica
 The setup action installs only `@qduc/term2` and its workspace dependencies unless a job passes
 `web-client: 'true'`; only `integration` and `bench` do, for gateway cases that import
 web-client server modules and the packed web UI smoke check.
-Each behavioral shard restores its own Vitest results cache (`lane: <tier>-<shard>`),
+CI builds the CLI once in `test-cli` for the three Vitest tiers. Their jobs download the
+run's archive after dependency setup and pass `--prebuilt` to the lane runner, which
+checks the build receipt against the checkout and the extracted files. The archive
+preserves executable permissions. Local lane commands still build by default.
+Each Vitest shard restores its own Vitest results cache (`lane: <tier>-<shard>`),
 and `vitest.ci.config.ts` orders its files by recorded duration (longest first). Without it, a
 30 s sleeping Discord download case started late and added ~11 s to the integration lane. A new
 long file runs early from its second run on.

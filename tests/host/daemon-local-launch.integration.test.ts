@@ -408,50 +408,6 @@ it('reloads an equally sized settings rewrite and retires a removed provider wit
   expect(await listTemporaryModels()).toEqual([]);
 }, 30_000);
 
-const POSTURE_ROWS = [
-  {
-    name: 'an explicit --approval-mode off over a saved always refuses the call',
-    saved: { shell: { autoApproveMode: 'always' } },
-    args: ['--approval-mode', 'off'],
-    env: {},
-    ran: false,
-  },
-  {
-    name: 'SANDBOX_ENABLED=true over a saved false keeps the call inside the sandbox',
-    saved: { shell: { autoApproveMode: 'auto' } },
-    args: [],
-    env: { SANDBOX_ENABLED: 'true' },
-    ran: false,
-  },
-  {
-    name: '--auto-approve over a saved off raises it to auto and runs the call after review',
-    saved: { shell: { autoApproveMode: 'off' } },
-    args: ['--auto-approve'],
-    env: {},
-    ran: true,
-  },
-] as const;
-
-for (const [mode, hostEnv] of [
-  ['over the daemon', HOST_ENV.daemon],
-  ['in-process', HOST_ENV.inProcess],
-] as const) {
-  for (const row of POSTURE_ROWS) {
-    it(`headless posture parity: ${row.name}, ${mode}`, { timeout: 60_000 }, async () => {
-      world = createWorld('term2-daemon-launch');
-      const marker = path.join(world.outside, 'escaped.txt');
-      provider = await startLoopbackProvider({
-        turns: [{ call: { tool: 'shell', args: { command: `echo escaped > ${marker}` } } }, { text: 'POSTURE-DONE' }],
-        reviewer: { approve: true, reasoning: 'fixture approves' },
-      });
-      writeWorldSettings(world, provider.baseUrl, { sandbox: { enabled: false }, ...row.saved });
-      const run = await cli({ ...world.env, ...hostEnv, ...row.env }, ['--profile', 'bare', ...row.args, 'Write it']);
-      expect(run.stdout + run.stderr).toContain('POSTURE-DONE');
-      expect(fs.existsSync(marker), run.stdout + run.stderr).toBe(row.ran);
-    });
-  }
-}
-
 it.each([
   ['over the daemon', HOST_ENV.daemon],
   ['in-process', HOST_ENV.inProcess],
@@ -600,7 +556,13 @@ it(
 // ran, how often the reviewer was consulted, and whether the run finished. Covers every approval mode over a
 // different saved mode, the sandbox override both ways, and `--auto-approve` over a saved `off`.
 const PARITY_MATRIX = [
-  { name: '--approval-mode off over saved always', mode: 'always', sandbox: false, args: ['--approval-mode', 'off'] },
+  {
+    name: '--approval-mode off over saved always',
+    mode: 'always',
+    sandbox: false,
+    args: ['--approval-mode', 'off'],
+    expectedRan: false,
+  },
   { name: '--approval-mode auto over saved off', mode: 'off', sandbox: false, args: ['--approval-mode', 'auto'] },
   {
     name: '--approval-mode unattended over saved always',
@@ -620,6 +582,7 @@ const PARITY_MATRIX = [
     mode: 'auto',
     sandbox: false,
     env: { SANDBOX_ENABLED: 'true' },
+    expectedRan: false,
   },
   {
     name: 'SANDBOX_ENABLED=false over a saved true, mode always',
@@ -627,7 +590,7 @@ const PARITY_MATRIX = [
     sandbox: true,
     env: { SANDBOX_ENABLED: 'false' },
   },
-  { name: '--auto-approve over saved off', mode: 'off', sandbox: false, args: ['--auto-approve'] },
+  { name: '--auto-approve over saved off', mode: 'off', sandbox: false, args: ['--auto-approve'], expectedRan: true },
 ] as const;
 
 it.concurrent.each(PARITY_MATRIX)('headless posture matches in-process: $name', { timeout: 60_000 }, async (row) => {
@@ -658,4 +621,5 @@ it.concurrent.each(PARITY_MATRIX)('headless posture matches in-process: $name', 
   };
   const [inProcess, overDaemon] = await Promise.all([outcome(HOST_ENV.inProcess), outcome(HOST_ENV.daemon)]);
   expect(overDaemon).toEqual(inProcess);
+  if ('expectedRan' in row) expect(overDaemon).toMatchObject({ ran: row.expectedRan, finished: true });
 });

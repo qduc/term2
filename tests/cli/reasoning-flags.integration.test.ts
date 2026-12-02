@@ -66,12 +66,6 @@ describe.concurrent('-r, --reasoning <effort>', () => {
     },
   );
 
-  it('sends no effort when neither the flag nor a setting names one', async () => {
-    const { effort, stdout } = await run([]);
-    expect(effort).toBeUndefined();
-    expect(stdout).toContain(ANSWER);
-  });
-
   it.each([
     { args: ['-r', 'high'], effort: 'high' },
     { args: ['--reasoning', 'high'], effort: 'high' },
@@ -98,8 +92,9 @@ describe.concurrent('-r, --reasoning <effort>', () => {
 });
 
 describe.concurrent('--show-reasoning', () => {
-  it('without the flag, plain mode shows the answer and none of the reasoning', async () => {
-    const { stdout, stderr } = await run([]);
+  it('without reasoning flags or a saved effort, plain mode sends no effort and shows only the answer', async () => {
+    const { effort, stdout, stderr } = await run([]);
+    expect(effort).toBeUndefined();
     expect(stdout).toBe(`${ANSWER}\n`);
     expect(stdout + stderr).not.toContain(REASONING);
   });

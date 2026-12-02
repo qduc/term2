@@ -309,7 +309,7 @@ const ProviderSelectionMenu: FC<Props> = ({
               : theme.text;
             if (item.id === 'codex') {
               suffix = unavailable
-                ? 'Not logged in on this host · Run `term2 --codex-login`, or Enter to log in here'
+                ? 'Not logged in on this host · Run `term2 --codex-login`'
                 : 'Enter to manage Codex accounts';
             } else if (item.id === 'grok') {
               suffix = unavailable ? 'Not logged in · Enter to log in, or run `term2 --grok-login`' : '';

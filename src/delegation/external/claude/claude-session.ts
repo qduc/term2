@@ -7,8 +7,8 @@
  * - **Launch canary** (§4.2): the initialize answer and every `system/init` must show permission mode `default`, Term2's
  *   hooks applied, a first-party subscription login (`apiKeySource: none`), no MCP server but the run's own, only
  *   offered tools, and only built-in plugins. Otherwise the run fails before (or as soon as) anything else happens.
- * - **Run canary** (§4.3): every tool result must belong to a call that passed `canUseTool`. A successful result, or
- *   one Claude Code records as accepted, for a call Term2 never saw fails the run: something approved it without Term2.
+ * - **Run canary** (§4.3): every successful or accepted tool result must have a Term2 allow. Claude Code reporting
+ *   that it ran a tool without one, or that it started or moved work to the background, fails the run.
  *
  * It decides nothing itself: what the agent may do is the host's `approve`. An approval returns the exact input
  * Term2 judged as `updatedInput`, never `updatedPermissions`, so Claude Code remembers no rule.
@@ -24,7 +24,6 @@ import type {
   SDKUserMessage,
   SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
-import type { ChildProcess } from 'node:child_process';
 import type {
   ExternalApproval,
   ExternalQuestion,
@@ -74,12 +73,11 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
   const input = new EventQueue<SDKUserMessage>();
   // A prompt's uuid and the outcome it settles with; a `result` settles every prompt it consumed.
   const pending = new Map<string, Deferred<PromptOutcome>>();
-  // Every call that reached canUseTool, by tool_use ID (the run canary's record).
-  const passed = new Set<string>();
+  // The reply actually returned to the SDK, keyed by tool use ID. A pending callback is not an allow.
+  const allowed = new Map<string, boolean>();
   // canUseTool answers still open: a cancel or a canary failure answers them `deny` at once.
   const open = new Set<(result: PermissionResult) => void>();
   let failure: ClaudeRunFailure | undefined;
-  let child: ChildProcess | undefined;
   let checkedInit = false;
   let checkedBridge = false;
   let bridgeTurn = 0;
@@ -96,48 +94,47 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     bridge?.clear();
   };
 
+  const denyOpen = (message: string): void => {
+    for (const answer of open) answer({ behavior: 'deny', message, interrupt: true });
+  };
+
   const fail = (message: string): void => {
     if (failure) return;
     failure = new ClaudeRunFailure(message);
     clearBridge();
-    for (const answer of open) answer({ behavior: 'deny', message: 'The run was stopped.', interrupt: true });
-    open.clear();
+    denyOpen('The run was stopped.');
     for (const prompt of pending.values()) prompt.reject(failure);
     pending.clear();
     // The process is shut down by the driver's close(), which the failed prompt starts.
     void q.interrupt().catch(() => undefined);
   };
 
-  const answerOpen = (work: Promise<PermissionResult>, signal: AbortSignal): Promise<PermissionResult> =>
+  const canUseTool: CanUseTool = (toolName, toolInput, context) =>
     new Promise<PermissionResult>((resolve) => {
       if (failure) return resolve({ behavior: 'deny', message: 'The run was stopped.', interrupt: true });
+      const { toolUseID, signal } = context;
+      allowed.set(toolUseID, false);
+      const abort = (): void => answer({ behavior: 'deny', message: 'The call was cancelled.', interrupt: true });
       const answer = (result: PermissionResult): void => {
-        open.delete(answer);
+        if (!open.delete(answer)) return;
+        signal.removeEventListener('abort', abort);
+        allowed.set(toolUseID, result.behavior === 'allow');
         resolve(result);
       };
       open.add(answer);
-      signal.addEventListener(
-        'abort',
-        () => answer({ behavior: 'deny', message: 'The call was cancelled.', interrupt: true }),
-        { once: true },
-      );
-      work.then(answer, (error: unknown) =>
+      if (signal.aborted) return abort();
+      signal.addEventListener('abort', abort, { once: true });
+      decide(toolName, toolInput, context).then(answer, (error: unknown) =>
         answer({ behavior: 'deny', message: error instanceof Error ? error.message : String(error), interrupt: true }),
       );
     });
 
-  const canUseTool: CanUseTool = (toolName, toolInput, context) => {
-    const callId = context.toolUseID;
-    passed.add(callId);
-    return answerOpen(decide(toolName, toolInput, callId, context), context.signal);
-  };
-
   const decide = async (
     toolName: string,
     toolInput: Record<string, unknown>,
-    callId: string,
     context: Parameters<CanUseTool>[2],
   ): Promise<PermissionResult> => {
+    const callId = context.toolUseID;
     if (!checkedInit) return { behavior: 'deny', message: 'Term2 has not checked this session yet.', interrupt: true };
     // The judged input is a copy no one else holds; it is what runs (updatedInput), so what ran is what was judged.
     const judged = structuredClone(toolInput);
@@ -220,8 +217,7 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     const env: Record<string, string> = { ...io.env };
     for (const [key, value] of Object.entries(spawnOptions.env))
       if (options.sdkEnv.has(key) && value !== undefined) env[key] = value;
-    child = io.spawn([spawnOptions.command, ...spawnOptions.args], env);
-    const started = child;
+    const started = io.spawn([spawnOptions.command, ...spawnOptions.args], env);
     // The SDK signals only after closing stdin and a grace; SIGTERM is the ladder's (srt, not the launcher).
     return {
       stdin: started.stdin!,
@@ -326,7 +322,11 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
               externalSessionId: message.session_id,
               agentVersion: message.claude_code_version,
             });
-        }
+        } else if (
+          (message.subtype === 'task_started' && message.is_backgrounded === true) ||
+          (message.subtype === 'task_updated' && message.patch?.is_backgrounded === true)
+        )
+          fail('Claude Code reported its own background work, which Term2 does not allow; the run was stopped.');
         return;
       case 'rate_limit_event': {
         const info = (message as { rate_limit_info?: { status?: string; resetsAt?: number } }).rate_limit_info;
@@ -367,11 +367,12 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
           if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue;
           const id = block.tool_use_id;
           const accepted = meta?.some((entry) => entry.id === id && entry.permission_decision?.decision === 'accept');
-          if (!passed.has(id) && (block.is_error !== true || accepted)) {
-            fail(
-              'Claude Code ran a tool call that never reached Term2; its permission profile no longer governs it, so the run was stopped.',
+          const permission = allowed.get(id);
+          if (permission !== true && (block.is_error !== true || accepted)) {
+            const violation = permission === undefined ? 'that never reached Term2' : 'without Term2’s approval';
+            return fail(
+              `Claude Code ran a tool call ${violation}; its permission profile no longer governs it, so the run was stopped.`,
             );
-            return;
           }
           const output = redactAgentTokens(resultOutput(block.content));
           io.emit({ type: 'tool_done', agentCallId: id, ok: block.is_error !== true, output, paths: [] });
@@ -443,8 +444,7 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     if (!failure) for (const prompt of pending.values()) prompt.reject(reason);
     pending.clear();
     clearBridge();
-    for (const answer of open) answer({ behavior: 'deny', message: 'Claude Code exited.', interrupt: true });
-    open.clear();
+    denyOpen('Claude Code exited.');
   })();
   void pumped;
 
@@ -481,20 +481,15 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     cancel: () => {
       interruptedBy = 'cancel';
       clearBridge();
-      for (const answer of open) answer({ behavior: 'deny', message: 'The run was cancelled.', interrupt: true });
-      open.clear();
+      denyOpen('The run was cancelled.');
       void q.interrupt().catch(() => undefined);
     },
     close: () => {
       checkedBridge = false;
       clearBridge();
       input.end();
-      for (const answer of open) answer({ behavior: 'deny', message: 'The run was stopped.', interrupt: true });
-      open.clear();
+      denyOpen('The run was stopped.');
     },
-    dispose: () => {
-      q.close();
-      void child;
-    },
+    dispose: () => q.close(),
   };
 }

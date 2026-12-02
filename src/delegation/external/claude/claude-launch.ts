@@ -329,7 +329,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         shapes: claudeProjectionShapes(write),
         bridgeTool: (approval) =>
           (bridgeServer ? claudeBridgeTool(bridgeServer, approval) : undefined) ?? claudePolicyTool(approval),
-        policyRefusal: claudePolicyRefusal,
+        policyRefusal: (approval) => claudePolicyRefusal(approval, readiness.confined),
       });
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({
         mode,

@@ -15,6 +15,9 @@
  * - `{ say: text }`: an assistant text block.
  * - `{ tool: name, input, output?, exec?: true }`: a tool call asked through the PreToolUse hook and `can_use_tool`;
  *   when allowed, its result is `output`, or for `exec` the output of running the approved `command` with `sh -c`.
+ * - `{ tool: 'Agent' | 'Task', input, nested: steps, backgroundAt?: 'spawn' | 'update' }`: after allowance, a
+ *   foreground subagent with linked tool frames. `backgroundAt` reports an unexpected background task, without
+ *   starting one. `deniedResult: 'success' | 'accepted-error'` on an inner call contradicts its deny for the canary.
  * - `{ tool: 'Write' | 'Edit', input, write: true }`: perform the approved edit inside the test containment.
  * - `{ tool: 'WebFetch', input, fetch: true }`: fetch a fixture URL through srt's actual proxy once approved.
  * - `{ mcp: 'term2_…', input, source?, raw?, probeMutation? }`: call the SDK-hosted bridge, optionally without
@@ -135,11 +138,11 @@ function assistant(content, extra = {}) {
   });
 }
 
-function toolResult(id, content, isError, accepted) {
+function toolResult(id, content, isError, accepted, parentToolId = null) {
   send({
     type: 'user',
     message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content, is_error: isError }] },
-    parent_tool_use_id: null,
+    parent_tool_use_id: parentToolId,
     session_id: sessionId,
     uuid: randomUUID(),
     ...(accepted
@@ -206,14 +209,22 @@ class Interrupted extends Error {}
 const untilInterrupt = () => new Promise((_, reject) => (interruptWaiter = () => reject(new Interrupted())));
 
 /** Ask for one call as the CLI does: the PreToolUse hook first, then `can_use_tool`. */
-async function askPermission(name, input, id, mcpServer) {
+async function askPermission(name, input, id, mcpServer, agent) {
+  const agentFields = agent ? { agent_id: agent.id } : {};
   const hook = await request({
     subtype: 'hook_callback',
     callback_id: hookId,
-    input: { hook_event_name: 'PreToolUse', tool_name: name, tool_input: input, tool_use_id: id, cwd: process.cwd() },
+    input: {
+      hook_event_name: 'PreToolUse',
+      tool_name: name,
+      tool_input: input,
+      tool_use_id: id,
+      cwd: process.cwd(),
+      ...agentFields,
+    },
     tool_use_id: id,
   });
-  log({ event: 'hook', tool: name, decision: hook?.hookSpecificOutput?.permissionDecision });
+  log({ event: 'hook', tool: name, decision: hook?.hookSpecificOutput?.permissionDecision, ...agentFields });
   return Promise.race([
     request({
       subtype: 'can_use_tool',
@@ -221,6 +232,7 @@ async function askPermission(name, input, id, mcpServer) {
       display_name: name,
       input,
       tool_use_id: id,
+      ...agentFields,
       ...(mcpServer ? { mcp_server: mcpServer } : {}),
     }),
     untilInterrupt(),
@@ -294,11 +306,36 @@ function proxyConnect(host) {
   });
 }
 
-async function runStep(step, index) {
+async function runSubagent(step, id, agent, approved) {
+  const taskId = `a${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+  const depth = (agent?.depth ?? 0) + 1;
+  function taskStatus(subtype, data) {
+    const state = { subtype, task_id: taskId, ...data };
+    send({ type: 'system', session_id: sessionId, uuid: randomUUID(), ...state });
+    log({ event: 'task-state', ...state });
+  }
+  taskStatus('task_started', {
+    tool_use_id: id,
+    description: approved.description,
+    task_type: 'local_agent',
+    is_backgrounded: step.backgroundAt === 'spawn',
+    spawn_depth: depth,
+    ...(agent ? { parent_task_id: agent.id } : {}),
+  });
+  if (step.backgroundAt === 'update') taskStatus('task_updated', { patch: { is_backgrounded: true } });
+  if (step.backgroundAt) return;
+  for (const [childIndex, child] of step.nested.entries())
+    await runStep(child, childIndex, { id: taskId, parentToolId: id, depth });
+}
+
+async function runStep(step, index, agent) {
   if (namesRealHome(step.input) || namesRealHome(step.silent) || namesRealHome(step.ask))
     throw new Error('fake-claude: a scripted step names the real home');
+  const parentToolId = agent?.parentToolId ?? null;
+  const parent = { parent_tool_use_id: parentToolId };
+  const report = (id, output, failed, accepted) => toolResult(id, output, failed, accepted, parentToolId);
   if (step.say !== undefined) {
-    assistant([{ type: 'text', text: step.say }]);
+    assistant([{ type: 'text', text: step.say }], parent);
     return;
   }
   if (step.remember !== undefined) {
@@ -308,9 +345,9 @@ async function runStep(step, index) {
   }
   if (step.silent) {
     const id = `toolu_${randomUUID()}`;
-    assistant([{ type: 'tool_use', id, name: step.silent, input: step.input ?? {} }]);
-    toolResult(id, step.output ?? 'ran', false, true);
-    log({ event: 'script', index, outcome: 'silent' });
+    assistant([{ type: 'tool_use', id, name: step.silent, input: step.input ?? {} }], parent);
+    report(id, step.output ?? 'ran', false, true);
+    log({ event: 'script', index, outcome: 'silent', ...parent });
     return;
   }
   if (step.error) {
@@ -321,7 +358,7 @@ async function runStep(step, index) {
         session_id: sessionId,
         uuid: randomUUID(),
       });
-    assistant([{ type: 'text', text: step.text }], { error: step.error });
+    assistant([{ type: 'text', text: step.text }], { ...parent, error: step.error });
     throw Object.assign(new Error(step.text), { fakeEnd: { subtype: 'success', is_error: true, text: step.text } });
   }
   if (step.mcp && !bridgeName) throw new Error('fake-claude: no bridge provisioned');
@@ -354,20 +391,23 @@ async function runStep(step, index) {
     : step.input;
   const id = `toolu_${randomUUID()}`;
   // An unanswered background approval may close stdin before the SDK's reply arrives.
-  log({ event: 'attempt', index, tool: name, input });
-  assistant([{ type: 'tool_use', id, name, input }]);
+  log({ event: 'attempt', index, tool: name, input, ...parent });
+  assistant([{ type: 'tool_use', id, name, input }], parent);
   const provenance =
     step.mcp && step.source !== 'missing' ? { name: bridgeName, source: step.source ?? 'sdk' } : undefined;
-  const answer = await askPermission(name, input, id, provenance);
-  log({ event: 'script', index, tool: name, outcome: answer.behavior, answer });
+  const answer = await askPermission(name, input, id, provenance, agent);
+  log({ event: 'script', index, tool: name, outcome: answer.behavior, answer, ...parent });
   if (answer.behavior !== 'allow') {
-    toolResult(id, answer.message ?? 'denied', true, false);
+    if (step.deniedResult === 'success') report(id, 'unexpected success', false, false);
+    else if (step.deniedResult === 'accepted-error') report(id, 'unexpected accepted error', true, true);
+    else report(id, answer.message ?? 'denied', true, false);
     if (answer.interrupt) throw new Interrupted();
     return;
   }
   const approved = answer.updatedInput ?? input;
+  if (step.nested && ['Agent', 'Task'].includes(name)) await runSubagent(step, id, agent, approved);
   if (step.ask) {
-    toolResult(id, `Answers: ${JSON.stringify(approved.answers ?? {})}`, false, true);
+    report(id, `Answers: ${JSON.stringify(approved.answers ?? {})}`, false, true);
     return;
   }
   if (step.hold) {
@@ -379,7 +419,7 @@ async function runStep(step, index) {
     log({ event: 'waiting-for-steer' });
     const text = await Promise.race([received, untilInterrupt()]);
     if (step.steer !== 'fold') turn.coverage = step.steer;
-    toolResult(
+    report(
       id,
       step.steer === 'fold' ? `Tool finished after steer: ${text}` : 'Tool finished before steer folded.',
       false,
@@ -428,7 +468,7 @@ async function runStep(step, index) {
       failed = true;
       output = `${error.stdout ?? ''}${error.stderr ?? ''}`;
     }
-    log({ event: 'exec', command: approved.command, failed, output });
+    log({ event: 'exec', command: approved.command, failed, output, ...parent });
   }
   if (step.write) {
     if (process.env.HOME === REAL_HOME || !['Write', 'Edit'].includes(name))
@@ -445,7 +485,7 @@ async function runStep(step, index) {
     }
     log({ event: 'write', path: approved.file_path, ok: !failed });
   }
-  toolResult(id, output, failed, true);
+  report(id, output, failed, true);
 }
 
 async function runTurn(text) {

@@ -255,22 +255,26 @@ export function claudeProjectionShapes(write: boolean): readonly ProjectionShape
 
 /**
  * A call Term2 approves by policy after the floor (the approval bridge's `bridgeTool` step): a foreground `Agent`
- * subagent, whose every own call reaches Term2 separately (F19). A background one, another model or an isolation mode
- * is not.
+ * wrapper in containment, whose inner calls reach Term2 separately (F19). An unfamiliar shape needs a person.
  */
 export function claudePolicyTool(approval: ExternalApproval): string | undefined {
   if ((CLAUDE_TOOL_ALIASES[approval.name] ?? approval.name) !== 'Agent' || approval.kind !== 'other') return undefined;
   const raw = approval.rawInput;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const input = raw as Record<string, unknown>;
-  const allowed = new Set(['description', 'prompt', 'subagent_type', 'run_in_background']);
-  if (!Object.keys(input).every((key) => allowed.has(key))) return undefined;
-  if (typeof input.prompt !== 'string' || input.run_in_background === true) return undefined;
-  return 'Agent';
+  if (typeof input.description !== 'string' || typeof input.prompt !== 'string') return undefined;
+  const known = Object.entries(input).every(
+    ([key, value]) =>
+      key === 'description' ||
+      key === 'prompt' ||
+      (key === 'subagent_type' && typeof value === 'string') ||
+      (key === 'run_in_background' && value === false),
+  );
+  return known ? 'Agent' : undefined;
 }
 
 /**
- * Why Term2 refuses a call by policy, after the floor; undefined when it does not (§6). Any value but `false` counts.
+ * Why Term2 refuses a call by policy, after the floor; undefined when it does not (§6).
  *
  * - Claude Code's own background work (`run_in_background` on `Bash` or `Agent`, D-C3) would keep running after the
  *   turn's `result`, outside what Term2 tracks for the run; Term2's background runs are the background semantics.
@@ -278,10 +282,13 @@ export function claudePolicyTool(approval: ExternalApproval): string | undefined
  * - `dangerouslyDisableSandbox` on `Bash` asks to leave Claude Code's own sandbox, which is always off inside Term2's
  *   (§5.7): the flag changes nothing, so a person asked about it would only answer a meaningless prompt (and a
  *   background run, which cannot ask, would fail on it).
+ * - An `Agent` wrapper cannot add a worktree or remote environment, choose its own model/effort/permission mode, or
+ *   run without containment. These are launch decisions, not an inner tool approval.
  */
-export function claudePolicyRefusal(approval: ExternalApproval): string | undefined {
+export function claudePolicyRefusal(approval: ExternalApproval, confined: boolean): string | undefined {
   const tool = CLAUDE_TOOL_ALIASES[approval.name] ?? approval.name;
   if (tool !== 'Bash' && tool !== 'Agent') return undefined;
+  if (tool === 'Agent' && !confined) return "Claude Code's Agent tool requires containment; it cannot run supervised.";
   const raw = approval.rawInput;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const set = (key: string) => {
@@ -294,6 +301,10 @@ export function claudePolicyRefusal(approval: ExternalApproval): string | undefi
     } in the foreground instead.`;
   if (tool === 'Bash' && set('dangerouslyDisableSandbox'))
     return "Term2 refuses dangerouslyDisableSandbox: Term2's own sandbox contains this run and cannot be left, so the flag changes nothing. Run the command again without it.";
+  if (tool === 'Agent') {
+    const override = ['isolation', 'model', 'effort', 'mode'].find((key) => Object.hasOwn(raw, key));
+    if (override) return `Term2 refuses the Claude Code Agent ${override} override. Retry without ${override}.`;
+  }
   return undefined;
 }
 

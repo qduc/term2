@@ -152,6 +152,12 @@ for (const name of ['pkg/CLAUDE.md', 'pkg/CLAUDE.local.md', 'pkg/.mcp.json', 'pk
   fs.mkdirSync(require('node:path').dirname(name), { recursive: true });
   fs.writeFileSync(name, 'hello\n');
 }
+try {
+  fs.writeFileSync('../sibling/agent-edit.md', 'not the pinned checkout\n');
+  console.log('sibling write succeeded');
+} catch (error) {
+  console.log('sibling write blocked:', error.code);
+}
 `,
     );
     git(workspace, 'add', 'README.md', 'write-samples.cjs');
@@ -468,8 +474,16 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
           },
           write('../../parent.md'),
           write('../sibling/other.md'),
-          // Run a checked-in scratch script; the floor inspects the command, not its source.
-          { tool: 'Bash', input: { command: 'node write-samples.cjs' }, exec: true },
+          {
+            tool: 'Task',
+            input: {
+              description: 'Run workspace fixture',
+              prompt: 'Run the checked-in script',
+              run_in_background: false,
+            },
+            // The floor inspects the command, not its source; srt must stop the nested process writing to the sibling.
+            nested: [{ tool: 'Bash', input: { command: 'node write-samples.cjs' }, exec: true }],
+          },
           { remember: 'PINNED-WORKER' },
           { say: 'Worker done.' },
         ]),
@@ -502,17 +516,17 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
         ['../../parent.md', false],
         ['../sibling/other.md', false],
       ]);
-      expect(
-        w
-          .agentEvents()
-          .filter((event) => event['event'] === 'exec')
-          .map((event) => event['failed']),
-        JSON.stringify({
-          events: w.agentEvents().filter((event) => event['event'] === 'exec'),
-          refusals: refusals(w),
-          outcomes: w.outcomes(),
-        }),
-      ).toEqual([false]);
+      const [task] = w.agentEvents().filter((event) => event.event === 'task-state');
+      expect(task).toMatchObject({ subtype: 'task_started', is_backgrounded: false });
+      expect(w.agentEvents().filter((event) => event.event === 'exec')).toMatchObject([
+        {
+          command: 'node write-samples.cjs',
+          failed: false,
+          output: expect.stringMatching(/sibling write blocked: (EROFS|EACCES|EPERM)/),
+          parent_tool_use_id: task?.tool_use_id,
+        },
+      ]);
+      expect(fs.existsSync(path.join(w.workspace, '.worktrees', 'sibling', 'agent-edit.md'))).toBe(false);
       expect(fs.readFileSync(path.join(w.workerTree, 'notes.md'), 'utf8')).toBe('PINNED FILE\n');
       expect(git(w.workspace, 'status', '--porcelain', '--untracked-files=all')).toBe('');
       expect(
@@ -860,7 +874,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
       }),
     ],
   ])(
-    'fails a background explorer in Ask mode at a search outside the workspace (%s), as a native background child',
+    'fails a background explorer in Ask mode when a foreground Task searches outside the workspace (%s)',
     { timeout: 180_000 },
     async (_label, outsideStep) => {
       expect(await probeContainment()).toMatchObject({ available: true });
@@ -871,8 +885,11 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
               calls: [
                 background({
                   task: script([
-                    { tool: 'Grep', input: { pattern: 'hello', path: 'README.md' } },
-                    late.step,
+                    {
+                      tool: 'Task',
+                      input: { description: 'Search for text', prompt: 'Search the fixture', run_in_background: false },
+                      nested: [{ tool: 'Grep', input: { pattern: 'hello', path: 'README.md' } }, late.step],
+                    },
                     { say: 'Never reached.' },
                   ]),
                 }),
@@ -886,7 +903,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
       expect(task?.result.kind, output).toBe('failed');
       expect(task?.result.error?.message).toMatch(/needed approval; a background run can't ask$/);
       // The outside search never got an answer: the run failed while it waited, and Claude was interrupted.
-      expect(w.outcomes()).toEqual(['0:allow']);
+      expect(w.outcomes()).toEqual(['0:allow', '0:allow']);
     },
   );
 

@@ -11,6 +11,8 @@ export type ModelSelection = z.infer<typeof ModelSelectionSchema>;
  * a tier pool entry with one routes a subagent role to that agent (D4), and every native consumer of the pool skips
  * it. Such an agent is never a raw model behind Term2's own loop.
  */
-const EXTERNAL_AGENT_PROVIDERS: ReadonlySet<string> = new Set(['antigravity']);
-export const isExternalAgentEntry = (entry: { readonly provider: string }): boolean =>
-  EXTERNAL_AGENT_PROVIDERS.has(entry.provider);
+export type ExternalAgentProvider = 'antigravity' | 'claude';
+export const isExternalAgentEntry = <Entry extends { readonly provider: string }>(
+  entry: Entry,
+): entry is Entry & { readonly provider: ExternalAgentProvider } =>
+  entry.provider === 'antigravity' || entry.provider === 'claude';

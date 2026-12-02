@@ -153,7 +153,7 @@ export type RunSubagentToolCallbacks = {
       name?: string;
       continue_run_id?: string;
       worktree?: string;
-      executor?: ExternalExecutorId;
+      executor?: 'native' | ExternalExecutorId;
     },
     context?: unknown,
     details?: unknown,
@@ -429,7 +429,7 @@ export function createRunSubagentToolDefinition(
             task: params.agent_spec?.goal ?? params.task,
             ...(params.agent_spec ? { agent_spec: params.agent_spec } : {}),
             ...(params.worktree ? { worktree: params.worktree } : {}),
-            ...(external ? { executor: external } : {}),
+            ...(params.executor ? { executor: params.executor } : {}),
           },
           context,
           details,
@@ -467,7 +467,7 @@ export function createRunSubagentToolDefinition(
           name: params.name ?? undefined,
           continue_run_id: params.continue_run_id ?? undefined,
           ...(params.worktree ? { worktree: params.worktree } : {}),
-          ...(external ? { executor: external } : {}),
+          ...(params.executor ? { executor: params.executor } : {}),
         },
         context,
         details,

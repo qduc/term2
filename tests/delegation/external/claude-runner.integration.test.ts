@@ -12,6 +12,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CLAUDE_SDK_VERSION, claudeProjectSlug, loadClaudeSdk } from '../../../src/delegation/external/claude/index.js';
 import { probeContainment } from '../../../src/delegation/external/containment/containment.js';
+import { bridgeServerName } from '../../../src/delegation/external/term2-bridge.js';
 import type { ExternalAgentRun } from '../../../src/session/external/external-agent-port.js';
 import { alive, eventually, readUntil, recordedLauncher } from '../../helpers/fake-acp-agent.js';
 import { ended, host, world } from '../../helpers/fake-claude-world.js';
@@ -35,6 +36,33 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
     expect(manifest.dependencies?.[name]).toBeUndefined();
     const sdk = await loadClaudeSdk();
     expect(sdk.ok && sdk.version).toBe(CLAUDE_SDK_VERSION);
+  });
+
+  it('reports progress to the host only for an approved current-turn MCP call', async () => {
+    const w = await world();
+    const decisions = host();
+    const lines: string[] = [];
+    const name = bridgeServerName();
+    const progress = { mcp: 'term2_report_progress', input: { message: 'real progress' } };
+    const run = w.start(
+      [
+        { ...progress, raw: true },
+        { ...progress, probeMutation: { message: 'altered progress' } },
+        { ...progress, source: 'project' },
+      ],
+      {
+        ...decisions,
+        bridge: { progress: (line) => lines.push(line), searchSession: () => ({ results: [], total: 0 }) },
+      },
+      { bridgeServer: name },
+    );
+    const events = await readUntil(run, ended);
+    await run.close();
+    expect(events.at(-1)).toMatchObject({ type: 'prompt_ended', result: { stop: 'end_turn' } });
+    expect(lines).toEqual(['real progress']);
+    expect(decisions.approvals).toMatchObject([
+      { name: `mcp__${name}__term2_report_progress`, mcpServer: { name, source: 'sdk' }, rawInput: progress.input },
+    ]);
   });
 
   it('drives a contained run: pinned flags, every call through approve, exact input, usage and the session', async () => {

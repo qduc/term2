@@ -245,7 +245,7 @@ function toolSlug(name: string): string {
 // ---------------------------------------------------------------------------------------------------------------
 // Projection
 
-type FieldType = 'string' | 'number' | 'boolean';
+type FieldType = 'string' | 'number' | 'boolean' | 'strings';
 /**
  * One input shape an agent was seen to send for a request kind. `name`, when set, must equal the tool name (Claude
  * Code's are exact; agy's titles are free text); `accepts` refines a value a type cannot pin (`run_in_background`).
@@ -316,7 +316,12 @@ const SHAPES: readonly ProjectionShape[] = [
 function matches(shape: ProjectionShape, approval: ExternalApproval, raw: Record<string, unknown>): boolean {
   if (shape.kind !== approval.kind || (shape.name !== undefined && shape.name !== approval.name)) return false;
   const keys = Object.keys(raw);
-  const typed = (name: string, type: FieldType) => typeof raw[name] === type;
+  const typed = (name: string, type: FieldType) => {
+    const value = raw[name];
+    return type === 'strings'
+      ? Array.isArray(value) && value.every((item) => typeof item === 'string')
+      : typeof value === type;
+  };
   return (
     Object.entries(shape.required).every(([name, type]) => typed(name, type)) &&
     keys.every((name) => (shape.required[name] ?? shape.optional[name]) !== undefined) &&

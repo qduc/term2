@@ -34,6 +34,7 @@ import type { AgentConnection, ConnectIo, PromptOutcome } from '../containment/c
 import { Deferred, EventQueue } from '../../../shared/lib/async-primitives.js';
 import { redactAgentTokens, redactTokensDeep } from '../../../shared/lib/agent-token-redaction.js';
 import type { ClaudeSdk } from './claude-sdk.js';
+import { claudeBridgeTool, claudeBridgeToolNames, createClaudeBridge } from './claude-bridge.js';
 import {
   CLAUDE_TOOL_ALIASES,
   NO_CLAUDE_SPEND,
@@ -66,6 +67,10 @@ const ASK_EVERY_CALL: HookCallback = async () => ({
 
 export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOptions): AgentConnection {
   const { launch, host } = io;
+  const bridgeName = launch.confined && host.bridge ? launch.bridgeServer : undefined;
+  const bridge =
+    bridgeName && host.bridge ? createClaudeBridge(options.sdk, bridgeName, host.bridge, host.signal) : undefined;
+  const bridgeTools = bridgeName ? new Set(claudeBridgeToolNames(bridgeName)) : undefined;
   const input = new EventQueue<SDKUserMessage>();
   // A prompt's uuid and the outcome it settles with; a `result` settles every prompt it consumed.
   const pending = new Map<string, Deferred<PromptOutcome>>();
@@ -76,6 +81,8 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
   let failure: ClaudeRunFailure | undefined;
   let child: ChildProcess | undefined;
   let checkedInit = false;
+  let checkedBridge = false;
+  let bridgeTurn = 0;
   let sessionReported = false;
   // This turn's signals for classifyClaudeEnd.
   let turn = { assistantError: undefined as string | undefined, rejectedResetsAt: undefined as number | undefined };
@@ -84,9 +91,15 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
   // The process's tokens at the last `result` (`modelUsage` is cumulative), so each turn reports only its own.
   let spent = NO_CLAUDE_SPEND;
 
+  const clearBridge = (): void => {
+    bridgeTurn++;
+    bridge?.clear();
+  };
+
   const fail = (message: string): void => {
     if (failure) return;
     failure = new ClaudeRunFailure(message);
+    clearBridge();
     for (const answer of open) answer({ behavior: 'deny', message: 'The run was stopped.', interrupt: true });
     open.clear();
     for (const prompt of pending.values()) prompt.reject(failure);
@@ -116,20 +129,20 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
   const canUseTool: CanUseTool = (toolName, toolInput, context) => {
     const callId = context.toolUseID;
     passed.add(callId);
-    return answerOpen(decide(toolName, toolInput, callId), context.signal);
+    return answerOpen(decide(toolName, toolInput, callId, context), context.signal);
   };
 
   const decide = async (
     toolName: string,
     toolInput: Record<string, unknown>,
     callId: string,
+    context: Parameters<CanUseTool>[2],
   ): Promise<PermissionResult> => {
     if (!checkedInit) return { behavior: 'deny', message: 'Term2 has not checked this session yet.', interrupt: true };
     // The judged input is a copy no one else holds; it is what runs (updatedInput), so what ran is what was judged.
     const judged = structuredClone(toolInput);
     if (JSON.stringify(redactTokensDeep(judged)) !== JSON.stringify(judged))
       return { behavior: 'deny', message: 'Term2 refuses a call that carries a credential token.' };
-    if (toolName === 'AskUserQuestion') return askQuestion(judged, callId);
     const approval: ExternalApproval = {
       agentCallId: callId,
       kind: claudeToolKind(toolName),
@@ -138,9 +151,23 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
       paths: claudeToolPaths(judged),
       cwd: launch.cwd,
       rawInput: judged,
+      ...(context.mcpServer ? { mcpServer: context.mcpServer } : {}),
     };
+    const mcp = toolName.startsWith('mcp__') || context.mcpServer !== undefined;
+    const bridgeTool =
+      mcp && checkedBridge && bridgeName && pending.size ? claudeBridgeTool(bridgeName, approval) : undefined;
+    if (mcp && !bridgeTool) return { behavior: 'deny', message: 'Term2 did not configure this MCP tool.' };
+    if (toolName === 'AskUserQuestion') return askQuestion(judged, callId);
+    const approvedTurn = bridgeTurn;
     const decision = await host.approve(approval);
-    if (decision.decision === 'approve') return { behavior: 'allow', updatedInput: judged, toolUseID: callId };
+    if (decision.decision === 'approve') {
+      if (
+        bridgeTool &&
+        (!checkedBridge || bridgeTurn !== approvedTurn || !bridge?.authorize(bridgeTool, judged, context.signal))
+      )
+        return { behavior: 'deny', message: 'Term2 could not authorize this bridge call.' };
+      return { behavior: 'allow', updatedInput: judged, toolUseID: callId };
+    }
     // A person's refusal, or the refusal limit, ends the turn as agy's does; a policy refusal is the call's result
     // and Claude carries on, as a native call's refusal does.
     const ends = decision.by !== 'policy' || decision.stop === true;
@@ -227,10 +254,10 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     strictMcpConfig: true,
     permissionMode: 'default',
     permissionPrompts: 'host',
-    tools: [...options.tools],
+    tools: [...options.tools, ...(bridgeTools ?? [])],
     hooks: { PreToolUse: [{ hooks: [ASK_EVERY_CALL] }] },
     canUseTool,
-    mcpServers: {},
+    mcpServers: bridgeName && bridge ? { [bridgeName]: bridge.server } : {},
     systemPrompt: { type: 'preset', preset: 'claude_code', append: launch.systemAppend },
     // The prompt is model-composed: no `@path` expansion or slash command.
     verbatimPrompts: true,
@@ -249,12 +276,16 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     if (init.permissionMode !== 'default') problems.push(`permission mode ${String(init.permissionMode)}`);
     if (init.apiKeySource !== 'none')
       problems.push(`an API key (${String(init.apiKeySource)}) instead of a subscription`);
-    const servers = Array.isArray(init.mcp_servers) ? (init.mcp_servers as { name?: unknown }[]) : [];
-    for (const server of servers) problems.push(`MCP server ${String(server?.name)}`);
+    const servers = Array.isArray(init.mcp_servers) ? (init.mcp_servers as { name?: unknown; source?: unknown }[]) : [];
+    let ownServer = false;
+    for (const server of servers) {
+      if (bridgeName && server?.name === bridgeName && server.source === 'sdk' && !ownServer) ownServer = true;
+      else problems.push(`MCP server ${String(server?.name)}`);
+    }
     const tools = Array.isArray(init.tools) ? (init.tools as unknown[]) : [];
     for (const tool of tools) {
       const name = typeof tool === 'string' ? CLAUDE_TOOL_ALIASES[tool] ?? tool : String(tool);
-      if (!offered.has(name)) problems.push(`tool ${String(tool)}`);
+      if (!offered.has(name) && !(ownServer && bridgeTools?.has(name))) problems.push(`tool ${String(tool)}`);
     }
     const plugins = Array.isArray(init.plugins) ? (init.plugins as { name?: unknown; path?: unknown }[]) : [];
     for (const plugin of plugins) if (plugin?.path !== 'builtin') problems.push(`plugin ${String(plugin?.name)}`);
@@ -265,6 +296,8 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
         )}, which Term2 did not configure; its tool calls would not all reach Term2, so the run was stopped.`,
       );
     checkedInit = true;
+    checkedBridge = ownServer;
+    if (!ownServer) clearBridge();
   };
 
   const resultOutput = (content: unknown): string => {
@@ -354,6 +387,7 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
   };
 
   const settle = (message: Extract<SDKMessage, { type: 'result' }>): void => {
+    clearBridge();
     const consumed = message.user_message_uuids?.length
       ? message.user_message_uuids
       : message.user_message_uuid
@@ -408,6 +442,7 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     }
     if (!failure) for (const prompt of pending.values()) prompt.reject(reason);
     pending.clear();
+    clearBridge();
     for (const answer of open) answer({ behavior: 'deny', message: 'Claude Code exited.', interrupt: true });
     open.clear();
   })();
@@ -445,11 +480,14 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     },
     cancel: () => {
       interruptedBy = 'cancel';
+      clearBridge();
       for (const answer of open) answer({ behavior: 'deny', message: 'The run was cancelled.', interrupt: true });
       open.clear();
       void q.interrupt().catch(() => undefined);
     },
     close: () => {
+      checkedBridge = false;
+      clearBridge();
       input.end();
       for (const answer of open) answer({ behavior: 'deny', message: 'The run was stopped.', interrupt: true });
       open.clear();

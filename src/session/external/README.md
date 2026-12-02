@@ -132,6 +132,8 @@ a Discord agent or reaction, and a record with no origin. User-role items Term2 
 itself (background completions with their tool output, the personal-memory
 snapshot) are never searched. `conversation-background.ts` passes
 `searchableHistory(liveReplay())` as `parentHistory`.
+The same host serves Antigravity's FIFO bridge and Claude's in-process SDK MCP
+bridge. Supervised runs and runs without parent history receive no bridge.
 
 ## Tests
 

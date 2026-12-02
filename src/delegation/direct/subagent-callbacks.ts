@@ -19,6 +19,7 @@ export interface ResolvedSubagentLaunch {
   foregroundChildApproval?: ForegroundSubagentApprovalCallback;
 }
 import type { AgentSpec } from '../../session/agent-runtime/types.js';
+import type { ExternalAgentProvider } from '../../config/settings/model-selection.js';
 import { SubagentPoolEntrySchema } from '../../config/settings/settings-schema.js';
 import type {
   NestedSubagentResult,
@@ -48,9 +49,9 @@ export type Launch = {
   /** run_code's successful AgentSpec boundary definition; legacy launches it without resolving again. */
   resolvedDefinition?: ResolvedAgentDefinition;
   /** Who runs the role: Term2's own engine (absent) or an external agent (external/README.md). */
-  executor?: 'native' | 'antigravity' | 'claude';
-  /** Set by the launcher, never by the model: a tier pool's external agent entry drew this run (its model, effort). */
-  pooled?: { readonly model: string; readonly reasoningEffort?: string };
+  executor?: 'native' | ExternalAgentProvider;
+  /** Set by the launcher, never by the model: a tier pool drew this provider, model and effort. */
+  pooled?: { readonly provider: ExternalAgentProvider; readonly model: string; readonly reasoningEffort?: string };
 };
 export type ExecutionEvidence = {
   readonly filesChanged: readonly string[];

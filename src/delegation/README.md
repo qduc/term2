@@ -73,7 +73,11 @@ changed files and a warning for any agent customisation file among them
 external nested authority; the rest of the run (registration, evidence, the
 result) is the native path. Claude workers require a pinned worktree; a
 continuation must still have the same registered physical workspace. Interface:
-`external/README.md`. An external run
+`external/README.md`. A fresh role spawn can also draw an enabled external
+provider from its tier pool: `drawFromPool` checks eligibility per provider
+before using the role's single round-robin cursor. Explicit `native` skips
+external entries; a continuation uses its recorded executor, not the pool.
+An external run
 is not recorded in `DirectSubagentSessions`: `prior()`
 (`direct/subagent-sessions.ts`) continues it from the task port's
 `externalSessions()`, in this process or after a restart: completed,

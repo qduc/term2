@@ -48,6 +48,9 @@ import { ENV_ALLOWLIST } from '../containment/contained-process.js';
 import { describeRestoredLink } from '../containment/link-guard.js';
 import { probeContainment } from '../containment/containment.js';
 import { createExternalAsker } from '../external-asker.js';
+import { createNetworkGrants } from '../network-grants.js';
+import { quotaCooldown } from '../quota-cooldown.js';
+import { bridgeServerName } from '../term2-bridge.js';
 import {
   agentVersion,
   defaultStateDirectory,
@@ -55,8 +58,10 @@ import {
   systemAppend,
   type ExternalExecutorOptions,
   type ExternalLaunchInput,
+  type ExternalPoolSpawn,
 } from '../external-launch.js';
 import { loadClaudeSdk, type ClaudeSdk } from './claude-sdk.js';
+import { claudeBridgeTool } from './claude-bridge.js';
 
 const AUTH_TIMEOUT_MS = 10_000;
 
@@ -247,6 +252,15 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
   return {
     offered: (remote: boolean): boolean => settings.get('externalAgents.claude.enabled') === true && !remote,
 
+    async routable({ role, mode, remote, getCwd }: ExternalPoolSpawn): Promise<boolean> {
+      if (settings.get('externalAgents.claude.enabled') !== true || remote || quotaCooldown('claude')) return false;
+      if (!CLAUDE_ROLES.has(role) || (role === 'worker' && mode !== 'background')) return false;
+      const cwd = await getCwd();
+      if (!cwd) return false;
+      const readiness = await claudeReadiness(settings, { remote, cwd });
+      return readiness.ok && readiness.confined;
+    },
+
     async prepare(input: ExternalLaunchInput): Promise<{
       request: NestedRunRequest & { readonly input: string };
       authority: DirectNestedAuthority;
@@ -283,9 +297,10 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         });
       }
       const task = params.task;
-      const model = settings.get('externalAgents.claude.defaultModel');
-      const effort =
-        definition.reasoningEffort && EFFORTS.has(definition.reasoningEffort) ? definition.reasoningEffort : undefined;
+      const model = input.pooled?.model ?? settings.get('externalAgents.claude.defaultModel');
+      const configuredEffort = input.pooled?.reasoningEffort ?? definition.reasoningEffort;
+      const effort = configuredEffort && EFFORTS.has(configuredEffort) ? configuredEffort : undefined;
+      const bridgeServer = readiness.confined ? bridgeServerName() : undefined;
       const launch: ExternalAgentLaunch = {
         agentId: 'claude',
         role,
@@ -296,6 +311,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         config: { model, ...(effort ? { effort } : {}) },
         ...(input.resume ? { resumeSessionId: input.resume.externalSessionId } : {}),
         confined: readiness.confined,
+        ...(bridgeServer ? { bridgeServer } : {}),
       };
       const approve = createApprovalBridge({
         agentName: 'Claude Code',
@@ -311,7 +327,8 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         logBypass: (data) => logger.info('Claude Code request approved by policy without asking', data),
         logUnprojected: (data) => logger.warn('Claude Code request input is not a known shape; a person decides', data),
         shapes: claudeProjectionShapes(write),
-        bridgeTool: claudePolicyTool,
+        bridgeTool: (approval) =>
+          (bridgeServer ? claudeBridgeTool(bridgeServer, approval) : undefined) ?? claudePolicyTool(approval),
         policyRefusal: claudePolicyRefusal,
       });
       const request: NestedRunRequest & { readonly input: string } = Object.freeze({
@@ -341,6 +358,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         containment: readiness.containment,
         model,
         ...(input.resume ? { resumes: input.resume.externalSessionId } : {}),
+        ...(input.pooled ? { routedBy: 'pool' } : {}),
       });
       const authority: DirectNestedAuthority = Object.freeze({
         request,
@@ -355,6 +373,14 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
           launch,
           approve,
           ask: createExternalAsker('Claude Code', 'claude'),
+          ...(readiness.confined
+            ? {
+                network: createNetworkGrants({
+                  workspaceRoot: cwd,
+                  presentation: { origin: 'claude', agentName: 'Claude Code' },
+                }),
+              }
+            : {}),
         },
       });
       return { request, authority, definition };

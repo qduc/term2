@@ -521,6 +521,18 @@ run under the real launcher.
 
 ### Phase 5b: background, workers, steering, continuation, pools, grants
 
+**Implementation notes for grants, pool routing and the bridge.** Claude uses
+the shared external-agent grant channel: `WebFetch` tool approval does not grant
+its URL's host, and the retry notice follows srt's live acknowledgement. A
+`WebSearch` query (including domain filters) does not create a grant. A Claude
+entry in a tier pool is eligible only for a supported, ready and contained
+launch; a worker's pin is checked for eligibility and checked again at launch.
+The cooldown is per executor, and does not gate explicit launches or resumes.
+The in-process bridge admits only the exact per-run SDK server and tool names.
+Since SDK MCP messages and permission callbacks use separate frames, the host
+adapter also requires one same-turn permission for the tool's effective
+arguments before doing a search or reporting progress.
+
 **Scope.** Background explorer/reviewer, background worker in a pinned
 worktree, steering, refusal continuation, continuation across a Term2
 restart, usage records, tier pool entries `{provider: 'claude', model,

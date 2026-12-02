@@ -429,7 +429,7 @@ jobs:
 
   # The only lane that opens a browser: Chromium drives the built `term2-web` (gateway plus web UI)
   # against a loopback model double and requires the same transcript before and after a page reload
-  # (tests/web-client/browser). It builds what `pnpm pack` ships, so a stale `.next` cannot pass.
+  # (tests/web-client/browser). Reuse the packaged web build only on an exact input match.
   # Isolated browser flows share one build and use Playwright's worker pool.
   web-browser:
     needs: [changes, already-tested]
@@ -445,11 +445,35 @@ jobs:
           web-client: 'true'
       - name: Build the CLI
         run: node scripts/build.mjs --emit-only
+      - name: Identify packaged web build inputs
+        id: web-inputs
+        run: |
+          # Git hashes tracked inputs without walking the installed workspace or generated files.
+          inputs=$(git ls-tree HEAD -- web-client src scripts/build-web.mjs scripts/build-web-fold.mjs \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc vendor .github/actions/setup-tests)
+          tree=$(git hash-object --stdin <<< "$inputs")
+          echo "key=${ImageOS}-$(node --version)-$tree" >> "$GITHUB_OUTPUT"
+      - name: Restore the exact packaged web build
+        id: web-build
+        uses: actions/cache/restore@v6
+        with:
+          path: dist/web-client/.next
+          key: test-web-browser-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.web-inputs.outputs.key }}
       - name: Build the web UI
+        if: steps.web-build.outputs.cache-hit != 'true'
         env:
           # Quality generates Next's route types and typechecks the same sources.
           TERM2_WEB_SKIP_TYPECHECK: '1'
         run: node scripts/build-web.mjs
+      - name: Save the packaged web build before tests
+        if: steps.web-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: dist/web-client/.next
+          key: ${{ steps.web-build.outputs.cache-primary-key }}
+      - name: Stage the web launcher for the cached build
+        if: steps.web-build.outputs.cache-hit == 'true'
+        run: install -m 755 scripts/start-web.mjs dist/web.js
       # The browser build is tied to the Playwright version, not to the whole lockfile.
       - name: Read the locked Playwright version
         id: playwright

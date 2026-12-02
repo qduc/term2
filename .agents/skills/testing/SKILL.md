@@ -101,7 +101,7 @@ Vitest orders known files by the same duration map used for partitioning and sta
 new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
-`web-browser` emits the CLI, builds the web UI, installs Chromium and runs
+`web-browser` emits the CLI, builds or restores the exact packaged web UI, installs headless Chromium and runs
 `pnpm test:web-browser` on five workers in one job. Quality builds the shared fold,
 generates Next.js route types and typechecks the web client for both CI web builds.
 Release builds run the full Next.js build, including its production typecheck.

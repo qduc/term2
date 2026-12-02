@@ -207,8 +207,16 @@ it(
     session!.write('\x03');
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
 
+    const beforeDraft = session!.getVisibleOutput().length;
     session!.write('unsent draft');
     await waitForHarnessComposerValue(idlePath, 'unsent draft', { timeoutMs: 30_000 });
+    // The composer state can settle before Ink's live frame reaches the PTY.
+    // Let that redraw drain before counting the bytes emitted by Page Up.
+    await session!.waitFor(
+      () => session!.getVisibleOutput().slice(beforeDraft).includes('❯ unsent draft'),
+      'the live draft frame',
+      30_000,
+    );
     const beforePage = session!.getVisibleOutput().length;
     session!.write('\x1b[5~');
     await session!.waitForOutput('Esc to live', 30_000);

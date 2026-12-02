@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -250,26 +250,10 @@ it('starts a real source worker from an actual child module after cwd deletion',
 });
 
 it('starts a real built worker from an actual child module after cwd deletion', async () => {
-  const sourcePaths = [
-    join(repositoryRoot, 'src/tools/sandboxed-code-host/sandbox.ts'),
-    join(repositoryRoot, 'src/shared/utils/worker-bootstrap.ts'),
-    join(repositoryRoot, 'src/shared/utils/worker-cwd-preload.cts'),
-    join(repositoryRoot, 'src/session/conversation/session-index/session-index-worker-client.ts'),
-  ];
-  const builtPaths = [
-    join(repositoryRoot, 'dist/src/tools/sandboxed-code-host/sandboxed-code-host.js'),
-    join(repositoryRoot, 'dist/src/shared/utils/worker-bootstrap.js'),
-    join(repositoryRoot, 'dist/src/shared/utils/worker-cwd-preload.cjs'),
-    join(repositoryRoot, 'dist/src/session/conversation/session-index/session-index-worker-client.js'),
-  ];
-  const [sourceStats, builtStats] = await Promise.all([
-    Promise.all(sourcePaths.map((sourcePath) => stat(sourcePath))),
-    Promise.all(builtPaths.map((builtPath) => stat(builtPath))),
-  ]);
-  for (let index = 0; index < sourceStats.length; index++) {
-    expect(builtStats[index].mtimeMs, 'run pnpm build before the worker bootstrap e2e test').toBeGreaterThanOrEqual(
-      sourceStats[index].mtimeMs,
-    );
-  }
+  // CI can build on a different runner, whose output predates this checkout.
+  const {
+    assertFreshBuild,
+  }: { assertFreshBuild(root: string, kind: 'direct'): void } = require('../../../scripts/build-provenance.mjs');
+  assertFreshBuild(repositoryRoot, 'direct');
   await expectSandboxWorker('built', 'deleted');
 });

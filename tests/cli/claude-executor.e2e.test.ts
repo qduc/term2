@@ -317,7 +317,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
         { tool: 'Glob', input: { pattern: '*.md' } },
         { tool: 'Bash', input: { command: `cat ${CREDENTIAL}` } },
         // Judged as `ls` by a lax reading, this would pass; an extra key keeps it from being projected at all.
-        { tool: 'Bash', input: { command: 'ls', dangerouslyDisableSandbox: true } },
+        { tool: 'Bash', input: { command: 'ls', sandbox: false } },
         { say: 'Tried.' },
       ]);
       await session!.waitForOutput('Allow once', 60_000);

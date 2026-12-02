@@ -224,7 +224,7 @@ const once =
 
 describe.skipIf(process.platform !== 'linux')('Claude Code in the background', () => {
   it(
-    'runs a background explorer in Ask mode: workspace searches pass, its own background work is refused by policy',
+    'runs a background explorer in Ask mode: workspace searches pass, its own background work and sandbox escape are refused by policy',
     { timeout: 180_000 },
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
@@ -238,6 +238,8 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
               // Claude's own background work outlives the turn; refused by policy, and Claude carries on.
               { tool: 'Bash', input: { command: 'sleep 30', run_in_background: true } },
               { tool: 'Agent', input: { description: 'look', prompt: 'look around', run_in_background: true } },
+              // Claude Code's own sandbox is always off inside Term2's: the flag means nothing, so it is refused too.
+              { tool: 'Bash', input: { command: 'ls', dangerouslyDisableSandbox: true } },
               { say: 'Explored in the background.' },
             ]),
           }),
@@ -249,13 +251,16 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
         finishedTasks(w).map((task) => task.result.kind),
         output,
       ).toEqual(['completed']);
-      expect(w.outcomes()).toEqual(['0:allow', '1:allow', '2:deny', '3:deny']);
+      expect(w.outcomes()).toEqual(['0:allow', '1:allow', '2:deny', '3:deny', '4:deny']);
       const reasons = refusals(w);
-      expect(reasons).toHaveLength(2);
-      for (const reason of reasons) expect(reason).toContain("Term2 refuses Claude Code's own background work");
+      expect(reasons).toHaveLength(3);
+      for (const reason of reasons.slice(0, 2))
+        expect(reason).toContain("Term2 refuses Claude Code's own background work");
+      expect(reasons[2]).toContain('Term2 refuses dangerouslyDisableSandbox');
       // A policy refusal is the call's result: no interrupt, one prompt, the run goes on to its answer.
       const answers = w.agentEvents().flatMap((event) => (event['event'] === 'script' ? [event['answer']] : []));
       expect(answers.slice(2)).toEqual([
+        expect.not.objectContaining({ interrupt: true }),
         expect.not.objectContaining({ interrupt: true }),
         expect.not.objectContaining({ interrupt: true }),
       ]);

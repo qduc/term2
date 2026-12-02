@@ -415,7 +415,7 @@ the kind, since Claude's names are exact.
 | Claude tool | Live keys (required, optional) | Native projection |
 | --- | --- | --- |
 | `Bash` | `command`; `description`, `timeout` | `shell {command}` |
-| `Bash` with `run_in_background` or `dangerouslyDisableSandbox` | — | unprojected (refused by policy while D-C3 keeps background off) |
+| `Bash` with `run_in_background` or `dangerouslyDisableSandbox` | — | refused by policy (`claudePolicyRefusal`, after the floor; §13) |
 | `Read` | `file_path`; `offset`, `limit` (`pages`, `allow_large` per types) | `read_file {path}` |
 | `Write` | `file_path`, `content` | `create_file {path, content}` |
 | `Edit` | `file_path`, `old_string`, `new_string`; `replace_all` | `search_replace {path, replacements: [{search_content, replace_content}]}`; `replace_all: true` unprojected |
@@ -795,9 +795,12 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   after the floor, through the bridge's new `policyRefusal` step: Claude hears
   the refusal as the call's result and carries on, and the refusal counts
   toward the refusal limit. Before, it was unprojected, so a person decided
-  (and a background Ask run failed on it). `dangerouslyDisableSandbox` and
-  `Agent`'s `isolation` and `model` stay unprojected, as §6 had them: a person
-  decides.
+  (and a background Ask run failed on it). `Bash` with
+  `dangerouslyDisableSandbox` is refused the same way (coordinator, as §6
+  had it): Claude Code's own sandbox is always off inside Term2's (§5.7), so
+  the flag changes nothing, and the reason tells Claude to retry without it.
+  `Agent`'s `isolation` and `model` stay unprojected (a person decides) until
+  part 5 decides Claude's own subagents.
 - **Glob and Grep where the session searches through the shell.** §12 left
   them asking in Ask mode, which would fail a background Ask explorer on its
   first workspace search. A native explorer in that session still gets

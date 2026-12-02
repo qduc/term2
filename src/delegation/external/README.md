@@ -41,8 +41,8 @@ installed beside Term2 (an optional peer dependency Term2 does not ship:
 `--os=none` skips the SDK's bundled 414 MB binary); a launch or doctor
 without it says so. A background run's question goes to the parent model;
 its usage is recorded as subscription spend (provider `claude`). Claude's own
-background work (`run_in_background` on `Bash` or `Agent`) is refused by
-policy. Steering, continuation, workers, pools, network grants and the Term2
+background work (`run_in_background` on `Bash` or `Agent`) and `Bash`'s
+`dangerouslyDisableSandbox` are refused by policy. Steering, continuation, workers, pools, network grants and the Term2
 bridge are not wired for Claude yet. `term2 doctor claude` checks it.
 
 ## Files
@@ -68,7 +68,7 @@ bridge are not wired for Claude yet. `term2 doctor claude` checks it.
 | `term2-mcp-bridge.mjs` | (script) | The stdio MCP server agy spawns in its sandbox: lists the two tools and forwards each call over the FIFOs; Node built-ins only; secret from its environment, never argv. Copied into `dist/` by `scripts/build.mjs`. |
 | `antigravity-doctor.ts` | `diagnoseAntigravity`, `DoctorCheck` | `term2 doctor antigravity [--no-live]`: one line per check, then a live PONG run (120 s bound) that proves the login and the network allowlist. |
 | `claude/index.ts` | `createClaudeExecutor`, `createClaudeRunner`, `diagnoseClaude`, `claudeProjectSlug` | Claude Code's public face; the files below are internal to `claude/`. |
-| `claude/claude-code.ts` | `claudeContainment`, `claudeEnv`, `forbiddenClaudeEnv`, `CLAUDE_SHAPES`, `claudePolicyTool`, `claudePolicyRefusal`, `claudeRoleTools`, `claudeToolKind`, `claudeLoginProblem`, `claudeTurnUsage`, `classifyClaudeEnd`, versions | Facts about Claude Code from the probes: hosts, readable and writable data (only `~/.claude/projects/<slug>` is writable, its `memory/` protected; the login file is `agentReadable`), the pinned environment (no auto-update, nonessential traffic, auto memory or background tasks), the input shapes projected onto native tools, the foreground `Agent` approved by policy, Claude's own background work (`run_in_background` on `Bash`/`Agent`, any value but `false`) refused by policy, login readiness, a turn's usage (the change in the process's cumulative `modelUsage`, so subagents and side calls count; `usage` when it is absent) and how a turn's end reads. |
+| `claude/claude-code.ts` | `claudeContainment`, `claudeEnv`, `forbiddenClaudeEnv`, `CLAUDE_SHAPES`, `claudePolicyTool`, `claudePolicyRefusal`, `claudeRoleTools`, `claudeToolKind`, `claudeLoginProblem`, `claudeTurnUsage`, `classifyClaudeEnd`, versions | Facts about Claude Code from the probes: hosts, readable and writable data (only `~/.claude/projects/<slug>` is writable, its `memory/` protected; the login file is `agentReadable`), the pinned environment (no auto-update, nonessential traffic, auto memory or background tasks), the input shapes projected onto native tools, the foreground `Agent` approved by policy, Claude's own background work (`run_in_background` on `Bash`/`Agent`) and `Bash`'s `dangerouslyDisableSandbox` (any value but `false`) refused by policy, login readiness, a turn's usage (the change in the process's cumulative `modelUsage`, so subagents and side calls count; `usage` when it is absent) and how a turn's end reads. |
 | `claude/claude-sdk.ts` | `loadClaudeSdk(): Promise<ClaudeSdkLoad>`, `CLAUDE_SDK_VERSION`, `ClaudeSdk` | The only runtime importer of `@anthropic-ai/claude-agent-sdk`, an optional peer dependency kept out of the bundle: resolves it beside Term2, checks the version equals the pin, imports that file once per process; a missing, different or broken install is a typed result whose reason names the install command. Readiness and doctor call it; a launch never imports the SDK at start-up. |
 | `claude/claude-session.ts` | `connectClaudeSession(io, options): AgentConnection` | Imports the SDK's types only; `options.sdk` is the loaded module, so `connect` spawns synchronously. Pins the `query()` options (`settingSources: []`, `strictMcpConfig`, `permissionMode: 'default'`, a PreToolUse hook that asks for every call, `canUseTool`), checks the launch (initialize answer and every `system/init`: mode, hooks applied, first-party login, no API key, MCP server, foreign tool or plugin) and the run (a tool result whose call never passed `canUseTool`), turns SDK messages into port events, and fails a pending prompt when the CLI dies mid-turn. Decides nothing. |
 | `claude/claude-runner.ts` | `createClaudeRunner(options): ExternalAgentRunner` | Claude's connection over `contained-process.ts` (`continuesAfterRefusal`: a policy refusal is the call's result and the turn goes on). |
@@ -243,7 +243,7 @@ agy started outside Term2 in that window loads it. Design §5 residual risk 12.
 `createApprovalBridge({agentName, origin, profile, cwd, confined, mode, native, home, env, logBypass, logUnprojected, bridgeTool?, policyRefusal?, shapes?})`
 answers each request in order (design §4.4). After the floor, a request
 `policyRefusal` names a reason for (Claude: `claudePolicyRefusal`, its own
-background work) is refused by policy through `refuse`; then a request
+background work and `dangerouslyDisableSandbox`) is refused by policy through `refuse`; then a request
 `bridgeTool` names (agy: `antigravityBridgeTool(launch.bridgeServer)`, an
 exact `Run mcp_<server>_<tool>` for the run's own server, of kind `other` with
 only `toolSummary` and the tool's declared input keys; Claude: a foreground

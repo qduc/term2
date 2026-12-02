@@ -144,7 +144,8 @@ const GREP_OUTPUT_FLAGS = {
 /**
  * The input shapes Claude Code 2.1.333 sends (§6, pinned live): only a call of that name whose keys are exactly a
  * shape's required keys plus any of its optional ones, with those value types, is projected; anything else (an extra
- * key, `run_in_background: true`, `dangerouslyDisableSandbox`) is unprojected, which only a person answers.
+ * key, `run_in_background: true`, `dangerouslyDisableSandbox`) is unprojected, which only a person answers (the last
+ * two are refused by policy first, `claudePolicyRefusal`).
  */
 export const CLAUDE_SHAPES: readonly ProjectionShape[] = [
   {
@@ -233,20 +234,30 @@ export function claudePolicyTool(approval: ExternalApproval): string | undefined
 }
 
 /**
- * Why Term2 refuses a call by policy, after the floor; undefined when it does not. Claude Code's own background work
- * (`run_in_background` on `Bash` or `Agent`, D-C3) would keep running after the turn's `result`, outside what Term2
- * tracks for the run; Term2's background runs are the background semantics. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`
- * should already stop it, an undocumented switch this backs up (§11 risk 9). Any value but `false` counts.
+ * Why Term2 refuses a call by policy, after the floor; undefined when it does not (§6). Any value but `false` counts.
+ *
+ * - Claude Code's own background work (`run_in_background` on `Bash` or `Agent`, D-C3) would keep running after the
+ *   turn's `result`, outside what Term2 tracks for the run; Term2's background runs are the background semantics.
+ *   `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` should already stop it, an undocumented switch this backs up (§11 risk 9).
+ * - `dangerouslyDisableSandbox` on `Bash` asks to leave Claude Code's own sandbox, which is always off inside Term2's
+ *   (§5.7): the flag changes nothing, so a person asked about it would only answer a meaningless prompt (and a
+ *   background run, which cannot ask, would fail on it).
  */
 export function claudePolicyRefusal(approval: ExternalApproval): string | undefined {
   if (approval.name !== 'Bash' && approval.name !== 'Agent' && approval.name !== 'Task') return undefined;
   const raw = approval.rawInput;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const background = (raw as Record<string, unknown>).run_in_background;
-  if (background === undefined || background === false) return undefined;
-  return `Term2 refuses Claude Code's own background work (run_in_background): it would keep running after this turn, outside what Term2 tracks. Run the ${
-    approval.name === 'Bash' ? 'command' : 'subagent'
-  } in the foreground instead.`;
+  const set = (key: string) => {
+    const value = (raw as Record<string, unknown>)[key];
+    return value !== undefined && value !== false;
+  };
+  if (set('run_in_background'))
+    return `Term2 refuses Claude Code's own background work (run_in_background): it would keep running after this turn, outside what Term2 tracks. Run the ${
+      approval.name === 'Bash' ? 'command' : 'subagent'
+    } in the foreground instead.`;
+  if (approval.name === 'Bash' && set('dangerouslyDisableSandbox'))
+    return "Term2 refuses dangerouslyDisableSandbox: Term2's own sandbox contains this run and cannot be left, so the flag changes nothing. Run the command again without it.";
+  return undefined;
 }
 
 const CLAUDE_SIGN_IN_HINT = 'Claude Code is not signed in. Run `claude` once in a terminal to sign in, then try again.';

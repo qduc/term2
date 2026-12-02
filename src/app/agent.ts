@@ -19,6 +19,7 @@ import type { BackgroundShellOutputBundle } from '../tools/shell/background-shel
 import { createAskMentorToolDefinition } from '../tools/agent/ask-mentor.js';
 import { createAskUserToolDefinition } from '../tools/agent/ask-user.js';
 import { createRunSubagentToolDefinition, type ForegroundRunSubagentParams } from '../tools/agent/run-subagent.js';
+import type { ExternalExecutorId } from '../tools/agent/run-subagent.js';
 import { createListModelsToolDefinition } from '../tools/agent/list-models.js';
 import {
   createGetSubagentResultToolDefinition,
@@ -177,7 +178,7 @@ export const getAgentDefinition = (
       details?: unknown,
     ) => Promise<SubagentRunHandle>;
     /** External executors run_subagent offers (delegation/external); absent keeps its native schema. */
-    externalExecutors?: readonly 'antigravity'[];
+    externalExecutors?: readonly ExternalExecutorId[];
     getSubagentResult?: (
       params: GetSubagentResultParams,
       context?: unknown,
@@ -652,7 +653,8 @@ export const getAgentDefinition = (
   ) {
     tools.push(createGetSubagentResultToolDefinition(getSubagentResult, getSubagentStatus));
     tools.push(createGetSubagentStatusToolDefinition(getSubagentStatus));
-    tools.push(createSendMessageToolDefinition(sendSubagentMessage, Boolean(externalExecutors?.length)));
+    const steersExternal = externalExecutors?.includes('antigravity') === true; // only agy runs in the background
+    tools.push(createSendMessageToolDefinition(sendSubagentMessage, steersExternal));
     tools.push(createCancelRunToolDefinition(cancelSubagentRun));
   }
 

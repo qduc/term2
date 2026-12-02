@@ -563,8 +563,27 @@ const AntigravitySettingsSchema = z.object({
     .describe('required: offer Antigravity only where it can be contained; preferred: fall back to supervised runs'),
   env: z.record(z.string(), z.string()).default({}).describe('Extra environment variables for the agy process'),
 });
+/** Claude Code (docs/plans/subagents/claude-code-external-agent.md): the user's own signed-in `claude`. */
+const ClaudeCodeSettingsSchema = z.object({
+  enabled: z.boolean().default(false).describe('Offer Claude Code as a subagent executor'),
+  command: z.string().min(1).default('claude').describe('The Claude Code CLI binary; Term2 supplies its arguments'),
+  defaultModel: z
+    .string()
+    .min(1)
+    .default('sonnet')
+    .describe('The Claude model a role runs on (an alias or a model ID)'),
+  confinement: z
+    .enum(['required', 'preferred'])
+    .default('required')
+    .describe('required: offer Claude Code only where it can be contained; preferred: fall back to supervised runs'),
+  env: z
+    .record(z.string(), z.string())
+    .default({})
+    .describe('Extra environment variables for the claude process (never a key or token)'),
+});
 const ExternalAgentsSettingsSchema = z.object({
   antigravity: AntigravitySettingsSchema.default(AntigravitySettingsSchema.parse({})),
+  claude: ClaudeCodeSettingsSchema.default(ClaudeCodeSettingsSchema.parse({})),
 });
 
 const SSHSettingsSchema = z.object({
@@ -921,6 +940,13 @@ export interface SettingsWithSources {
       confinement: SettingWithSource<'required' | 'preferred'>;
       env: SettingWithSource<Record<string, string>>;
     };
+    claude: {
+      enabled: SettingWithSource<boolean>;
+      command: SettingWithSource<string>;
+      defaultModel: SettingWithSource<string>;
+      confinement: SettingWithSource<'required' | 'preferred'>;
+      env: SettingWithSource<Record<string, string>>;
+    };
   };
   webSearch: {
     provider: SettingWithSource<string | undefined>;
@@ -1077,6 +1103,11 @@ export const SETTING_KEYS = {
   ANTIGRAVITY_DEFAULT_MODEL: 'externalAgents.antigravity.defaultModel',
   ANTIGRAVITY_CONFINEMENT: 'externalAgents.antigravity.confinement',
   ANTIGRAVITY_ENV: 'externalAgents.antigravity.env',
+  CLAUDE_CODE_ENABLED: 'externalAgents.claude.enabled',
+  CLAUDE_CODE_COMMAND: 'externalAgents.claude.command',
+  CLAUDE_CODE_DEFAULT_MODEL: 'externalAgents.claude.defaultModel',
+  CLAUDE_CODE_CONFINEMENT: 'externalAgents.claude.confinement',
+  CLAUDE_CODE_ENV: 'externalAgents.claude.env',
   WEB_SEARCH_PROVIDER: 'webSearch.provider',
   WEB_SEARCH_TAVILY_API_KEY: 'webSearch.tavily.apiKey',
   WEB_SEARCH_EXA_API_KEY: 'webSearch.exa.apiKey',
@@ -1375,6 +1406,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
   },
   externalAgents: {
     antigravity: { enabled: false, command: 'agy', defaultModel: 'gemini-4-neon', confinement: 'required', env: {} },
+    claude: { enabled: false, command: 'claude', defaultModel: 'sonnet', confinement: 'required', env: {} },
   },
   webSearch: {
     provider: 'tavily',

@@ -78,7 +78,7 @@ export interface AgentFactoryDeps {
     details?: unknown,
   ) => Promise<any>;
   getSubagentResult: (params: { runId: string }, context?: unknown, details?: unknown) => Promise<any>;
-  externalExecutors?: readonly 'antigravity'[];
+  externalExecutors?: readonly ('antigravity' | 'claude')[];
   getSubagentStatus?: (params: { runId?: string }, context?: unknown, details?: unknown) => any;
   sendSubagentMessage: (params: { target: string; message: string; reply_to?: string }) => any;
   cancelSubagentRun: (params: { target: string }) => any;

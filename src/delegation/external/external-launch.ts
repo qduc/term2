@@ -46,6 +46,7 @@ import { probeContainment } from './containment.js';
 import { createNetworkGrants } from './network-grants.js';
 import { noteQuotaExhausted, quotaCooldown } from './quota-cooldown.js';
 import { BRIDGE_SCRIPT, bridgeServerName } from './term2-bridge.js';
+import { createClaudeExecutor } from './claude/index.js';
 
 const VERSION_TIMEOUT_MS = 10_000;
 const VERSION_CACHE_MS = 10 * 60_000;
@@ -58,8 +59,13 @@ export type ExternalExecutorOptions = {
   readonly home?: string;
 };
 
-/** One `run_subagent` launch that asked for `executor: "antigravity"`, or continues a run that had it. */
+export type { ExternalExecutorId } from '../../tools/agent/run-subagent.js';
+import type { ExternalExecutorId } from '../../tools/agent/run-subagent.js';
+
+/** One `run_subagent` launch that asked for an external `executor`, or continues a run that had one. */
 export type ExternalLaunchInput = {
+  /** Which agent runs it; absent: Antigravity. */
+  readonly executor?: ExternalExecutorId;
   readonly launch: {
     readonly role?: string;
     readonly task?: string;
@@ -117,7 +123,7 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
   return undefined;
 }
 
-function agentVersion(command: string): Promise<string> {
+export function agentVersion(command: string): Promise<string> {
   const cached = versionCache.get(command);
   if (cached && Date.now() - cached.at < VERSION_CACHE_MS) return cached.version;
   const version = new Promise<string>((resolve, reject) => {
@@ -139,7 +145,7 @@ function agentVersion(command: string): Promise<string> {
  * creates it and everything it makes beneath it 0700, and refuses one that another user owns, that is a symbolic
  * link or that has another mode (containment-sweep.ts `privateDirectory`).
  */
-function defaultStateDirectory(): { stateDirectory: string; privateRoot?: string } {
+export function defaultStateDirectory(): { stateDirectory: string; privateRoot?: string } {
   const preferred = path.join(envPaths('term2').data, 'external-agents');
   const longest = preferred.length + '/runs/'.length + 16 + `/claude-socks-${'0'.repeat(16)}.sock`.length;
   if (longest <= 107) return { stateDirectory: preferred };
@@ -181,8 +187,8 @@ export async function antigravityReadiness(
   };
 }
 
-/** The role framing appended to agy's system prompt: the Term2 role file, told it runs on agy's own tools. */
-function systemAppend(role: string, roleFile: string, write: boolean, background: boolean): string {
+/** The role framing appended to an external agent's system prompt: the Term2 role file, told it runs on its own tools. */
+export function systemAppend(role: string, roleFile: string, write: boolean, background: boolean): string {
   // The section is about Term2's ask_orchestrator tool, which agy does not have (role-loader.ts drops it likewise).
   const body = roleFile.replace(/^## Asking the orchestrator\r?\n[\s\S]*?(?=^#{1,2} |(?![\s\S]))/m, '').trim();
   return [
@@ -274,11 +280,20 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
   let runner: ExternalAgentRunner | undefined;
   const runnerFor = (command: string): ExternalAgentRunner =>
     (runner ??= createAntigravityRunner({ ...options, home }, command));
-  if (settings.get('externalAgents.antigravity.enabled') === true) sweepCrashedRunsSoon(options);
+  // Both agents share the state directory, so either one enabled sweeps it.
+  if (
+    settings.get('externalAgents.antigravity.enabled') === true ||
+    settings.get('externalAgents.claude.enabled') === true
+  )
+    sweepCrashedRunsSoon(options);
+  const claude = createClaudeExecutor({ ...options, home });
 
   return {
-    /** Whether `run_subagent` offers `executor`: the setting is on and the workspace is local. */
-    offered: (remote: boolean): boolean => settings.get('externalAgents.antigravity.enabled') === true && !remote,
+    /** The executors `run_subagent` offers: each whose setting is on, in a local workspace. */
+    offered: (remote: boolean): readonly ExternalExecutorId[] => [
+      ...(settings.get('externalAgents.antigravity.enabled') === true && !remote ? (['antigravity'] as const) : []),
+      ...(claude.offered(remote) ? (['claude'] as const) : []),
+    ],
 
     /**
      * Whether a tier pool's agy entry may take this spawn (design §4.5, §4.8; D4): enabled here, a role agy runs (a
@@ -299,6 +314,7 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
       authority: DirectNestedAuthority;
       definition: SubagentDefinition;
     }> {
+      if (input.executor === 'claude') return claude.prepare(input);
       const { launch: params, mode } = input;
       if (settings.get('externalAgents.antigravity.enabled') !== true || input.remote)
         throw new Error('The Antigravity executor is not available in this session.');

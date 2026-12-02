@@ -264,7 +264,9 @@ export function createExternalBranchDriver(options: {
             );
           } else if (decision.by === 'person') personRefusal ??= decision.reason ?? `${approval.name} was rejected`;
           else {
-            pendingRefusal = decision.reason ?? `${approval.name} was refused by policy`;
+            // An agent that carries on after a refusal heard it as the call's result; it needs no continuation.
+            if (!run?.continuesAfterRefusal)
+              pendingRefusal = decision.reason ?? `${approval.name} was refused by policy`;
             if (decision.stop) refusalStopped = true;
           }
           return decision;

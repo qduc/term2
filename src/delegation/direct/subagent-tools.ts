@@ -127,7 +127,8 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
   ): Promise<NestedRunRequest & { readonly input: string }> => {
     const prior = sessions.prior(params, mode, current().app.subagents);
     // A continuation of an external run stays on its agent, whether or not the call names the executor.
-    if (params.executor === 'antigravity' || prior?.external) return prepareExternal(params, mode, prior);
+    if ((params.executor && params.executor !== 'native') || prior?.external)
+      return prepareExternal(params, mode, prior);
     const planMode = resolveActiveEnforcement(settings).denials.has('filesystem-mutation');
     let definition: SubagentDefinition;
     let task: string;
@@ -403,8 +404,12 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     const runId = result.runId ?? (result.outcome.kind === 'background' ? result.outcome.runId : undefined);
     if (runId) executionEvidence.set(runId, evidence);
     const role = request.role ?? 'agent';
-    if (result.outcome.kind !== 'background') return projectResult(result, role, evidence);
-    return { agentId: result.outcome.runId, role, status: 'running', finalText: '', filesChanged: [], toolsUsed: [] };
+    if (result.outcome.kind === 'background')
+      return { agentId: result.outcome.runId, role, status: 'running', finalText: '', filesChanged: [], toolsUsed: [] };
+    // An external run's notice (a person's refusal ended it, an early stop) reaches the parent, as its report does.
+    const notice = authorities.get(request)?.external ? result.report : undefined;
+    const projected = projectResult(result, role, evidence);
+    return notice ? { ...projected, finalText: [projected.finalText, notice].filter(Boolean).join('\n\n') } : projected;
   };
   // Explorer runner, mentor and agent.run cannot return a running handle; name where the result goes.
   const run = async (params: Launch): Promise<SubagentResult> => {
@@ -447,11 +452,9 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
     executionEvidence,
   );
   return {
-    // Read once per surface: settings are read when a session starts, so the tool's schema stays stable.
-    callbacks: {
-      ...callbacks,
-      ...(external.offered(options.executionContext.isRemote()) ? { externalExecutors: ['antigravity'] as const } : {}),
-    },
+    // Read once per surface: settings are read when a session starts, so the tool's schema stays stable. None offered
+    // (an empty list) leaves the schema and description as they are without the feature.
+    callbacks: { ...callbacks, externalExecutors: external.offered(options.executionContext.isRemote()) },
     withInvocation,
     bindTaskCheckIn(configure: DirectContextPort['configureTaskCheckIn']) {
       configureTaskCheckIn = configure;

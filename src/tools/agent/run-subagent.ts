@@ -111,10 +111,16 @@ export type ForegroundRunSubagentParams = {
   agent_spec?: AgentSpec;
   worktree?: string;
   /** Offered only with an external executor; absent means native. */
-  executor?: 'native' | 'antigravity';
+  executor?: 'native' | ExternalExecutorId;
 };
-const EXECUTOR_DESCRIPTION =
-  '"antigravity" runs explorer, reviewer or worker (background only) on Google Antigravity; default "native".';
+/** The external agents `run_subagent` can offer as `executor`; with only Antigravity, its description is unchanged. */
+export type ExternalExecutorId = 'antigravity' | 'claude';
+const EXECUTOR_PARTS: Readonly<Record<ExternalExecutorId, string>> = {
+  antigravity: '"antigravity" runs explorer, reviewer or worker (background only) on Google Antigravity',
+  claude: '"claude" runs explorer or reviewer (foreground only) on Claude Code',
+};
+const executorDescription = (offered: readonly ExternalExecutorId[]): string =>
+  `${offered.map((id) => EXECUTOR_PARTS[id]).join('; ')}; default "native".`;
 export type RunSubagentParams =
   | ({ execution: 'foreground' } & ForegroundRunSubagentParams & {
         name?: string;
@@ -126,7 +132,7 @@ export type RunSubagentParams =
       role?: (typeof BACKGROUND_ROLES)[number] | 'agent';
       task?: string;
       agent_spec?: AgentSpec;
-      executor?: 'native' | 'antigravity';
+      executor?: 'native' | ExternalExecutorId;
       name?: string;
       continue_run_id?: string;
       worktree?: string;
@@ -147,7 +153,7 @@ export type RunSubagentToolCallbacks = {
       name?: string;
       continue_run_id?: string;
       worktree?: string;
-      executor?: 'antigravity';
+      executor?: ExternalExecutorId;
     },
     context?: unknown,
     details?: unknown,
@@ -157,7 +163,7 @@ export type RunSubagentToolCallbacks = {
     options: { enabled?: boolean; intervalMs?: number },
   ) => void;
   /** External executors this session offers; absent or empty leaves the schema and description unchanged. */
-  externalExecutors?: readonly 'antigravity'[];
+  externalExecutors?: readonly ExternalExecutorId[];
 };
 
 function createRunSubagentSchema(
@@ -171,7 +177,7 @@ function createRunSubagentSchema(
           executor: z
             .enum(['native', ...externalExecutors])
             .optional()
-            .describe(EXECUTOR_DESCRIPTION),
+            .describe(executorDescription(externalExecutors)),
         }
       : {};
   if (runSubagentAsync) {
@@ -384,7 +390,7 @@ export function createRunSubagentToolDefinition(
     launch: { started: boolean },
   ): Promise<string> {
     // The external launcher refuses what its agent cannot run (a foreground worker, an unsupported role) with the reason.
-    const external = params.executor === 'antigravity';
+    const external = params.executor !== undefined && params.executor !== 'native' ? params.executor : undefined;
     // Beside background, foreground is offered only to roles that cannot write files (an external read-only role).
     if (
       !external &&
@@ -423,7 +429,7 @@ export function createRunSubagentToolDefinition(
             task: params.agent_spec?.goal ?? params.task,
             ...(params.agent_spec ? { agent_spec: params.agent_spec } : {}),
             ...(params.worktree ? { worktree: params.worktree } : {}),
-            ...(external ? { executor: 'antigravity' as const } : {}),
+            ...(external ? { executor: external } : {}),
           },
           context,
           details,
@@ -461,7 +467,7 @@ export function createRunSubagentToolDefinition(
           name: params.name ?? undefined,
           continue_run_id: params.continue_run_id ?? undefined,
           ...(params.worktree ? { worktree: params.worktree } : {}),
-          ...(external ? { executor: 'antigravity' as const } : {}),
+          ...(external ? { executor: external } : {}),
         },
         context,
         details,

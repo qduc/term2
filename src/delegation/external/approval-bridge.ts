@@ -33,7 +33,6 @@
  * Every request carries `presentation.origin` and `presentation.agentName`, display-only fields, so every surface can
  * say who is asking.
  */
-import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'unbash';
 import type { InteractionDecision } from '../../engine/index.js';
@@ -45,6 +44,7 @@ import type {
   ExternalApprover,
   ExternalDecision,
 } from '../../session/external/external-agent-port.js';
+import { expandBraces, pathForms } from '../../shared/lib/path-forms.js';
 import { extractWordText } from '../../tools/shell/command-safety/utils.js';
 import { agentCredentialPaths } from '../../tools/shell/sandbox/agent-credential-paths.js';
 import { protectedWriteForFileTool } from '../../tools/workspace/protected-write-paths.js';
@@ -82,6 +82,8 @@ export type ApprovalBridgeOptions = {
    * after the floor: the bridge only shows progress and reads what the session lets it (term2-bridge.ts).
    */
   readonly bridgeTool?: (approval: ExternalApproval) => string | undefined;
+  /** The agent's pinned input shapes (step 2); absent: agy's (E9). */
+  readonly shapes?: readonly ProjectionShape[];
 };
 
 /** The native approval a projected call would need (agent-core's `ApprovalRequirement`, read structurally). */
@@ -97,7 +99,7 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
   // Input shapes already logged as unprojected; each is logged once per run.
   const unmatched = new Set<string>();
   return async (approval, context) => {
-    const projected = options.confined ? projectRequest(approval) : undefined;
+    const projected = options.confined ? projectRequest(approval, options.shapes ?? SHAPES) : undefined;
     const projection = projected?.projection;
     if (projected?.unmatched && !unmatched.has(projected.unmatched)) {
       unmatched.add(projected.unmatched);
@@ -220,6 +222,9 @@ function toolSlug(name: string): string {
 // ---------------------------------------------------------------------------------------------------------------
 // Floor
 
+/** A process's root, cwd, open files or mapped files as /proc shows them (any pid, `self`, `thread-self`, a task). */
+const PROC_VIEW = /^\/proc\/[^/]+\/(?:task\/[^/]+\/)?(?:root|cwd|fd|map_files)(?:\/|$)|^\/dev\/fd(?:\/|$)/;
+
 function floorViolation(
   approval: ExternalApproval,
   projection: Projection | undefined,
@@ -244,22 +249,33 @@ function floorViolation(
   ];
   // Each target as written and with symlinks in its existing part resolved: a workspace link to a floor is the floor.
   const targets = [
-    ...new Set(
-      named.filter(Boolean).flatMap((target) => withRealPath(path.resolve(cwd, expandUserPath(target, options.home)))),
-    ),
+    ...new Set(named.filter(Boolean).flatMap((target) => pathForms(expandUserPath(target, options.home), cwd))),
   ];
   const credentials = [
     ...agentCredentialPaths(options.home, options.env),
     ...(options.profile.ownCredentials ?? []).map((entry) => path.resolve(expandUserPath(entry, options.home))),
-  ].flatMap(withRealPath);
+  ].flatMap((entry) => pathForms(entry));
+  // A search rooted at or above a credential path walks into it (`Grep ~`, `Glob ~/.claude/**`): resolved, not by text.
+  const searchRoots =
+    approval.kind === 'search'
+      ? [...targets, ...globRoot(projection, options.home).flatMap((root) => pathForms(root, cwd))]
+      : [];
+  // Another process's view of the filesystem cannot be resolved from Term2's process, so no floor can be checked there.
+  const viaProc = [...targets, ...searchRoots].find((target) => PROC_VIEW.test(target));
+  if (viaProc !== undefined)
+    return `${viaProc} reaches files through another process's view (/proc), which Term2's floor cannot check`;
   for (const target of targets) {
     if (credentials.some((entry) => within(target, entry)))
       return `${target} is on Term2's credential floor, which no external agent may touch`;
   }
+  for (const root of searchRoots) {
+    if (credentials.some((entry) => within(entry, root)))
+      return `a search of ${root} reaches Term2's credential floor, which no external agent may touch`;
+  }
   if (approval.kind === 'read' || approval.kind === 'search') return undefined;
   const agentFloor = options.profile.protectedWrites
     .map((entry) => path.resolve(expandUserPath(entry, options.home)))
-    .flatMap(withRealPath);
+    .flatMap((entry) => pathForms(entry));
   const roots = new Set(options.profile.workspaceRoots);
   for (const target of targets) {
     if (protectedWriteForFileTool('create_file', { path: target }, cwd))
@@ -289,20 +305,21 @@ function namesAgentCredential(command: string, profile: ContainmentProfile): boo
   );
 }
 
-/** The path and the path with the symlinks in its longest existing prefix resolved (both, when they differ). */
-function withRealPath(target: string): string[] {
-  const tail: string[] = [];
-  for (let existing = target; ; ) {
-    try {
-      const real = path.join(realpathSync(existing), ...tail);
-      return real === target ? [target] : [target, real];
-    } catch {
-      const parent = path.dirname(existing);
-      if (parent === existing) return [target];
-      tail.unshift(path.basename(existing));
-      existing = parent;
-    }
-  }
+/**
+ * A projected glob's fixed leading directories (`~/.claude/**` searches `~/.claude`), resolved against its path, one
+ * per brace alternative (`{/a/*,b}` searches `/a` and `.`); too many alternatives search `/`, which the floor refuses.
+ */
+function globRoot(projection: Projection | undefined, home: string): string[] {
+  const pattern = projection?.toolName === 'glob' ? projection.input.pattern : undefined;
+  if (typeof pattern !== 'string') return [];
+  const base = typeof projection?.input.path === 'string' ? expandUserPath(projection.input.path, home) : '.';
+  return (expandBraces(pattern) ?? ['/']).map((alternative) => {
+    const parts = expandUserPath(alternative, home).split('/');
+    const firstGlob = parts.findIndex((part) => /[*?[{]/.test(part));
+    const literal = parts.slice(0, firstGlob === -1 ? parts.length - 1 : firstGlob).join('/');
+    // Unnormalised, so the floor walks `link/..` as the kernel does.
+    return path.isAbsolute(literal) ? literal : `${base}/${literal || '.'}`;
+  });
 }
 
 function within(target: string, root: string): boolean {
@@ -336,6 +353,7 @@ const PATH_KEYS = [
   'targetfile',
   'absolutepath',
   'filepath',
+  'notebookpath',
   'file',
   'directorypath',
   'searchpath',
@@ -395,10 +413,16 @@ function commandWriteTargets(command: string): string[] {
 // Projection
 
 type FieldType = 'string' | 'number' | 'boolean';
-type Shape = {
+/**
+ * One input shape an agent was seen to send for a request kind. `name`, when set, must equal the tool name (Claude
+ * Code's are exact; agy's titles are free text); `accepts` refines a value a type cannot pin (`run_in_background`).
+ */
+export type ProjectionShape = {
   readonly kind: ExternalApproval['kind'];
+  readonly name?: string;
   readonly required: Readonly<Record<string, FieldType>>;
   readonly optional: Readonly<Record<string, FieldType>>;
+  readonly accepts?: (raw: Record<string, unknown>) => boolean;
   readonly project: (raw: Record<string, unknown>) => Projection;
 };
 
@@ -408,7 +432,7 @@ type Shape = {
  * second spelling of the path or command, a kind agy was not seen to send) is unprojected, which only a person answers:
  * a decoy key must not let the native decision judge one call while the agent runs another.
  */
-const SHAPES: readonly Shape[] = [
+const SHAPES: readonly ProjectionShape[] = [
   {
     kind: 'execute',
     required: { CommandLine: 'string' },
@@ -456,23 +480,27 @@ const SHAPES: readonly Shape[] = [
   },
 ];
 
-function matches(shape: Shape, approval: ExternalApproval, raw: Record<string, unknown>): boolean {
-  if (shape.kind !== approval.kind) return false;
+function matches(shape: ProjectionShape, approval: ExternalApproval, raw: Record<string, unknown>): boolean {
+  if (shape.kind !== approval.kind || (shape.name !== undefined && shape.name !== approval.name)) return false;
   const keys = Object.keys(raw);
   const typed = (name: string, type: FieldType) => typeof raw[name] === type;
   return (
     Object.entries(shape.required).every(([name, type]) => typed(name, type)) &&
     keys.every((name) => (shape.required[name] ?? shape.optional[name]) !== undefined) &&
-    keys.every((name) => typed(name, (shape.required[name] ?? shape.optional[name])!))
+    keys.every((name) => typed(name, (shape.required[name] ?? shape.optional[name])!)) &&
+    (shape.accepts?.(raw) ?? true)
   );
 }
 
 /** The projection, or why there is none (the input's kind and keys, which the caller logs once per shape). */
-function projectRequest(approval: ExternalApproval): { projection?: Projection; unmatched?: string } {
+function projectRequest(
+  approval: ExternalApproval,
+  shapes: readonly ProjectionShape[],
+): { projection?: Projection; unmatched?: string } {
   const raw = approval.rawInput;
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const record = raw as Record<string, unknown>;
-    const shape = SHAPES.find((candidate) => matches(candidate, approval, record));
+    const shape = shapes.find((candidate) => matches(candidate, approval, record));
     if (shape) {
       const projection = shape.project(record);
       // A command the request states twice must agree; ACP's own `command` field is read from the input.

@@ -13,7 +13,7 @@ type Question = ExternalQuestion['questions'][number];
 /** Labels the question UI keeps for its own entries (protocol/questions.ts); such a choice is answered as text. */
 const RESERVED_LABELS = new Set(['Something else… (type your answer)', 'Decline to answer', 'Submit answer']);
 
-export function createExternalAsker(agentName = 'Antigravity'): ExternalAsker {
+export function createExternalAsker(agentName = 'Antigravity', origin = 'antigravity'): ExternalAsker {
   return async (question, context) => {
     if (context.background) {
       if (!context.askOrchestrator) return 'decline';
@@ -32,7 +32,7 @@ export function createExternalAsker(agentName = 'Antigravity'): ExternalAsker {
       toolName: 'ask_user',
       input: { questions },
       summary: `${agentName} asks a question`,
-      presentation: { origin: 'antigravity', agentName },
+      presentation: { origin, agentName },
     });
     if (decision.kind !== 'answer' || !decision.answer || isAskUserTerminalAnswer(decision.answer)) return 'decline';
     return fromPerson(question, decision.answer);

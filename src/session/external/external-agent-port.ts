@@ -100,7 +100,7 @@ export type ExternalQuestion = {
 export type ExternalAnswer = Readonly<Record<string, string>> | 'decline';
 
 export type ExternalAgentLaunch = {
-  readonly agentId: 'antigravity';
+  readonly agentId: 'antigravity' | 'claude';
   /** The Term2 role whose semantics apply. */
   readonly role: string;
   /** The task text, sent as the first prompt. */
@@ -165,6 +165,12 @@ export type ExternalAgentExit = {
 export type ExternalAgentRun = {
   /** Ends after the agent process has exited and nothing more can arrive. */
   readonly events: AsyncIterable<ExternalAgentEvent>;
+  /**
+   * The agent hears a policy refusal as the refused call's result and carries on in the same turn, as a native call's
+   * refusal does (Claude Code), so the driver sends no continuation prompt for it. Absent: a refusal ends the agent's
+   * turn and the driver resumes the task with one prompt (agy).
+   */
+  readonly continuesAfterRefusal?: true;
   /** A prompt sent while busy; it supersedes the current one, whose early end is not reported. */
   steer(text: string): Promise<void>;
   /** A prompt sent after a policy refusal ended the agent's turn. */

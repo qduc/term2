@@ -166,6 +166,13 @@ const SETTINGS_SOURCE_KEYS = {
       confinement: 'externalAgents.antigravity.confinement',
       env: 'externalAgents.antigravity.env',
     },
+    claude: {
+      enabled: 'externalAgents.claude.enabled',
+      command: 'externalAgents.claude.command',
+      defaultModel: 'externalAgents.claude.defaultModel',
+      confinement: 'externalAgents.claude.confinement',
+      env: 'externalAgents.claude.env',
+    },
   },
   webSearch: {
     provider: 'webSearch.provider',

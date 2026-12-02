@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 import { createSandboxRuntimeConfig, type SandboxReadPolicy } from '../../tools/shell/sandbox/sandbox-policy.js';
+import { agentCredentialPaths } from '../../tools/shell/sandbox/agent-credential-paths.js';
 
 /** What one external agent needs beyond the sandboxed shell's policy. Paths may start with `~/`. */
 export type ContainmentProfile = {
@@ -47,6 +48,12 @@ export type ContainmentProfile = {
    * expansion or a recursive reader, could reach them). Best-effort: shell text is not fully resolvable.
    */
   readonly ownCredentialText?: { readonly names: readonly string[]; readonly roots: readonly string[] };
+  /**
+   * Paths on Term2's credential floor that only the agent's own process reads (Claude's login file): taken out of the
+   * base policy's `denyRead` and its masked `credentials.files`, so the agent can sign in. Read-only to the process
+   * (never in `writable`); no tool request may name them (list them in `ownCredentials` too), and Term2 never reads them.
+   */
+  readonly agentReadable?: readonly string[];
   /** Protected paths created before a run when they are missing (directories, and files with their content). */
   readonly prepare?: {
     readonly directories: readonly string[];
@@ -73,6 +80,29 @@ function expand(filePath: string, home: string): string {
   return filePath === '~' ? home : filePath.startsWith('~/') ? path.join(home, filePath.slice(2)) : filePath;
 }
 
+/** External agents' own login files (each profile's `ownCredentials`), denied under a home a run is not for. */
+const AGENT_LOGINS = [
+  '~/.claude/.credentials.json',
+  '~/.gemini/antigravity-cli/antigravity-oauth-token',
+  '~/.gemini/jetski-standalone-oauth-token',
+];
+
+/**
+ * The account's own home when the policy is composed for another one (a test's scratch HOME, or a HOME override): its
+ * agent and Term2 credentials are denied too, since nothing about the run makes them its own. Empty when they agree.
+ */
+function otherHomeCredentials(home: string, profile: ContainmentProfile): string[] {
+  let account: string;
+  try {
+    account = os.userInfo().homedir;
+  } catch {
+    return [];
+  }
+  if (!account || path.resolve(account) === path.resolve(home)) return [];
+  const logins = [...AGENT_LOGINS, ...(profile.ownCredentials ?? [])].map((p) => path.resolve(expand(p, account)));
+  return [...new Set([...agentCredentialPaths(account, {}), ...logins])];
+}
+
 /**
  * The composed policy of §4.3. Only the network domain lists are replaced: the base's `deniedDomains: ['*']` is
  * checked first by `srt` and would block the agent's own API.
@@ -89,6 +119,7 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
     ...(options.env ? { env: options.env } : {}),
   });
   const workspace = path.resolve(options.cwd);
+  const agentReadable = new Set((profile.agentReadable ?? []).map((p) => path.resolve(expand(p, home))));
   const unixSockets = [...(base.network.allowUnixSockets ?? []), ...(options.allowUnixSockets ?? [])];
   return {
     ...base,
@@ -99,8 +130,22 @@ export function composeContainmentPolicy(options: ContainmentPolicyOptions): San
       strictAllowlist: true,
       ...(unixSockets.length ? { allowUnixSockets: unixSockets } : {}),
     },
+    ...(agentReadable.size && base.credentials
+      ? {
+          credentials: {
+            ...base.credentials,
+            files: base.credentials.files?.filter((entry) => !agentReadable.has(path.resolve(entry.path))),
+          },
+        }
+      : {}),
     filesystem: {
       ...base.filesystem,
+      denyRead: [
+        ...base.filesystem.denyRead.filter(
+          (entry) => !agentReadable.has(path.resolve(typeof entry === 'string' ? entry : entry.path)),
+        ),
+        ...otherHomeCredentials(home, profile),
+      ],
       allowWrite: [...base.filesystem.allowWrite, ...profile.writable.map((p) => expand(p, home))],
       denyWrite: [
         ...base.filesystem.denyWrite,

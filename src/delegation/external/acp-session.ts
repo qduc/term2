@@ -61,7 +61,7 @@ export type AcpPromptResult = { readonly stopReason: StopReason; readonly usage?
 /** JSON-RPC's internal error, which agy returns for a `session/resume` of a session it no longer has. */
 const INTERNAL_ERROR = -32603;
 
-export class AcpFailure extends Error {
+class AcpFailure extends Error {
   constructor(message: string, readonly code?: number) {
     super(message);
   }

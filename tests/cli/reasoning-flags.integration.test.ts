@@ -79,12 +79,6 @@ describe.concurrent('-r, --reasoning <effort>', () => {
     expect(result.stdout).toContain(ANSWER);
   });
 
-  it('beats the saved agent.reasoningEffort, which applies when the flag is absent', async () => {
-    const saved = { agent: { reasoningEffort: 'low' } };
-    expect((await run([], saved)).effort).toBe('low');
-    expect((await run(['-r', 'high'], saved)).effort).toBe('high');
-  });
-
   it('"default" asks for the model default: no effort is sent, even over a saved one', async () => {
     const result = await run(['-r', 'default'], { agent: { reasoningEffort: 'low' } });
     expect(result.effort).toBeUndefined();
@@ -127,4 +121,12 @@ describe.concurrent('--show-reasoning', () => {
       expect(stderr).not.toContain(REASONING);
     },
   );
+});
+
+// This pair has two sequential CLI launches under one deadline. Run it after
+// the concurrent flag cases so it does not also compete with their startup burst.
+it('explicit reasoning beats the saved agent.reasoningEffort, which applies when the flag is absent', async () => {
+  const saved = { agent: { reasoningEffort: 'low' } };
+  expect((await run([], saved)).effort).toBe('low');
+  expect((await run(['-r', 'high'], saved)).effort).toBe('high');
 });

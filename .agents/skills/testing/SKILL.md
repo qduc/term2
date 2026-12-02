@@ -91,7 +91,7 @@ for serial debugging); serially it added ~30 s to the integration lane's critica
 The setup action installs only `@qduc/term2` and its workspace dependencies unless a job passes
 `web-client: 'true'`; only `integration` and `bench` do, for gateway cases that import
 web-client server modules and the packed web UI smoke check.
-CI builds the CLI once in `test-cli` for the three Vitest tiers. Their jobs download the
+CI builds the CLI once in `test-cli` for Vitest and browser tests. Their jobs download the
 run's archive after dependency setup and pass `--prebuilt` to the lane runner, which
 checks the build receipt against the checkout and the extracted files. The archive
 preserves executable permissions. Local lane commands still build by default.
@@ -99,8 +99,9 @@ Vitest orders known files by the same duration map used for partitioning and sta
 new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
-`web-browser` is a separate job, not a Vitest tier: it builds the CLI and the web UI, installs
-Chromium and runs `pnpm test:web-browser`.
+`web-browser` verifies the shared CLI, builds the web UI, installs Chromium and runs
+`pnpm test:web-browser` on four workers in one job. Quality typechecks the web client
+after building the shared fold for generated verification.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including
 `web-browser` (or skips justified by an inert pull request or an already-tested tree), and that every lane/shard stays within
 `scripts/ci-budget.json`.

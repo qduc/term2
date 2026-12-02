@@ -159,7 +159,7 @@ jobs:
           echo "No passing pull request run covers tree $TREE; running CI."
 
   quality:
-    needs: already-tested
+    needs: [changes, already-tested]
     if: ${{ !cancelled() && needs.already-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -209,6 +209,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-architecture-change.mjs
       - uses: ./.github/actions/setup-tests
+        with:
+          web-client: ${{ needs.changes.outputs.run != 'false' }}
       - name: Typecheck production and check layer boundaries
         run: |
           pnpm exec tsc -p tsconfig.build.json --noEmit
@@ -230,6 +232,9 @@ jobs:
         run: |
           node scripts/build-web-fold.mjs
           pnpm verify:generated --seed 424242
+      - name: Typecheck web client
+        if: needs.changes.outputs.run != 'false'
+        run: pnpm --dir web-client exec tsc --noEmit
 
   # Preserve the existing check name without serializing quality behind tests.
   # Explicit status handling also covers push/workflow_call's skipped changes job.
@@ -335,13 +340,6 @@ jobs:
         with:
           ripgrep: 'true'
           web-client: 'true'
-      # Nothing else compiles web-client on its own: root tsc and eslint exclude it, and the bench
-      # lane only compiles it as a side effect of packing. This lane already installs its workspace.
-      - name: Typecheck web client
-        if: matrix.shard == 1
-        run: |
-          node scripts/build-web-fold.mjs
-          pnpm --dir web-client exec tsc --noEmit
       - name: Download the CLI build
         uses: actions/download-artifact@v8
         with:
@@ -469,8 +467,8 @@ jobs:
   # (tests/web-client/browser). It builds what `pnpm pack` ships, so a stale `.next` cannot pass.
   # Isolated browser flows share one build and use Playwright's worker pool.
   web-browser:
-    needs: [changes, already-tested]
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
+    needs: [changes, already-tested, test-cli]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' && needs.test-cli.result == 'success' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -480,8 +478,15 @@ jobs:
       - uses: ./.github/actions/setup-tests
         with:
           web-client: 'true'
-      - name: Build the CLI
-        run: node scripts/build.mjs
+      - name: Download the CLI build
+        uses: actions/download-artifact@v8
+        with:
+          name: test-cli
+          path: ${{ runner.temp }}
+      - name: Extract the CLI build
+        run: |
+          tar -xf "$RUNNER_TEMP/test-cli.tar"
+          node --input-type=module -e "import { assertFreshBuild } from './scripts/build-provenance.mjs'; assertFreshBuild(process.cwd(), 'direct')"
       # Same key as the bench lane's packed build: both run `next build` on the same sources.
       - name: Restore Next.js build cache for web UI
         uses: actions/cache@v6

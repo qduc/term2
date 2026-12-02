@@ -70,11 +70,11 @@ matches an inert run's tree and the parent's `main` run passed). When `main` mov
 merge, the trees differ and everything runs. A skipped `main` run cites the pull request run
 that is its evidence; rerunning it skips again.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
-`integration` and `provider-black-box` each shard that inventory across three runners;
-`e2e` uses four (`scripts/run-ci-lane.mjs e2e --shard=i/4`). Two shards used to finish at
-100–118 s of code time and runner noise pushed a lane over the 120 s budget in
-`scripts/ci-budget.json`. E2E later reached 121 / 120 / 109 s across three shards (run
-46795535280), so it gained a fourth for headroom without raising the cap.
+`integration` and `e2e` each shard that inventory across four runners
+(`scripts/run-ci-lane.mjs <lane> --shard=i/4`); `provider-black-box` uses three. At three
+shards E2E ran at 121 / 120 / 109 s (run 46795535280), and integration exceeded the
+120 s budget even after rebalancing by observed duration (124 s, run 46796096706).
+The extra shards restore headroom without raising the cap in `scripts/ci-budget.json`.
 Files are assigned by measured
 duration (longest-first greedy onto the lightest shard, from `scripts/ci-test-durations.json`; a
 file missing from the map weighs the tier's median), so adding a file moves only that file instead

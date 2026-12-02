@@ -4,6 +4,7 @@ import type {
   ProviderSelectionPhase,
   CustomProviderDraft,
   ProviderSelectionMenuItem,
+  ProviderLoginView,
 } from './use-provider-selection.js';
 import { MenuContainer, MenuFooter, type MenuHint, SelectionMarker } from './MenuContainer.js';
 import { GLYPH_WARNING, useTheme } from '../presentation/components/theme.js';
@@ -18,6 +19,7 @@ type Props = {
   fieldErrors?: Record<string, string>;
   selectedProviderName?: string;
   draft: CustomProviderDraft | null;
+  login?: ProviderLoginView | null;
   allowCodexSelection?: boolean;
   presetQuery?: string;
 };
@@ -31,6 +33,7 @@ const ProviderSelectionMenu: FC<Props> = ({
   fieldErrors,
   selectedProviderName,
   draft,
+  login = null,
   allowCodexSelection = false,
   presetQuery = '',
 }) => {
@@ -44,6 +47,8 @@ const ProviderSelectionMenu: FC<Props> = ({
         return 'Add Provider';
       case 'accounts':
         return `Accounts: ${selectedProviderName ?? 'Provider'}`;
+      case 'account_login':
+        return `Log in: ${selectedProviderName ?? 'Provider'}`;
       case 'wizard_type':
         return 'Step 2: Provider Type';
       case 'edit_fields':
@@ -80,6 +85,13 @@ const ProviderSelectionMenu: FC<Props> = ({
           ['⏎', 'use from next session'],
           ['Del', 'sign out'],
           ['Esc', 'back'],
+        ];
+        break;
+      case 'account_login':
+        hints = [
+          ['type', 'paste redirected URL'],
+          ['⏎', 'submit'],
+          ['Esc', 'cancel'],
         ];
         break;
       case 'confirm_delete':
@@ -173,6 +185,46 @@ const ProviderSelectionMenu: FC<Props> = ({
     );
   };
 
+  const renderLoginPrompt = () => (
+    <MenuFrame
+      title={getHeader()}
+      borderColor={getBorderColor()}
+      hasItems={false}
+      footer={getFooter()}
+      footerPlacement="inside"
+    >
+      <Box marginTop={1} flexDirection="column">
+        {login?.url ? (
+          <>
+            <Text color={theme.textSubtle}>
+              Open this link in a browser and sign in (copied to your clipboard when the terminal allows it):
+            </Text>
+            <Box marginTop={1}>
+              <Text color={theme.text}>{login.url}</Text>
+            </Box>
+            <Box marginTop={1}>
+              <Text color={theme.textSubtle}>
+                Waiting for the browser. On a remote host the redirect cannot reach here: copy the localhost URL from
+                the address bar and paste it below.
+              </Text>
+            </Box>
+          </>
+        ) : (
+          <Text color={theme.textSubtle}>Starting sign-in…</Text>
+        )}
+        {login?.pasteMessage && (
+          <Box marginTop={1}>
+            <Text color={theme.warning}>
+              {GLYPH_WARNING} {login.pasteMessage}
+            </Text>
+          </Box>
+        )}
+      </Box>
+    </MenuFrame>
+  );
+
+  if (phase === 'account_login') return renderLoginPrompt();
+
   // Text wizard steps are rendered differently
   if (phase === 'wizard_name' || phase === 'wizard_url' || phase === 'wizard_key') {
     return renderTextWizardPrompt();
@@ -258,9 +310,9 @@ const ProviderSelectionMenu: FC<Props> = ({
             if (item.id === 'codex') {
               suffix = unavailable
                 ? 'Not logged in on this host · Run `term2 --codex-login`'
-                : 'Run `term2 --codex-login` to login to Codex';
+                : 'Enter to manage Codex accounts';
             } else if (item.id === 'grok') {
-              suffix = unavailable ? 'Not logged in · Browser login: `term2 --grok-login`' : '';
+              suffix = unavailable ? 'Not logged in · Enter to log in, or run `term2 --grok-login`' : '';
             } else if (unavailable) {
               suffix = 'API key not configured on this host · Enter to configure';
             }

@@ -31,6 +31,16 @@ login:
   next session" — and `providers/oauth-session-account.ts` is what lets the UI
   tell them apart. Do not make selection take effect immediately without solving
   the chaining problem first.
+- Provider Management also logs in: `/providers` → the provider → **Log in** /
+  **Add another account** runs the same `runPkceLoopbackLogin` inside the TUI
+  (`loginOAuthAccount` in `oauth-accounts.ts`, reached through the
+  `TuiProviderMenu.login` port). It runs in the TUI process, not the daemon:
+  both share the credential file, and the daemon adapter then refreshes its
+  session and global projections so `listAccounts` shows the new account. The
+  screen shows the sign-in URL (also copied to the clipboard where the terminal
+  allows) and accepts a pasted redirect for hosts whose browser cannot reach the
+  loopback port; Esc aborts and frees the port. `--codex-login` / `--grok-login`
+  remain the out-of-app route.
 - `term2 --codex-login` runs the same PKCE flow Grok has. The flow itself now
   lives once in `source/providers/oauth-pkce.ts`
   (`runPkceLoopbackLogin`); each provider contributes only endpoints, scopes,

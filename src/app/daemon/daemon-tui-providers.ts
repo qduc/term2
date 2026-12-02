@@ -2,10 +2,12 @@
  * Daemon-backed `/providers` menu adapter (`TuiProviderMenu`) for TUI over Client API v1.1.
  * Reads provider/credential/OAuth projections from `DaemonTuiSettingsStore` (never secrets
  * or local files) and mutates through daemon RPCs (`providers.upsert`, `providers.delete`,
- * `credentials.set`/`delete`, `oauth.select`/`delete`).
+ * `credentials.set`/`delete`, `oauth.select`/`delete`). The one exception is browser login (`loginFromMenu`),
+ * which runs in the TUI process and writes the shared account store itself; the daemon is then asked to re-read it.
  */
 import type {
   MenuOAuthAccount,
+  MenuOAuthLogin,
   MenuProviderDraft,
   MenuProviderItem,
   MenuProviderPreset,
@@ -15,7 +17,8 @@ import { resolveProviderId, resolveProviderName } from '../../config/settings/cu
 import type { RemoteDirectHost } from '../../host/daemon/remote-direct-host.js';
 import { getProviderCredentialSettingKey } from '../../model/provider-credentials.js';
 import { getProvider } from '../../model/providers/index.js';
-import { isOAuthAccountProvider, oauthLoginCommand } from '../../model/providers/oauth-accounts.js';
+import { isOAuthAccountProvider, loginOAuthAccount, oauthLoginCommand } from '../../model/providers/oauth-accounts.js';
+import { copyToClipboard } from '../../shared/utils/clipboard.js';
 import { PROVIDER_PRESETS } from '../../model/providers/provider-presets.js';
 import {
   PROVIDER_TYPES,
@@ -43,6 +46,24 @@ function validateDaemonProviderName(
   );
   if (conflict) return { valid: false, errorMessage: `Provider '${trimmed}' already exists.` };
   return { valid: true };
+}
+
+/**
+ * The `/providers` menu's browser login (both the daemon and in-process adapters): the model's OAuth login with the
+ * menu's link/paste/cancel hooks. The sign-in link also goes to the clipboard, because on a host the browser cannot
+ * be opened from (SSH, a container) the person would otherwise copy a long URL out of wrapped terminal text.
+ */
+export function loginFromMenu(providerId: string, options: MenuOAuthLogin): Promise<void> {
+  if (!isOAuthAccountProvider(providerId)) return Promise.reject(new Error('That provider has no browser login.'));
+  return loginOAuthAccount(providerId, {
+    signal: options.signal,
+    pasteInput: options.pasteInput,
+    onPrompt: (url) => {
+      options.onAuthorizationUrl(url);
+      void copyToClipboard(url).catch(() => undefined);
+    },
+    onPasteRejected: options.onPasteRejected,
+  });
 }
 
 export function createDaemonProviderMenu(
@@ -189,6 +210,12 @@ export function createDaemonProviderMenu(
       }));
     },
     loginCommand: (id) => (isOAuthAccountProvider(id) ? oauthLoginCommand(id) : ''),
+    async login(sessionId, id, options) {
+      await loginFromMenu(id, options);
+      // The login wrote the account store from this process. `listAccounts` reads the session's projection, which
+      // the daemon builds from that store when asked: ask for a fresh one for the session and for the global scope.
+      await Promise.all([store.refresh(sessionId), store.refresh()]).catch(() => undefined);
+    },
     removeAccount(id, account) {
       if (id !== 'codex' && id !== 'grok') return false;
       store.trackPending(

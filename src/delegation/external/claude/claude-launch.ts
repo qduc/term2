@@ -42,9 +42,9 @@ import {
   type ClaudeAuthStatus,
 } from './claude-code.js';
 import { createClaudeRunner } from './claude-runner.js';
-import { ENV_ALLOWLIST } from '../contained-process.js';
-import { describeRestoredLink } from '../link-guard.js';
-import { probeContainment } from '../containment.js';
+import { ENV_ALLOWLIST } from '../containment/contained-process.js';
+import { describeRestoredLink } from '../containment/link-guard.js';
+import { probeContainment } from '../containment/containment.js';
 import { createExternalAsker } from '../external-asker.js';
 import {
   agentVersion,

@@ -18,7 +18,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import { SANDBOX_TEMP_DIR } from '../../shared/utils/shell/temp-dir.js';
+import { SANDBOX_TEMP_DIR } from '../../../shared/utils/shell/temp-dir.js';
 import type {
   ExternalAgentEvent,
   ExternalAgentExit,
@@ -27,8 +27,8 @@ import type {
   ExternalAgentRun,
   ExternalAgentRunner,
   ExternalStop,
-} from '../../session/external/external-agent-port.js';
-import { redactAgentTokens } from './token-redaction.js';
+} from '../../../session/external/external-agent-port.js';
+import { redactAgentTokens } from '../token-redaction.js';
 import { createGrantChannel, type GrantChannel } from './grant-channel.js';
 import {
   CONTROL_FD,
@@ -51,7 +51,7 @@ import {
   type ContainedRunState,
 } from './containment-sweep.js';
 import { describeRestoredLink, guardedLinks, type RestoredLink } from './link-guard.js';
-import { Deferred, EventQueue } from '../../shared/lib/async-primitives.js';
+import { Deferred, EventQueue } from '../../../shared/lib/async-primitives.js';
 
 const READY_TIMEOUT_MS = 60_000;
 const CANCEL_SETTLE_MS = 10_000;

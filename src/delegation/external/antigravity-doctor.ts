@@ -17,7 +17,7 @@ import {
   compareVersions,
   writeAntigravityProfile,
 } from './antigravity.js';
-import { probeContainment } from './containment.js';
+import { probeContainment } from './containment/containment.js';
 import { antigravityReadiness, createAntigravityRunner, resolveCommand } from './external-launch.js';
 
 const LIVE_TIMEOUT_MS = 120_000;

@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeProjectSlug } from '../../src/delegation/external/claude/index.js';
-import { probeContainment } from '../../src/delegation/external/containment.js';
+import { probeContainment } from '../../src/delegation/external/containment/containment.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { getProviderIds } from '../../src/model/providers/index.js';
 import { createTestChildEnv, spawnTerminal, testCliPath, type TerminalSession } from '../helpers/terminal-e2e.js';

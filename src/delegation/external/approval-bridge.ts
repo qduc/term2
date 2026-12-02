@@ -48,7 +48,7 @@ import { expandBraces, pathForms } from '../../shared/lib/path-forms.js';
 import { extractWordText } from '../../tools/shell/command-safety/utils.js';
 import { agentCredentialPaths } from '../../tools/shell/sandbox/agent-credential-paths.js';
 import { protectedWriteForFileTool } from '../../tools/workspace/protected-write-paths.js';
-import type { ContainmentProfile } from './containment.js';
+import type { ContainmentProfile } from './containment/containment.js';
 
 export type ApprovalBridgeOptions = {
   /** Display name of the agent ("Antigravity") and its `presentation.origin` ("antigravity"). */

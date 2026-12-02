@@ -24,7 +24,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createAcpRunner } from '../../../src/delegation/external/acp-runner.js';
 import { createExternalExecutor } from '../../../src/delegation/external/external-launch.js';
 import { ANTIGRAVITY_CONTAINMENT } from '../../../src/delegation/external/antigravity.js';
-import { probeContainment } from '../../../src/delegation/external/containment.js';
+import { probeContainment } from '../../../src/delegation/external/containment/containment.js';
 import { SANDBOX_TEMP_DIR } from '../../../src/shared/utils/shell/temp-dir.js';
 import type { ExternalAgentEvent } from '../../../src/session/external/external-agent-port.js';
 import {

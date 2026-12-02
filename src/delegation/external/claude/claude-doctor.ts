@@ -15,7 +15,7 @@ import type { DoctorCheck } from '../antigravity-doctor.js';
 import { compareVersions } from '../antigravity.js';
 import { CLAUDE_MIN_VERSION, CLAUDE_TESTED_VERSION, claudeLoginProblem, claudeProjectSlug } from './claude-code.js';
 import { claudeAuthStatus, claudeReadiness, createClaudeCodeRunner } from './claude-launch.js';
-import { probeContainment } from '../containment.js';
+import { probeContainment } from '../containment/containment.js';
 import { agentVersion, resolveCommand } from '../external-launch.js';
 import { loadClaudeSdk, type ClaudeSdk } from './claude-sdk.js';
 

@@ -25,7 +25,7 @@ import { loadRoleDefinition } from '../subagents/role-loader.js';
 import type { SubagentDefinition } from '../subagents/types.js';
 import { SUBAGENT_ROLES } from '../../tools/subagents/types.js';
 import { createAcpRunner } from './acp-runner.js';
-import { ContainedRunStates } from './containment-sweep.js';
+import { ContainedRunStates } from './containment/containment-sweep.js';
 import {
   ANTIGRAVITY_CONTAINMENT,
   ANTIGRAVITY_MIN_VERSION,
@@ -41,8 +41,8 @@ import {
   writeAntigravityProfile,
 } from './antigravity.js';
 import { createApprovalBridge, type ApprovalBridgeOptions } from './approval-bridge.js';
-import { describeRestoredLink, type RestoredLink } from './link-guard.js';
-import { probeContainment } from './containment.js';
+import { describeRestoredLink, type RestoredLink } from './containment/link-guard.js';
+import { probeContainment } from './containment/containment.js';
 import { createNetworkGrants } from './network-grants.js';
 import { noteQuotaExhausted, quotaCooldown } from './quota-cooldown.js';
 import { BRIDGE_SCRIPT, bridgeServerName } from './term2-bridge.js';

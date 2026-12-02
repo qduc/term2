@@ -10,7 +10,7 @@ import type {
   ExternalToolKind,
 } from '../../../session/external/external-agent-port.js';
 import type { ProjectionShape } from '../approval-bridge.js';
-import type { ContainmentProfile } from '../containment.js';
+import type { ContainmentProfile } from '../containment/containment.js';
 
 /** The oldest Claude Code the probes covered; older ones are refused. Newer ones run with a warning. */
 export const CLAUDE_MIN_VERSION = '2.1.333';

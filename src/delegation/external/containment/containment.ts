@@ -21,7 +21,7 @@ import {
   createSandboxRuntimeConfig,
   credentialStorePaths,
   type SandboxReadPolicy,
-} from '../../tools/shell/sandbox/sandbox-policy.js';
+} from '../../../tools/shell/sandbox/sandbox-policy.js';
 
 /** What one external agent needs beyond the sandboxed shell's policy. Paths may start with `~/`. */
 export type ContainmentProfile = {

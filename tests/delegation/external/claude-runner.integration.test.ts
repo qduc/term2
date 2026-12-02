@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CLAUDE_SDK_VERSION, claudeProjectSlug, loadClaudeSdk } from '../../../src/delegation/external/claude/index.js';
-import { probeContainment } from '../../../src/delegation/external/containment.js';
+import { probeContainment } from '../../../src/delegation/external/containment/containment.js';
 import type { ExternalAgentRun } from '../../../src/session/external/external-agent-port.js';
 import { alive, eventually, readUntil, recordedLauncher } from '../../helpers/fake-acp-agent.js';
 import { ended, host, world } from '../../helpers/fake-claude-world.js';

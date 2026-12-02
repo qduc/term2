@@ -59,13 +59,14 @@ export type ExternalSubagentDeps = {
  * A role's tier pool draw (design §4.5, D4). An external agent's entry is offered only when its executor may take this
  * spawn (`routable`: enabled, the role, the mode, no quota cool-down, contained), so whenever it cannot, the pool
  * falls back to its native entries, or the role's own model. A drawn external entry keeps its provider
- * (`isPooledExternal`); the caller then launches it as `pooled`.
+ * (`isPooledExternal`); the caller then passes it to `prepareExternalSubagent` as `pooled`.
  */
 export async function drawFromPool(
   deps: {
     readonly pool: SubagentRolePoolSelector;
     readonly external: ExternalExecutor;
     readonly executionContext: ExecutionContext;
+    readonly workspace: Workspace;
   },
   params: Launch,
   mode: 'foreground' | 'background',
@@ -73,12 +74,34 @@ export async function drawFromPool(
 ): Promise<SubagentDefinition> {
   const role = SUBAGENT_ROLES.find((candidate) => candidate === params.role);
   if (!role) return loaded;
+  const providers = params.executor === 'native' ? [] : deps.pool.externalProviders(role);
+  if (!providers.length) return deps.pool.resolveForSpawn(role, loaded);
   const remote = deps.executionContext.isRemote();
-  const routable = deps.pool.hasExternal(role) && (await deps.external.routable(role, mode, params.executor, remote));
-  return deps.pool.resolveForSpawn(role, loaded, () => routable);
+  const ready = await Promise.all(
+    providers.map(async (provider) => {
+      const getCwd = async () => {
+        if (provider !== 'claude' || role !== 'worker') return deps.executionContext.getCwd();
+        if (!params.worktree) return undefined;
+        const pin = await pinWorkerWorktree({
+          name: params.worktree,
+          role,
+          homeRoot: deps.workspace.root,
+          isRemote: remote,
+          authorizedPath: params.authorizedWorktreePath,
+        });
+        return pin.ok ? pin.worktreePath : undefined;
+      };
+      return (await deps.external.routable(provider, { role, mode, remote, getCwd })) ? provider : undefined;
+    }),
+  );
+  return deps.pool.resolveForSpawn(
+    role,
+    loaded,
+    (entry) => isExternalAgentEntry(entry) && ready.includes(entry.provider),
+  );
 }
 
-export const isPooledExternal = (definition: SubagentDefinition): boolean => isExternalAgentEntry(definition);
+export { isExternalAgentEntry as isPooledExternal };
 
 export async function prepareExternalSubagent(
   deps: ExternalSubagentDeps,
@@ -93,7 +116,9 @@ export async function prepareExternalSubagent(
   const role = params.role ?? 'agent';
   const writer = role === 'worker';
   // A continuation stays on the agent it ran on, whatever the call names.
-  const executor = (prior?.external?.agentId ?? params.executor) === 'claude' ? 'claude' : 'antigravity';
+  const explicit = params.executor !== 'native' ? params.executor : undefined;
+  const selected = prior?.external?.agentId ?? explicit ?? pooled?.provider;
+  const executor = selected === 'claude' ? 'claude' : 'antigravity';
   if (writer && (deps.readOnly || resolveActiveEnforcement(settings).denials.has('filesystem-mutation')))
     throw new Error('This session cannot delegate writes');
   let root = deps.executionContext.getCwd();

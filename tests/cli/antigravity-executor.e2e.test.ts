@@ -345,12 +345,13 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
   });
 
   it(
-    "refuses a command that reaches agy's token by text and redacts Google tokens from what the agent reports",
+    "refuses a command that reaches agy's token and redacts streamed Google and GitHub tokens",
     { timeout: 120_000 },
     async () => {
       // Fake token shapes (not real tokens), sent base64 so the task text in the log does not carry them.
       const access = 'ya29.FAKEaccessTOKENabcdefghijklmnopqrstuv';
       const refresh = '1//0gFAKErefreshTOKENabcdefghijklmnopqr';
+      const github = `github_pat_${'m'.repeat(22)}_${'n'.repeat(59)}`;
       const world = await run('unattended', [
         {
           kind: 'execute',
@@ -364,8 +365,15 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
           output: b64(`out ${access} and ${refresh}`),
           base64: true,
         },
-        // A token split across two deltas.
-        { say: [b64(`Saw ${access.slice(0, 14)}`), b64(`${access.slice(14)} there.`)], base64: true },
+        // Each token is split; the GitHub split is inside its prefix, before the separator and payload.
+        {
+          say: [
+            b64(`Saw ${access.slice(0, 14)}`),
+            b64(`${access.slice(14)} and git`),
+            b64(`${github.slice(3)} there.`),
+          ],
+          base64: true,
+        },
       ]);
       await session!.waitForOutput('NOTED', 60_000);
       expect(world.outcomes()).toEqual(['0:deny', '1:allow']);
@@ -374,9 +382,9 @@ describe.skipIf(process.platform !== 'linux')('Antigravity executor', () => {
       const log = world.logText();
       const told = world.toolResults.join('\n');
       expect(log).toContain('[REDACTED Google token]');
-      expect(told).toContain('Saw [REDACTED Google token] there.');
+      expect(told).toContain('Saw [REDACTED Google token] and [REDACTED GitHub token] there.');
       for (const text of [log, told])
-        for (const secret of ['FAKEaccessTOKEN', 'FAKErefreshTOKEN', access.slice(5, 14)])
+        for (const secret of ['FAKEaccessTOKEN', 'FAKErefreshTOKEN', access.slice(5, 14), github])
           expect(text.includes(secret)).toBe(false);
     },
   );

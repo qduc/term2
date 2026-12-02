@@ -125,6 +125,8 @@ The bridge host (`parent-search.ts` `bridgeHost`): `progress` shows a line
 `searchSession` ranks by distinct terms matched (at most 20 terms,
 500-character query, 10 results, 300-character snippets, newest first) over
 `searchableHistory`: messages a person typed and the parent model's replies.
+It redacts known token shapes in the full message before matching terms or
+clipping snippets, so a truncated token cannot escape shape matching.
 A user item counts when a queue record admitted it whose origin is on an
 explicit allow-list: `tui`, `cli`, `acp`, `api`, or a Discord human. These do
 not count: `control` (a rollover brief, an orchestrator, the control socket),
@@ -132,6 +134,8 @@ a Discord agent or reaction, and a record with no origin. User-role items Term2 
 itself (background completions with their tool output, the personal-memory
 snapshot) are never searched. `conversation-background.ts` passes
 `searchableHistory(liveReplay())` as `parentHistory`.
+The same host serves Antigravity's FIFO bridge and Claude's in-process SDK MCP
+bridge. Supervised runs and runs without parent history receive no bridge.
 
 ## Tests
 

@@ -16,6 +16,9 @@
  * - `{ tool: name, input, output?, exec?: true }`: a tool call asked through the PreToolUse hook and `can_use_tool`;
  *   when allowed, its result is `output`, or for `exec` the output of running the approved `command` with `sh -c`.
  * - `{ tool: 'Write' | 'Edit', input, write: true }`: perform the approved edit inside the test containment.
+ * - `{ tool: 'WebFetch', input, fetch: true }`: fetch a fixture URL through srt's actual proxy once approved.
+ * - `{ mcp: 'term2_…', input, source?, raw?, probeMutation? }`: call the SDK-hosted bridge, optionally without
+ *   permission or with altered/replayed arguments for a negative control.
  * - `{ ask: { question, options } }`: an `AskUserQuestion` call; the answer is logged and reported.
  * - `{ silent: name, input, output }`: a tool result for a call that never asked (the run canary must catch it).
  * - `{ hold: true }`: a Bash call that, once allowed, runs until interrupted.
@@ -30,12 +33,15 @@
  * as JSON lines to $FAKE_CLAUDE_LOG (when set). `--version` and `auth status --json` answer from $FAKE_CLAUDE_VERSION
  * and $FAKE_CLAUDE_AUTH. It is plain JavaScript so it runs inside the sandbox without a TypeScript loader.
  */
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import { URL } from 'node:url';
 
 const VERSION = process.env.FAKE_CLAUDE_VERSION || '2.1.333';
 const argv = process.argv.slice(2);
@@ -71,6 +77,7 @@ const transcriptPath = (id) =>
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const pending = new Map();
 let hookId;
+let bridgeName;
 let requests = 0;
 const request = (body) =>
   new Promise((resolve) => {
@@ -102,9 +109,11 @@ function initMessage(overrides) {
       'WebFetch',
       'WebSearch',
       'Task',
-      ...offered.filter((tool) => ['Write', 'Edit', 'NotebookEdit'].includes(tool)),
+      ...offered.filter((tool) => ['Write', 'Edit', 'NotebookEdit'].includes(tool) || tool.startsWith('mcp__')),
     ],
-    mcp_servers: [],
+    mcp_servers: bridgeName
+      ? [{ name: bridgeName, status: 'connected', source: scenario?.bridgeInitSource ?? 'sdk' }]
+      : [],
     model: 'claude-fake-1',
     permissionMode: argv.find((arg) => arg.startsWith('--permission-mode='))?.split('=')[1] ?? 'default',
     apiKeySource: 'none',
@@ -197,7 +206,7 @@ class Interrupted extends Error {}
 const untilInterrupt = () => new Promise((_, reject) => (interruptWaiter = () => reject(new Interrupted())));
 
 /** Ask for one call as the CLI does: the PreToolUse hook first, then `can_use_tool`. */
-async function askPermission(name, input, id) {
+async function askPermission(name, input, id, mcpServer) {
   const hook = await request({
     subtype: 'hook_callback',
     callback_id: hookId,
@@ -206,7 +215,14 @@ async function askPermission(name, input, id) {
   });
   log({ event: 'hook', tool: name, decision: hook?.hookSpecificOutput?.permissionDecision });
   return Promise.race([
-    request({ subtype: 'can_use_tool', tool_name: name, display_name: name, input, tool_use_id: id }),
+    request({
+      subtype: 'can_use_tool',
+      tool_name: name,
+      display_name: name,
+      input,
+      tool_use_id: id,
+      ...(mcpServer ? { mcp_server: mcpServer } : {}),
+    }),
     untilInterrupt(),
   ]);
 }
@@ -215,6 +231,68 @@ async function askPermission(name, input, id) {
 // reported or run: tests run against a scratch HOME, and one that reached the real `~/.claude` printed a live login.
 const REAL_HOME = os.userInfo().homedir;
 const namesRealHome = (value) => Boolean(REAL_HOME) && JSON.stringify(value ?? null).includes(REAL_HOME);
+
+let mcpId = 0;
+async function mcpRequest(method, params) {
+  return request({
+    subtype: 'mcp_message',
+    server_name: bridgeName,
+    message: { jsonrpc: '2.0', id: ++mcpId, method, params },
+  });
+}
+
+let bridgeInitialized = false;
+async function bridgeCall(tool, args, variant) {
+  if (!bridgeInitialized) {
+    bridgeInitialized = true;
+    await mcpRequest('initialize', {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: 'fake-claude', version: VERSION },
+    });
+    await request({
+      subtype: 'mcp_message',
+      server_name: bridgeName,
+      message: { jsonrpc: '2.0', method: 'notifications/initialized' },
+    });
+    const tools = await mcpRequest('tools/list', {});
+    log({ event: 'mcp-tools', tools: tools.mcp_response?.result?.tools?.map(({ name }) => name) });
+  }
+  const answer = await mcpRequest('tools/call', { name: tool, arguments: args });
+  log({ event: 'mcp-result', tool, variant, answer });
+  const result = answer.mcp_response?.result;
+  return { output: result?.content?.[0]?.text ?? JSON.stringify(answer), failed: result?.isError ?? !result };
+}
+
+/** Ask srt about the login host without ever sending a TLS or HTTP request through the tunnel. */
+function proxyConnect(host) {
+  const proxy = new URL(process.env.HTTPS_PROXY);
+  return new Promise((resolve, reject) => {
+    const credentials = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+    const req = http.request({
+      host: proxy.hostname,
+      port: proxy.port,
+      method: 'CONNECT',
+      path: host,
+      headers: {
+        host,
+        ...(proxy.username ? { 'proxy-authorization': `Basic ${Buffer.from(credentials).toString('base64')}` } : {}),
+      },
+      timeout: 5_000,
+    });
+    req.on('connect', (res, socket) => {
+      socket.destroy();
+      resolve(res.statusCode);
+    });
+    req.on('response', (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on('timeout', () => req.destroy(new Error('proxy timeout')));
+    req.on('error', reject);
+    req.end();
+  });
+}
 
 async function runStep(step, index) {
   if (namesRealHome(step.input) || namesRealHome(step.silent) || namesRealHome(step.ask))
@@ -246,7 +324,18 @@ async function runStep(step, index) {
     assistant([{ type: 'text', text: step.text }], { error: step.error });
     throw Object.assign(new Error(step.text), { fakeEnd: { subtype: 'success', is_error: true, text: step.text } });
   }
-  const name = step.ask ? 'AskUserQuestion' : step.hold || step.steer ? 'Bash' : step.tool;
+  if (step.mcp && !bridgeName) throw new Error('fake-claude: no bridge provisioned');
+  if (step.mcp && step.raw) {
+    await bridgeCall(step.mcp, step.input, 'raw');
+    return;
+  }
+  const name = step.mcp
+    ? `mcp__${step.alias ?? bridgeName}__${step.mcp}`
+    : step.ask
+    ? 'AskUserQuestion'
+    : step.hold || step.steer
+    ? 'Bash'
+    : step.tool;
   const input = step.ask
     ? {
         questions: [
@@ -267,7 +356,9 @@ async function runStep(step, index) {
   // An unanswered background approval may close stdin before the SDK's reply arrives.
   log({ event: 'attempt', index, tool: name, input });
   assistant([{ type: 'tool_use', id, name, input }]);
-  const answer = await askPermission(name, input, id);
+  const provenance =
+    step.mcp && step.source !== 'missing' ? { name: bridgeName, source: step.source ?? 'sdk' } : undefined;
+  const answer = await askPermission(name, input, id, provenance);
   log({ event: 'script', index, tool: name, outcome: answer.behavior, answer });
   if (answer.behavior !== 'allow') {
     toolResult(id, answer.message ?? 'denied', true, false);
@@ -299,6 +390,35 @@ async function runStep(step, index) {
   }
   let output = step.output ?? 'ok';
   let failed = false;
+  if (step.mcp) {
+    if (step.probeMutation) await bridgeCall(step.mcp, step.probeMutation, 'mutated');
+    ({ output, failed } = await bridgeCall(step.mcp, approved, 'approved'));
+    if (step.probeMutation) await bridgeCall(step.mcp, approved, 'replayed');
+  }
+  if (step.fetch) {
+    const url = new URL(approved.url);
+    const loopback = ['127.0.0.1', 'myhost'].includes(url.hostname) && url.protocol === 'http:';
+    const loginProbe = url.hostname === 'platform.claude.com' && url.protocol === 'https:' && url.pathname === '/';
+    if (process.env.HOME === REAL_HOME || name !== 'WebFetch' || (!loopback && !loginProbe))
+      throw new Error('fake-claude: WebFetch requires scratch HOME and a fixture URL');
+    if (!process.env.HTTPS_PROXY) throw new Error('fake-claude: WebFetch fixture must be contained');
+    try {
+      if (loginProbe) {
+        const status = await proxyConnect(`${url.hostname}:443`);
+        failed = status !== 200;
+        output = `HTTP ${status}`;
+      } else {
+        output = execFileSync('curl', ['-fsS', '--noproxy', '', '--max-time', '5', url.href], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+      }
+    } catch (error) {
+      failed = true;
+      output = String(error.stderr ?? error.message);
+    }
+    log({ event: 'web-fetch', url: url.href, failed, output });
+  }
   if (step.exec) {
     // Tests run scripted commands only against a scratch HOME: one that read the real `~/.claude` printed a live login.
     if (process.env.HOME === REAL_HOME) throw new Error('fake-claude: exec refused with the real HOME');
@@ -332,6 +452,9 @@ async function runTurn(text) {
   send(initMessage(scenario?.init ?? {}));
   if (!turn.scripted) {
     if (turn.afterSteer) await runStep({ tool: 'Read', input: { file_path: 'README.md' } }, 0);
+    if (text.includes('Term2 granted network access')) {
+      for (const [index, step] of (scenario.onGrant ?? []).entries()) await runStep(step, index);
+    }
     assistant([{ type: 'text', text: `Continued: ${text}` }]);
     return result('success', `Continued: ${text}`);
   }
@@ -391,6 +514,7 @@ lines.on('line', (line) => {
     log({ event: 'control', subtype: body.subtype, ...(body.subtype === 'initialize' ? { initialize: body } : {}) });
     if (body.subtype === 'initialize') {
       hookId = body.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
+      bridgeName = body.sdkMcpServers?.[0];
       send({
         type: 'control_response',
         response: {

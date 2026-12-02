@@ -89,8 +89,16 @@ export type ExternalLaunchInput = {
   readonly failure?: string;
   /** Formats a background run's completion notice. */
   readonly report?: DirectNestedAuthority['report'];
-  /** A tier pool's agy entry drew this run (design §4.5): its model and effort replace the defaults. */
+  /** A tier pool's external entry drew this run (design §4.5): its model and effort replace the defaults. */
   readonly pooled?: { readonly model: string; readonly reasoningEffort?: string };
+};
+
+export type ExternalPoolSpawn = {
+  readonly role: string;
+  readonly mode: 'foreground' | 'background';
+  readonly remote: boolean;
+  /** Where this entry would run; undefined if a required worker pin could not be made. */
+  readonly getCwd: () => Promise<string | undefined>;
 };
 
 export type AntigravityReadiness =
@@ -298,12 +306,13 @@ export function createExternalExecutor(options: ExternalExecutorOptions) {
     ],
 
     /**
-     * Whether a tier pool's agy entry may take this spawn (design §4.5, §4.8; D4): enabled here, a role agy runs (a
-     * worker only in the background), the model did not ask for `executor: "native"`, no quota cool-down, and agy
-     * ready and contained (a supervised run needs a person, so pools skip it). Checked only for a pool with an agy entry.
+     * Whether this provider's tier pool entry may take the spawn (design §4.5, §4.8; D4): enabled here, supports
+     * the role and mode, off quota cool-down, ready and contained (a supervised run needs a person).
      */
-    async routable(role: string, mode: 'foreground' | 'background', executor: string | undefined, remote: boolean) {
-      if (executor === 'native' || settings.get('externalAgents.antigravity.enabled') !== true || remote) return false;
+    async routable(provider: ExternalExecutorId, spawn: ExternalPoolSpawn) {
+      if (provider === 'claude') return claude.routable(spawn);
+      const { role, mode, remote } = spawn;
+      if (settings.get('externalAgents.antigravity.enabled') !== true || remote) return false;
       if (!ANTIGRAVITY_ROLES.has(role) || (role === 'worker' && mode !== 'background')) return false;
       if (quotaCooldown('antigravity')) return false;
       const readiness = await antigravityReadiness(settings, { remote });

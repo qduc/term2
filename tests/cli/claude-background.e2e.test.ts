@@ -32,7 +32,11 @@ type Message = { role: string; content?: unknown };
 type Call = { readonly name: string; readonly args: Record<string, unknown> };
 /** The root model's answer to one request: tool calls, or text that ends its turn. */
 type Reply = { readonly calls: readonly Call[] } | { readonly text: string };
-type Brain = (request: { readonly messages: readonly Message[]; readonly main: number }) => Reply | Promise<Reply>;
+type Brain = (request: {
+  readonly messages: readonly Message[];
+  readonly main: number;
+  readonly model?: string;
+}) => Reply | Promise<Reply>;
 type CliResult = { status: number | null; signal: NodeJS.Signals | null; output: string };
 
 let server: http.Server | null = null;
@@ -73,7 +77,7 @@ function startProvider(brain: Brain): Promise<{ baseUrl: string; seen: Message[]
         }),
     );
     async function respond() {
-      const parsed = JSON.parse(body) as { tools?: unknown[]; messages?: Message[] };
+      const parsed = JSON.parse(body) as { tools?: unknown[]; messages?: Message[]; model?: string };
       const id = `chatcmpl-${Math.random().toString(16).slice(2)}`;
       let delta: Record<string, unknown>;
       let finish = 'stop';
@@ -82,7 +86,7 @@ function startProvider(brain: Brain): Promise<{ baseUrl: string; seen: Message[]
       else {
         const messages = parsed.messages ?? [];
         seen.push(messages);
-        const reply = await brain({ messages, main: main++ });
+        const reply = await brain({ messages, main: main++, ...(parsed.model ? { model: parsed.model } : {}) });
         if ('calls' in reply) {
           delta = {
             role: 'assistant',
@@ -294,6 +298,154 @@ const continuation = (runId: string, task: string): Call => ({
 });
 
 describe.skipIf(process.platform !== 'linux')('Claude Code in the background', () => {
+  it(
+    'round-robins Claude with native explorers, skips it on quota, and restores it after reset',
+    { timeout: 120_000 },
+    async () => {
+      const pool = [
+        { provider: 'claude', model: 'haiku', reasoningEffort: 'xhigh' },
+        { provider: 'mockprov', model: 'native-cheap' },
+      ];
+      const nativeTasks: string[] = [];
+      let draw = 0;
+      let resetsAt = 0;
+      const spawn = (task: string, executor?: 'native' | 'claude'): Reply => ({
+        calls: [
+          {
+            name: 'run_subagent',
+            args: { role: 'explorer', execution: 'foreground', task, ...(executor ? { executor } : {}) },
+          },
+        ],
+      });
+      const say = (label: string) => script([{ say: `Finished ${label}.` }]);
+      const w = await world(
+        async ({ messages, model }) => {
+          if (model === 'native-cheap') {
+            nativeTasks.push(
+              messages
+                .filter((message) => message.role === 'user')
+                .map(text)
+                .join('\n'),
+            );
+            return { text: 'Native explorer finished.' };
+          }
+          switch (draw++) {
+            case 0:
+              return spawn(say('first-pool-draw'));
+            case 1:
+              return spawn('native-second-draw');
+            case 2:
+              resetsAt = Math.floor(Date.now() / 1000) + 12;
+              return spawn(script([{ error: 'rate_limit', text: 'Fixture quota exhausted.', resetsAt }]));
+            case 3:
+              return spawn('native-next-in-order');
+            case 4:
+              return spawn('native-during-claude-cooldown');
+            case 5:
+              return spawn(say('explicit-during-cooldown'), 'claude');
+            case 6: {
+              const left = resetsAt * 1000 - Date.now() + 200;
+              // sleep-ok: observe Claude becoming eligible after the reported wall-clock reset; wake 200 ms past it to avoid the boundary.
+              if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+              return spawn('native-explicit-after-reset', 'native');
+            }
+            case 7:
+              return spawn(say('after-reset'));
+            default:
+              return { text: 'NOTED' };
+          }
+        },
+        { agent: { cheapModel: pool } },
+      );
+      const { status, output } = await w.run('unattended');
+      expect(status, output).toBe(0);
+      const starts = w.agentEvents().filter((event) => event.event === 'start');
+      const prompts = w.agentEvents().filter((event) => event.event === 'prompt');
+      expect(prompts.map((event) => event.text)).toEqual([
+        say('first-pool-draw'),
+        script([{ error: 'rate_limit', text: 'Fixture quota exhausted.', resetsAt }]),
+        say('explicit-during-cooldown'),
+        say('after-reset'),
+      ]);
+      expect(starts).toHaveLength(4);
+      const servers = w.agentEvents().flatMap((event) => {
+        if (event.subtype !== 'initialize') return [];
+        return (event.initialize as { sdkMcpServers: string[] }).sdkMcpServers;
+      });
+      expect(new Set(servers).size).toBe(4);
+      for (const index of [0, 1, 3]) {
+        expect(starts[index]?.argv).toContain('--model=haiku');
+        expect(starts[index]?.argv).toContain('--effort=xhigh');
+      }
+      expect(starts[2]?.argv).toContain('--model=sonnet');
+      expect(Number(starts[2]?.at)).toBeLessThan(resetsAt * 1000);
+      expect(Number(starts[3]?.at)).toBeGreaterThanOrEqual(resetsAt * 1000);
+      expect(nativeTasks).toHaveLength(4);
+      for (const [index, task] of [
+        'native-second-draw',
+        'native-next-in-order',
+        'native-during-claude-cooldown',
+        'native-explicit-after-reset',
+      ].entries())
+        expect(nativeTasks[index]).toContain(task);
+      expect(sent(w)).toContain('quota is exhausted: Fixture quota exhausted.');
+      expect(sent(w)).toContain('Finished after-reset.');
+    },
+  );
+
+  it('only draws a Claude worker when it can pin the requested checkout', { timeout: 120_000 }, async () => {
+    const balancedModel = [{ provider: 'claude', model: 'haiku' }];
+    const task = (label: string) => script([{ say: label }]);
+    const nativeTasks: string[] = [];
+    let draw = 0;
+    const w = await world(
+      ({ messages }) => {
+        const latest = messages.at(-1);
+        const content = latest?.content;
+        const prompt = Array.isArray(content) ? content[0]?.text : content;
+        if (
+          latest?.role === 'user' &&
+          (prompt === task('Unpinned native worker.') || prompt === task('Pinned Claude worker.'))
+        ) {
+          nativeTasks.push(prompt);
+          return { text: 'Native worker done.' };
+        }
+        switch (draw++) {
+          case 0:
+            return {
+              calls: [background({ role: 'worker', executor: undefined, task: task('Unpinned native worker.') })],
+            };
+          case 1:
+            return {
+              calls: [
+                background({
+                  role: 'worker',
+                  executor: undefined,
+                  worktree: 'worker',
+                  task: task('Pinned Claude worker.'),
+                }),
+              ],
+            };
+          default:
+            return { text: 'NOTED' };
+        }
+      },
+      { worker: true, agent: { balancedModel } },
+    );
+    const { status, output } = await w.run('always');
+    expect(status, output).toBe(0);
+    expect(w.agentEvents().filter((event) => event.event === 'start')).toMatchObject([{ cwd: w.workerTree }]);
+    expect(
+      w
+        .agentEvents()
+        .filter((event) => event.event === 'prompt')
+        .map((event) => event.text),
+    ).toEqual([task('Pinned Claude worker.')]);
+    expect(agentSessions(w)).toHaveLength(1);
+    expect(nativeTasks).toEqual([expect.stringContaining('Unpinned native worker.')]);
+    expect(finishedTasks(w).map((task) => task.result.kind)).toEqual(['completed', 'completed']);
+  });
+
   it(
     'writes only in its pinned worker checkout and reports nested Claude customisation',
     { timeout: 120_000 },

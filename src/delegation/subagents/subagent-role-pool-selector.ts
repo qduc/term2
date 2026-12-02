@@ -2,7 +2,7 @@ import type { ISettingsService } from '../../shared/service-interfaces.js';
 import type { SubagentDefinition, SupportedSubagentRole } from './types.js';
 import { getSubagentPoolSettingKeyForRole } from './subagent-pool-config.js';
 import { toTierModelPoolEntries, type TierModelPoolEntry } from '../../session/agent-runtime/model-resolver.js';
-import { isExternalAgentEntry } from '../../config/settings/model-selection.js';
+import { isExternalAgentEntry, type ExternalAgentProvider } from '../../config/settings/model-selection.js';
 
 const POOL_ENTRY_COOLDOWN_MS = 10 * 60 * 1000;
 export type PoolEntryFailure = 'balance' | 'authentication';
@@ -82,10 +82,12 @@ export class SubagentRolePoolSelector {
     throw new Error(`No healthy model in ${settingKey} pool: ${failures.join('; ')}`);
   }
 
-  /** True when the role's pool holds an external agent's entry right now. */
-  hasExternal(role: SupportedSubagentRole): boolean {
+  /** The external providers in the role's current tier pool, once each. */
+  externalProviders(role: SupportedSubagentRole): readonly ExternalAgentProvider[] {
     const settingKey = role === 'mentor' ? undefined : getSubagentPoolSettingKeyForRole(role);
-    return settingKey ? toTierModelPoolEntries(this.settings.getDynamic(settingKey)).some(isExternalAgentEntry) : false;
+    if (!settingKey) return [];
+    const entries = toTierModelPoolEntries(this.settings.getDynamic(settingKey));
+    return [...new Set(entries.filter(isExternalAgentEntry).map((entry) => entry.provider))];
   }
 
   /** True when the role has a configured, non-empty pool right now. */

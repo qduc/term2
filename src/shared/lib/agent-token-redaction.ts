@@ -8,17 +8,21 @@
  *   OAuth 2.0 documentation and its token responses); both are followed by URL-safe base64 characters.
  * - Anthropic's keys and tokens start `sk-ant-` and a kind with a version: `oat01` (OAuth access token, what `claude`
  *   signs in with), `ort01` (OAuth refresh token), `api03` (API key), `admin01` (admin key); then URL-safe base64.
+ * - GitHub's classic personal, OAuth and app tokens start `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` then alphanumerics;
+ *   a fine-grained personal token starts `github_pat_` and may have underscores in its payload.
  * The minimum length keeps ordinary text such as `1//` in a comment from matching. Term2 never reads a token file to
  * learn a value; it matches the shape only.
  */
 const TOKENS =
-  /\b(?:ya29\.[A-Za-z0-9_\-.]{20,}|1\/\/[A-Za-z0-9_-]{20,})|\bsk-ant-(?:oat|ort|api|admin)\d{2}-[A-Za-z0-9_-]{20,}/g;
+  /\b(?:ya29\.[A-Za-z0-9_\-.]{20,}|1\/\/[A-Za-z0-9_-]{20,}|sk-ant-(?:oat|ort|api|admin)\d{2}-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g;
 /** A tail that may be the start of a token whose rest arrives in the next delta. */
 const OPEN_TAIL =
-  /\b(?:y|ya|ya2|ya29|ya29\.[A-Za-z0-9_\-.]*|1|1\/|1\/\/[A-Za-z0-9_-]*|s|sk|sk-|sk-a|sk-an|sk-ant|sk-ant-[a-z0-9]*|sk-ant-(?:oat|ort|api|admin)\d{2}-[A-Za-z0-9_-]*)$/;
+  /\b(?:y|ya|ya2|ya29|ya29\.[A-Za-z0-9_\-.]*|1|1\/|1\/\/[A-Za-z0-9_-]*|s|sk|sk-|sk-a|sk-an|sk-ant|sk-ant-[a-z0-9]*|sk-ant-(?:oat|ort|api|admin)\d{2}-[A-Za-z0-9_-]*|g|gh|gh[pousr]|gh[pousr]_[A-Za-z0-9]*|gi|git|gith|githu|github|github_|github_p|github_pa|github_pat|github_pat_[A-Za-z0-9_]*)$/;
 
 function redacted(token: string): string {
-  return token.startsWith('sk-ant-') ? '[REDACTED Anthropic token]' : '[REDACTED Google token]';
+  if (token.startsWith('sk-ant-')) return '[REDACTED Anthropic token]';
+  if (token.startsWith('gh') || token.startsWith('github_pat_')) return '[REDACTED GitHub token]';
+  return '[REDACTED Google token]';
 }
 
 export function redactAgentTokens(text: string): string {

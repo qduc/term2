@@ -210,7 +210,7 @@ const READ_ONLY_SHAPES: readonly ProjectionShape[] = [
     kind: 'fetch',
     name: 'WebSearch',
     required: { query: 'string' },
-    optional: { mode: 'string' },
+    optional: { mode: 'string', allowed_domains: 'strings', blocked_domains: 'strings' },
     project: (raw) => ({
       toolName: 'web_search',
       input: { query: raw.query as string },

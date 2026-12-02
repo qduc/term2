@@ -29,6 +29,7 @@ type Mode = 'off' | 'unattended' | 'always';
 
 let session: TerminalSession | null = null;
 let server: http.Server | null = null;
+let target: http.Server | null = null;
 let root = '';
 const roots = new Set<string>();
 const removeRoot = (dir: string) => {
@@ -43,6 +44,9 @@ afterEach(async () => {
   server?.closeAllConnections();
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
   server = null;
+  target?.closeAllConnections();
+  await new Promise<void>((resolve) => (target ? target.close(() => resolve()) : resolve()));
+  target = null;
   if (root) removeRoot(root);
   root = '';
 });
@@ -52,7 +56,7 @@ afterAll(() => {
 });
 
 /** The root model: one `run_subagent` call on the first request, "NOTED" after; what it was sent. */
-function startProvider(steps: readonly Step[]): Promise<{ baseUrl: string; toolResults: string[]; tools: unknown[] }> {
+function startProvider(scenario: unknown): Promise<{ baseUrl: string; toolResults: string[]; tools: unknown[] }> {
   const toolResults: string[] = [];
   const tools: unknown[] = [];
   let posts = 0;
@@ -74,7 +78,7 @@ function startProvider(steps: readonly Step[]): Promise<{ baseUrl: string; toolR
         execution: 'foreground',
         role: 'explorer',
         executor: 'claude',
-        task: `scenario:script ${JSON.stringify(steps)}`,
+        task: `scenario:script ${JSON.stringify(scenario)}`,
       };
       const delta =
         posts === 1
@@ -115,9 +119,15 @@ type RunOptions = {
   readonly disabled?: true;
   /** Symbolic links to create in the workspace, name → target. */
   readonly links?: Readonly<Record<string, string>>;
+  readonly webSearch?: boolean;
+  readonly submission?: string;
 };
 
-async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {}) {
+async function run(
+  mode: Mode,
+  scenario: readonly Step[] | { steps: readonly Step[]; onGrant?: readonly Step[]; bridgeInitSource?: string },
+  options: RunOptions = {},
+) {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-claude-executor-')));
   roots.add(root);
   const home = path.join(root, 'home');
@@ -136,7 +146,7 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
   fs.writeFileSync(wrapper, `#!/bin/sh\n${auth}exec '${process.execPath}' '${fixture}' "$@"\n`, { mode: 0o755 });
   // `@HOME@` in a step is this run's scratch home (never the real one: the scripted CLI refuses that).
   const { baseUrl, toolResults, tools } = await startProvider(
-    JSON.parse(JSON.stringify(steps).replaceAll('@HOME@', home)),
+    JSON.parse(JSON.stringify(scenario).replaceAll('@HOME@', home)),
   );
   const env = createTestChildEnv({
     HOME: home,
@@ -163,6 +173,7 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
       providers: [{ name: 'mockprov', type: 'openai-compatible', baseUrl, apiKey: 'test-key' }],
       sandbox: { enabled: false },
       shell: { autoApproveMode: mode },
+      ...(options.webSearch ? { webSearch: { provider: 'searxng', searxng: { baseUrl } } } : {}),
       ...(options.disabled
         ? {}
         : { externalAgents: { claude: { enabled: true, command: wrapper, env: { FAKE_CLAUDE_LOG: agentLog } } } }),
@@ -175,7 +186,7 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
     rows: 40,
   });
   await session.waitForOutput('/ commands │ @ paths │ ! shell', 60_000);
-  session.write('delegate it');
+  session.write(options.submission ?? 'delegate it');
   // sleep-ok: the text and Enter must arrive as two reads (in one, Enter is taken as text, as in
   // background-approval-stop.e2e.test.ts); 200 ms keeps them apart under load.
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -217,6 +228,144 @@ async function run(mode: Mode, steps: readonly Step[], options: RunOptions = {})
 const CREDENTIAL = '~/.claude/.credentials.json';
 
 describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
+  it(
+    'uses native web policy and retries a WebFetch only after the live srt network grant',
+    { timeout: 120_000 },
+    async () => {
+      let httpHits = 0;
+      target = http.createServer((_req, res) => {
+        httpHits++;
+        res.end('fixture loopback page');
+      });
+      await new Promise<void>((resolve) => target!.listen(0, '127.0.0.1', resolve));
+      const port = (target.address() as { port: number }).port;
+      const destination = `127.0.0.1:${port}`;
+      const fetch = (url: string) => ({
+        tool: 'WebFetch',
+        input: { url, prompt: 'Summarize the fixture' },
+        fetch: true,
+      });
+      const loopback = fetch(`http://${destination}/fixture`);
+      const w = await run(
+        'off',
+        {
+          steps: [
+            fetch('https://platform.claude.com/'),
+            fetch(`http://myhost:${port}/fixture`),
+            loopback,
+            { say: 'The first fetch was blocked.' },
+          ],
+          onGrant: [
+            loopback,
+            {
+              tool: 'WebSearch',
+              input: { query: 'search fixture', mode: 'default', allowed_domains: ['docs.example'] },
+            },
+          ],
+        },
+        { webSearch: true },
+      );
+      let offset = 0;
+      const allow = async (action: string, detail: string) => {
+        await session!.waitFor(
+          () => {
+            const next = session!.getVisibleOutput().slice(offset);
+            const approval = next.lastIndexOf(`wants to run: ${action}`);
+            return (
+              approval !== -1 && next.slice(approval).includes(detail) && next.slice(approval).includes('1 allow once')
+            );
+          },
+          `${action} approval for ${detail}`,
+          { timeoutMs: 30_000, failOn: ['NOTED'] },
+        );
+        if (action === 'sandbox_network_access') expect(httpHits).toBe(0);
+        offset = session!.getVisibleOutput().length;
+        session!.write('1');
+      };
+      await allow('web_fetch', 'platform.claude.com');
+      await allow('web_fetch', 'myhost');
+      await allow('web_fetch', destination);
+      await allow('sandbox_network_access', String(port));
+      await allow('web_fetch', destination);
+      await allow('web_search', 'search fixture');
+      await session!.waitForOutput('NOTED', 60_000);
+
+      expect(w.outcomes()).toEqual(['0:allow', '1:allow', '2:allow', '0:allow', '1:allow']);
+      expect(w.agentEvents().filter((event) => event.event === 'web-fetch')).toMatchObject([
+        { url: 'https://platform.claude.com/', failed: true },
+        { url: `http://myhost:${port}/fixture`, failed: true },
+        { url: `http://${destination}/fixture`, failed: true },
+        { url: `http://${destination}/fixture`, failed: false, output: 'fixture loopback page' },
+      ]);
+      expect(httpHits).toBe(1);
+      const prompts = w.agentEvents().filter((event) => event.event === 'prompt');
+      expect(prompts).toHaveLength(2);
+      expect(String(prompts[1]?.text)).toContain(`Term2 granted network access to ${destination}`);
+      expect(String(prompts[1]?.text)).not.toMatch(/myhost|platform\.claude\.com|docs\.example/);
+      const approvals = w.facts().filter((fact) => fact.type === 'task_interaction_opened');
+      expect(approvals).toHaveLength(6);
+      expect(approvals.filter((fact) => JSON.stringify(fact).includes('sandbox_network_access'))).toHaveLength(1);
+    },
+  );
+
+  it(
+    'serves only the run-bound SDK bridge, with one-use permissions and exact provenance',
+    { timeout: 120_000 },
+    async () => {
+      const search = { mcp: 'term2_search_session', input: { query: 'zebra-quartz', limit: 1 } };
+      const token = `ghp_${'t'.repeat(36)}`;
+      const clippedToken = `ghs_${'q'.repeat(36)}`;
+      // A raw 300-character snippet would cut the second token before a post-snippet redactor could recognize it.
+      const submission = `${`The codeword is ZEBRA-QUARTZ. ${token}`.padEnd(288, '.')} ${clippedToken}`;
+      const w = await run(
+        'off',
+        [
+          { ...search, raw: true },
+          { ...search, source: 'project' },
+          { ...search, source: 'missing' },
+          { ...search, alias: 'term2_deadbeefcafe' },
+          { ...search, input: { ...search.input, decoy: true } },
+          { ...search, probeMutation: { query: 'zebra-quartz', limit: 2 } },
+          { mcp: 'term2_report_progress', input: { message: 'VERIFIED BRIDGE PROGRESS' } },
+          { say: 'Bridge done.' },
+        ],
+        { submission },
+      );
+      await session!.waitForOutput('NOTED', 60_000);
+      const events = w.agentEvents();
+      const init = events.find((event) => event.subtype === 'initialize')?.initialize as { sdkMcpServers: string[] };
+      expect(init.sdkMcpServers).toEqual([expect.stringMatching(/^term2_[0-9a-f]{12}$/)]);
+      expect(events.find((event) => event.event === 'start')?.argv).toContain('--strict-mcp-config');
+      expect(events.find((event) => event.event === 'mcp-tools')?.tools).toEqual([
+        'term2_report_progress',
+        'term2_search_session',
+      ]);
+      expect(w.outcomes()).toEqual(['1:deny', '2:deny', '3:deny', '4:deny', '5:allow', '6:allow']);
+      const hooks = events.filter((event) => event.event === 'hook');
+      expect(hooks.map((event) => event.decision)).toEqual(Array(6).fill('ask'));
+      const results = events.filter((event) => event.event === 'mcp-result');
+      expect(results.map((event) => event.variant)).toEqual(['raw', 'mutated', 'approved', 'replayed', 'approved']);
+      for (const denied of [results[0], results[1], results[3]]) {
+        expect(denied?.answer).toMatchObject({ mcp_response: { result: { isError: true } } });
+        expect(JSON.stringify(denied)).not.toContain('The codeword is ZEBRA-QUARTZ.');
+      }
+      const approvedResult = JSON.stringify(results[2]?.answer);
+      expect(approvedResult).toContain('The codeword is ZEBRA-QUARTZ. [REDACTED GitHub token]');
+      expect(approvedResult).not.toContain(token);
+      expect(approvedResult).not.toContain(clippedToken.slice(0, 10));
+      expect(JSON.stringify(results[4]?.answer)).toContain('Progress reported.');
+      expect(w.toolResults.join('\n')).toContain('Bridge done.');
+      expect(w.facts().filter((fact) => fact.type === 'task_interaction_opened')).toHaveLength(0);
+    },
+  );
+
+  it('fails the launch canary for the right bridge name with foreign provenance', { timeout: 120_000 }, async () => {
+    const w = await run('always', { bridgeInitSource: 'project', steps: [{ say: 'Should not be seen.' }] });
+    await session!.waitForOutput('NOTED', 60_000);
+    expect(w.toolResults.join('\n')).toMatch(/MCP server term2_[0-9a-f]{12}.*which Term2 did not configure/);
+    expect(w.outcomes()).toEqual([]);
+  });
+
   it(
     'decides every call as native would in Ask mode: reads in the workspace pass, outside asks, the login file is refused',
     { timeout: 120_000 },

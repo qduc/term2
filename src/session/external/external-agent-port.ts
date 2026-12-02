@@ -82,6 +82,8 @@ export type ExternalApproval = {
   readonly cwd: string;
   /** The call's input as the request states it; absent when the request does not repeat it. */
   readonly rawInput?: unknown;
+  /** MCP provenance reported by executors whose protocol distinguishes host-supplied servers from config. */
+  readonly mcpServer?: { readonly name: string; readonly source: string };
 };
 
 /** `stop`: the approval owner ended the run with this refusal (the refusal limit); no continuation follows. */

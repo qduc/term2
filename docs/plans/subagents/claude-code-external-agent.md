@@ -806,8 +806,8 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   `read_file`'s workspace boundary. A native reviewer under `on` searches
   through the shell, whose path analysis likewise marks an absolute path
   outside the workspace for review. So the bridge now decides such a search as
-  the native `read_file` decision for every directory it walks: Grep's `path`,
-  and Glob's fixed leading directories per brace alternative, each in every
+  the native `read_file` decision for every directory it walks: its `path`,
+  and a Glob's fixed leading directories per brace alternative, each in every
   form on the way to it (links walked as the kernel walks them). All `none`
   approves by policy; a `deny` refuses; anything else asks. Outside the
   workspace it still asks, so a background Ask run fails there, as a native

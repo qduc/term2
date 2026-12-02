@@ -298,8 +298,8 @@ only `toolSummary` and the tool's declared input keys; Claude: a foreground
    whose input the tool rejects, is approved only by the Always bypass. A
    projected search (`glob`, `grep`: Claude's Glob and Grep) in a session
    whose search runs through the shell gets instead the native `read_file`
-   decision for every directory it walks (`searchedRoots`: a grep's path, a
-   glob's fixed leading directories per brace alternative, each in every
+   decision for every directory it may walk (`searchedRoots`: its path, and
+   a glob's fixed leading directories per brace alternative, each in every
    form on the way): all `none` is approved by policy, a `deny` refuses,
    anything else is raised, and no `read_file` tool leaves the Always rule. A
    native subagent's search tools keep the same workspace boundary as

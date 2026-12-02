@@ -70,10 +70,11 @@ matches an inert run's tree and the parent's `main` run passed). When `main` mov
 merge, the trees differ and everything runs. A skipped `main` run cites the pull request run
 that is its evidence; rerunning it skips again.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
-`integration` and `provider-black-box` each shard their inventory across three runners
-(`scripts/run-ci-lane.mjs <lane> --shard=i/3`). E2E uses four. In the first shared-build
-trial (run 46822586717), integration fit under the 120 s code-time budget on three runners,
-while one of the three E2E shards spent 127 s running tests.
+Integration and E2E each shard their inventory across four runners
+(`scripts/run-ci-lane.mjs <lane> --shard=i/4`); provider black-box uses three.
+Integration keeps three workers per runner: the extra runner adds capacity without
+increasing same-runner contention. The three-shard integration control sometimes
+exceeded the 120 s code-time cap even with every test passing (run 46882663631, attempt 2).
 Files are assigned by measured
 duration (longest-first greedy onto the lightest shard, from `scripts/ci-test-durations.json`; a
 file missing from the map weighs the tier's median), so adding a file moves only that file instead

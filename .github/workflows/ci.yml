@@ -306,7 +306,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -316,12 +316,12 @@ jobs:
       - uses: ./.github/actions/setup-tests
         with:
           ripgrep: 'true'
-      - name: Run integration shard ${{ matrix.shard }}/3
+      - name: Run integration shard ${{ matrix.shard }}/4
         # This job installs bubblewrap and socat, so the ACP shell cases must run their command in the
         # sandbox instead of accepting a sandbox refusal (see tests/clients/acp/v1.integration.test.ts).
         env:
           TERM2_ACP_REQUIRE_SHELL_SUCCESS: '1'
-        run: /usr/bin/time -v node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/3 --emit-only
+        run: /usr/bin/time -v node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/4 --emit-only
 
   # The benches and packed-tarball smoke check read only a fresh build, not test output.
   # Running the tarball smoke check here reuses this runner's build and keeps e2e under 2m.

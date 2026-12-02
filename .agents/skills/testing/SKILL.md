@@ -70,9 +70,10 @@ matches an inert run's tree and the parent's `main` run passed). When `main` mov
 merge, the trees differ and everything runs. A skipped `main` run cites the pull request run
 that is its evidence; rerunning it skips again.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
-`integration`, `e2e` and `provider-black-box` each shard that inventory across three
-runners (`scripts/run-ci-lane.mjs <lane> --shard=i/3`). Integration and E2E previously
-needed four runners when each shard included a CLI build in its 120 s code-time budget.
+`integration` and `provider-black-box` each shard their inventory across three runners
+(`scripts/run-ci-lane.mjs <lane> --shard=i/3`). E2E uses four. In the first shared-build
+trial (run 46822586717), integration fit under the 120 s code-time budget on three runners,
+while one of the three E2E shards spent 127 s running tests.
 Files are assigned by measured
 duration (longest-first greedy onto the lightest shard, from `scripts/ci-test-durations.json`; a
 file missing from the map weighs the tier's median), so adding a file moves only that file instead
@@ -196,7 +197,7 @@ reproducible, delay every frame:
 
 ```
 NODE_ENV=test TERM2_TEST_DAEMON_JITTER_MS=30 TERM2_TEST_DAEMON_JITTER_SEED=1 \
-  node scripts/run-ci-lane.mjs e2e --shard=1/3
+  node scripts/run-ci-lane.mjs e2e --shard=1/4
 ```
 
 - `TERM2_TEST_DAEMON_JITTER_MS=<max>` adds a random 0..max ms delay to each frame the client writes and each

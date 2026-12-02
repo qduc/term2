@@ -734,7 +734,10 @@ the role framing (agy's `systemAppend`) plus `getAgentsInstructions(cwd)`
   parent's notice (F2).
 - **Test worlds cannot reach the real login** (F3). A policy composed for a
   home other than the account's real one also denies the real home's
-  Claude and agy credential files. The scripted CLI refuses any step that
+  Claude and agy credential files, and (after 5a) every well-known token
+  store there (`~/.config/gh/hosts.yml`, `~/.ssh`, `~/.claude.json`, …, the
+  native sandbox's list). Each run also denies the other agent's stores in
+  its own home: agy's tokens for Claude, `~/.claude.json` for agy. The scripted CLI refuses any step that
   names the real home. The fault suite checks both, with a readability-only
   probe.
 - **A failed launcher-PID record fails the launch again** (S1), as before

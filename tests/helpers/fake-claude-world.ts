@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach } from 'vitest';
-import { claudeProjectSlug, createClaudeRunner } from '../../src/delegation/external/claude/index.js';
+import { claudeProjectSlug, createClaudeRunner, loadClaudeSdk } from '../../src/delegation/external/claude/index.js';
 import type {
   ExternalAgentEvent,
   ExternalAgentHost,
@@ -56,7 +56,10 @@ export async function world(env: Record<string, string> = {}): Promise<World> {
   const wrapper = path.join(root, 'claude');
   writeFileSync(wrapper, `#!/bin/sh\nexec '${process.execPath}' '${FAKE_CLAUDE}' "$@"\n`);
   chmodSync(wrapper, 0o755);
+  const sdk = await loadClaudeSdk();
+  if (!sdk.ok) throw new Error(sdk.reason);
   const runner = createClaudeRunner({
+    sdk: sdk.sdk,
     command: wrapper,
     binaryReads: [],
     clientVersion: 'integration',

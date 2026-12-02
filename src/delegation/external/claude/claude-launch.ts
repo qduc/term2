@@ -54,6 +54,7 @@ import {
   type ExternalExecutorOptions,
   type ExternalLaunchInput,
 } from '../external-launch.js';
+import { loadClaudeSdk, type ClaudeSdk } from './claude-sdk.js';
 
 const AUTH_TIMEOUT_MS = 10_000;
 
@@ -65,6 +66,7 @@ export type ClaudeReadiness =
       readonly confined: boolean;
       readonly containment: string;
       readonly login: ClaudeAuthStatus;
+      readonly sdk: ClaudeSdk;
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -137,6 +139,8 @@ export async function claudeReadiness(
     };
   if (options.cwd && claudeProjectSlug(options.cwd).length > CLAUDE_MAX_SLUG)
     return { ok: false, reason: 'The workspace path is too long for Claude Code’s transcript directory.' };
+  const sdk = await loadClaudeSdk();
+  if (!sdk.ok) return { ok: false, reason: sdk.reason };
   let version: string;
   try {
     version = await agentVersion(command);
@@ -171,6 +175,7 @@ export async function claudeReadiness(
     confined,
     containment: confined ? 'contained' : `supervised (${containment.reason})`,
     login,
+    sdk: sdk.sdk,
   };
 }
 
@@ -180,12 +185,14 @@ export function createClaudeCodeRunner(
     readonly logger?: ExternalExecutorOptions['logger'];
   },
   command: string,
+  sdk: ClaudeSdk,
 ): ExternalAgentRunner {
   const { settings } = options;
   const home = options.home ?? os.homedir();
   const binaryReads = claudeBinaryReads(command);
   return createClaudeRunner({
     command,
+    sdk,
     binaryReads,
     clientVersion: buildVersion,
     env: settings.get('externalAgents.claude.env') ?? {},
@@ -217,9 +224,9 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
   const { settings, logger } = options;
   const home = options.home ?? os.homedir();
   let runner: { readonly command: string; readonly runner: ExternalAgentRunner } | undefined;
-  const runnerFor = (command: string): ExternalAgentRunner => {
+  const runnerFor = (command: string, sdk: ClaudeSdk): ExternalAgentRunner => {
     if (runner?.command !== command)
-      runner = { command, runner: createClaudeCodeRunner({ ...options, home }, command) };
+      runner = { command, runner: createClaudeCodeRunner({ ...options, home }, command, sdk) };
     return runner.runner;
   };
 
@@ -322,7 +329,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         ...(input.failure !== undefined ? { failure: input.failure } : {}),
         ...(input.report ? { report: input.report } : {}),
         external: {
-          runner: runnerFor(readiness.command),
+          runner: runnerFor(readiness.command, readiness.sdk),
           launch,
           approve,
           ask: createExternalAsker('Claude Code', 'claude'),

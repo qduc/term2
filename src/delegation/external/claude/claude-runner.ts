@@ -8,6 +8,7 @@
 import type { ExternalAgentLaunch, ExternalAgentRunner } from '../../../session/external/external-agent-port.js';
 import { createContainedRunner, type ContainedRunnerOptions } from '../contained-process.js';
 import { claudeContainment, claudeEnv, claudeRoleTools } from './claude-code.js';
+import type { ClaudeSdk } from './claude-sdk.js';
 import { connectClaudeSession } from './claude-session.js';
 import { noteQuotaExhausted } from '../quota-cooldown.js';
 
@@ -30,6 +31,8 @@ export type ClaudeRunnerOptions = Pick<
   /** Directories the CLI reads itself from, readable under the strict read policy. */
   readonly binaryReads: readonly string[];
   readonly clientVersion: string;
+  /** The loaded Agent SDK (claude-sdk.ts). */
+  readonly sdk: ClaudeSdk;
   /** `externalAgents.claude.env`, already checked against `forbiddenClaudeEnv`. */
   readonly env?: Readonly<Record<string, string>>;
 };
@@ -53,6 +56,7 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ExternalAgentR
     connect: (io) => {
       const effort = io.launch.config['effort'];
       return connectClaudeSession(io, {
+        sdk: options.sdk,
         command: options.command,
         tools: claudeRoleTools(io.launch.role),
         ...(effort && EFFORTS.has(effort) ? { effort: effort as 'low' } : {}),

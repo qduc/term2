@@ -17,6 +17,7 @@ import { CLAUDE_MIN_VERSION, CLAUDE_TESTED_VERSION, claudeLoginProblem, claudePr
 import { claudeAuthStatus, claudeReadiness, createClaudeCodeRunner } from './claude-launch.js';
 import { probeContainment } from '../containment.js';
 import { agentVersion, resolveCommand } from '../external-launch.js';
+import { loadClaudeSdk, type ClaudeSdk } from './claude-sdk.js';
 
 const LIVE_TIMEOUT_MS = 120_000;
 
@@ -35,6 +36,12 @@ export async function diagnoseClaude(options: {
       ? 'run_subagent offers executor "claude"'
       : 'externalAgents.claude.enabled is false, so run_subagent does not offer it',
   });
+  const sdk = await loadClaudeSdk();
+  checks.push(
+    sdk.ok
+      ? { name: 'agent sdk', ok: true, detail: `${sdk.version} (${sdk.location})` }
+      : { name: 'agent sdk', ok: false, detail: sdk.reason },
+  );
   const configured = settings.get('externalAgents.claude.command');
   const command = resolveCommand(configured);
   checks.push({ name: 'binary', ok: Boolean(command), detail: command ?? `\`${configured}\` was not found on PATH` });
@@ -86,7 +93,7 @@ export async function diagnoseClaude(options: {
     checks.push({ name: 'session and network', ok: false, detail: `not run: ${readiness.reason}` });
     return checks;
   }
-  checks.push(...(await livePong(settings, options.home, readiness.command, readiness.confined)));
+  checks.push(...(await livePong(settings, options.home, readiness.command, readiness.confined, readiness.sdk)));
   return checks;
 }
 
@@ -96,11 +103,12 @@ async function livePong(
   home: string | undefined,
   command: string,
   confined: boolean,
+  sdk: ClaudeSdk,
 ): Promise<DoctorCheck[]> {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'term2-claude-doctor-'));
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), LIVE_TIMEOUT_MS);
-  const runner = createClaudeCodeRunner({ settings, ...(home ? { home } : {}) }, command);
+  const runner = createClaudeCodeRunner({ settings, ...(home ? { home } : {}) }, command, sdk);
   const run = runner.start(
     {
       agentId: 'claude',

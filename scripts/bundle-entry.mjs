@@ -86,6 +86,8 @@ export async function bundleEntry(dist) {
       'jiti',
       '@anthropic-ai/sandbox-runtime',
       '@qduc/web-fetch',
+      // An optional peer the user installs beside Term2 (claude-sdk.ts); never shipped in Term2's bundle.
+      '@anthropic-ai/claude-agent-sdk',
     ],
     alias: { 'react-devtools-core': devtoolsStub },
     plugins: [reactProductionBuild, ownLocations],

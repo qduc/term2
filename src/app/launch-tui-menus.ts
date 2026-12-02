@@ -39,7 +39,7 @@ import {
 } from '../config/settings/subagent-pool-config.js';
 import { getWorkspaceEntries, getWorkspaceEntriesMeta, refreshWorkspaceEntries } from './file-service.js';
 import { copyToClipboard } from '../shared/utils/clipboard.js';
-import { loginFromMenu } from './menu-oauth-login.js';
+import { loginFromMenu } from './daemon/daemon-tui-providers.js';
 import type { LoggingService } from '../session/logging/logging-service.js';
 
 import type { ISettingsService } from '../shared/service-interfaces.js';

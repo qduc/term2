@@ -17,7 +17,11 @@ import {
   type AuthorizeUrl,
   type LoginSandbox,
 } from '../helpers/oauth-login-fixture.js';
-import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration } from '../helpers/harness-waits.js';
+import {
+  HARNESS_IDLE_ENV,
+  waitForHarnessComposerValue,
+  waitForHarnessIdleGeneration,
+} from '../helpers/harness-waits.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 
 const cli = testCliPath(fileURLToPath(new URL('../../dist/src/app/cli.js', import.meta.url)));
@@ -61,8 +65,10 @@ async function openGrokAccounts(): Promise<TerminalSession> {
   const terminal = spawnTerminal('node', [cli], { cwd: sandbox.root, env, cols: 120, rows: 40 });
   session = terminal;
   await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
+  terminal.write('/providers');
+  await waitForHarnessComposerValue(idlePath, '/providers', { timeoutMs: 60_000 });
   // submit-ok: /providers opens a menu rather than running a command, so the line never "ends"
-  terminal.write('/providers\r');
+  terminal.write('\r');
   await terminal.waitForOutput('Your Providers', 30_000);
   await settle();
   terminal.write(DOWN);

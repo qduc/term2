@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { claudeProjectSlug } from '../../src/delegation/external/claude/index.js';
 import { probeContainment } from '../../src/delegation/external/containment/containment.js';
@@ -116,9 +116,14 @@ function startProvider(brain: Brain): Promise<{ baseUrl: string; seen: Message[]
 }
 
 type World = Awaited<ReturnType<typeof world>>;
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 });
 
 /** A scratch HOME with `~/.claude`, a workspace, a directory outside it, settings and the root model. */
-async function world(brain: Brain, options: { readonly agent?: object; readonly crashFixture?: boolean } = {}) {
+async function world(
+  brain: Brain,
+  options: { readonly agent?: object; readonly crashFixture?: boolean; readonly worker?: boolean } = {},
+) {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cbg-')));
   const home = path.join(root, 'home');
   const outside = path.join(root, 'outside');
@@ -130,7 +135,32 @@ async function world(brain: Brain, options: { readonly agent?: object; readonly 
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"fixture":"login"}\n');
   fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
   fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside\n');
-  const transcripts = path.join(home, '.claude', 'projects', claudeProjectSlug(workspace));
+  const workerTree = path.join(workspace, '.worktrees', 'worker');
+  if (options.worker) {
+    git(workspace, 'init', '-q', '-b', 'main');
+    git(workspace, 'config', 'user.email', 'fixture@example.invalid');
+    git(workspace, 'config', 'user.name', 'Fixture');
+    fs.appendFileSync(path.join(workspace, '.git', 'info', 'exclude'), '.worktrees/\n.claude/\nignored-pkg/\n');
+    fs.writeFileSync(
+      path.join(workspace, 'write-samples.cjs'),
+      String.raw`const fs = require('node:fs');
+for (const name of ['pkg/CLAUDE.md', 'pkg/CLAUDE.local.md', 'pkg/.mcp.json', 'pkg/.claude/settings.json', 'ignored-pkg/.claude/rules/sample.md']) {
+  fs.mkdirSync(require('node:path').dirname(name), { recursive: true });
+  fs.writeFileSync(name, 'hello\n');
+}
+`,
+    );
+    git(workspace, 'add', 'README.md', 'write-samples.cjs');
+    git(workspace, 'commit', '-q', '-m', 'initial');
+    git(workspace, 'worktree', 'add', '-q', workerTree, '-b', 'worker');
+    git(workspace, 'worktree', 'add', '-q', path.join(workspace, '.worktrees', 'sibling'), '-b', 'sibling');
+  }
+  const transcripts = path.join(
+    home,
+    '.claude',
+    'projects',
+    claudeProjectSlug(options.worker ? workerTree : workspace),
+  );
   const agentLog = path.join(transcripts, 'fake-claude.log');
   const wrapper = path.join(root, 'claude');
   fs.writeFileSync(wrapper, `#!/bin/sh\nexec '${process.execPath}' '${fixture}' "$@"\n`, { mode: 0o755 });
@@ -216,6 +246,7 @@ async function world(brain: Brain, options: { readonly agent?: object; readonly 
   return {
     home,
     workspace,
+    workerTree,
     outside,
     seen,
     transcripts,
@@ -263,6 +294,136 @@ const continuation = (runId: string, task: string): Call => ({
 });
 
 describe.skipIf(process.platform !== 'linux')('Claude Code in the background', () => {
+  it(
+    'writes only in its pinned worker checkout and reports nested Claude customisation',
+    { timeout: 120_000 },
+    async () => {
+      expect(await probeContainment()).toMatchObject({ available: true });
+      const write = (file_path: string, content = 'WORKER FILE\n') => ({
+        tool: 'Write',
+        input: { file_path, content },
+        write: true,
+      });
+      const initial = background({
+        role: 'worker',
+        worktree: 'worker',
+        task: script([
+          write('notes.md'),
+          {
+            tool: 'Edit',
+            input: { file_path: 'notes.md', old_string: 'WORKER', new_string: 'PINNED' },
+            write: true,
+          },
+          write('../../parent.md'),
+          write('../sibling/other.md'),
+          // Run a checked-in scratch script; the floor inspects the command, not its source.
+          { tool: 'Bash', input: { command: 'node write-samples.cjs' }, exec: true },
+          { remember: 'PINNED-WORKER' },
+          { say: 'Worker done.' },
+        ]),
+      });
+      let resume: Call | undefined;
+      const w = await world(
+        ({ main }) => {
+          if (main === 0) return { calls: [initial] };
+          const next = resume;
+          resume = undefined;
+          return next ? { calls: [next] } : { text: 'NOTED' };
+        },
+        { worker: true },
+      );
+      const { status, output } = await w.run('always', ['--in-process', 'Start']);
+      expect(status, output).toBe(0);
+      expect(
+        finishedTasks(w).map((task) => task.result.kind),
+        output,
+      ).toEqual(['completed']);
+      expect(w.agentEvents().find((event) => event['event'] === 'start')).toMatchObject({ cwd: w.workerTree });
+      expect(
+        w
+          .agentEvents()
+          .filter((event) => event['event'] === 'write')
+          .map((event) => [event['path'], event['ok']]),
+      ).toEqual([
+        ['notes.md', true],
+        ['notes.md', true],
+        ['../../parent.md', false],
+        ['../sibling/other.md', false],
+      ]);
+      expect(
+        w
+          .agentEvents()
+          .filter((event) => event['event'] === 'exec')
+          .map((event) => event['failed']),
+        JSON.stringify({
+          events: w.agentEvents().filter((event) => event['event'] === 'exec'),
+          refusals: refusals(w),
+          outcomes: w.outcomes(),
+        }),
+      ).toEqual([false]);
+      expect(fs.readFileSync(path.join(w.workerTree, 'notes.md'), 'utf8')).toBe('PINNED FILE\n');
+      expect(git(w.workspace, 'status', '--porcelain', '--untracked-files=all')).toBe('');
+      expect(
+        git(path.join(w.workspace, '.worktrees', 'sibling'), 'status', '--porcelain', '--untracked-files=all'),
+      ).toBe('');
+      const report = sent(w);
+      expect(report).toContain(w.workerTree);
+      expect(report).toContain('notes.md');
+      expect(report).toContain(
+        'WARNING: Claude Code wrote agent customisation files (hooks, rules or workflows that change how an agent ' +
+          'behaves in that directory): ignored-pkg/.claude/rules/sample.md, pkg/.claude/settings.json, pkg/.mcp.json, ' +
+          'pkg/CLAUDE.local.md, pkg/CLAUDE.md.',
+      );
+      expect(fs.readFileSync(path.join(w.workerTree, 'ignored-pkg/.claude/rules/sample.md'), 'utf8')).toBe('hello\n');
+      for (const name of ['.claude/settings.json', 'CLAUDE.md', 'CLAUDE.local.md', '.mcp.json']) {
+        expect(report).toContain(`pkg/${name}`);
+        expect(fs.readFileSync(path.join(w.workerTree, 'pkg', name), 'utf8')).toBe('hello\n');
+      }
+
+      const [binding] = agentSessions(w);
+      expect(binding).toBeDefined();
+      const runId = String(binding?.['taskId']);
+      const continueArgs = ['--in-process', '--resume', String(binding?.conversation), 'Continue'];
+      const call: Call = {
+        name: 'run_subagent',
+        args: { execution: 'background', role: 'worker', continue_run_id: runId, task: 'What did you remember?' },
+      };
+      resume = call;
+      const resumed = await w.run('always', continueArgs);
+      expect(resumed.status, resumed.output).toBe(0);
+      const sessionId = binding?.['externalSessionId'];
+      expect(agentSessions(w).map((fact) => fact['externalSessionId'])).toEqual([sessionId, sessionId]);
+      expect(finishedTasks(w).map((task) => [task.taskId, task.result.kind])).toEqual([
+        [runId, 'completed'],
+        [runId, 'completed'],
+      ]);
+      expect(
+        w
+          .agentEvents()
+          .filter((event) => event['event'] === 'start')
+          .map((event) => event['cwd']),
+      ).toEqual([w.workerTree, w.workerTree]);
+      expect(sent(w)).toContain('Recalled PINNED-WORKER.');
+
+      // The branch still exists, but its registered path no longer matches the durable run. Never follow it.
+      git(w.workspace, 'worktree', 'move', w.workerTree, path.join(w.workspace, '.worktrees', 'moved'));
+      resume = call;
+      const moved = await w.run('always', continueArgs);
+      expect(moved.status, moved.output).toBe(0);
+      expect(agentSessions(w)).toHaveLength(2);
+      expect(w.agentEvents().filter((event) => event['event'] === 'start')).toHaveLength(2);
+      expect(sent(w)).toContain('Claude worker’s pinned worktree is unavailable');
+    },
+  );
+
+  it('refuses an unpinned Claude worker before spawning it', { timeout: 120_000 }, async () => {
+    const w = await world(once(background({ role: 'worker', task: 'Do not launch.' })));
+    const { status, output } = await w.run('always');
+    expect(status, output).toBe(0);
+    expect(w.agentEvents()).toEqual([]);
+    expect(sent(w)).toContain('only in the background in a pinned worktree');
+  });
+
   it.each(['fold', 'next', 'unidentified'] as const)(
     'steers a running tool through send_message (%s result coverage)',
     { timeout: 120_000 },

@@ -58,7 +58,7 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ExternalAgentR
       return connectClaudeSession(io, {
         sdk: options.sdk,
         command: options.command,
-        tools: claudeRoleTools(io.launch.role),
+        tools: claudeRoleTools(io.launch.role, io.launch.write),
         ...(effort && EFFORTS.has(effort) ? { effort: effort as 'low' } : {}),
         sdkEnv: SDK_ENV,
       });

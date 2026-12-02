@@ -31,7 +31,7 @@ export function getRunSubagentDescription(
       ? '\n\n`executor: "antigravity"` runs an explorer, reviewer or worker on Google Antigravity, another coding agent with its own tools and quota. An explorer or reviewer runs in either mode and cannot change files; a worker runs only in the background, in the workspace or a pinned worktree. A background run can be steered with send_message and continued with continue_run_id. Use it when the user asks for Antigravity or to spread work across agents.'
       : '') +
     (externalExecutors?.includes('claude')
-      ? '\n\n`executor: "claude"` runs an explorer or reviewer on Claude Code, another coding agent with its own tools and the user’s Claude plan limits. It runs in either mode and cannot change files. A background run can be steered with send_message and continued with continue_run_id. Use it when the user asks for Claude Code or to spread work across agents.'
+      ? '\n\n`executor: "claude"` runs an explorer, reviewer or worker on Claude Code, another coding agent with its own tools and the user’s Claude plan limits. Explorers and reviewers run in either mode and cannot change files; a worker runs only in the background in a pinned worktree. A background run can be steered with send_message and continued with continue_run_id. Use it when the user asks for Claude Code or to spread work across agents.'
       : '')
   );
 }

@@ -33,13 +33,13 @@ import {
   CLAUDE_MAX_SLUG,
   CLAUDE_MIN_VERSION,
   CLAUDE_ROLES,
-  CLAUDE_SHAPES,
   CLAUDE_TESTED_VERSION,
   claudeContainment,
   claudeLoginProblem,
   claudePolicyRefusal,
   claudePolicyTool,
   claudeProjectSlug,
+  claudeProjectionShapes,
   forbiddenClaudeEnv,
   type ClaudeAuthStatus,
 } from './claude-code.js';
@@ -216,8 +216,8 @@ export function createClaudeCodeRunner(
 }
 
 /** The role framing for Claude Code: agy's, plus exactly the project instructions a native subagent gets (D-C4). */
-function claudeSystemAppend(role: string, roleFile: string, cwd: string, background: boolean): string {
-  return `${systemAppend(role, roleFile, false, background)}${getAgentsInstructions(cwd)}`;
+function claudeSystemAppend(role: string, roleFile: string, cwd: string, write: boolean, background: boolean): string {
+  return `${systemAppend(role, roleFile, write, background)}${getAgentsInstructions(cwd)}`;
 }
 
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -259,8 +259,13 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         throw new Error('executor "claude" takes a role and a task, without agent_spec.');
       const role = SUBAGENT_ROLES.find((candidate) => candidate === params.role);
       if (!role || !CLAUDE_ROLES.has(role))
-        throw new Error(`Claude Code runs only the explorer and reviewer roles, not "${params.role}".`);
+        throw new Error(`Claude Code runs only the explorer, reviewer and worker roles, not "${params.role}".`);
+      if (role === 'worker' && (mode !== 'background' || input.pinnedWorktree !== input.workspace.root))
+        throw new Error(
+          input.failure ?? 'Claude Code runs workers only in the background in a pinned worktree; supply worktree.',
+        );
       const definition = loadRoleDefinition(role, settings);
+      const write = role === 'worker' && definition.canWrite === true;
       const cwd = input.workspace.root;
       if (input.resume) await checkResume(home, cwd, input.resume.externalSessionId);
       const readiness = await claudeReadiness(settings, { remote: input.remote, cwd });
@@ -285,9 +290,9 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         agentId: 'claude',
         role,
         prompt: task,
-        systemAppend: claudeSystemAppend(role, definition.instructions, cwd, mode === 'background'),
+        systemAppend: claudeSystemAppend(role, definition.instructions, cwd, write, mode === 'background'),
         cwd,
-        write: false,
+        write,
         config: { model, ...(effort ? { effort } : {}) },
         ...(input.resume ? { resumeSessionId: input.resume.externalSessionId } : {}),
         confined: readiness.confined,
@@ -305,7 +310,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         env: process.env,
         logBypass: (data) => logger.info('Claude Code request approved by policy without asking', data),
         logUnprojected: (data) => logger.warn('Claude Code request input is not a known shape; a person decides', data),
-        shapes: CLAUDE_SHAPES,
+        shapes: claudeProjectionShapes(write),
         bridgeTool: claudePolicyTool,
         policyRefusal: claudePolicyRefusal,
       });

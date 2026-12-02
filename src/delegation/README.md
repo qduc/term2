@@ -57,10 +57,10 @@ function to skip it.
 
 ## External agents
 
-`external/` runs a subagent task in an external agent process (Antigravity)
-over ACP, inside containment, implementing `session/external/`'s port.
-`direct/subagent-tools.ts` hands a `run_subagent` call with `executor:
-"antigravity"`, or a continuation of a run that ran on an external agent, to
+`external/` runs a subagent task in an external agent process (Antigravity over
+ACP or Claude Code over the Agent SDK), implementing `session/external/`'s port.
+`direct/subagent-tools.ts` hands a `run_subagent` call with `executor: "antigravity"`
+or `executor: "claude"`, or a continuation of an external run, to
 `direct/external-subagent.ts` (`prepareExternalSubagent`). That owns the
 launcher's half: a continuation's task and agent session, a worker's pinned
 worktree and plan-mode refusal, the native decision and gate its projected
@@ -71,7 +71,9 @@ changed files and a warning for any agent customisation file among them
 (`direct/checkout-changes.ts`, design §5 residual risk 11). It then calls
 `external/external-launch.ts`, which validates the launch and builds the
 external nested authority; the rest of the run (registration, evidence, the
-result) is the native path. Interface: `external/README.md`. An external run
+result) is the native path. Claude workers require a pinned worktree; a
+continuation must still have the same registered physical workspace. Interface:
+`external/README.md`. An external run
 is not recorded in `DirectSubagentSessions`: `prior()`
 (`direct/subagent-sessions.ts`) continues it from the task port's
 `externalSessions()`, in this process or after a restart: completed,

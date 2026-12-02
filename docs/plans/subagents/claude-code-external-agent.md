@@ -228,7 +228,7 @@ runs (`claude/claude-sdk.ts`).
 | --- | --- | --- | --- |
 | explorer | `Bash, Read, Glob, Grep, WebFetch, WebSearch, Agent, AskUserQuestion` | none | foreground and background |
 | reviewer | as explorer | none | |
-| worker | explorer's plus `Write, Edit, NotebookEdit` | pinned worktree or workspace | background only, as native |
+| worker | explorer's plus `Write, Edit, NotebookEdit` when writable | pinned worktree only | contained background only |
 
 Not offered: `TodoWrite` and the `Task*` planning tools (they write under
 `~/.claude/tasks`, outside the writable set), `Monitor`, `Cron*`,
@@ -858,6 +858,24 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   ledger starts a new completion expectation on `task_started`. Without this,
   it could exit after the resumed task's terminal frame but before its new
   completion notice, even though both were durably recorded.
+
+### Part 3: pinned background workers
+
+- A Claude worker can start only in the contained background with a Term2-pinned
+  worktree. On continuation the durable workspace must still match a registered,
+  authorized physical path; a moved or missing worktree cannot fall back to the parent.
+  Session read-only and plan-mode denials still apply.
+- Only a writable worker adds `Write`, `Edit` and `NotebookEdit` to the CLI's
+  tool list and sets the launch's workspace write bit. `Write` and single `Edit`
+  use the pinned native worker's `create_file` and `search_replace` decisions
+  and gate. `NotebookEdit`, replace-all `Edit` and unrecognized shapes remain
+  unprojected. Native decisions are not permission to leave the contained root:
+  even in Always, the OS still blocks sibling and parent writes.
+- The checkout report checks `.claude`, `CLAUDE.md`, `CLAUDE.local.md` and
+  `.mcp.json` at nested paths in addition to the shared names. `git status`
+  collapses an ignored subtree, so a bounded, path-scoped Git listing finds
+  ignored Claude customisation beneath it. The warning is best-effort change
+  evidence, not a sandbox rule; files are left for the parent to review.
 
 ## Appendix A: probe log
 

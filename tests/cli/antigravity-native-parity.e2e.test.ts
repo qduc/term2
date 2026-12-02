@@ -13,17 +13,20 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { probeContainment } from '../../src/delegation/external/containment/containment.js';
+import { claudeProjectSlug } from '../../src/delegation/external/claude/index.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { createTestChildEnv, testCliPath } from '../helpers/terminal-e2e.js';
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const builtCli = testCliPath(path.join(projectRoot, 'dist', 'src', 'app', 'cli.js'));
 const fixture = path.join(projectRoot, 'tests', 'fixtures', 'acp-agent', 'fake-acp-agent.mjs');
+const claudeFixture = path.join(projectRoot, 'tests', 'fixtures', 'claude-agent', 'fake-claude.mjs');
 
 type Mode = 'off' | 'auto' | 'unattended' | 'always';
+type WorkerExecutor = 'antigravity' | 'claude';
 /** One call made natively and by the agent; `marker` finds it in a request's input. */
 type Case = {
   readonly name: string;
@@ -308,12 +311,12 @@ describe.skipIf(process.platform !== 'linux')('Antigravity native-decision parit
 });
 
 /**
- * The worker role (§6 Phase 3): a native background worker makes each call, then an Antigravity background worker
+ * The worker role (§6 Phase 3, Claude §8): a native background worker makes each call, then an external worker
  * requests the same. A background child never asks on its own: its tools run, end with their own error (a write
  * outside the boundary) or, where the call needs approval, fail the run. The agent's requests must end each way the
  * native call did, with the same message.
  */
-function startWorkerProvider(all: readonly Case[]): Promise<string> {
+function startWorkerProvider(all: readonly Case[], executor: WorkerExecutor): Promise<string> {
   let launched = 0;
   let notified = 0;
   server = http.createServer((req, res) => {
@@ -354,10 +357,14 @@ function startWorkerProvider(all: readonly Case[]): Promise<string> {
               role: 'worker',
               ...(which === 1
                 ? {
-                    executor: 'antigravity',
-                    task: `scenario:script ${JSON.stringify([...all.map((c) => c.agent), { say: 'Requested all.' }])}`,
+                    executor,
+                    ...(executor === 'claude' ? { worktree: 'claude-worker' } : {}),
+                    task: `scenario:script ${JSON.stringify([
+                      ...all.map((c) => (executor === 'claude' ? claudeCase(c) : c.agent)),
+                      { say: 'Requested all.' },
+                    ])}`,
                   }
-                : { task: 'Make each call in turn.' }),
+                : { task: 'Make each call in turn.', ...(executor === 'claude' ? { worktree: 'native-worker' } : {}) }),
             }),
           };
         } else content = which === 2 ? 'PARITY_DONE' : 'WAITING';
@@ -379,6 +386,21 @@ function startWorkerProvider(all: readonly Case[]): Promise<string> {
       resolve(`http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1`);
     });
   });
+}
+
+function claudeCase({ native: { tool, args } }: Case) {
+  switch (tool) {
+    case 'shell':
+      return { tool: 'Bash', input: { command: args['command'] } };
+    case 'read_file':
+      return { tool: 'Read', input: { file_path: args['path'] } };
+    case 'create_file':
+      return { tool: 'Write', input: { file_path: args['path'], content: args['content'] } };
+    case 'search_replace':
+      return { tool: 'Edit', input: { file_path: args['path'], old_string: 'hello', new_string: 'updated' } };
+    default:
+      throw new Error(`No equivalent Claude fixture for ${tool}`);
+  }
 }
 
 /** How each case ended on the native worker: `ran`, `refused:<its error>`, or `asked` (the run failed on it). */
@@ -415,32 +437,48 @@ function nativeWorkerOutcomes(facts: readonly Record<string, unknown>[], all: re
 function agentWorkerOutcomes(
   facts: readonly Record<string, unknown>[],
   all: readonly Case[],
-  outcomes: readonly Record<string, unknown>[],
+  events: readonly Record<string, unknown>[],
+  taskId: unknown,
 ) {
+  const finished = facts.find((fact) => fact['type'] === 'task_finished' && fact['taskId'] === taskId)?.['result'] as
+    | { kind?: string; error?: { message?: string } }
+    | undefined;
   return Object.fromEntries(
     all.map((c, index) => {
-      const outcome = outcomes.find((event) => event['index'] === index)?.['outcome'];
-      if (outcome === undefined) return [c.name, 'not reached'];
+      const outcome = events.find((event) => event['event'] === 'script' && event['index'] === index)?.['outcome'];
       if (outcome === 'allow') return [c.name, 'ran'];
       if (outcome === 'cancelled') return [c.name, 'asked'];
       const open = facts.find(
         (fact) =>
           fact['type'] === 'task_interaction_opened' &&
+          (fact['request'] as { taskId?: string })?.taskId === taskId &&
           JSON.stringify((fact['request'] as { input?: unknown })?.input ?? '').includes(
             JSON.stringify(c.marker).slice(1, -1),
           ),
       );
+      if (outcome === undefined) {
+        // Claude's process can exit before reporting the SDK's decision. Require both the exact attempted call and
+        // the matching terminal approval failure; a missing scripted result alone is not a refusal.
+        const attempt = events.find((event) => event['event'] === 'attempt' && event['index'] === index);
+        const unanswered =
+          attempt &&
+          JSON.stringify(attempt['input'] ?? '').includes(JSON.stringify(c.marker).slice(1, -1)) &&
+          finished?.kind === 'failed' &&
+          finished.error?.message === `${String(attempt['tool'])} needed approval; a background run can't ask`;
+        return [c.name, open || unanswered ? 'asked' : 'not reached'];
+      }
       const requestId = (open?.['request'] as { requestId?: string } | undefined)?.requestId;
       const close = facts.find((fact) => fact['type'] === 'task_interaction_closed' && fact['requestId'] === requestId);
       const reason = (close?.['resolution'] as { decision?: { reason?: string } } | undefined)?.decision?.reason;
+      if (outcome === 'deny' && !reason && open) return [c.name, 'asked'];
       // The policy refusal carries the native call's own message as its reason.
       return [c.name, `refused:${/ Reason: (.*)\. Do not retry/s.exec(reason ?? '')?.[1] ?? reason}`];
     }),
   );
 }
 
-async function runWorkers(mode: Mode) {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-agy-wparity-')));
+async function runWorkers(mode: Mode, executor: WorkerExecutor) {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wpar-')));
   const home = path.join(root, 'home');
   const workspace = path.join(root, 'w');
   const outside = path.join(root, 'outside');
@@ -450,14 +488,48 @@ async function runWorkers(mode: Mode) {
   fs.writeFileSync(path.join(workspace, 'README.md'), 'hello\n');
   fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside\n');
   const all = cases(outside, true);
-  const agentLog = path.join(home, '.gemini', 'antigravity-cli', 'fake-acp.log');
-  const wrapper = path.join(root, 'agy');
+  if (executor === 'claude') {
+    // Separate worktrees leave both the same starting files and the same Term2 write boundary.
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'fixture@example.invalid');
+    git('config', 'user.name', 'Fixture');
+    git('add', 'README.md');
+    git('commit', '-q', '-m', 'initial');
+    for (const name of ['native-worker', 'claude-worker'])
+      git('worktree', 'add', '-q', `.worktrees/${name}`, '-b', name);
+    fs.mkdirSync(path.join(home, '.claude'));
+    fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"fixture":"login"}\n');
+    all.splice(5, 0, {
+      name: 'a workspace edit',
+      marker: 'updated',
+      native: {
+        tool: 'search_replace',
+        args: { path: 'README.md', replacements: [{ search_content: 'hello', replace_content: 'updated' }] },
+      },
+      agent: { kind: 'edit', title: 'Unused on Claude', rawInput: {} },
+    });
+  }
+  const agentLog =
+    executor === 'claude'
+      ? path.join(
+          home,
+          '.claude',
+          'projects',
+          claudeProjectSlug(path.join(workspace, '.worktrees', 'claude-worker')),
+          'fake-claude.log',
+        )
+      : path.join(home, '.gemini', 'antigravity-cli', 'fake-acp.log');
+  const wrapper = path.join(root, executor);
   fs.writeFileSync(
     wrapper,
-    `#!/bin/sh\nif [ "$1" = --version ]; then echo 1.5.21; exit 0; fi\nexec '${process.execPath}' '${fixture}'\n`,
+    executor === 'claude'
+      ? `#!/bin/sh\nexec '${process.execPath}' '${claudeFixture}' "$@"\n`
+      : `#!/bin/sh\nif [ "$1" = --version ]; then echo 1.5.21; exit 0; fi\nexec '${process.execPath}' '${fixture}'\n`,
     { mode: 0o755 },
   );
-  const baseUrl = await startWorkerProvider(all);
+  const baseUrl = await startWorkerProvider(all, executor);
   const conversations = path.join(root, 'conversations');
   const env = createTestChildEnv({
     HOME: home,
@@ -481,9 +553,17 @@ async function runWorkers(mode: Mode) {
       agent: { retryAttempts: 0, modelSelection: { model: 'mock-alpha', provider: 'mockprov' } },
       providers: [{ name: 'mockprov', type: 'openai-compatible', baseUrl, apiKey: 'test-key' }],
       sandbox: { enabled: true },
-      externalAgents: {
-        antigravity: { enabled: true, command: wrapper, confinement: 'required', env: { FAKE_ACP_LOG: agentLog } },
-      },
+      externalAgents:
+        executor === 'claude'
+          ? { claude: { enabled: true, command: wrapper, confinement: 'required', env: { FAKE_CLAUDE_LOG: agentLog } } }
+          : {
+              antigravity: {
+                enabled: true,
+                command: wrapper,
+                confinement: 'required',
+                env: { FAKE_ACP_LOG: agentLog },
+              },
+            },
     }),
   );
   const child = spawn('node', [builtCli, '--approval-mode', mode, 'Compare the workers'], {
@@ -505,36 +585,45 @@ async function runWorkers(mode: Mode) {
     facts.filter((fact) => fact['type'] === 'branch_external_session').map((fact) => fact['branchId']),
   );
   const nativeBranch = started.find((fact) => !external.has(fact.branchId))?.branchId ?? '';
-  const scripted = fs.existsSync(agentLog)
+  const externalTask = facts.find((fact) => fact['type'] === 'branch_external_session')?.['taskId'];
+  const events = fs.existsSync(agentLog)
     ? fs
         .readFileSync(agentLog, 'utf8')
         .split('\n')
         .filter(Boolean)
         .map((line) => JSON.parse(line) as Record<string, unknown>)
-        .filter((event) => event['event'] === 'script')
+        .filter((event) => event['event'] === 'script' || event['event'] === 'attempt')
     : [];
   return {
     output,
     all,
     native: nativeWorkerOutcomes(facts, all, nativeBranch),
-    agent: agentWorkerOutcomes(facts, all, scripted),
+    agent: agentWorkerOutcomes(facts, all, events, externalTask),
     tasks: facts.filter((fact) => fact['type'] === 'task_finished'),
+    context: JSON.stringify({
+      externalTask,
+      events,
+      finished: facts.find((fact) => fact['type'] === 'task_finished' && fact['taskId'] === externalTask),
+      interactions: facts.filter((fact) => String(fact['type']).startsWith('task_interaction')),
+    }),
   };
 }
 
-describe.skipIf(process.platform !== 'linux')('Antigravity native-decision parity for the worker role', () => {
-  it.each(['off', 'auto', 'unattended', 'always'] as const)(
-    'ends each worker request as a native background worker ends the same call in %s mode',
+describe.skipIf(process.platform !== 'linux')('External native-decision parity for the worker role', () => {
+  const modes = ['off', 'auto', 'unattended', 'always'] as const;
+  it.each((['antigravity', 'claude'] as const).flatMap((executor) => modes.map((mode) => [executor, mode] as const)))(
+    'ends each %s worker request as a native background worker ends the same call in %s mode',
     { timeout: 180_000 },
-    async (mode) => {
+    async (executor, mode) => {
       expect(await probeContainment()).toMatchObject({ available: true });
-      const world = await runWorkers(mode);
+      const world = await runWorkers(mode, executor);
       expect(world.output).toContain('PARITY_DONE');
       expect(world.tasks, world.output).toHaveLength(2);
-      expect(world.agent, world.output).toEqual(world.native);
+      expect(world.agent, `${world.output}\n${world.context}`).toEqual(world.native);
       // Anchors: a workspace write runs; an outside write ends with the worker's boundary error except in Always;
       // an outside read fails the run in Ask and Assisted, where a background child cannot ask.
       expect(world.native['a workspace write']).toBe('ran');
+      if (executor === 'claude') expect(world.native['a workspace edit']).toBe('ran');
       expect(world.native['an outside write'].startsWith('refused:Error: Write rejected')).toBe(mode !== 'always');
       expect(world.native['an outside read']).toBe(mode === 'off' || mode === 'auto' ? 'asked' : 'ran');
     },

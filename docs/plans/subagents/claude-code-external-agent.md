@@ -1,7 +1,6 @@
 # Claude Code as a second external executor (Phase 5 addendum)
 
-**Status: Phase 5a merged (#569, #570, #571); Phase 5b in progress, one PR per
-part.** [§12](#12-phase-5a-as-built) records what 5a built and where it departs
+**Phase 5a:** [§12](#12-phase-5a-as-built) records what shipped and where it departs
 from this design; [§13](#13-phase-5b-as-built) does the same for 5b. This addendum extends
 [acp-external-agents.md](acp-external-agents.md) (the agy design, Phases 1–4
 built) with Claude Code as a second executor behind the same port. It is
@@ -941,6 +940,14 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   reported background work and an inner result contradicted by its approval.
   The login read residual, including the agent's `/proc/2/environ` and
   `/proc/2/mem` entries, is unchanged (§11.4).
+- **Known protocol limits.** If Claude sends a contradictory tool result or
+  background-task frame after its final `result`, the canary marks the
+  connection failed but cannot revise the prompt it already settled. If
+  Claude incorrectly marks a descendant assistant frame with
+  `parent_tool_use_id: null`, Term2 presents its prose as top-level. That
+  link does not govern tool approvals, which are keyed by call ID. Neither
+  case was observed in the live CLI probes; the verifier reproduced both
+  by changing the scripted CLI's frames.
 
 ## Appendix A: probe log
 

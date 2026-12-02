@@ -438,7 +438,8 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
       const on = await run('off', [{ say: 'On.' }]);
       await session!.waitForOutput('NOTED', 60_000);
       const onTool = JSON.stringify(on.tools.find((tool) => JSON.stringify(tool).includes('"run_subagent"')));
-      expect(onTool).toContain('\\"claude\\" runs explorer or reviewer on Claude Code');
+      expect(onTool).toContain('\\"claude\\" runs explorer, reviewer or worker (background only, pinned worktree)');
+      expect(onTool).toContain('a worker runs only in the background in a pinned worktree');
       expect(onTool).not.toContain('antigravity');
     },
   );

@@ -16,8 +16,8 @@ import type { ContainmentProfile } from '../containment/containment.js';
 export const CLAUDE_MIN_VERSION = '2.1.333';
 export const CLAUDE_TESTED_VERSION = '2.1.333';
 
-/** Term2 roles Claude Code runs: the read-only explorer and reviewer, in the foreground or (contained) the background. */
-export const CLAUDE_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer']);
+/** Read-only explorer and reviewer, and a worker (contained background only). */
+export const CLAUDE_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer', 'worker']);
 
 /**
  * The tools a role is offered (`tools`, which replaces Claude Code's default set). Not offered: the planning and task
@@ -25,8 +25,10 @@ export const CLAUDE_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer'
  * messaging, and every write tool for a read-only role. `AskUserQuestion` is a question, not an approval (§7).
  */
 const READ_ONLY_TOOLS = ['Bash', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Agent', 'AskUserQuestion'] as const;
-export function claudeRoleTools(role: string): readonly string[] {
-  return CLAUDE_ROLES.has(role) ? READ_ONLY_TOOLS : [];
+const WORKER_TOOLS = [...READ_ONLY_TOOLS, 'Write', 'Edit', 'NotebookEdit'] as const;
+export function claudeRoleTools(role: string, write: boolean): readonly string[] {
+  if (!CLAUDE_ROLES.has(role)) return [];
+  return role === 'worker' && write ? WORKER_TOOLS : READ_ONLY_TOOLS;
 }
 /** Claude Code's other names for an offered tool, as `system/init` may list them (`Task` is `Agent`'s). */
 export const CLAUDE_TOOL_ALIASES: Readonly<Record<string, string>> = { Task: 'Agent' };
@@ -147,7 +149,7 @@ const GREP_OUTPUT_FLAGS = {
  * key, `run_in_background: true`, `dangerouslyDisableSandbox`) is unprojected, which only a person answers (the last
  * two are refused by policy first, `claudePolicyRefusal`).
  */
-export const CLAUDE_SHAPES: readonly ProjectionShape[] = [
+const READ_ONLY_SHAPES: readonly ProjectionShape[] = [
   {
     kind: 'execute',
     name: 'Bash',
@@ -216,6 +218,40 @@ export const CLAUDE_SHAPES: readonly ProjectionShape[] = [
     }),
   },
 ];
+
+const WORKER_SHAPES: readonly ProjectionShape[] = [
+  ...READ_ONLY_SHAPES,
+  {
+    kind: 'edit',
+    name: 'Write',
+    required: { file_path: 'string', content: 'string' },
+    optional: {},
+    project: (raw) => ({
+      toolName: 'create_file',
+      input: { path: raw.file_path as string, content: raw.content as string },
+      what: `write ${raw.file_path}`,
+    }),
+  },
+  {
+    kind: 'edit',
+    name: 'Edit',
+    required: { file_path: 'string', old_string: 'string', new_string: 'string' },
+    optional: { replace_all: 'boolean' },
+    accepts: (raw) => raw.replace_all !== true,
+    project: (raw) => ({
+      toolName: 'search_replace',
+      input: {
+        path: raw.file_path as string,
+        replacements: [{ search_content: raw.old_string as string, replace_content: raw.new_string as string }],
+      },
+      what: `edit ${raw.file_path}`,
+    }),
+  },
+];
+
+export function claudeProjectionShapes(write: boolean): readonly ProjectionShape[] {
+  return write ? WORKER_SHAPES : READ_ONLY_SHAPES;
+}
 
 /**
  * A call Term2 approves by policy after the floor (the approval bridge's `bridgeTool` step): a foreground `Agent`

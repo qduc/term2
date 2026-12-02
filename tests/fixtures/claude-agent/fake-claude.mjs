@@ -15,6 +15,7 @@
  * - `{ say: text }`: an assistant text block.
  * - `{ tool: name, input, output?, exec?: true }`: a tool call asked through the PreToolUse hook and `can_use_tool`;
  *   when allowed, its result is `output`, or for `exec` the output of running the approved `command` with `sh -c`.
+ * - `{ tool: 'Write' | 'Edit', input, write: true }`: perform the approved edit inside the test containment.
  * - `{ ask: { question, options } }`: an `AskUserQuestion` call; the answer is logged and reported.
  * - `{ silent: name, input, output }`: a tool result for a call that never asked (the run canary must catch it).
  * - `{ hold: true }`: a Bash call that, once allowed, runs until interrupted.
@@ -31,7 +32,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -85,12 +86,24 @@ let interruptWaiter;
 const queue = [];
 
 function initMessage(overrides) {
+  const flags = argv.find((arg) => arg.startsWith('--tools='))?.slice('--tools='.length) ?? '';
+  const offered = flags.split(',');
   return {
     type: 'system',
     subtype: 'init',
     cwd: process.cwd(),
     session_id: sessionId,
-    tools: ['AskUserQuestion', 'Bash', 'Glob', 'Grep', 'Read', 'WebFetch', 'WebSearch', 'Task'],
+    tools: [
+      'AskUserQuestion',
+      'Bash',
+      'Glob',
+      'Grep',
+      'Read',
+      'WebFetch',
+      'WebSearch',
+      'Task',
+      ...offered.filter((tool) => ['Write', 'Edit', 'NotebookEdit'].includes(tool)),
+    ],
     mcp_servers: [],
     model: 'claude-fake-1',
     permissionMode: argv.find((arg) => arg.startsWith('--permission-mode='))?.split('=')[1] ?? 'default',
@@ -251,6 +264,8 @@ async function runStep(step, index) {
     ? { command: 'pwd', description: 'steer while working' }
     : step.input;
   const id = `toolu_${randomUUID()}`;
+  // An unanswered background approval may close stdin before the SDK's reply arrives.
+  log({ event: 'attempt', index, tool: name, input });
   assistant([{ type: 'tool_use', id, name, input }]);
   const answer = await askPermission(name, input, id);
   log({ event: 'script', index, tool: name, outcome: answer.behavior, answer });
@@ -294,6 +309,21 @@ async function runStep(step, index) {
       output = `${error.stdout ?? ''}${error.stderr ?? ''}`;
     }
     log({ event: 'exec', command: approved.command, failed, output });
+  }
+  if (step.write) {
+    if (process.env.HOME === REAL_HOME || !['Write', 'Edit'].includes(name))
+      throw new Error('fake-claude: write requires scratch HOME and an editing tool');
+    try {
+      const content =
+        name === 'Write'
+          ? approved.content
+          : readFileSync(approved.file_path, 'utf8').replace(approved.old_string, approved.new_string);
+      writeFileSync(approved.file_path, content);
+    } catch (error) {
+      failed = true;
+      output = String(error);
+    }
+    log({ event: 'write', path: approved.file_path, ok: !failed });
   }
   toolResult(id, output, failed, true);
 }

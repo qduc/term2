@@ -76,6 +76,8 @@ export type ExternalLaunchInput = {
   readonly mode: 'foreground' | 'background';
   /** The run's workspace: the session's, or a worker's pinned worktree. */
   readonly workspace: Workspace;
+  /** A checked worker worktree path, from the direct launcher rather than model input. */
+  readonly pinnedWorktree?: string;
   readonly remote: boolean;
   /** The native approval for a projected call (approval-bridge.ts step 3). */
   readonly native?: ApprovalBridgeOptions['native'];

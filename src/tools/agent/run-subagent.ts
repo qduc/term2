@@ -117,7 +117,7 @@ export type ForegroundRunSubagentParams = {
 export type ExternalExecutorId = 'antigravity' | 'claude';
 const EXECUTOR_PARTS: Readonly<Record<ExternalExecutorId, string>> = {
   antigravity: '"antigravity" runs explorer, reviewer or worker (background only) on Google Antigravity',
-  claude: '"claude" runs explorer or reviewer on Claude Code',
+  claude: '"claude" runs explorer, reviewer or worker (background only, pinned worktree) on Claude Code',
 };
 const executorDescription = (offered: readonly ExternalExecutorId[]): string =>
   `${offered.map((id) => EXECUTOR_PARTS[id]).join('; ')}; default "native".`;

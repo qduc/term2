@@ -34,14 +34,22 @@ export function createHeadlessTaskLedger(snapshot: WireSnapshot) {
    * Do not finish between the two events if the task frame is observed first.
    */
   const expectedCompletion = new Set<string>();
-  for (const notice of snapshot.notifications?.notices ?? []) notices.set(notice.id, notice);
+  const seenCompletion = new Set<string>();
+  function noteNotice(notice: WireBackgroundNotice): void {
+    notices.set(notice.id, notice);
+    if (notice.kind === 'completion') {
+      for (const taskId of notice.taskIds) {
+        seenCompletion.add(taskId);
+        expectedCompletion.delete(taskId);
+      }
+    }
+  }
+  for (const notice of snapshot.notifications?.notices ?? []) noteNotice(notice);
   for (const delivery of snapshot.notifications?.deliveries ?? []) {
     for (const id of delivery.notificationIds) delivered.add(id);
   }
 
   const branches: { taskId: string; turnId: string; parentTurnId?: string }[] = [];
-  const completionNoticeFor = (taskId: string): boolean =>
-    [...notices.values()].some((notice) => notice.kind === 'completion' && notice.taskIds.includes(taskId));
   /** Claimed turns plus every descendant branch turn. Recomputed: a branch can arrive after its task. */
   const ownedTurnIds = (claimed: ReadonlySet<string>): Set<string> => {
     const owned = new Set(claimed);
@@ -92,11 +100,7 @@ export function createHeadlessTaskLedger(snapshot: WireSnapshot) {
         return;
       }
       if (event.type === 'background_notice_enqueued') {
-        const notice = event.payload.notice;
-        notices.set(notice.id, notice);
-        if (notice.kind === 'completion') {
-          for (const taskId of notice.taskIds) expectedCompletion.delete(taskId);
-        }
+        noteNotice(event.payload.notice);
         return;
       }
       if (event.type === 'background_notices_delivered') {
@@ -107,11 +111,16 @@ export function createHeadlessTaskLedger(snapshot: WireSnapshot) {
       const task = event.payload.task;
       const previous = tasks.get(task.id);
       tasks.set(task.id, task);
+      // A continuation reuses its run ID. A previous epoch's notice must not satisfy this epoch's completion.
+      if (event.payload.change === 'task_started') {
+        seenCompletion.delete(task.id);
+        expectedCompletion.delete(task.id);
+      }
       if (
         task.mode === 'background' &&
         terminal(task.status) &&
         previous?.status !== task.status &&
-        !completionNoticeFor(task.id)
+        !seenCompletion.has(task.id)
       ) {
         expectedCompletion.add(task.id);
       }

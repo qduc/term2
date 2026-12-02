@@ -40,10 +40,14 @@ installed beside Term2 (an optional peer dependency Term2 does not ship:
 `npm install -g @anthropic-ai/claude-agent-sdk@0.3.333 --os=none`, where
 `--os=none` skips the SDK's bundled 414 MB binary); a launch or doctor
 without it says so. A background run's question goes to the parent model;
-its usage is recorded as subscription spend (provider `claude`). Claude's own
-background work (`run_in_background` on `Bash` or `Agent`) and `Bash`'s
-`dangerouslyDisableSandbox` are refused by policy. Steering, continuation, workers, pools, network grants and the Term2
-bridge are not wired for Claude yet. `term2 doctor claude` checks it.
+its usage is recorded as subscription spend (provider `claude`). `send_message`
+streams a new user message to an active background run. `continue_run_id`
+reopens the same Claude session, even after a Term2 restart, provided the
+transcript still exists in the current workspace's Claude project directory.
+Claude's own background work (`run_in_background` on `Bash` or `Agent`) and
+`Bash`'s `dangerouslyDisableSandbox` are refused by policy. Workers, pools,
+network grants and the Term2 bridge are not wired for Claude yet.
+`term2 doctor claude` checks it.
 
 ## Files
 
@@ -148,6 +152,16 @@ only.
 Permission answers pick the request's `allow_once` or `reject_once` option,
 never an `*_always` one. What to answer is the host's `approve`; this folder
 holds no approval policy.
+
+For Claude, `connectClaudeSession()` streams UUID-stamped user messages to the
+SDK. A result settles the prompts named in `user_message_uuids` (falling back
+to `user_message_uuid`); a result for an older prompt cannot settle a newer
+steer. If a successful result names no prompt and more than one is pending,
+the run fails rather than treating an unconfirmed steer as answered. A policy
+refusal reaches Claude as the tool result, so it can continue in the same turn
+without an injected prompt. A person's refusal or the refusal limit still stops
+it. Resume uses the logged session ID, never the most recent session, and rejects
+an `init` reporting a different ID.
 
 ## Policy
 

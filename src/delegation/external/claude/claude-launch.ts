@@ -13,6 +13,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -221,6 +222,18 @@ function claudeSystemAppend(role: string, roleFile: string, cwd: string, backgro
 
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
+/** Only resume a transcript in this launch's project directory, not a session from another workspace. */
+async function checkResume(home: string, cwd: string, id: string): Promise<void> {
+  const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+  const transcript =
+    uuid &&
+    (await lstat(path.join(home, '.claude', 'projects', claudeProjectSlug(cwd), `${id}.jsonl`)).catch(() => undefined));
+  if (!transcript || !transcript.isFile())
+    throw new Error(
+      'Claude Code no longer has this session in the current workspace; start a new run without continue_run_id.',
+    );
+}
+
 export function createClaudeExecutor(options: ExternalExecutorOptions) {
   const { settings, logger } = options;
   const home = options.home ?? os.homedir();
@@ -249,6 +262,7 @@ export function createClaudeExecutor(options: ExternalExecutorOptions) {
         throw new Error(`Claude Code runs only the explorer and reviewer roles, not "${params.role}".`);
       const definition = loadRoleDefinition(role, settings);
       const cwd = input.workspace.root;
+      if (input.resume) await checkResume(home, cwd, input.resume.externalSessionId);
       const readiness = await claudeReadiness(settings, { remote: input.remote, cwd });
       if (!readiness.ok) throw new Error(readiness.reason);
       // Supervised (§5.6): a person decides every call, so a run nobody watches is not offered, as for agy.

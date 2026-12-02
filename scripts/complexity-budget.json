@@ -214,8 +214,8 @@
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
     "src/tools/agent/run-subagent-async.ts": {
-      "lines": 557,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Two lines since then: send_message's steering sentence and delivery values depend on whether an external executor (Antigravity) is enabled, so a session without one sees only the executor-neutral wording."
+      "lines": 550,
+      "reason": "Moved from source/ in the #87 tree move. The model-facing send_message wording now lives with the other delegation descriptions; the remaining file owns the async tool definitions, result adapters and command formatting. Retire the ceiling once those presentation adapters separate from execution."
     },
     "src/tools/file/apply-patch.ts": {
       "lines": 833,

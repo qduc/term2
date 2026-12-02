@@ -653,8 +653,7 @@ export const getAgentDefinition = (
   ) {
     tools.push(createGetSubagentResultToolDefinition(getSubagentResult, getSubagentStatus));
     tools.push(createGetSubagentStatusToolDefinition(getSubagentStatus));
-    const steersExternal = externalExecutors?.includes('antigravity') === true; // only agy runs in the background
-    tools.push(createSendMessageToolDefinition(sendSubagentMessage, steersExternal));
+    tools.push(createSendMessageToolDefinition(sendSubagentMessage, externalExecutors));
     tools.push(createCancelRunToolDefinition(cancelSubagentRun));
   }
 

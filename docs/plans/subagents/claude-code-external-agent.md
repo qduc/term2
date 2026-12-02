@@ -836,6 +836,29 @@ Branch `feat/claude-executor-p5b-background`, base `d824e8f35`.
   `approval-floor.ts`, as pure moves in their own commits; both ceilings are
   gone.
 
+### Part 2: steering and continuation
+
+- `send_message` advertises Claude steering when the executor is available.
+  Without Claude enabled, the native-only and Antigravity-only wording and
+  return shape stay unchanged.
+- Claude accepts a steer through the SDK's streaming input. A result can
+  cover the steer in the current turn or leave it queued for a later turn.
+  Term2 matches the plural SDK result field or its singular fallback to the
+  pending prompt and doesn't close the branch on an older prompt's result.
+  A success with no message IDs and multiple pending prompts is ambiguous
+  and fails explicitly. A policy refusal is delivered as the tool result;
+  no second user prompt is needed to continue that turn.
+- `branch_external_session` and `DirectSubagentSessions.restore()` route a
+  background continuation back to the same Claude session, including a run
+  interrupted by a hard Term2 exit. The shared containment sweep runs on
+  the next launch; the CLI only receives `resume` for a regular transcript in
+  the workspace's Claude project directory. It fails if Claude reports a
+  different session, rather than changing the durable session mapping.
+- A continued task reuses its run ID, not its completion notice. The headless
+  ledger starts a new completion expectation on `task_started`. Without this,
+  it could exit after the resumed task's terminal frame but before its new
+  completion notice, even though both were durably recorded.
+
 ## Appendix A: probe log
 
 All probes ran on 2026-12-02 against `claude` 2.1.333 with the owner's Max

@@ -22,7 +22,8 @@ import {
 } from '../background-task-activity.js';
 
 import { relaxedNumber } from '../utils.js';
-import { agentSpecSchema } from './run-subagent.js';
+import { getSendMessageDescription } from './run-subagent-description.js';
+import { agentSpecSchema, type ExternalExecutorId } from './run-subagent.js';
 
 const ASYNC_ROLES = ['agent', 'explorer', 'worker', 'mentor', 'reviewer', 'librarian'] as const;
 
@@ -509,24 +510,16 @@ const formatCancelRunCommandMessage: FormatCommandMessage = (item, index, toolCa
   ];
 };
 
-/** Parent-only, non-blocking control channel for an active run; `steerable` (an external executor is on) adds steering. */
+/** Parent-only, non-blocking control channel for an active run. Enabled external executors support steering. */
 export function createSendMessageToolDefinition(
   sendMessage: (params: SendMessageParams) => SendMessageAcknowledgement,
-  steerable = false,
+  executors: readonly ExternalExecutorId[] = [],
 ): ScriptedToolDefinition<typeof sendMessageSchema> {
-  const delivery = steerable ? '"answered"|"steered"' : '"answered"';
+  const delivery = executors.length ? '"answered"|"steered"' : '"answered"';
   return {
     name: 'send_message',
     scriptedReturnShape: `JSON string (JSON.parse first): { ok: true, runId, status: "running", delivery: ${delivery} } | { ok: false, code: "question_pending"|"unsupported_control"|"not_active"|\u2026, target }`,
-    description:
-      'Send a message to an active background run addressed by its active name or canonical runId; this does NOT wait for a result. ' +
-      'To answer a waiting ask_orchestrator question, provide its messageId as reply_to; the message then answers that exact question and its tool call continues. ' +
-      (steerable
-        ? 'Without reply_to, the message steers the run: a run on Antigravity receives it at once as a new user message and returns delivery "steered"; a native run cannot be steered and returns unsupported_control. '
-        : 'A native run cannot be steered: a message without reply_to returns unsupported_control. ') +
-      'While a question is waiting, a message without reply_to is refused with question_pending: inside run_code, answer it with tools.send_message(...) or use tools.cancel_run(...). ' +
-      'Do not immediately call tools.get_subagent_result(...) inside run_code after this acknowledgement; the completion notification inlines the full result. ' +
-      'Inside run_code, use tools.cancel_run(...) to stop a run instead of sending a correction that must not continue.',
+    description: getSendMessageDescription(executors),
     scriptedReturnSchema: z.string(),
     parameters: sendMessageSchema,
     needsApproval: () => false,

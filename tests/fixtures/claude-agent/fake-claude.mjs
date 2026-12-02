@@ -18,6 +18,9 @@
  * - `{ ask: { question, options } }`: an `AskUserQuestion` call; the answer is logged and reported.
  * - `{ silent: name, input, output }`: a tool result for a call that never asked (the run canary must catch it).
  * - `{ hold: true }`: a Bash call that, once allowed, runs until interrupted.
+ * - `{ steer: 'fold' | 'next' | 'unidentified' }`: a Bash call that waits for a steer. `fold` consumes it in this
+ *   result; the others queue it for a separate turn and the first result echoes one UUID or none, respectively.
+ * - `{ remember: text }`: checkpoint a codeword in the session's scratch transcript, including before a crash.
  * - `{ error: kind, text, resetsAt? }`: the turn ends with an assistant error (`rate_limit` also emits a rejected
  *   `rate_limit_event` with `resetsAt`), as the real CLI reports a failure.
  *
@@ -28,8 +31,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import readline from 'node:readline';
 
 const VERSION = process.env.FAKE_CLAUDE_VERSION || '2.1.333';
@@ -56,7 +60,13 @@ const log = (event) => {
 };
 log({ event: 'start', argv, cwd: process.cwd(), env: Object.keys(process.env).sort() });
 
-const sessionId = randomUUID();
+// A scripted transcript is only used in the fake CLI's scratch HOME. The real SDK passes --resume by ID.
+const resumeArg = argv.indexOf('--resume');
+const resume =
+  resumeArg < 0 ? argv.find((arg) => arg.startsWith('--resume='))?.slice('--resume='.length) : argv[resumeArg + 1];
+const sessionId = resume ?? randomUUID();
+const transcriptPath = (id) =>
+  path.join(process.env.HOME, '.claude', 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`);
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const pending = new Map();
 let hookId;
@@ -163,8 +173,8 @@ function result(subtype, text, extra = {}) {
     modelUsage: modelUsage(),
     permission_denials: [],
     uuid: randomUUID(),
-    user_message_uuid: consumed[0],
-    user_message_uuids: consumed,
+    ...(turn.coverage === 'unidentified' ? {} : { user_message_uuid: consumed.at(-1) }),
+    ...(turn.coverage ? {} : { user_message_uuids: consumed }),
     ...extra,
   });
   log({ event: 'result', subtype, consumed });
@@ -200,6 +210,11 @@ async function runStep(step, index) {
     assistant([{ type: 'text', text: step.say }]);
     return;
   }
+  if (step.remember !== undefined) {
+    if (process.env.HOME === REAL_HOME) throw new Error('fake-claude: transcript refused with the real HOME');
+    appendFileSync(transcriptPath(sessionId), `${JSON.stringify({ codeword: step.remember })}\n`);
+    return;
+  }
   if (step.silent) {
     const id = `toolu_${randomUUID()}`;
     assistant([{ type: 'tool_use', id, name: step.silent, input: step.input ?? {} }]);
@@ -218,7 +233,7 @@ async function runStep(step, index) {
     assistant([{ type: 'text', text: step.text }], { error: step.error });
     throw Object.assign(new Error(step.text), { fakeEnd: { subtype: 'success', is_error: true, text: step.text } });
   }
-  const name = step.ask ? 'AskUserQuestion' : step.hold ? 'Bash' : step.tool;
+  const name = step.ask ? 'AskUserQuestion' : step.hold || step.steer ? 'Bash' : step.tool;
   const input = step.ask
     ? {
         questions: [
@@ -232,6 +247,8 @@ async function runStep(step, index) {
       }
     : step.hold
     ? { command: 'sleep 600', description: 'hold' }
+    : step.steer
+    ? { command: 'pwd', description: 'steer while working' }
     : step.input;
   const id = `toolu_${randomUUID()}`;
   assistant([{ type: 'tool_use', id, name, input }]);
@@ -249,6 +266,20 @@ async function runStep(step, index) {
   }
   if (step.hold) {
     await untilInterrupt();
+    return;
+  }
+  if (step.steer) {
+    const received = new Promise((resolve) => (turn.steering = { mode: step.steer, resolve }));
+    log({ event: 'waiting-for-steer' });
+    const text = await Promise.race([received, untilInterrupt()]);
+    if (step.steer !== 'fold') turn.coverage = step.steer;
+    toolResult(
+      id,
+      step.steer === 'fold' ? `Tool finished after steer: ${text}` : 'Tool finished before steer folded.',
+      false,
+      true,
+    );
+    if (step.steer === 'fold') assistant([{ type: 'text', text: `Applied steer: ${text}` }]);
     return;
   }
   let output = step.output ?? 'ok';
@@ -270,8 +301,16 @@ async function runStep(step, index) {
 async function runTurn(text) {
   send(initMessage(scenario?.init ?? {}));
   if (!turn.scripted) {
+    if (turn.afterSteer) await runStep({ tool: 'Read', input: { file_path: 'README.md' } }, 0);
     assistant([{ type: 'text', text: `Continued: ${text}` }]);
     return result('success', `Continued: ${text}`);
+  }
+  if (resume) {
+    if (process.env.HOME === REAL_HOME) throw new Error('fake-claude: transcript refused with the real HOME');
+    const { codeword } = JSON.parse(readFileSync(transcriptPath(resume), 'utf8').trim().split('\n').at(-1));
+    log({ event: 'resume', sessionId: resume });
+    assistant([{ type: 'text', text: `Recalled ${codeword}.` }]);
+    return result('success', `Recalled ${codeword}.`);
   }
   let last = '';
   try {
@@ -306,7 +345,7 @@ async function drain() {
       scenario = Array.isArray(parsed) ? { steps: parsed } : parsed;
       scripted = true;
     }
-    turn = { consumed: [message.uuid], scripted };
+    turn = { consumed: [message.uuid], scripted, afterSteer: message.afterSteer };
     await runTurn(text);
     turn = undefined;
     interruptWaiter = undefined;
@@ -359,9 +398,15 @@ lines.on('line', (line) => {
     return;
   }
   if (message.type === 'user') {
-    log({ event: 'prompt', uuid: message.uuid, text: message.message.content });
+    const text = message.message.content;
+    log({ event: 'prompt', uuid: message.uuid, text });
     // Folded into the running turn, as the live CLI does with a mid-turn message.
-    if (turn) turn.consumed.push(message.uuid);
+    if (turn?.steering) {
+      if (turn.steering.mode === 'fold') turn.consumed.push(message.uuid);
+      else queue.push({ ...message, afterSteer: true });
+      turn.steering.resolve(text);
+      turn.steering = undefined;
+    } else if (turn) turn.consumed.push(message.uuid);
     else queue.push(message);
     void drain();
   }

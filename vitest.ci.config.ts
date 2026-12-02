@@ -16,22 +16,14 @@ const maxWorkers = Number(process.env.TERM2_CI_MAX_WORKERS);
 if (!Number.isInteger(maxWorkers) || maxWorkers < 1) throw new Error('Expected a positive CI worker count');
 
 // Use the same known file weights for balancing shards and ordering their workers.
-// The restored cache can weigh files that have yet to be added to the committed map.
+// Let Vitest prioritize new files among themselves before the known queue.
 const durations: Record<string, Record<string, number>> = JSON.parse(
   readFileSync(new URL('./scripts/ci-test-durations.json', import.meta.url), 'utf8'),
 );
 class LongestFirstSequencer extends BaseSequencer {
   override async sort(files: TestSpecification[]) {
-    const cache = (
-      this.ctx as unknown as { cache: { getFileTestResults(key: string): { duration: number } | undefined } }
-    ).cache;
-    const duration = (file: TestSpecification) => {
-      const tier = file.project.name;
-      const path = relative(this.ctx.config.root, file.moduleId).replaceAll('\\', '/');
-      const expected = durations[tier]?.[path];
-      if (expected !== undefined) return expected * 1000;
-      return cache.getFileTestResults(`${tier}:${relative(this.ctx.config.root, file.moduleId)}`)?.duration;
-    };
+    const duration = (file: TestSpecification) =>
+      durations[file.project.name]?.[relative(this.ctx.config.root, file.moduleId).replaceAll('\\', '/')];
     return (await super.sort(files)).sort((a, b) => {
       const [x, y] = [duration(a), duration(b)];
       return x === undefined || y === undefined ? (x === undefined ? 0 : 1) - (y === undefined ? 0 : 1) : y - x;

@@ -335,7 +335,6 @@ jobs:
         with:
           ripgrep: 'true'
           web-client: 'true'
-          lane: integration-${{ matrix.shard }}
       # Nothing else compiles web-client on its own: root tsc and eslint exclude it, and the bench
       # lane only compiles it as a side effect of packing. This lane already installs its workspace.
       - name: Typecheck web client
@@ -425,7 +424,6 @@ jobs:
       - uses: ./.github/actions/setup-tests
         with:
           ripgrep: 'true'
-          lane: e2e-${{ matrix.shard }}
       - name: Download the CLI build
         uses: actions/download-artifact@v8
         with:
@@ -456,8 +454,6 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
       - uses: ./.github/actions/setup-tests
-        with:
-          lane: provider-black-box-${{ matrix.shard }}
       - name: Download the CLI build
         uses: actions/download-artifact@v8
         with:
@@ -471,17 +467,12 @@ jobs:
   # The only lane that opens a browser: Chromium drives the built `term2-web` (gateway plus web UI)
   # against a loopback model double and requires the same transcript before and after a page reload
   # (tests/web-client/browser). It builds what `pnpm pack` ships, so a stale `.next` cannot pass.
-  # Browser flows run in isolated worlds. Split them across runners to keep the
-  # longest shard under the code-time budget without increasing runner contention.
+  # Isolated browser flows share one build and use Playwright's worker pool.
   web-browser:
     needs: [changes, already-tested]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -519,12 +510,12 @@ jobs:
       - name: Run browser flows
         env:
           TERM2_WEB_FLOW_OUTPUT: ${{ runner.temp }}/term2-web-flows
-        run: /usr/bin/time -v pnpm test:web-browser --shard=${{ matrix.shard }}/2
+        run: /usr/bin/time -v pnpm test:web-browser
       - name: Upload failure screenshots
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
-          name: web-browser-failure-evidence-${{ matrix.shard }}
+          name: web-browser-failure-evidence
           path: ${{ runner.temp }}/term2-web-flows
           if-no-files-found: ignore
           retention-days: 7

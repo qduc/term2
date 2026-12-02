@@ -531,10 +531,14 @@ describe.skipIf(process.platform !== 'linux')('external agent branch', () => {
     const finished = taskFinished(session);
     const taskToken = `ya29.${'a'.repeat(30)}`;
     const steerToken = `sk-ant-oat01-${'b'.repeat(30)}`;
+    const githubTokens = ['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'].map((prefix) => `${prefix}${'c'.repeat(36)}`);
+    githubTokens.push(`github_pat_${'d'.repeat(22)}_${'e'.repeat(59)}`);
     const taskPrompt = `scenario:text ${taskToken}`;
-    const steerText = `Also check B ${steerToken}`;
+    const steerText = `Also check B ${steerToken} ${githubTokens.join(' ')}`;
     const scrubbedPrompt = 'scenario:text [REDACTED Google token]';
-    const scrubbedSteer = 'Also check B [REDACTED Anthropic token]';
+    const scrubbedSteer = `Also check B [REDACTED Anthropic token]${' [REDACTED GitHub token]'.repeat(
+      githubTokens.length,
+    )}`;
     try {
       await launch(session, { prompt: taskPrompt, mode: 'background' });
       await firstEnded;

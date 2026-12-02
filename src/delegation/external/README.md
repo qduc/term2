@@ -92,7 +92,7 @@ Claude's own background work (`run_in_background` on `Bash` or `Agent`) and
 | `approval-bridge.ts` | `createApprovalBridge(options): ExternalApprover`, `Projection`, `NativeApproval` | Every permission request: floor, strict projection onto the native tool, the native decision (or Always bypass), or a task interaction, then the native call's checks. See Approval bridge. |
 | `approval-floor.ts` | `floorViolation(approval, projection, options)`, `searchedRoots(projection, home, cwd)`, `FloorOptions` | The bridge's step 1: credential paths and login-file text, searches rooted at or above a credential path, paths through another process's `/proc` view, and (not for reads) Term2's approval floor and the agent's own configuration and customisation roots. A violation is a policy refusal; nothing here asks. |
 | `external-asker.ts` | `createExternalAsker(agentName?, origin?): ExternalAsker` | Where a question goes: a person through the `ask_user` question UI (foreground) or the parent model through `askOrchestrator` (background); the answer is mapped back onto the agent's question IDs. |
-| `shared/lib/agent-token-redaction.ts` | `redactAgentTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth and Anthropic (`sk-ant-oat/ort/api/admin`) token shapes removed from agent reports and outgoing prompts; a delta holds back a possible token prefix until the next one. |
+| `shared/lib/agent-token-redaction.ts` | `redactAgentTokens`, `redactTokensDeep`, `DeltaRedactor` | Google OAuth, Anthropic (`sk-ant-oat/ort/api/admin`) and GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`) token shapes removed from agent reports, outgoing prompts and searchable parent history; a delta holds back a possible token prefix until the next one. |
 | `external-launch.ts` | `createExternalExecutor`, `createAntigravityRunner`, `antigravityReadiness`, `resolveCommand`, `agentVersion`, `systemAppend`, `defaultStateDirectory`, `ExternalExecutor`, `ExternalExecutorId`, `ExternalPoolSpawn` | What `run_subagent` calls: `offered(remote)` (the executors offered: `antigravity`, `claude`), `routable(provider, spawn)` (whether a provider's entry may take a pool draw), and `prepare(input)` (`pooled` carries a drawn entry's model and effort). For Claude, dispatches to `claude/claude-launch.ts`; for agy validates the launch, checks readiness, and builds the external nested authority. |
 | `quota-cooldown.ts` | `noteQuotaExhausted`, `quotaCooldown` | Per-agent, per-process cool-down after a quota reply, until the agent's reported reset (30 min if none, at most 8 days). Pools skip that executor; explicit choices and continuations don't. Not persisted (reason in the file). |
 | `network-grants.ts` | `createNetworkGrants({workspaceRoot, presentation}): ExternalNetworkGrants` | One run's refused destinations, decided by the native `sandbox_network_access` interaction and a per-run native approval scope (project store, allow once, allow for the project); a destination refused once is not asked again; at most 16 asked per run. |
@@ -364,9 +364,9 @@ only `toolSummary` and the tool's declared input keys; Claude: a foreground
 
 Everything agy reports (text and thought deltas, tool titles, inputs and
 output, permission requests, questions, stderr) passes the shared agent-token redactor
-first: Google access (`ya29.`) and refresh (`1//`) token shapes become
-`[REDACTED Google token]`, with a delta's open tail held until the next event
-so a token split across deltas is caught too. Every prompt end's message
+first. It replaces recognized Google, Anthropic and GitHub token shapes, with
+a delta's open tail held until the next event so a token split across deltas is
+caught too. Every prompt end's message
 (the agent's error or result text) is redacted in `contained-process.ts`
 before it becomes the turn's end or a parent's notice.
 

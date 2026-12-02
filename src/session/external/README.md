@@ -125,6 +125,8 @@ The bridge host (`parent-search.ts` `bridgeHost`): `progress` shows a line
 `searchSession` ranks by distinct terms matched (at most 20 terms,
 500-character query, 10 results, 300-character snippets, newest first) over
 `searchableHistory`: messages a person typed and the parent model's replies.
+It redacts known token shapes in the full message before matching terms or
+clipping snippets, so a truncated token cannot escape shape matching.
 A user item counts when a queue record admitted it whose origin is on an
 explicit allow-list: `tui`, `cli`, `acp`, `api`, or a Discord human. These do
 not count: `control` (a rollover brief, an orchestrator, the control socket),

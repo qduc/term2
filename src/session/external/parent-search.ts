@@ -11,6 +11,7 @@
  * Other branches and other sessions are not searched. Nothing here writes.
  */
 import type { Item } from '../../model/index.js';
+import { redactAgentTokens } from '../../shared/lib/agent-token-redaction.js';
 import type { DirectOrigin } from '../facade-types.js';
 import type { DirectQueueState } from '../queue-types.js';
 import type { ExternalBridgeHost, ExternalSessionMatches } from './external-agent-port.js';
@@ -76,10 +77,13 @@ function searchConversation(items: readonly Item[], query: string, limit: number
   const matches: { index: number; kind: 'user' | 'assistant'; text: string; score: number }[] = [];
   items.forEach((item, index) => {
     if (item.type !== 'user_message' && item.type !== 'assistant_message') return;
-    const text = item.content
-      .map((part) => (part.type === 'text' ? part.text : ''))
-      .join('\n')
-      .trim();
+    // Scrub the full message: clipping first could leave a token fragment its shape would no longer match.
+    const text = redactAgentTokens(
+      item.content
+        .map((part) => (part.type === 'text' ? part.text : ''))
+        .join('\n')
+        .trim(),
+    );
     const lower = text.toLowerCase();
     const score = terms.filter((term) => lower.includes(term)).length;
     if (score) matches.push({ index, kind: item.type === 'user_message' ? 'user' : 'assistant', text, score });

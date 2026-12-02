@@ -313,6 +313,10 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
     { timeout: 120_000 },
     async () => {
       const search = { mcp: 'term2_search_session', input: { query: 'zebra-quartz', limit: 1 } };
+      const token = `ghp_${'t'.repeat(36)}`;
+      const clippedToken = `ghs_${'q'.repeat(36)}`;
+      // A raw 300-character snippet would cut the second token before a post-snippet redactor could recognize it.
+      const submission = `${`The codeword is ZEBRA-QUARTZ. ${token}`.padEnd(288, '.')} ${clippedToken}`;
       const w = await run(
         'off',
         [
@@ -325,7 +329,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
           { mcp: 'term2_report_progress', input: { message: 'VERIFIED BRIDGE PROGRESS' } },
           { say: 'Bridge done.' },
         ],
-        { submission: 'The codeword is ZEBRA-QUARTZ.' },
+        { submission },
       );
       await session!.waitForOutput('NOTED', 60_000);
       const events = w.agentEvents();
@@ -345,7 +349,10 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
         expect(denied?.answer).toMatchObject({ mcp_response: { result: { isError: true } } });
         expect(JSON.stringify(denied)).not.toContain('The codeword is ZEBRA-QUARTZ.');
       }
-      expect(JSON.stringify(results[2]?.answer)).toContain('The codeword is ZEBRA-QUARTZ.');
+      const approvedResult = JSON.stringify(results[2]?.answer);
+      expect(approvedResult).toContain('The codeword is ZEBRA-QUARTZ. [REDACTED GitHub token]');
+      expect(approvedResult).not.toContain(token);
+      expect(approvedResult).not.toContain(clippedToken.slice(0, 10));
       expect(JSON.stringify(results[4]?.answer)).toContain('Progress reported.');
       expect(w.toolResults.join('\n')).toContain('Bridge done.');
       expect(w.facts().filter((fact) => fact.type === 'task_interaction_opened')).toHaveLength(0);

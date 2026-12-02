@@ -362,18 +362,25 @@ jobs:
           path: ~/.npm
           key: test-npm-smoke-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: test-npm-smoke-cache-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Pack the production build
+        id: pack
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm pack --pack-destination "$RUNNER_TEMP/term2-pack"
       - name: Check the headless path and packed tarball
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           npm_config_prefer_offline: 'true'
+          PACK_OUTCOME: ${{ steps.pack.outcome }}
         run: |
-          # Both checks read the CLI build. Pack only adds the web bundle under dist/.
+          # Only overlap headless checks with smoke's install and replay. The CPU-heavy
+          # Next build in prepack runs first to avoid starving the headless fixtures.
+          if [[ "$PACK_OUTCOME" != 'success' ]]; then
+            node bench/headless.mjs
+            exit 1
+          fi
           node bench/headless.mjs &
           headless=$!
-          (
-            pnpm pack --pack-destination "$RUNNER_TEMP/term2-pack" &&
-              pnpm release:smoke --tgz "$RUNNER_TEMP"/term2-pack/*.tgz
-          ) &
+          pnpm release:smoke --tgz "$RUNNER_TEMP"/term2-pack/*.tgz &
           smoke=$!
           result=0
           wait "$headless" || result=1

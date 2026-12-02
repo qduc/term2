@@ -94,7 +94,8 @@ web-client server modules and the packed web UI smoke check.
 The Vitest and browser jobs emit their own CLI with `--emit-only` to avoid waiting
 on a build job and artifact transfer. Quality typechecks the same production project
 in parallel. Bench and release builds keep the full compiler check. The bench
-runner overlaps its independent headless checks and packed-tarball smoke test.
+runner packs first, then overlaps its headless checks with the clean install and
+replay of the packed tarball.
 Vitest orders known files by the same duration map used for partitioning and starts
 new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its

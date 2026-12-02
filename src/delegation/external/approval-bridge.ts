@@ -9,7 +9,8 @@
  *    symlinks in its existing part resolved, touch a credential path (Term2's credential floor or the agent's own
  *    login files), or whose command names those login files (or could expand to them), is refused; so is, for
  *    anything but a read, a path on Term2's approval floor, the agent's own configuration, or under one of its
- *    customisation roots at any depth. Refused by policy and counted toward the refusal limit, before anything else.
+ *    customisation roots at any depth. Refused by policy and counted toward the refusal limit, before anything else
+ *    (approval-floor.ts).
  * 2. **Projection.** A contained run's request whose input is exactly one of the shapes agy was seen to send (E9:
  *    `CommandLine`, `Path`, `Path`+`Content`, `Path`+`Target`+`Replacement`) is recast as the native call it is
  *    (`shell`, `read_file`, `create_file`, `search_replace`), so the native decision, `approval-route.ts` and the
@@ -23,9 +24,13 @@
  *    contained `shell` is judged by the native (sandboxed) shell; with the sandbox off native asks for at least as
  *    much.
  * 4. **No native tool.** A projected request the native side has no tool for (or whose input the tool rejects) is
- *    approved only by the Always bypass, as native tool policy would; otherwise it is raised.
- * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode. The one
- *    exception, after the floor: a call of the Term2 bridge's own tools (`bridgeTool`) is approved by policy.
+ *    approved only by the Always bypass, as native tool policy would; otherwise it is raised. A search (`glob`,
+ *    `grep`) in a session whose own search runs through the shell gets instead the native `read_file` decision for
+ *    every directory it walks, in every form on the way (`searchedRoots`): a native subagent's search tools keep the
+ *    same workspace boundary, so a workspace search passes and one outside asks, as native's would.
+ * 5. **Interaction.** Everything else is raised as a task interaction, and the arbiter routes it by mode. Two
+ *    exceptions, both after the floor: a call the agent's own policy refuses (`policyRefusal`) is refused by policy,
+ *    and a call of the Term2 bridge's own tools (`bridgeTool`) is approved by policy.
  * 6. **Gate.** A projected request approved by any of these then meets what the native call meets before it acts
  *    (`gate`: plan mode's interceptor, and a worker tool's own checks such as its write boundary); a message refuses
  *    it by policy, as the native call would have ended with that error.
@@ -33,8 +38,6 @@
  * Every request carries `presentation.origin` and `presentation.agentName`, display-only fields, so every surface can
  * say who is asking.
  */
-import path from 'node:path';
-import { parse } from 'unbash';
 import type { InteractionDecision } from '../../engine/index.js';
 import type { AutoApproveMode } from '../../session/approval/shell-auto-approval-resolver.js';
 import { shouldBypassToolApproval } from '../../session/approval/shell-auto-approval-resolver.js';
@@ -44,11 +47,8 @@ import type {
   ExternalApprover,
   ExternalDecision,
 } from '../../session/external/external-agent-port.js';
-import { expandBraces, pathForms } from '../../shared/lib/path-forms.js';
-import { extractWordText } from '../../tools/shell/command-safety/utils.js';
-import { agentCredentialPaths } from '../../tools/shell/sandbox/agent-credential-paths.js';
-import { protectedWriteForFileTool } from '../../tools/workspace/protected-write-paths.js';
-import type { ContainmentProfile } from './containment.js';
+import { floorViolation, searchedRoots } from './approval-floor.js';
+import type { ContainmentProfile } from './containment/containment.js';
 
 export type ApprovalBridgeOptions = {
   /** Display name of the agent ("Antigravity") and its `presentation.origin` ("antigravity"). */
@@ -82,6 +82,8 @@ export type ApprovalBridgeOptions = {
    * after the floor: the bridge only shows progress and reads what the session lets it (term2-bridge.ts).
    */
   readonly bridgeTool?: (approval: ExternalApproval) => string | undefined;
+  /** Why the agent's own policy refuses a request (step 5), after the floor and before anything else; undefined: no. */
+  readonly policyRefusal?: (approval: ExternalApproval) => string | undefined;
   /** The agent's pinned input shapes (step 2); absent: agy's (E9). */
   readonly shapes?: readonly ProjectionShape[];
 };
@@ -108,6 +110,8 @@ export function createApprovalBridge(options: ApprovalBridgeOptions): ExternalAp
     const interaction = interactionFor(approval, projection, options);
     const floor = floorViolation(approval, projection, options);
     if (floor) return refused(await context.refuse(interaction, floor), floor);
+    const policy = options.policyRefusal?.(approval);
+    if (policy) return refused(await context.refuse(interaction, policy), policy);
     const bridged = options.bridgeTool?.(approval);
     if (bridged) {
       options.logBypass({ rule: 'bridge', agentCallId: approval.agentCallId, toolName: bridged });
@@ -159,10 +163,29 @@ async function nativeDecision(
 ): Promise<NativeApproval | undefined> {
   if (!options.native) return undefined;
   try {
-    return (await options.native(projection.toolName, projection.input)) ?? undefined;
+    const own = await options.native(projection.toolName, projection.input);
+    if (own || !SEARCH_TOOLS.has(projection.toolName)) return own ?? undefined;
+    return combined(
+      await Promise.all(
+        searchedRoots(projection, options.home, options.cwd).map((root) =>
+          options.native!('read_file', { path: root }),
+        ),
+      ),
+    );
   } catch {
     return { kind: 'ask' };
   }
+}
+
+const SEARCH_TOOLS = new Set(['glob', 'grep']);
+
+/** One decision for several reads: a refusal wins, then asking; all without asking is none; any undecided, none at all. */
+function combined(decisions: readonly (NativeApproval | undefined)[]): NativeApproval | undefined {
+  if (!decisions.length || decisions.some((decision) => decision === undefined)) return undefined;
+  return (
+    decisions.find((decision) => decision!.kind === 'deny') ??
+    decisions.find((decision) => decision!.kind !== 'none') ?? { kind: 'none' }
+  );
 }
 
 function stopped(decision: InteractionDecision): boolean {
@@ -217,196 +240,6 @@ function toolSlug(name: string): string {
       .replace(/^_+|_+$/g, '')
       .slice(0, 40) || 'tool'
   );
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Floor
-
-/** A process's root, cwd, open files or mapped files as /proc shows them (any pid, `self`, `thread-self`, a task). */
-const PROC_VIEW = /^\/proc\/[^/]+\/(?:task\/[^/]+\/)?(?:root|cwd|fd|map_files)(?:\/|$)|^\/dev\/fd(?:\/|$)/;
-
-function floorViolation(
-  approval: ExternalApproval,
-  projection: Projection | undefined,
-  options: ApprovalBridgeOptions,
-): string | undefined {
-  const cwd = approval.cwd || options.cwd;
-  const commands = [
-    ...new Set(
-      [approval.command, ...rawStrings(approval.rawInput, COMMAND_KEYS), projectedCommand(projection)].filter(
-        (command): command is string => typeof command === 'string' && command.length > 0,
-      ),
-    ),
-  ];
-  const credentialText = commands.find((command) => namesAgentCredential(command, options.profile));
-  if (credentialText !== undefined)
-    return `the command names or could expand to ${options.agentName}'s login files (Term2's credential floor, which no external agent may touch): ${credentialText}`;
-  const named = [
-    ...approval.paths,
-    ...rawStrings(approval.rawInput, PATH_KEYS),
-    ...(typeof projection?.input.path === 'string' ? [projection.input.path] : []),
-    ...commands.flatMap(commandWriteTargets),
-  ];
-  // Each target as written and with symlinks in its existing part resolved: a workspace link to a floor is the floor.
-  const targets = [
-    ...new Set(named.filter(Boolean).flatMap((target) => pathForms(expandUserPath(target, options.home), cwd))),
-  ];
-  const credentials = [
-    ...agentCredentialPaths(options.home, options.env),
-    ...(options.profile.ownCredentials ?? []).map((entry) => path.resolve(expandUserPath(entry, options.home))),
-  ].flatMap((entry) => pathForms(entry));
-  // A search rooted at or above a credential path walks into it (`Grep ~`, `Glob ~/.claude/**`): resolved, not by text.
-  const searchRoots =
-    approval.kind === 'search'
-      ? [...targets, ...globRoot(projection, options.home).flatMap((root) => pathForms(root, cwd))]
-      : [];
-  // Another process's view of the filesystem cannot be resolved from Term2's process, so no floor can be checked there.
-  const viaProc = [...targets, ...searchRoots].find((target) => PROC_VIEW.test(target));
-  if (viaProc !== undefined)
-    return `${viaProc} reaches files through another process's view (/proc), which Term2's floor cannot check`;
-  for (const target of targets) {
-    if (credentials.some((entry) => within(target, entry)))
-      return `${target} is on Term2's credential floor, which no external agent may touch`;
-  }
-  for (const root of searchRoots) {
-    if (credentials.some((entry) => within(entry, root)))
-      return `a search of ${root} reaches Term2's credential floor, which no external agent may touch`;
-  }
-  if (approval.kind === 'read' || approval.kind === 'search') return undefined;
-  const agentFloor = options.profile.protectedWrites
-    .map((entry) => path.resolve(expandUserPath(entry, options.home)))
-    .flatMap((entry) => pathForms(entry));
-  const roots = new Set(options.profile.workspaceRoots);
-  for (const target of targets) {
-    if (protectedWriteForFileTool('create_file', { path: target }, cwd))
-      return `${target} is on Term2's approval floor (hooks, settings, git hooks or config), which only a person may change`;
-    // Customisation roots at any depth (a nested package's `.agents/` too), not only the workspace's own.
-    if (agentFloor.some((entry) => within(target, entry)) || target.split(path.sep).some((part) => roots.has(part)))
-      return `${target} is ${options.agentName}'s own configuration or customisation, which a Term2 run may not change`;
-  }
-  return undefined;
-}
-
-/**
- * Whether a command reaches the agent's login files by text: it names a token file, or names the agent's directory
- * with a glob, an expansion or a recursive or archiving reader. Best-effort, since shell text is not resolvable here;
- * the redaction of token shapes in everything the agent reports is the second line (secret-redaction.ts).
- */
-function namesAgentCredential(command: string, profile: ContainmentProfile): boolean {
-  const text = profile.ownCredentialText;
-  if (!text) return false;
-  const lower = command.toLowerCase();
-  if (text.names.some((name) => lower.includes(name.toLowerCase()))) return true;
-  return (
-    text.roots.some((root) => lower.includes(root.toLowerCase())) &&
-    (/[*?[{$`]/.test(command) ||
-      /(^|[\s;&|(])(find|grep|egrep|rg|ag|tar|zip|rsync|cp|scp|base64|xxd|od|strings)\b/.test(command) ||
-      /\s(-[A-Za-z]*[rR][A-Za-z]*|--recursive)\b/.test(command))
-  );
-}
-
-/**
- * A projected glob's fixed leading directories (`~/.claude/**` searches `~/.claude`), resolved against its path, one
- * per brace alternative (`{/a/*,b}` searches `/a` and `.`); too many alternatives search `/`, which the floor refuses.
- */
-function globRoot(projection: Projection | undefined, home: string): string[] {
-  const pattern = projection?.toolName === 'glob' ? projection.input.pattern : undefined;
-  if (typeof pattern !== 'string') return [];
-  const base = typeof projection?.input.path === 'string' ? expandUserPath(projection.input.path, home) : '.';
-  return (expandBraces(pattern) ?? ['/']).map((alternative) => {
-    const parts = expandUserPath(alternative, home).split('/');
-    const firstGlob = parts.findIndex((part) => /[*?[{]/.test(part));
-    const literal = parts.slice(0, firstGlob === -1 ? parts.length - 1 : firstGlob).join('/');
-    // Unnormalised, so the floor walks `link/..` as the kernel does.
-    return path.isAbsolute(literal) ? literal : `${base}/${literal || '.'}`;
-  });
-}
-
-function within(target: string, root: string): boolean {
-  return target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
-}
-
-function expandUserPath(target: string, home: string): string {
-  if (target === '~' || target === '$HOME' || target === '${HOME}') return home;
-  for (const prefix of ['~/', '$HOME/', '${HOME}/'])
-    if (target.startsWith(prefix)) return path.join(home, target.slice(prefix.length));
-  return target;
-}
-
-function projectedCommand(projection: Projection | undefined): string | undefined {
-  return projection?.toolName === 'shell' && typeof projection.input.command === 'string'
-    ? projection.input.command
-    : undefined;
-}
-
-/** Every string under one of `keys` (matched without case or `_`/`-`) at the top of the agent's input. */
-function rawStrings(raw: unknown, keys: readonly string[]): string[] {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
-  return Object.entries(raw as Record<string, unknown>).flatMap(([name, value]) =>
-    typeof value === 'string' && keys.includes(name.toLowerCase().replace(/[_-]/g, '')) ? [value] : [],
-  );
-}
-
-// The floor reads every path- or command-like key, not only the one a projection uses, so a decoy cannot hide a target.
-const PATH_KEYS = [
-  'path',
-  'targetfile',
-  'absolutepath',
-  'filepath',
-  'notebookpath',
-  'file',
-  'directorypath',
-  'searchpath',
-  'source',
-  'sourcepath',
-  'destination',
-  'destinationpath',
-  'from',
-  'to',
-  'oldpath',
-  'newpath',
-  'cwd',
-];
-const COMMAND_KEYS = ['command', 'commandline', 'cmd'];
-
-const DESTRUCTIVE_COMMANDS = new Set(['rm', 'rmdir', 'unlink', 'mv']);
-const WRITE_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
-
-/**
- * The paths a command removes, moves or writes through a redirect, read by Term2's shell parser (`unbash`). A command
- * the parser cannot read yields nothing; containment still refuses the write.
- */
-function commandWriteTargets(command: string): string[] {
-  let script: unknown;
-  try {
-    script = parse(command);
-  } catch {
-    return [];
-  }
-  const targets: string[] = [];
-  const visit = (node: unknown): void => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      for (const child of node) visit(child);
-      return;
-    }
-    const record = node as Record<string, unknown>;
-    if (record.type === 'Command') {
-      const name = extractWordText(record.name as never);
-      if (name && DESTRUCTIVE_COMMANDS.has(path.basename(name)))
-        for (const arg of (record.suffix as unknown[] | undefined) ?? []) {
-          const text = extractWordText(arg as never);
-          if (text && !text.startsWith('-')) targets.push(text);
-        }
-    }
-    if (typeof record.operator === 'string' && WRITE_REDIRECTS.has(record.operator) && record.target) {
-      const text = extractWordText(record.target as never);
-      if (text && !text.startsWith('&')) targets.push(text);
-    }
-    for (const [key, value] of Object.entries(record)) if (key !== 'parent') visit(value);
-  };
-  visit(script);
-  return targets;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

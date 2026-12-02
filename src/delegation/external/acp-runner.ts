@@ -7,8 +7,12 @@
 import type { ExternalAgentLaunch, ExternalStop } from '../../session/external/external-agent-port.js';
 import { connectAcpSession, type AcpPromptResult, type AcpSession } from './acp-session.js';
 import { openTerm2Bridge, type Term2Bridge } from './term2-bridge.js';
-import { createContainedRunner, type AgentConnection, type ContainedRunnerOptions } from './contained-process.js';
-import type { ContainmentProfile } from './containment.js';
+import {
+  createContainedRunner,
+  type AgentConnection,
+  type ContainedRunnerOptions,
+} from './containment/contained-process.js';
+import type { ContainmentProfile } from './containment/containment.js';
 import type { ExternalAgentRunner } from '../../session/external/external-agent-port.js';
 
 export type AcpRunnerOptions = Omit<ContainedRunnerOptions, 'profile' | 'connect'> & {

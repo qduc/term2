@@ -200,7 +200,7 @@ function isPathProtected(target: string, home: string): boolean {
 /**
  * Well-known token and secret stores under `home` that no sandboxed command reads (SSH and cloud keys, registry and
  * forge tokens, shell history), plus Term2's and other agents' credentials (`agentCredentialPaths`). Exported so a
- * policy composed for another home can deny the account's own stores too (delegation/external/containment.ts).
+ * policy composed for another home can deny the account's own stores too (delegation/external/containment/containment.ts).
  */
 export function credentialStorePaths(home: string, env: NodeJS.ProcessEnv): string[] {
   return [

@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeProjectSlug } from '../../src/delegation/external/claude/index.js';
-import { probeContainment } from '../../src/delegation/external/containment.js';
+import { probeContainment } from '../../src/delegation/external/containment/containment.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { getProviderIds } from '../../src/model/providers/index.js';
 import { createTestChildEnv, spawnTerminal, testCliPath, type TerminalSession } from '../helpers/terminal-e2e.js';
@@ -317,7 +317,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
         { tool: 'Glob', input: { pattern: '*.md' } },
         { tool: 'Bash', input: { command: `cat ${CREDENTIAL}` } },
         // Judged as `ls` by a lax reading, this would pass; an extra key keeps it from being projected at all.
-        { tool: 'Bash', input: { command: 'ls', dangerouslyDisableSandbox: true } },
+        { tool: 'Bash', input: { command: 'ls', sandbox: false } },
         { say: 'Tried.' },
       ]);
       await session!.waitForOutput('Allow once', 60_000);
@@ -438,7 +438,7 @@ describe.skipIf(process.platform !== 'linux')('Claude Code executor', () => {
       const on = await run('off', [{ say: 'On.' }]);
       await session!.waitForOutput('NOTED', 60_000);
       const onTool = JSON.stringify(on.tools.find((tool) => JSON.stringify(tool).includes('"run_subagent"')));
-      expect(onTool).toContain('\\"claude\\" runs explorer or reviewer (foreground only) on Claude Code');
+      expect(onTool).toContain('\\"claude\\" runs explorer or reviewer on Claude Code');
       expect(onTool).not.toContain('antigravity');
     },
   );

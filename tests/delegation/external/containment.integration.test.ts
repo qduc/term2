@@ -24,7 +24,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createAcpRunner } from '../../../src/delegation/external/acp-runner.js';
 import { createExternalExecutor } from '../../../src/delegation/external/external-launch.js';
 import { ANTIGRAVITY_CONTAINMENT } from '../../../src/delegation/external/antigravity.js';
-import { probeContainment } from '../../../src/delegation/external/containment.js';
+import { probeContainment } from '../../../src/delegation/external/containment/containment.js';
 import { SANDBOX_TEMP_DIR } from '../../../src/shared/utils/shell/temp-dir.js';
 import type { ExternalAgentEvent } from '../../../src/session/external/external-agent-port.js';
 import {
@@ -597,9 +597,14 @@ describe.skipIf(process.platform !== 'linux')('protected paths a contained run m
       stateDirectory: w.stateDirectory,
       home: w.home,
     });
-    await eventually(() => lstatSync(skills).isSymbolicLink(), 'the start-up sweep to restore the link', 5_000);
+    // The symlink is visible before the async sweep finishes its ledger cleanup and warns; wait for the warning too.
+    await eventually(
+      () => JSON.stringify(warnings).includes(`protected path ${skills}`),
+      'the start-up sweep to report the restored link',
+      10_000,
+    );
+    expect(lstatSync(skills).isSymbolicLink()).toBe(true);
     expect(readlinkSync(skills)).toBe(shared);
-    expect(JSON.stringify(warnings)).toContain(`protected path ${skills}`);
   }, 30_000);
 
   it("keeps the first live run's record of a link, so a run started after it was replaced does not restore the replacement", async () => {

@@ -11,7 +11,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { probeContainment } from '../../../src/delegation/external/containment.js';
+import { probeContainment } from '../../../src/delegation/external/containment/containment.js';
 import type { ExternalAgentEvent, ExternalAgentRun } from '../../../src/session/external/external-agent-port.js';
 import { eventually, readUntil, recordedLauncher } from '../../helpers/fake-acp-agent.js';
 import { ended, host, processesUnder, world, type World } from '../../helpers/fake-claude-world.js';

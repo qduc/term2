@@ -8,7 +8,7 @@ import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ExternalApproval, ExternalStop } from '../../session/external/external-agent-port.js';
-import type { ContainmentProfile } from './containment.js';
+import type { ContainmentProfile } from './containment/containment.js';
 import { BRIDGE_TOOL_INPUTS, BRIDGE_TOOLS } from './term2-bridge.js';
 
 /** The Term2-owned agy profile directory under `~/.gemini/antigravity-cli` (D1). */

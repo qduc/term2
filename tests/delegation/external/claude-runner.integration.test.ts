@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CLAUDE_SDK_VERSION, claudeProjectSlug, loadClaudeSdk } from '../../../src/delegation/external/claude/index.js';
-import { probeContainment } from '../../../src/delegation/external/containment.js';
+import { probeContainment } from '../../../src/delegation/external/containment/containment.js';
 import type { ExternalAgentRun } from '../../../src/session/external/external-agent-port.js';
 import { alive, eventually, readUntil, recordedLauncher } from '../../helpers/fake-acp-agent.js';
 import { ended, host, world } from '../../helpers/fake-claude-world.js';
@@ -56,8 +56,10 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
     expect(events).toContainEqual({
       type: 'usage',
       prompt: 1,
-      inputTokens: 115,
-      outputTokens: 7,
+      // The change in cumulative modelUsage: the main model's uncached input (10 + 5 written to the cache) and a side
+      // model's 20; cache reads apart.
+      inputTokens: 35,
+      outputTokens: 10,
       cachedReadTokens: 100,
       thoughtTokens: 2,
     });
@@ -250,6 +252,49 @@ describe.skipIf(process.platform !== 'linux')('Claude Code runner', () => {
     const loginEnd = (await readUntil(login, ended)).at(-1);
     await login.close();
     expect(JSON.stringify(loginEnd)).toContain('Claude Code is not signed in');
+  }, 60_000);
+
+  it("reports each turn's own share of the cumulative modelUsage, or the main loop's usage without it", async () => {
+    // Two turns in one process: modelUsage keeps growing, and each turn reports only its change.
+    const w = await world();
+    const run = w.start([{ say: 'One.' }], host());
+    const first = await readUntil(run, ended);
+    await run.steer('again');
+    const events = [
+      ...first,
+      ...(await readUntil(run, (event) => event.type === 'prompt_ended' && event.prompt === 2)),
+    ];
+    await run.close();
+    const perTurn = { inputTokens: 35, outputTokens: 10, cachedReadTokens: 100, thoughtTokens: 2 };
+    expect(events.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', prompt: 1, ...perTurn },
+      { type: 'usage', prompt: 2, ...perTurn },
+    ]);
+
+    // A CLI that omits modelUsage: the main loop's usage, cache reads apart from the uncached input.
+    const bare = await world({ FAKE_CLAUDE_MODEL_USAGE: 'off' });
+    const plain = bare.start([{ say: 'One.' }], host());
+    const plainEvents = await readUntil(plain, ended);
+    await plain.close();
+    expect(plainEvents.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', prompt: 1, inputTokens: 15, outputTokens: 7, cachedReadTokens: 100, thoughtTokens: 2 },
+    ]);
+  }, 60_000);
+
+  it('falls back to per-turn usage on a modelUsage reset and uses the new baseline for the next turn', async () => {
+    const w = await world({ FAKE_CLAUDE_MODEL_USAGE: 'reset' });
+    const run = w.start([{ say: 'One.' }], host());
+    const events = await readUntil(run, ended);
+    for (const prompt of [2, 3]) {
+      await run.steer(`prompt ${prompt}`);
+      events.push(...(await readUntil(run, (event) => event.type === 'prompt_ended' && event.prompt === prompt)));
+    }
+    await run.close();
+    expect(events.filter((event) => event.type === 'usage')).toEqual([
+      { type: 'usage', prompt: 1, inputTokens: 35, outputTokens: 10, cachedReadTokens: 100, thoughtTokens: 2 },
+      { type: 'usage', prompt: 2, inputTokens: 15, outputTokens: 7, cachedReadTokens: 100, thoughtTokens: 2 },
+      { type: 'usage', prompt: 3, inputTokens: 35, outputTokens: 10, cachedReadTokens: 100, thoughtTokens: 2 },
+    ]);
   }, 60_000);
 
   it('folds a steer sent during a call into the running turn and settles it with that turn', async () => {

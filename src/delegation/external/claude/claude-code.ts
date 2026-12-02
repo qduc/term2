@@ -10,13 +10,13 @@ import type {
   ExternalToolKind,
 } from '../../../session/external/external-agent-port.js';
 import type { ProjectionShape } from '../approval-bridge.js';
-import type { ContainmentProfile } from '../containment.js';
+import type { ContainmentProfile } from '../containment/containment.js';
 
 /** The oldest Claude Code the probes covered; older ones are refused. Newer ones run with a warning. */
 export const CLAUDE_MIN_VERSION = '2.1.333';
 export const CLAUDE_TESTED_VERSION = '2.1.333';
 
-/** Term2 roles Claude Code runs in Phase 5a: the read-only explorer and reviewer, in the foreground. */
+/** Term2 roles Claude Code runs: the read-only explorer and reviewer, in the foreground or (contained) the background. */
 export const CLAUDE_ROLES: ReadonlySet<string> = new Set(['explorer', 'reviewer']);
 
 /**
@@ -144,7 +144,8 @@ const GREP_OUTPUT_FLAGS = {
 /**
  * The input shapes Claude Code 2.1.333 sends (§6, pinned live): only a call of that name whose keys are exactly a
  * shape's required keys plus any of its optional ones, with those value types, is projected; anything else (an extra
- * key, `run_in_background: true`, `dangerouslyDisableSandbox`) is unprojected, which only a person answers.
+ * key, `run_in_background: true`, `dangerouslyDisableSandbox`) is unprojected, which only a person answers (the last
+ * two are refused by policy first, `claudePolicyRefusal`).
  */
 export const CLAUDE_SHAPES: readonly ProjectionShape[] = [
   {
@@ -222,7 +223,7 @@ export const CLAUDE_SHAPES: readonly ProjectionShape[] = [
  * is not.
  */
 export function claudePolicyTool(approval: ExternalApproval): string | undefined {
-  if (approval.name !== 'Agent' || approval.kind !== 'other') return undefined;
+  if ((CLAUDE_TOOL_ALIASES[approval.name] ?? approval.name) !== 'Agent' || approval.kind !== 'other') return undefined;
   const raw = approval.rawInput;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const input = raw as Record<string, unknown>;
@@ -230,6 +231,34 @@ export function claudePolicyTool(approval: ExternalApproval): string | undefined
   if (!Object.keys(input).every((key) => allowed.has(key))) return undefined;
   if (typeof input.prompt !== 'string' || input.run_in_background === true) return undefined;
   return 'Agent';
+}
+
+/**
+ * Why Term2 refuses a call by policy, after the floor; undefined when it does not (§6). Any value but `false` counts.
+ *
+ * - Claude Code's own background work (`run_in_background` on `Bash` or `Agent`, D-C3) would keep running after the
+ *   turn's `result`, outside what Term2 tracks for the run; Term2's background runs are the background semantics.
+ *   `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` should already stop it, an undocumented switch this backs up (§11 risk 9).
+ * - `dangerouslyDisableSandbox` on `Bash` asks to leave Claude Code's own sandbox, which is always off inside Term2's
+ *   (§5.7): the flag changes nothing, so a person asked about it would only answer a meaningless prompt (and a
+ *   background run, which cannot ask, would fail on it).
+ */
+export function claudePolicyRefusal(approval: ExternalApproval): string | undefined {
+  const tool = CLAUDE_TOOL_ALIASES[approval.name] ?? approval.name;
+  if (tool !== 'Bash' && tool !== 'Agent') return undefined;
+  const raw = approval.rawInput;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const set = (key: string) => {
+    const value = (raw as Record<string, unknown>)[key];
+    return value !== undefined && value !== false;
+  };
+  if (set('run_in_background'))
+    return `Term2 refuses Claude Code's own background work (run_in_background): it would keep running after this turn, outside what Term2 tracks. Run the ${
+      tool === 'Bash' ? 'command' : 'subagent'
+    } in the foreground instead.`;
+  if (tool === 'Bash' && set('dangerouslyDisableSandbox'))
+    return "Term2 refuses dangerouslyDisableSandbox: Term2's own sandbox contains this run and cannot be left, so the flag changes nothing. Run the command again without it.";
+  return undefined;
 }
 
 const CLAUDE_SIGN_IN_HINT = 'Claude Code is not signed in. Run `claude` once in a terminal to sign in, then try again.';
@@ -260,6 +289,75 @@ export function claudeLoginProblem(status: ClaudeAuthStatus, now = Date.now()): 
   const expires = status.loginExpiresAt ? Date.parse(status.loginExpiresAt) : Number.NaN;
   if (Number.isFinite(expires) && expires - now < CLAUDE_LOGIN_MARGIN_MS) return CLAUDE_REFRESH_HINT;
   return undefined;
+}
+
+/** Tokens Claude Code reports for the process so far, summed over models. */
+export type ClaudeSpend = {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheCreation: number;
+};
+export const NO_CLAUDE_SPEND: ClaudeSpend = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
+
+/** One prompt's tokens as the port counts them: `inputTokens` excludes cache reads, which `cachedReadTokens` holds. */
+export type ClaudePromptUsage = {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedReadTokens: number;
+  readonly thoughtTokens: number;
+};
+
+const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
+/**
+ * A turn's usage from its `result` (§7). `usage` covers the main loop's calls only; `modelUsage` holds every model's
+ * tokens for the process so far: the subagents' and Claude Code's own side calls included, and an interrupted turn's,
+ * whose `usage` reads 0 (probe logs `steer`, `permC`, `hello`, 2.1.333). So a turn's spend is the change in
+ * `modelUsage` since the last `result` (`before`). Fall back to `usage` if `modelUsage` is missing or its counters
+ * decreased, in which case the current counters are the new baseline. A resumed process starts from zero (probe `resume`).
+ */
+export function claudeTurnUsage(
+  result: Record<string, unknown>,
+  before: ClaudeSpend,
+): { readonly usage?: ClaudePromptUsage; readonly spent: ClaudeSpend } {
+  const usage = record(result.usage);
+  const thoughtTokens = count(record(usage?.output_tokens_details)?.thinking_tokens);
+  const models = Object.values(record(result.modelUsage) ?? {}).flatMap((entry): Record<string, unknown>[] => {
+    const model = record(entry);
+    return model ? [model] : [];
+  });
+  const spent = models.length
+    ? {
+        input: models.reduce((sum, model) => sum + count(model.inputTokens), 0),
+        output: models.reduce((sum, model) => sum + count(model.outputTokens), 0),
+        cacheRead: models.reduce((sum, model) => sum + count(model.cacheReadInputTokens), 0),
+        cacheCreation: models.reduce((sum, model) => sum + count(model.cacheCreationInputTokens), 0),
+      }
+    : before;
+  const delta = (key: keyof ClaudeSpend) => spent[key] - before[key];
+  if (models.length && (Object.keys(spent) as (keyof ClaudeSpend)[]).every((key) => delta(key) >= 0))
+    return {
+      spent,
+      usage: {
+        inputTokens: delta('input') + delta('cacheCreation'),
+        outputTokens: delta('output'),
+        cachedReadTokens: delta('cacheRead'),
+        thoughtTokens,
+      },
+    };
+  if (!usage) return { spent };
+  return {
+    spent,
+    usage: {
+      inputTokens: count(usage.input_tokens) + count(usage.cache_creation_input_tokens),
+      outputTokens: count(usage.output_tokens),
+      cachedReadTokens: count(usage.cache_read_input_tokens),
+      thoughtTokens,
+    },
+  };
 }
 
 /** What a `result` and the run's last signals say, as Term2's stop (§7, failure mapping). */

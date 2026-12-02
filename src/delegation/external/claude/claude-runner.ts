@@ -6,7 +6,7 @@
  * tools and the environment.
  */
 import type { ExternalAgentLaunch, ExternalAgentRunner } from '../../../session/external/external-agent-port.js';
-import { createContainedRunner, type ContainedRunnerOptions } from '../contained-process.js';
+import { createContainedRunner, type ContainedRunnerOptions } from '../containment/contained-process.js';
 import { claudeContainment, claudeEnv, claudeRoleTools } from './claude-code.js';
 import type { ClaudeSdk } from './claude-sdk.js';
 import { connectClaudeSession } from './claude-session.js';

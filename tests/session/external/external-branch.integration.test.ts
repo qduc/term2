@@ -9,7 +9,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DirectSubagentSessions } from '../../../src/delegation/direct/subagent-sessions.js';
-import { probeContainment } from '../../../src/delegation/external/containment.js';
+import { probeContainment } from '../../../src/delegation/external/containment/containment.js';
 import type { ItemId, Model, ToolCallId } from '../../../src/model/index.js';
 import type { Fact } from '../../../src/session/facts.js';
 import type { DirectSession } from '../../../src/session/facade-types.js';

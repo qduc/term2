@@ -30,13 +30,15 @@ import type {
   ExternalQuestion,
   ExternalStop,
 } from '../../../session/external/external-agent-port.js';
-import type { AgentConnection, ConnectIo, PromptOutcome } from '../contained-process.js';
+import type { AgentConnection, ConnectIo, PromptOutcome } from '../containment/contained-process.js';
 import { Deferred, EventQueue } from '../../../shared/lib/async-primitives.js';
 import { redactAgentTokens, redactTokensDeep } from '../token-redaction.js';
 import type { ClaudeSdk } from './claude-sdk.js';
 import {
   CLAUDE_TOOL_ALIASES,
+  NO_CLAUDE_SPEND,
   classifyClaudeEnd,
+  claudeTurnUsage,
   claudeToolKind,
   claudeToolPaths,
   type ClaudeTurnEnd,
@@ -79,6 +81,8 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
   let turn = { assistantError: undefined as string | undefined, rejectedResetsAt: undefined as number | undefined };
   let interruptedBy: 'cancel' | 'refusal' | undefined;
   let lastText = '';
+  // The process's tokens at the last `result` (`modelUsage` is cumulative), so each turn reports only its own.
+  let spent = NO_CLAUDE_SPEND;
 
   const fail = (message: string): void => {
     if (failure) return;
@@ -363,26 +367,9 @@ export function connectClaudeSession(io: ConnectIo, options: ClaudeSessionOption
     turn = { assistantError: undefined, rejectedResetsAt: undefined };
     interruptedBy = undefined;
     lastText = '';
-    const usage = message.usage as unknown as Record<string, unknown> | undefined;
-    const number = (value: unknown) => (typeof value === 'number' ? value : 0);
-    const outcome: PromptOutcome = {
-      stop,
-      ...(usage
-        ? {
-            usage: {
-              inputTokens:
-                number(usage.input_tokens) +
-                number(usage.cache_read_input_tokens) +
-                number(usage.cache_creation_input_tokens),
-              outputTokens: number(usage.output_tokens),
-              cachedReadTokens: number(usage.cache_read_input_tokens),
-              thoughtTokens: number(
-                (usage.output_tokens_details as Record<string, unknown> | undefined)?.thinking_tokens,
-              ),
-            },
-          }
-        : {}),
-    };
+    const { usage, spent: now } = claudeTurnUsage(raw, spent);
+    spent = now;
+    const outcome: PromptOutcome = { stop, ...(usage ? { usage } : {}) };
     // A steer folded into the running turn is consumed by its result: every consumed prompt settles, and the turn's
     // usage counts once, on the last of them.
     // A CLI that does not list them (older than the probes) consumed everything sent so far.

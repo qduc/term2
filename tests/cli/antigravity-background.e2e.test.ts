@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { probeContainment } from '../../src/delegation/external/containment.js';
+import { probeContainment } from '../../src/delegation/external/containment/containment.js';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { createTestChildEnv, testCliPath } from '../helpers/terminal-e2e.js';
 

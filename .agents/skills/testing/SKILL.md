@@ -102,9 +102,10 @@ Vitest orders known files by the same duration map used for partitioning and sta
 new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
-`web-browser` emits the CLI, builds or restores the exact packaged web UI, installs headless Chromium and runs
-`pnpm test:web-browser` on five workers in one job. Quality builds the shared fold,
-generates Next.js route types and typechecks the web client for both CI web builds.
+`web-browser` runs the Playwright inventory across two runners, with three workers each.
+Each runner emits the CLI, builds or restores the exact packaged web UI, and installs
+headless Chromium independently. Quality builds the shared fold, generates Next.js
+route types and typechecks the web client separately.
 Release builds run the full Next.js build, including its production typecheck.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including
 `web-browser` (or skips justified by an inert pull request or an already-tested tree), and that every lane/shard stays within
@@ -139,7 +140,7 @@ its own `dist/web.js` (gateway plus the built web UI) in an isolated world again
 double (`launch.ts`), drives the page, records the transcript once the turn has settled, reloads, and
 requires the same transcript.
 
-- CI runs three workers (`playwright.config.ts`). The flows are wait-bound, so more workers cut wall time,
+- CI runs three workers per shard (the `web-browser` job passes `--workers=3`). The flows are wait-bound, so more workers cut wall time,
   but at four (2026-11-27, `fc45b4f`) the concise tool-row flow in `transcript.flow.ts` failed 1 in 68 runs:
   under load the settled "Read b.txt" label and the reply's first chunk landed in one render, so its
   MutationObserver never saw the label. It failed the same way at three workers on CI (Step 14f). The answer

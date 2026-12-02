@@ -430,10 +430,14 @@ jobs:
   # The only lane that opens a browser: Chromium drives the built `term2-web` (gateway plus web UI)
   # against a loopback model double and requires the same transcript before and after a page reload
   # (tests/web-client/browser). Reuse the packaged web build only on an exact input match.
-  # Isolated browser flows share one build and use Playwright's worker pool.
+  # Each browser shard restores or builds independently, so neither waits for an artifact.
   web-browser:
     needs: [changes, already-tested]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -466,7 +470,7 @@ jobs:
           TERM2_WEB_SKIP_TYPECHECK: '1'
         run: node scripts/build-web.mjs
       - name: Save the packaged web build before tests
-        if: steps.web-build.outputs.cache-hit != 'true'
+        if: matrix.shard == 1 && steps.web-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: dist/web-client/.next
@@ -491,12 +495,12 @@ jobs:
       - name: Run browser flows
         env:
           TERM2_WEB_FLOW_OUTPUT: ${{ runner.temp }}/term2-web-flows
-        run: /usr/bin/time -v pnpm test:web-browser
+        run: /usr/bin/time -v pnpm test:web-browser --shard=${{ matrix.shard }}/2 --workers=3
       - name: Upload failure screenshots
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
-          name: web-browser-failure-evidence
+          name: web-browser-failure-evidence-${{ matrix.shard }}
           path: ${{ runner.temp }}/term2-web-flows
           if-no-files-found: ignore
           retention-days: 7

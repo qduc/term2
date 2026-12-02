@@ -44,7 +44,9 @@ function parseShard(argv) {
 
 const shard = parseShard(process.argv.slice(3));
 // Keep the reported plan and every Vitest project on the same worker count.
-const maxWorkers = 4;
+// Integration cases can start several child processes per file. Keep their
+// previous concurrency limit so filesystem and approval deadlines are reliable.
+const maxWorkers = lane === 'integration' || lane === 'quality' ? 3 : 4;
 const env = {
   ...process.env,
   CI: '1',

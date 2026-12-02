@@ -101,7 +101,7 @@ new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
 `web-browser` emits the CLI, builds the web UI, installs Chromium and runs
-`pnpm test:web-browser` on four workers in one job. Quality typechecks the web client
+`pnpm test:web-browser` on five workers in one job. Quality typechecks the web client
 after building the shared fold for generated verification.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including
 `web-browser` (or skips justified by an inert pull request or an already-tested tree), and that every lane/shard stays within

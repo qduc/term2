@@ -70,10 +70,11 @@ matches an inert run's tree and the parent's `main` run passed). When `main` mov
 merge, the trees differ and everything runs. A skipped `main` run cites the pull request run
 that is its evidence; rerunning it skips again.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
-`integration` and `provider-black-box` each shard their inventory across three runners
-(`scripts/run-ci-lane.mjs <lane> --shard=i/3`). E2E uses four. In the first shared-build
-trial (run 46822586717), integration fit under the 120 s code-time budget on three runners,
-while one of the three E2E shards spent 127 s running tests.
+Integration shards its inventory across four runners, E2E across five, and provider black-box
+across three (`scripts/run-ci-lane.mjs <lane> --shard=i/n`).
+Integration keeps three workers per runner: the extra runner adds capacity without
+increasing same-runner contention. The three-shard integration control sometimes
+exceeded the 120 s code-time cap even with every test passing (run 46882663631, attempt 2).
 Files are assigned by measured
 duration (longest-first greedy onto the lightest shard, from `scripts/ci-test-durations.json`; a
 file missing from the map weighs the tier's median), so adding a file moves only that file instead
@@ -101,9 +102,10 @@ Vitest orders known files by the same duration map used for partitioning and sta
 new files first. In run 46823434795,
 the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
-`web-browser` emits the CLI, builds or restores the exact packaged web UI, installs headless Chromium and runs
-`pnpm test:web-browser` on five workers in one job. Quality builds the shared fold,
-generates Next.js route types and typechecks the web client for both CI web builds.
+`web-browser` runs the Playwright inventory across two runners, with three workers each.
+Each runner emits the CLI, builds or restores the exact packaged web UI, and installs
+headless Chromium independently. Quality builds the shared fold, generates Next.js
+route types and typechecks the web client separately.
 Release builds run the full Next.js build, including its production typecheck.
 `port` is the aggregate gate requiring `quality` success, successful behavioral lanes including
 `web-browser` (or skips justified by an inert pull request or an already-tested tree), and that every lane/shard stays within
@@ -138,7 +140,7 @@ its own `dist/web.js` (gateway plus the built web UI) in an isolated world again
 double (`launch.ts`), drives the page, records the transcript once the turn has settled, reloads, and
 requires the same transcript.
 
-- CI runs three workers (`playwright.config.ts`). The flows are wait-bound, so more workers cut wall time,
+- CI runs three workers per shard (the `web-browser` job passes `--workers=3`). The flows are wait-bound, so more workers cut wall time,
   but at four (2026-11-27, `fc45b4f`) the concise tool-row flow in `transcript.flow.ts` failed 1 in 68 runs:
   under load the settled "Read b.txt" label and the reply's first chunk landed in one render, so its
   MutationObserver never saw the label. It failed the same way at three workers on CI (Step 14f). The answer
@@ -201,7 +203,7 @@ reproducible, delay every frame:
 
 ```
 NODE_ENV=test TERM2_TEST_DAEMON_JITTER_MS=30 TERM2_TEST_DAEMON_JITTER_SEED=1 \
-  node scripts/run-ci-lane.mjs e2e --shard=1/4
+  node scripts/run-ci-lane.mjs e2e --shard=1/5
 ```
 
 - `TERM2_TEST_DAEMON_JITTER_MS=<max>` adds a random 0..max ms delay to each frame the client writes and each

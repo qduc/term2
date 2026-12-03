@@ -306,7 +306,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -316,12 +316,12 @@ jobs:
       - uses: ./.github/actions/setup-tests
         with:
           ripgrep: 'true'
-      - name: Run integration shard ${{ matrix.shard }}/3
+      - name: Run integration shard ${{ matrix.shard }}/4
         # This job installs bubblewrap and socat, so the ACP shell cases must run their command in the
         # sandbox instead of accepting a sandbox refusal (see tests/clients/acp/v1.integration.test.ts).
         env:
           TERM2_ACP_REQUIRE_SHELL_SUCCESS: '1'
-        run: /usr/bin/time -v node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/3 --emit-only
+        run: /usr/bin/time -v node scripts/run-ci-lane.mjs integration --shard=${{ matrix.shard }}/4 --emit-only
 
   # The benches and packed-tarball smoke check read only a fresh build, not test output.
   # Running the tarball smoke check here reuses this runner's build and keeps e2e under 2m.
@@ -389,7 +389,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     # Ubuntu 24.04 hosted runners reject bubblewrap loopback setup with RTM_NEWADDR EPERM;
     # sandbox-network.e2e.test.ts needs bubblewrap and socat on ubuntu-22.04.
     runs-on: ubuntu-22.04
@@ -402,10 +402,10 @@ jobs:
         id: setup
         with:
           ripgrep: 'true'
-      - name: Run E2E shard ${{ matrix.shard }}/4
+      - name: Run E2E shard ${{ matrix.shard }}/5
         env:
           RUN_SHELL_SANDBOX_INTEGRATION: '1'
-        run: /usr/bin/time -v node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/4 --emit-only
+        run: /usr/bin/time -v node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/5 --emit-only
       - name: Check golden parity
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('dist/.term2-build-provenance.json') != '' && matrix.shard == 1 }}
         run: node parity/run.mjs check --cli dist/cli.js
@@ -430,10 +430,14 @@ jobs:
   # The only lane that opens a browser: Chromium drives the built `term2-web` (gateway plus web UI)
   # against a loopback model double and requires the same transcript before and after a page reload
   # (tests/web-client/browser). Reuse the packaged web build only on an exact input match.
-  # Isolated browser flows share one build and use Playwright's worker pool.
+  # Each browser shard restores or builds independently, so neither waits for an artifact.
   web-browser:
     needs: [changes, already-tested]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.already-tested.outputs.tested != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -466,7 +470,7 @@ jobs:
           TERM2_WEB_SKIP_TYPECHECK: '1'
         run: node scripts/build-web.mjs
       - name: Save the packaged web build before tests
-        if: steps.web-build.outputs.cache-hit != 'true'
+        if: matrix.shard == 1 && steps.web-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: dist/web-client/.next
@@ -491,12 +495,12 @@ jobs:
       - name: Run browser flows
         env:
           TERM2_WEB_FLOW_OUTPUT: ${{ runner.temp }}/term2-web-flows
-        run: /usr/bin/time -v pnpm test:web-browser
+        run: /usr/bin/time -v pnpm test:web-browser --shard=${{ matrix.shard }}/2 --workers=3
       - name: Upload failure screenshots
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
-          name: web-browser-failure-evidence
+          name: web-browser-failure-evidence-${{ matrix.shard }}
           path: ${{ runner.temp }}/term2-web-flows
           if-no-files-found: ignore
           retention-days: 7

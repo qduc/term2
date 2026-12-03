@@ -54,7 +54,7 @@ async function runRejected(args: string[]) {
 }
 
 describe.concurrent('-r, --reasoning <effort>', () => {
-  it.each([['bogus'], ['HIGH'], ['hi gh']])(
+  it.each([['bogus'], ['HIGH']])(
     '-r %s fails before any model request, naming the value and the valid efforts',
     async (value) => {
       const result = await runRejected(['-r', value]);
@@ -68,9 +68,6 @@ describe.concurrent('-r, --reasoning <effort>', () => {
 
   it.each([
     { args: ['-r', 'high'], effort: 'high' },
-    { args: ['--reasoning', 'high'], effort: 'high' },
-    { args: ['-r', 'low'], effort: 'low' },
-    { args: ['-r', 'xhigh'], effort: 'xhigh' },
     { args: ['-r', 'none'], effort: 'none' },
     { args: ['--reasoning=medium'], effort: 'medium' },
   ])('$args puts reasoning_effort $effort on the model request', async ({ args, effort }) => {

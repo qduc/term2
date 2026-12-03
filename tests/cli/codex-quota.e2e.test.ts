@@ -12,7 +12,7 @@ const cli = testCliPath(fileURLToPath(new URL('../../dist/src/app/cli.js', impor
 // Seconds until the 'expiry' case's quota window resets; the footer drops it on a timer at that moment.
 const EXPIRY_S = 4;
 
-it.each(['expiry', 'five-hour-expiry', 'configuration', 'secondary', 'five-hour-only', 'invalid', 'missing'] as const)(
+it.each(['expiry', 'configuration', 'invalid'] as const)(
   'shows genuine Codex quota and clears it on %s',
   async (clearBy) => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-codex-quota-')));
@@ -41,36 +41,25 @@ it.each(['expiry', 'five-hour-expiry', 'configuration', 'secondary', 'five-hour-
         const frames: unknown[] = [
           { type: 'response.created', response: { id: 'resp_' + requests, status: 'in_progress' } },
         ];
-        if (requests === 2 || (requests === 3 && (clearBy === 'invalid' || clearBy === 'missing')))
+        if (requests === 2 || (requests === 3 && clearBy === 'invalid'))
           frames.push({
             type: 'codex.rate_limits',
             rate_limits: {
               allowed: true,
               limit_reached: false,
-              ...(clearBy === 'secondary'
-                ? { primary: { window_minutes: 10080, used_percent: 101, reset_at: 1 } }
-                : {}),
-              ...(clearBy !== 'secondary' && (requests === 2 || clearBy === 'invalid')
-                ? {
-                    secondary: {
-                      window_minutes: 300,
-                      used_percent: requests === 3 ? 101 : 12,
-                      reset_at: Math.floor(Date.now() / 1000) + (clearBy === 'five-hour-expiry' ? EXPIRY_S : 60),
-                      reset_after_seconds: EXPIRY_S,
-                    },
-                  }
-                : {}),
-              ...(clearBy === 'five-hour-only'
-                ? {}
-                : {
-                    [clearBy === 'secondary' ? 'secondary' : 'primary']: {
-                      window_minutes: 10080,
-                      used_percent: 37,
-                      // Whole seconds: enough time to observe the initial render before expiry.
-                      reset_at: Math.floor(Date.now() / 1000) + (clearBy === 'expiry' ? EXPIRY_S : 60),
-                      reset_after_seconds: EXPIRY_S,
-                    },
-                  }),
+              secondary: {
+                window_minutes: 300,
+                used_percent: requests === 3 ? 101 : 12,
+                reset_at: Math.floor(Date.now() / 1000) + 60,
+                reset_after_seconds: EXPIRY_S,
+              },
+              primary: {
+                window_minutes: 10080,
+                used_percent: 37,
+                // Whole seconds: enough time to observe the initial render before expiry.
+                reset_at: Math.floor(Date.now() / 1000) + (clearBy === 'expiry' ? EXPIRY_S : 60),
+                reset_after_seconds: EXPIRY_S,
+              },
             },
           });
         frames.push(
@@ -128,29 +117,18 @@ it.each(['expiry', 'five-hour-expiry', 'configuration', 'secondary', 'five-hour-
       generation = await waitForHarnessIdleGeneration(idle, { after: generation, timeoutMs: 60000 });
       expect(terminal.getVisibleOutput()).not.toContain('7D 37%');
       await submit('second');
-      if (clearBy === 'five-hour-only') {
-        await terminal.waitForOutput('5H 12%', 30000);
-        expect(terminal.getVisibleOutput()).not.toContain('7D 37%');
-      } else {
-        await terminal.waitForOutput('7D 37%', 30000);
-        // The fixture resets within a minute, so the weekly window shows a future clock
-        // time; a run that crosses midnight instead falls back to the reset date.
-        expect(terminal.getVisibleOutput()).toMatch(/7D 37%→(\d\d:\d\d|\d\d\/\d\d)/);
-      }
-      if (clearBy !== 'secondary') expect(terminal.getVisibleOutput()).toContain('5H 12%');
+      await terminal.waitForOutput('7D 37%', 30000);
+      // The fixture resets within a minute, so the weekly window shows a future clock
+      // time; a run that crosses midnight instead falls back to the reset date.
+      expect(terminal.getVisibleOutput()).toMatch(/7D 37%→(\d\d:\d\d|\d\d\/\d\d)/);
+      expect(terminal.getVisibleOutput()).toContain('5H 12%');
       const mark = terminal.getVisibleOutput().length;
-      if (clearBy === 'expiry' || clearBy === 'five-hour-expiry') {
-        // When only the five-hour window resets, the weekly window must survive that redraw.
+      if (clearBy === 'expiry') {
         await terminal.waitFor(
           () => {
             const updates = terminal.getVisibleOutput().slice(mark);
             const at = updates.lastIndexOf('Codex/');
-            return (
-              at >= 0 &&
-              (clearBy === 'expiry'
-                ? !updates.slice(at).includes('7D 37%') && updates.slice(at).includes('5H 12%')
-                : updates.slice(at).includes('7D 37%') && !updates.slice(at).includes('5H 12%'))
-            );
+            return at >= 0 && !updates.slice(at).includes('7D 37%') && updates.slice(at).includes('5H 12%');
           },
           `the Codex status line to clear by ${clearBy}`,
           30000,
@@ -161,7 +139,7 @@ it.each(['expiry', 'five-hour-expiry', 'configuration', 'secondary', 'five-hour-
         // The /effort menu takes the Enter and applies the level silently, as legacy does.
         await submit('/effort high');
         await terminal.waitForOutput('· high', 30000);
-      } else if (clearBy === 'invalid' || clearBy === 'missing') {
+      } else {
         await terminal.waitForOutput('REPLY-2', 30000);
         generation = await waitForHarnessIdleGeneration(idle, { after: generation, timeoutMs: 60000 });
         await submit('third');

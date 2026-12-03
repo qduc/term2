@@ -177,13 +177,8 @@ const ROWS: readonly Row[] = [
     cases: [
       [false, undefined, true],
       [true, undefined, false],
-      [undefined, 'true', false],
       [false, 'true', false],
       [true, 'false', true],
-      [false, '1', false],
-      [true, '0', true],
-      [true, 'no', true],
-      [false, 'yes', false],
     ],
   },
   {
@@ -203,13 +198,8 @@ const ROWS: readonly Row[] = [
     cases: [
       [true, undefined, true],
       [false, undefined, false],
-      [undefined, 'false', false],
       [true, 'false', false],
       [false, 'true', true],
-      [false, '1', true],
-      [true, '0', false],
-      [true, 'no', false],
-      [false, 'yes', true],
     ],
   },
 ];

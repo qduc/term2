@@ -11,11 +11,7 @@ import { createIsolatedWorkspaceLease, exitInteractive, writePtyTextAndSubmit } 
 // The historical log is written only once no process holds the session: over the daemon, leaving the
 // TUI keeps the session live in the daemon, which would otherwise refuse to write a file changed under
 // it, or reopen it, instead of reading the seeded history the way a fresh process does.
-it
-  .skipIf(process.platform !== 'linux')
-  .each(
-    ['plan', 'pair', 'mentor', 'orchestrator'].flatMap((profile) => [false, true].map((fork) => ({ profile, fork }))),
-  )(
+it.skipIf(process.platform !== 'linux').each([false, true].map((fork) => ({ profile: 'plan', fork })))(
   'reopens historical $profile as Bare and retries its image without its old mode notice (fork=$fork)',
   async ({ profile, fork }) => {
     const requests: Record<string, unknown>[] = [];

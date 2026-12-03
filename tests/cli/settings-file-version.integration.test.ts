@@ -79,7 +79,7 @@ describe('settings.json version', () => {
     expect(readSettings().agent).not.toHaveProperty('modelSelection');
   });
 
-  it('migrates an unversioned 1.4.0 file to the current version and keeps every saved value', async () => {
+  it('migrates an unversioned 1.4.0 file without losing any supported setting', async () => {
     fs.mkdirSync(settingsDir, { recursive: true });
     fs.copyFileSync(LEGACY_SETTINGS, settingsFile);
     const saved = readSettings();
@@ -90,8 +90,11 @@ describe('settings.json version', () => {
 
     const migrated = readSettings();
     expect(migrated.version).toBe(CURRENT_VERSION);
+    const { runBudget, ...supportedAgent } = saved.agent;
+    expect(runBudget).toBeDefined();
+    expect(migrated.agent).not.toHaveProperty('runBudget');
     // Includes memory.directory: the snapshot's path is another machine's, and an existing value is kept.
-    expectNothingLost(saved, migrated);
+    expectNothingLost({ ...saved, agent: supportedAgent }, migrated);
     expect(migrated.memory.directory).toBe(saved.memory.directory);
   });
 

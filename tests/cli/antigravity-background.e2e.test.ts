@@ -552,11 +552,10 @@ describe.skipIf(process.platform !== 'linux')('Antigravity in the background', (
   });
 
   it(
-    "records each prompt's usage as subscription spend that maxUnpricedTokens does not count",
+    "records each Antigravity prompt's subscription usage without producing run-budget events",
     { timeout: 180_000 },
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
-      // A ceiling the agent's usage alone would pass several times over, were it unpriced API spend.
       const w = await world(
         ({ main }) =>
           main === 0
@@ -579,7 +578,6 @@ describe.skipIf(process.platform !== 'linux')('Antigravity in the background', (
             agent: {
               retryAttempts: 0,
               modelSelection: { model: 'mock-alpha', provider: 'mockprov' },
-              runBudget: { maxUnpricedTokens: 10 },
             },
           },
         },
@@ -595,15 +593,8 @@ describe.skipIf(process.platform !== 'linux')('Antigravity in the background', (
       const agent = costs.filter((fact) => fact.record.provider === 'antigravity');
       expect(agent.map((fact) => fact.record.requestId)).toEqual([`${branch!.branchId}:1`]);
       expect(agent[0]!.record).toMatchObject({ model: expect.any(String) });
-      // The parent's run budget counts none of it as unpriced: with Antigravity counted as API spend, these same
-      // 31 tokens put the root turn past its 10-token ceiling (critical stage, observed while verifying).
-      const unpriced = facts.flatMap((fact) => {
-        const evidence = (fact as { evidence?: { evidence?: { dimension?: string; used?: number } } }).evidence
-          ?.evidence;
-        return fact['type'] === 'budget_observed' && evidence?.dimension === 'unpriced_tokens' ? [evidence.used] : [];
-      });
-      expect(unpriced.length).toBeGreaterThan(0);
-      expect(unpriced.every((used) => used === 0)).toBe(true);
+      expect(facts.map((fact) => fact['type'])).not.toContain('budget_observed');
+      expect(facts.map((fact) => fact['type'])).not.toContain('budget_opened');
     },
   );
 });

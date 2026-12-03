@@ -58,7 +58,7 @@ const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   tools: 'What the agent is allowed to use, and how it handles long-running work. Changes apply to new and reopened chats.',
   'web-search': 'How the assistant looks things up online.',
   appearance: 'How the web app looks and behaves. Saved in this browser.',
-  advanced: 'Limits that stop runaway work, and diagnostics. Most people never change these.',
+  advanced: 'Model, tool, and shell limits, plus diagnostics. Most people never change these.',
 };
 
 /**

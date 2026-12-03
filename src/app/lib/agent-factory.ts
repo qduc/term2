@@ -14,7 +14,6 @@ import { ExecutionContext } from '../../tools/execution-context.js';
 import { boundModelToolOutput, trimToolOutput } from '../../shared/utils/output/trim-tool-output.js';
 import { isScriptedToolCall } from '../../shared/utils/output/bound-tool-result.js';
 import { SkillsService } from '../../tools/skills/skills-service.js';
-import { injectRunBudgetWarning } from '../../session/inject-warning-into-tool-output.js';
 import { toOpenAIStrictToolSchema } from '../../shared/lib/openai-strict-tool-schema.js';
 import { modelToolJsonSchema } from '../../shared/lib/model-tool-json-schema.js';
 import {
@@ -318,15 +317,10 @@ export function buildAgentTools({
             return String(finalResult ?? '');
           }
           const execution = getRunCodeExecutionResult(finalResult);
-          const trimmedResult = await boundModelToolOutput(
+          const delivered = await boundModelToolOutput(
             execution && !Array.isArray(finalResult) ? String(finalResult) : finalResult,
             maxOutputLengthValue ?? undefined,
           );
-          // Structured content-part results (read_file images) carry no single
-          // text slot for the run-budget advisory; deliver them unmodified so
-          // the image reaches the provider converter.
-          const delivered =
-            typeof trimmedResult === 'string' ? injectRunBudgetWarning(trimmedResult, _context) : trimmedResult;
           // Presentation transforms must retain run_code's application-owned
           // execution evidence for settlement and logical-tool observations.
           if (execution)

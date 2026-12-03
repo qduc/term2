@@ -178,12 +178,6 @@ export function formatSettingDisplayValue(key: string, value: unknown): Formatte
       tone: 'warning',
     };
   }
-  if (key === SETTING_KEYS.AGENT_RUN_BUDGET_EXTENSION_PERCENT && typeof value === 'number') {
-    return {
-      text: `${value}%`,
-      tone: 'warning',
-    };
-  }
 
   // 8. Large counts (Tokens / Chars / Lines)
   if ((key.endsWith('UnpricedTokens') || key === SETTING_KEYS.AGENT_MAX_OUTPUT_TOKENS) && typeof value === 'number') {

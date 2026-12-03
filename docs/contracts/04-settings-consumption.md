@@ -73,8 +73,8 @@ changes, `/settings` command for user entry).
   variable (owner decision 2026-11-22).
   `TERM2_SUPERVISED=1` sets an 80,000-token request input ceiling, an 8,192-token
   output allocation, and local compaction at 60,000 tokens through startup
-  overrides. It applies to interactive processes too and does not change
-  run-budget escalation or persist these values into the settings file.
+  overrides. It applies to interactive processes too and does not persist
+  these values into the settings file.
 - **Role model override:** complete frontmatter pair > bound per-tier pool >
   complete main selection (`loadRoleDefinition`, `resolveAncillaryModelTier`).
   Reasoning independently falls back through tier effort, role effort,

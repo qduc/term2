@@ -731,6 +731,52 @@ test('short exchanges reserve space and long replies follow until the reader scr
   await expect.poll(distanceFromBottom).toBeLessThan(80);
 });
 
+test('reopening a thread lands at the end of its messages without the new-reply spacer', async ({ page, launch }) => {
+  const first = 'write a long opening reply';
+  const last = 'now give a short reply';
+  const reply = 'A short final answer.';
+  const app = await launch({ scripts: { [first]: [{ text: SCROLL_ROOM }], [last]: [{ text: reply }] } });
+
+  await openDraftChat(page, app);
+  await send(page, first);
+  await expect(turns(page).first()).toContainText('Paragraph 30');
+  await expectNoRunningTurn(page);
+  await send(page, last);
+  await expect(turns(page).last()).toContainText(reply);
+  await expectNoRunningTurn(page);
+
+  const expectAtEnd = async () => {
+    await expect(turns(page)).toHaveCount(2);
+    // Measure the real gap to the bottom of the readable area, excluding the inset for the composer.
+    await expect
+      .poll(
+        () =>
+          turns(page)
+            .last()
+            .evaluate((turn) => {
+              const scroller = turn.closest('.overflow-y-auto')!;
+              const inset = parseFloat(getComputedStyle(scroller).paddingBottom);
+              return Math.abs(scroller.getBoundingClientRect().bottom - inset - turn.getBoundingClientRect().bottom);
+            }),
+        { timeout: 5_000 },
+      )
+      .toBeLessThanOrEqual(32);
+  };
+
+  await page
+    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
+    .first()
+    .click();
+  await expect(turns(page)).toHaveCount(0);
+  await page
+    .getByRole('button', { name: /^write a long opening reply,/ })
+    .first()
+    .click();
+  await expectAtEnd();
+  await page.reload();
+  await expectAtEnd();
+});
+
 test('a reply brings a reader who just sent into view, and leaves a reader who scrolled up afterwards where they are', async ({
   page,
   launch,

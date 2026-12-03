@@ -43,27 +43,32 @@ export function useTranscriptScroll() {
   return { scrollRef, lastScrollTopRef, readerScrollsRef, onScroll, noteUserScroll, scrollToLatest };
 }
 
-/** Reserve only the unused part of the latest exchange's viewport, then follow overflow until the reader scrolls away. */
+/** Reserve room for exchanges that start in the open chat, not for history loaded when opening it. */
 export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
   const { dispatch, store } = useShell();
   const { settingsOpen } = useShellEnv();
   const pinned = useShellState((s) => s.pinned);
   const sessionId = useSessionView((v) => v.sessionId);
+  const hasSnapshot = useSessionView((v) => v.session !== undefined);
   const turns = useSessionView((v) => v.turns);
   const pendingInteraction = useSessionView((v) => v.pendingInteraction);
   const liveStatus = useChatFacts((f) => f.liveStatus);
-  const previousRef = useRef<{ sessionId: string | null; turnId: string | null }>({ sessionId: null, turnId: null });
+  const previousRef = useRef<{ sessionId: string; turnId: string | null; hasSnapshot: boolean } | null>(null);
+  const anchorTurnRef = useRef<string | null>(null);
   const wasHiddenRef = useRef(false);
 
   const updateSpace = useCallback((el: HTMLDivElement) => {
     const spacer = el.querySelector<HTMLElement>('[data-transcript-spacer]');
-    const articles = el.querySelectorAll<HTMLElement>('[data-turn-id]');
-    const last = articles[articles.length - 1];
     if (!spacer) return;
-    const style = getComputedStyle(el);
-    const available = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    const used = last ? spacer.getBoundingClientRect().top - last.getBoundingClientRect().top : available;
-    const height = Math.max(0, Math.round(available - used));
+    const turnId = anchorTurnRef.current;
+    const anchor = turnId ? el.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(turnId)}"]`) : null;
+    let height = 0;
+    if (anchor) {
+      const style = getComputedStyle(el);
+      const available = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const used = spacer.getBoundingClientRect().top - anchor.getBoundingClientRect().top;
+      height = Math.max(0, Math.round(available - used));
+    }
     if (spacer.style.height !== `${height}px`) spacer.style.height = `${height}px`;
   }, []);
 
@@ -71,9 +76,17 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
     const el = scrollRef.current;
     const latest = turns.at(-1);
     const previous = previousRef.current;
-    const newTurn = Boolean(latest && (latest.status === 'streaming' || latest.status === 'pending') &&
-      (previous.sessionId !== sessionId || previous.turnId !== latest.turnId));
-    previousRef.current = { sessionId, turnId: latest?.turnId ?? null };
+    const turnId = latest?.turnId ?? null;
+    const turnChanged = previous?.sessionId !== sessionId || previous.turnId !== turnId;
+    // The first snapshot may already contain a running turn; that is not a new send in this view.
+    const newTurn =
+      previous?.sessionId === sessionId &&
+      previous.hasSnapshot &&
+      turnChanged &&
+      latest &&
+      (latest.status === 'streaming' || latest.status === 'pending');
+    if (turnChanged) anchorTurnRef.current = newTurn ? turnId : null;
+    previousRef.current = { sessionId, turnId, hasSnapshot };
     const wasHidden = wasHiddenRef.current;
     wasHiddenRef.current = settingsOpen;
     if (!el || settingsOpen || !el.clientHeight) return;
@@ -90,7 +103,7 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
       el.scrollTop = el.scrollHeight;
     }
     lastScrollTopRef.current = el.scrollTop;
-  }, [dispatch, turns, pendingInteraction, liveStatus, pinned, sessionId, settingsOpen, scrollRef, lastScrollTopRef, updateSpace]);
+  }, [dispatch, turns, pendingInteraction, liveStatus, pinned, sessionId, hasSnapshot, settingsOpen, scrollRef, lastScrollTopRef, updateSpace]);
 
   useEffect(() => {
     const el = scrollRef.current;

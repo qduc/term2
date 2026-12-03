@@ -150,6 +150,9 @@ requires the same transcript.
 - Build first, in this order: `pnpm build`, then `node scripts/build-web.mjs`. `pnpm build` replaces
   `dist/`, which removes `dist/web.js` and `dist/web-client`; the flows read the built page, so a web
   source change needs `build-web.mjs` again before it shows.
+- On macOS, if `term2-web` exits before readiness with `listen EINVAL` on a Unix socket path under
+  a long inherited scratch directory, run `TMPDIR=/tmp pnpm test:web-browser`. The fixture nests its
+  isolated scratch directory under `TMPDIR`, and the shorter parent keeps the socket path in bounds.
 - A reload comparison that fails means the product shows two transcripts for one conversation. Report
   it; do not relax the comparison or mark the flow expected-to-fail.
 - The model double answers by the latest user message, and a request no script covers fails the flow.

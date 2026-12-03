@@ -133,15 +133,21 @@ comment so the BFF/browser can connect to an idle session without waiting for th
 next event or heartbeat. Comments carry no cursor or history. Only blank-line
 terminated SSE frames dispatch; EOF does not complete a truncated batch.
 
-Reconnect requests the last fully applied accepted seq. Native capture supplies
+If the session observation fails, the server can drop the response without a
+`session.resync_required` frame or a new cursor. Treat that interruption like
+a network drop, not as turn or session completion.
+
+Reconnect to the same session with `format=agent-wire-v2` and send the last
+fully applied accepted SSE ID in `Last-Event-ID` (or `?after=<seq>`). If there is
+no usable cursor, obtain a fresh hydration cut instead. Native capture supplies
 the tail `(fromSeq,toSeq]`, synchronized transient state and then live updates,
 in that order; no current snapshot is prepended to the tail. A full socket
 buffer makes the stream wait for drain rather than disconnect; a subscriber whose
 frame writes stay backpressured for 10 s in total (stopped, or reading slower
 than the Session emits) is detached. Disconnect and that detach release only the
-subscriber attachment, not the Session. A refused
-replay remains explicit; the browser stops on `replay_unavailable`/410 and offers
-an explicit new hydration cut, without a live-only fallback.
+subscriber attachment, not the Session. If replay is unavailable (`503 replay_unavailable`
+or `410 cursor_compacted`), replace the local view with a [fresh hydration cut](#hydration)
+before resubscribing; do not silently fall back to a live-only stream.
 
 ## Hydration
 

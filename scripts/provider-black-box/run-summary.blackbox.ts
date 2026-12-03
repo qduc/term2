@@ -18,6 +18,7 @@ type Step = {
 };
 const ROOT: readonly Step[] = [
   { call: ['read_file', { path: 'a.txt' }], usage: [1000, 50, 0, 10, '0.001'] },
+  { call: ['read_file', { path: 'a.txt' }], usage: [1100, 45, 800, 0, '0.0005'] },
   { call: ['read_file', { path: './a.txt' }], usage: [1200, 40, 900, 0, '0.0005'] },
   { call: ['read_file', { path: 'a.txt', start_line: 1, end_line: 1 }], usage: [1300, 30, 1000, 0, '0.0004'] },
   { call: ['shell', { command: 'ls', description: 'List' }], usage: [1400, 30, 1100, 20, '0.0005'] },
@@ -42,7 +43,7 @@ const sum = (steps: readonly Step[], index: number) =>
 const micros = (steps: readonly Step[]) =>
   steps.reduce((total, step) => total + Math.round(Number(step.usage[4]) * 1_000_000), 0);
 
-it('summarizes a multi-request run with tools, repeats, rejections and a subagent', async () => {
+it('summarizes a multi-request run with tools and a subagent despite legacy run-budget settings', async () => {
   const served = { root: 0, child: 0 };
   const server = createServer(async (req, res) => {
     if (req.method === 'GET') {
@@ -107,7 +108,17 @@ it('summarizes a multi-request run with tools, repeats, rejections and a subagen
       await writeFile(
         join(paths.logDir, 'settings.json'),
         JSON.stringify({
-          agent: { retryAttempts: 0, modelSelection: { model: 'mock-alpha', provider: 'mockprov' } },
+          agent: {
+            retryAttempts: 0,
+            modelSelection: { model: 'mock-alpha', provider: 'mockprov' },
+            runBudget: {
+              maxUsdMicros: 1,
+              maxActiveTimeMs: 1,
+              turnBackstop: 1,
+              identicalToolCallThreshold: 2,
+              escalation: 'pause',
+            },
+          },
           providers: [
             {
               name: 'mockprov',
@@ -133,6 +144,7 @@ it('summarizes a multi-request run with tools, repeats, rejections and a subagen
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as Record<string, any>);
+    expect(events.map((event) => event.type)).not.toContain('run_budget');
     const summaries = events.filter((event) => event.type === 'run_summary');
     expect(summaries).toHaveLength(1);
     expect(events.at(-2)).toBe(summaries[0]);
@@ -167,14 +179,14 @@ it('summarizes a multi-request run with tools, repeats, rejections and a subagen
         inputTokens: ROOT.map((step) => step.usage[0]),
       },
       tools: {
-        // 8 root calls and the explorer's one read.
-        calls: 9,
-        byName: { read_file: 6, shell: 2, run_subagent: 1 },
+        // 9 root calls and the explorer's one read.
+        calls: 10,
+        byName: { read_file: 7, shell: 2, run_subagent: 1 },
         // The schema-rejected read and the missing file.
         errors: 2,
         rejections: { invalidInput: 1, unknownTool: 0 },
-        // './a.txt' after 'a.txt', and the explorer's 'a.txt'; the line-1 read is another range.
-        repeatedReads: { sameRange: 2, otherRange: 1 },
+        // The identical read, './a.txt', and the explorer's 'a.txt' repeat the same range.
+        repeatedReads: { sameRange: 3, otherRange: 1 },
         repeatedShellCommands: 1,
       },
     });
@@ -186,7 +198,7 @@ it('summarizes a multi-request run with tools, repeats, rejections and a subagen
       requests: ROOT.length,
       cost: { usdMicros: micros(ROOT) },
       tokens: { input: sum(ROOT, 0), cacheRead: sum(ROOT, 2), reasoning: sum(ROOT, 3) },
-      toolCalls: 8,
+      toolCalls: 9,
     });
     expect(summary.agents[1]).toMatchObject({
       role: 'explorer',

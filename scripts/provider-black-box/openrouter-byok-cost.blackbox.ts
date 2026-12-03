@@ -23,8 +23,9 @@ const STEPS: readonly Step[] = [
   { cost: 0.0004, upstream: 0.00041, byok: false, micros: 400 },
   { cost: 0.0001, upstream: 0.003, byok: true, micros: 3100 },
   { cost: 0, upstream: 0.002, byok: true, micros: 2000 },
+  { cost: 0.0002, upstream: 0, byok: false, micros: 200, final: true },
 ];
-// Crossed by the third request (5500) and not before it (3500): the run pauses there.
+// An old config would pause after the third request (5500), before the final answer.
 const MAX_USD_MICROS = 5000;
 
 async function runOpenRouter(steps: readonly Step[]) {
@@ -39,7 +40,7 @@ async function runOpenRouter(steps: readonly Step[]) {
     const step = steps[served++];
     if (step === undefined) {
       res.writeHead(500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: { message: 'unscripted request: the cost ceiling did not pause the run' } }));
+      res.end(JSON.stringify({ error: { message: 'unscripted request' } }));
       return;
     }
     const id = `gen-${served}`;
@@ -128,25 +129,19 @@ async function runOpenRouter(steps: readonly Step[]) {
   }
 }
 
-it('prices OpenRouter BYOK requests at fee plus upstream cost and enforces the cost ceiling', async () => {
+it('prices OpenRouter BYOK requests at fee plus upstream cost without enforcing the old ceiling', async () => {
   const { result, events, served } = await runOpenRouter(STEPS);
   expect(served, result.stderr + result.stdout).toBe(STEPS.length);
-  expect(result.exitCode, result.stderr).toBe(2);
+  expect(result.exitCode, result.stderr).toBe(0);
 
   const costs = events.filter((event) => event.type === 'cost_update').map((event) => event.record);
   expect(costs.map((record) => [record.provider, record.source, record.usdMicros])).toEqual(
     STEPS.map((step) => ['openrouter', 'provider', step.micros]),
   );
   const total = STEPS.reduce((sum, step) => sum + step.micros!, 0);
-  expect(events.filter((event) => event.type === 'run_budget').map((event) => event.evidence)).toContainEqual(
-    expect.objectContaining({
-      type: 'budget_stage',
-      stage: 'critical',
-      evidence: expect.objectContaining({ dimension: 'usd', used: total, limit: MAX_USD_MICROS }),
-    }),
-  );
+  expect(events.map((event) => event.type)).not.toContain('run_budget');
   expect(events.find((event) => event.type === 'run_summary')).toMatchObject({
-    outcome: 'budget_paused',
+    outcome: 'completed',
     cost: { usdMicros: total, state: 'exact', pricedRequests: STEPS.length, unpricedRequests: 0 },
   });
 });

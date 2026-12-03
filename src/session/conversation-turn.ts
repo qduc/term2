@@ -86,7 +86,7 @@ export function ownConversationTurn(
   handle: TurnHandle,
   journal: ConversationJournal,
   options: {
-    /** Builds (never writes) the cost fact for this turn's `request_cost` event; see `DirectRunBudgets.costFact`. */
+    /** Builds (never writes) the cost fact for this turn's `request_cost` event. */
     readonly requestCost: (record: ModelRequestCost) => DirectRequestCostFact;
     readonly capabilities: ReturnType<typeof bindDirectCapabilities>;
     readonly publishNotice: ConversationDeps['publishNotice'];

@@ -628,14 +628,6 @@
       "reason": "Direct session discovery utility formatting resume candidates for CLI selection."
     },
     {
-      "file": "session/agent-runtime/run-budget.ts",
-      "reason": "Pre-rewrite execution turn budget tracking scheduled for removal in #197."
-    },
-    {
-      "file": "session/run-budget.ts",
-      "reason": "Session turn budget and token exhaustion enforcement for direct execution."
-    },
-    {
       "file": "app/serve-args.ts",
       "reason": "Command-line argument parser definitions for the term2 serve command."
     },

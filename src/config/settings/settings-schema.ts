@@ -125,45 +125,6 @@ const AgentSettingsObjectSchema = z.object({
     .positive()
     .default(3)
     .describe('Maximum number of tool calls allowed to run at the same time'),
-  runBudget: z
-    .object({
-      maxUsdMicros: z.number().int().positive().finite().default(5_000_000),
-      maxUnpricedTokens: z.number().int().positive().finite().default(5_000_000),
-      maxActiveTimeMs: z.number().int().positive().finite().default(3_600_000),
-      warningHeadroomUsdMicros: z.number().int().nonnegative().finite().default(1_000_000),
-      warningHeadroomUnpricedTokens: z.number().int().nonnegative().finite().default(1_000_000),
-      warningHeadroomActiveTimeMs: z.number().int().nonnegative().finite().default(900_000),
-      softHeadroomUsdMicros: z.number().int().nonnegative().finite().default(250_000),
-      softHeadroomUnpricedTokens: z.number().int().nonnegative().finite().default(250_000),
-      softHeadroomActiveTimeMs: z.number().int().nonnegative().finite().default(300_000),
-      turnBackstop: z.number().int().positive().finite().default(150),
-      extensionPercent: z.number().int().positive().finite().default(50),
-      maxParentExtensions: z.number().int().nonnegative().finite().default(2),
-      identicalToolCallThreshold: z.number().int().positive().finite().default(3),
-      escalation: z
-        .enum(['warn', 'contain', 'pause', 'disabled'])
-        .default('warn')
-        .describe(
-          'warn is advisory; contain pauses at exhaustion; pause also stops on warning/stall; disabled emits no evidence',
-        ),
-    })
-    .default({
-      maxUsdMicros: 5_000_000,
-      maxUnpricedTokens: 5_000_000,
-      maxActiveTimeMs: 3_600_000,
-      warningHeadroomUsdMicros: 1_000_000,
-      warningHeadroomUnpricedTokens: 1_000_000,
-      warningHeadroomActiveTimeMs: 900_000,
-      softHeadroomUsdMicros: 250_000,
-      softHeadroomUnpricedTokens: 250_000,
-      softHeadroomActiveTimeMs: 300_000,
-      turnBackstop: 150,
-      extensionPercent: 50,
-      maxParentExtensions: 2,
-      identicalToolCallThreshold: 3,
-      escalation: 'warn',
-    })
-    .describe('Per-run staged budget and stall-detection policy'),
   backgroundCheckIn: z
     .object({
       enabled: z.boolean().default(true),
@@ -810,22 +771,6 @@ export interface SettingsWithSources {
     retryAttempts: SettingWithSource<number>;
     transport: SettingWithSource<'websocket' | 'http'>;
     maxParallelToolCalls: SettingWithSource<number>;
-    runBudget: {
-      maxUsdMicros: SettingWithSource<number>;
-      maxUnpricedTokens: SettingWithSource<number>;
-      maxActiveTimeMs: SettingWithSource<number>;
-      warningHeadroomUsdMicros: SettingWithSource<number>;
-      warningHeadroomUnpricedTokens: SettingWithSource<number>;
-      warningHeadroomActiveTimeMs: SettingWithSource<number>;
-      softHeadroomUsdMicros: SettingWithSource<number>;
-      softHeadroomUnpricedTokens: SettingWithSource<number>;
-      softHeadroomActiveTimeMs: SettingWithSource<number>;
-      turnBackstop: SettingWithSource<number>;
-      extensionPercent: SettingWithSource<number>;
-      maxParentExtensions: SettingWithSource<number>;
-      identicalToolCallThreshold: SettingWithSource<number>;
-      escalation: SettingWithSource<'contain' | 'warn' | 'pause' | 'disabled'>;
-    };
     backgroundCheckIn: {
       enabled: SettingWithSource<boolean>;
       intervalMs: SettingWithSource<number>;
@@ -1004,20 +949,6 @@ export const SETTING_KEYS = {
   AGENT_RETRY_ATTEMPTS: 'agent.retryAttempts',
   AGENT_TRANSPORT: 'agent.transport',
   AGENT_MAX_PARALLEL_TOOL_CALLS: 'agent.maxParallelToolCalls',
-  AGENT_RUN_BUDGET_MAX_USD_MICROS: 'agent.runBudget.maxUsdMicros',
-  AGENT_RUN_BUDGET_MAX_UNPRICED_TOKENS: 'agent.runBudget.maxUnpricedTokens',
-  AGENT_RUN_BUDGET_MAX_ACTIVE_TIME_MS: 'agent.runBudget.maxActiveTimeMs',
-  AGENT_RUN_BUDGET_WARNING_HEADROOM_USD_MICROS: 'agent.runBudget.warningHeadroomUsdMicros',
-  AGENT_RUN_BUDGET_WARNING_HEADROOM_UNPRICED_TOKENS: 'agent.runBudget.warningHeadroomUnpricedTokens',
-  AGENT_RUN_BUDGET_WARNING_HEADROOM_ACTIVE_TIME_MS: 'agent.runBudget.warningHeadroomActiveTimeMs',
-  AGENT_RUN_BUDGET_SOFT_HEADROOM_USD_MICROS: 'agent.runBudget.softHeadroomUsdMicros',
-  AGENT_RUN_BUDGET_SOFT_HEADROOM_UNPRICED_TOKENS: 'agent.runBudget.softHeadroomUnpricedTokens',
-  AGENT_RUN_BUDGET_SOFT_HEADROOM_ACTIVE_TIME_MS: 'agent.runBudget.softHeadroomActiveTimeMs',
-  AGENT_RUN_BUDGET_TURN_BACKSTOP: 'agent.runBudget.turnBackstop',
-  AGENT_RUN_BUDGET_EXTENSION_PERCENT: 'agent.runBudget.extensionPercent',
-  AGENT_RUN_BUDGET_MAX_PARENT_EXTENSIONS: 'agent.runBudget.maxParentExtensions',
-  AGENT_RUN_BUDGET_IDENTICAL_TOOL_CALL_THRESHOLD: 'agent.runBudget.identicalToolCallThreshold',
-  AGENT_RUN_BUDGET_ESCALATION: 'agent.runBudget.escalation',
   AGENT_BACKGROUND_CHECK_IN_ENABLED: 'agent.backgroundCheckIn.enabled',
   AGENT_BACKGROUND_CHECK_IN_INTERVAL_MS: 'agent.backgroundCheckIn.intervalMs',
   AGENT_SESSION_ROLLOVER_ENABLED: 'agent.sessionRollover.enabled',
@@ -1158,20 +1089,6 @@ export const RUNTIME_MODIFIABLE_SETTINGS = new Set<string>([
   SETTING_KEYS.AGENT_MAX_MODEL_REQUEST_DURATION_MS,
   SETTING_KEYS.AGENT_TRANSPORT,
   SETTING_KEYS.AGENT_MAX_PARALLEL_TOOL_CALLS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_MAX_USD_MICROS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_MAX_UNPRICED_TOKENS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_MAX_ACTIVE_TIME_MS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_WARNING_HEADROOM_USD_MICROS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_WARNING_HEADROOM_UNPRICED_TOKENS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_WARNING_HEADROOM_ACTIVE_TIME_MS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_SOFT_HEADROOM_USD_MICROS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_SOFT_HEADROOM_UNPRICED_TOKENS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_SOFT_HEADROOM_ACTIVE_TIME_MS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_TURN_BACKSTOP,
-  SETTING_KEYS.AGENT_RUN_BUDGET_EXTENSION_PERCENT,
-  SETTING_KEYS.AGENT_RUN_BUDGET_MAX_PARENT_EXTENSIONS,
-  SETTING_KEYS.AGENT_RUN_BUDGET_IDENTICAL_TOOL_CALL_THRESHOLD,
-  SETTING_KEYS.AGENT_RUN_BUDGET_ESCALATION,
   SETTING_KEYS.AGENT_BACKGROUND_CHECK_IN_ENABLED,
   SETTING_KEYS.AGENT_BACKGROUND_CHECK_IN_INTERVAL_MS,
   SETTING_KEYS.AGENT_SESSION_ROLLOVER_ENABLED,
@@ -1269,22 +1186,6 @@ export const DEFAULT_SETTINGS: SettingsData = {
     retryAttempts: 2,
     transport: 'websocket',
     maxParallelToolCalls: 3,
-    runBudget: {
-      maxUsdMicros: 5_000_000,
-      maxUnpricedTokens: 5_000_000,
-      maxActiveTimeMs: 3_600_000,
-      warningHeadroomUsdMicros: 1_000_000,
-      warningHeadroomUnpricedTokens: 1_000_000,
-      warningHeadroomActiveTimeMs: 900_000,
-      softHeadroomUsdMicros: 250_000,
-      softHeadroomUnpricedTokens: 250_000,
-      softHeadroomActiveTimeMs: 300_000,
-      turnBackstop: 150,
-      extensionPercent: 50,
-      maxParentExtensions: 2,
-      identicalToolCallThreshold: 3,
-      escalation: 'warn',
-    },
     backgroundCheckIn: {
       enabled: true,
       intervalMs: 300_000,

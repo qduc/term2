@@ -8,7 +8,7 @@ import type { Conversation, ConversationDeps } from './types.js';
 import type { CommandAdmission } from './conversation-command-admission.js';
 import { ConversationJournal } from './conversation-journal.js';
 import { ConversationGeneration } from './conversation-generation.js';
-import { DirectRunBudgets } from './run-budget.js';
+import { requestCostFact } from './request-cost.js';
 import { DirectBackgroundTasks } from './background.js';
 import { directShellTasks } from './shell-tasks.js';
 import { DirectBackgroundCheckIns } from './background-check-ins.js';
@@ -38,7 +38,6 @@ export class ConversationBackground {
     private readonly deps: ConversationDeps,
     private readonly journal: ConversationJournal,
     private readonly generation: ConversationGeneration,
-    private readonly runBudgets: DirectRunBudgets,
     private readonly admission: Pick<CommandAdmission, 'closed' | 'newTurnId' | 'start'> & {
       busy(): boolean;
       destination(): string | undefined;
@@ -80,8 +79,6 @@ export class ConversationBackground {
           )
             throw new Error(this.journal.failure?.message ?? 'Session is closed');
           this.activity.accepted(fact);
-          // The accepted projection already includes this wait/transfer; live task state may lag the sink.
-          this.runBudgets.taskWaits(this.journal.taskStates);
         },
         publish: (event) => {
           if (event.type === 'task_progress' && event.kind === 'tool_progress')
@@ -148,6 +145,10 @@ export class ConversationBackground {
         if (!this.journal.commit([fact])) throw new Error(this.journal.failure!.message);
         this.activity.accepted(fact);
       };
+      const acceptCost: Parameters<typeof createDirectBranchDriver>[0]['acceptCost'] = (turnId, record) => {
+        if (!this.journal.commit([requestCostFact(record, turnId, rootTurnId, parent.turnId)]))
+          throw new Error(this.journal.failure!.message);
+      };
       const driver = authority.external
         ? createExternalBranchDriver({
             parentTurnId: parent.turnId,
@@ -158,18 +159,13 @@ export class ConversationBackground {
               turnDeps.toolContext?.settings.get('tools.maxOutputChars' as import('../config/index.js').SettingKey) ??
                 20_000,
             ),
-            openBudget: (turnId) => this.runBudgets.open(turnId, parent.turnId, turnDeps.budget) !== undefined,
-            acceptCost: (turnId, record) => {
-              if (!this.journal.commit([this.runBudgets.costFact(turnId, record)]))
-                throw new Error(this.journal.failure!.message);
-            },
+            acceptCost,
             parentHistory: () => searchableHistory(this.journal.liveReplay()),
           })
         : createDirectBranchDriver({
-            createDeps: (branchTurnId) => ({
+            createDeps: () => ({
               ...turnDeps,
               onTurnBoundary: ({ turnId }) => this.tasks.releaseParent(turnId),
-              budget: this.runBudgets.open(branchTurnId, parent.turnId, turnDeps.budget),
               runNested,
               subagents: this.subagentPort,
               shellTasks: (parent) => this.shellTaskPort(parent, origin),
@@ -178,10 +174,7 @@ export class ConversationBackground {
             rootTurnId,
             authority,
             accept,
-            acceptCost: (turnId, record) => {
-              if (!this.journal.commit([this.runBudgets.costFact(turnId, record)]))
-                throw new Error(this.journal.failure!.message);
-            },
+            acceptCost,
             factFor,
             handles: this.branchHandles,
             publish: turnDeps.publishBranch,

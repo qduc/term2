@@ -3,8 +3,7 @@ import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { startFakeProviderHttpServer, type FakeProviderHttpServer } from './fake-provider-http-server.js';
-import { createIsolatedWorkspaceLease, type IsolatedWorkspaceLease, exitInteractive } from './provider-test-harness.js';
-import { sendLine } from '../../tests/helpers/harness-waits.js';
+import { createIsolatedWorkspaceLease, type IsolatedWorkspaceLease } from './provider-test-harness.js';
 
 /**
  * The store names a headless session `conv_<uuid>` and resumes by the bare UUID.
@@ -16,19 +15,14 @@ const resumeLocator = async (lease: IsolatedWorkspaceLease): Promise<string> => 
 };
 let server: FakeProviderHttpServer | undefined;
 let workspace: IsolatedWorkspaceLease | undefined;
-let scenarioOptions: { scenario: 'success' | 'tool-fragments' | 'context-overflow'; protocol: 'chat-completions' };
 afterEach(async () => {
   await workspace?.cleanup();
   workspace = undefined;
   await server?.close();
   server = undefined;
 });
-const setup = async (
-  scenario: 'success' | 'tool-fragments' | 'context-overflow',
-  agent: Record<string, unknown> = {},
-) => {
-  scenarioOptions = { scenario, protocol: 'chat-completions' };
-  server = await startFakeProviderHttpServer(scenarioOptions);
+const setup = async (scenario: 'success' | 'context-overflow', agent: Record<string, unknown> = {}) => {
+  server = await startFakeProviderHttpServer({ scenario, protocol: 'chat-completions' });
   workspace = await createIsolatedWorkspaceLease({
     prepare: async (_root, paths) => {
       await mkdir(paths.logDir, { recursive: true });
@@ -119,40 +113,6 @@ it.each([undefined, 'warn'] as const)(
     expect(await readFile(join(lease.paths.conversationsDir, logs[0]!), 'utf8')).toContain('x'.repeat(1000));
   },
 );
-
-it('parks an unattended critical budget under explicit contain without auto-granting and retains completed tool evidence', async () => {
-  // `contain` is opt-in; the default escalation (`warn`) never pauses.
-  const lease = await setup('tool-fragments', { runBudget: { turnBackstop: 1, escalation: 'contain' } });
-  const result = await lease.runCli({
-    cwd: process.cwd(),
-    args: ['fixture budget work', '--provider', 'fixture-provider', '--model', 'fixture', '--json', '--auto-approve'],
-    deadlineMs: 15000,
-  });
-  expect(result.timedOut).toBe(false);
-  expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(2);
-  expect(result.stdout).toContain('run_budget_paused');
-  expect(result.stdout).toContain(await resumeLocator(lease));
-  expect(server!.requests).toHaveLength(1);
-  const logs = (await readdir(lease.paths.conversationsDir)).filter((name) => name.endsWith('.jsonl'));
-  expect(logs).toHaveLength(1);
-  const log = await readFile(join(lease.paths.conversationsDir, logs[0]!), 'utf8');
-  expect(log).toContain('call_fake');
-  expect(log).toContain('fixture budget work');
-  scenarioOptions.scenario = 'success';
-  const sessionId = logs[0]!.replace(/\.jsonl$/, '');
-  const resumed = await lease.start({ cwd: process.cwd(), args: ['--resume', sessionId, '--fork'] });
-  await resumed.waitForVisibleOutput('Resumed conversation:');
-  const idle = await resumed.waitForIdleInput();
-  await sendLine(resumed, lease.paths.idlePath, 'Verify retained tool evidence and finish safely.');
-  await resumed.waitForVisibleOutput('hello');
-  await resumed.waitForIdleInput({ after: idle });
-  await exitInteractive(resumed);
-  expect(server!.requests).toHaveLength(2);
-  const resumedInput = JSON.stringify(server!.requests[1]!.body);
-  expect(resumedInput).toContain('fixture budget work');
-  expect(resumedInput).toContain('call_fake');
-  expect(resumedInput).toContain('Unknown tool: fixture');
-});
 
 it('retains unknown-model work after structured provider overflow without retrying', async () => {
   const lease = await setup('context-overflow', { retryAttempts: 2 });

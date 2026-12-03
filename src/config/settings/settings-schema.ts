@@ -1409,7 +1409,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
     claude: { enabled: false, command: 'claude', defaultModel: 'sonnet', confinement: 'required', env: {} },
   },
   webSearch: {
-    provider: 'tavily',
+    provider: 'exa',
     tavily: {},
     exa: {},
     firecrawl: {},

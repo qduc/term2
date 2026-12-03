@@ -236,7 +236,7 @@ function describeCredential(service: ProductSettings, providerId: string): Crede
   if (definition && (providerId === 'tavily' || providerId === 'exa' || providerId === 'firecrawl')) {
     const value = service.getDynamic(definition.settingKey);
     const configured = typeof value === 'string' && value.trim().length > 0;
-    return { configured, required: true, source: configured ? 'setting' : 'missing' };
+    return { configured, required: definition.required, source: configured ? 'setting' : 'missing' };
   }
   const resolution = resolveProviderCredentials(service, providerId);
   return { configured: resolution.configured, required: resolution.required, source: resolution.source };

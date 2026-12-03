@@ -193,8 +193,8 @@ const VALUE_SUGGESTIONS_BY_KEY: Record<string, SettingValueSuggestion[]> = {
     },
   ],
   'webSearch.provider': [
+    { value: 'exa', description: 'Exa Search (zero-config via Exa MCP, or REST API with EXA_API_KEY)' },
     { value: 'tavily', description: 'Tavily Search API' },
-    { value: 'exa', description: 'Exa (formerly Metaphor) Search API' },
     { value: 'firecrawl', description: 'Firecrawl web search API' },
     { value: 'searxng', description: 'Self-hosted SearXNG metasearch' },
   ],

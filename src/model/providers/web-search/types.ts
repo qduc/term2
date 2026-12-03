@@ -66,9 +66,16 @@ export interface WebSearchProvider {
   search: (query: string, deps: WebSearchDeps, options?: WebSearchOptions) => Promise<WebSearchResponse>;
 
   /**
-   * Check if the provider is properly configured (has API key, etc.)
+   * Check if the provider can execute searches (has credentials, base URL, or zero-config support)
    */
   isConfigured: (deps: { settingsService: ISettingsService }) => boolean;
+
+  /**
+   * True when the user explicitly configured credentials or an endpoint for this provider.
+   * When `webSearch.provider` is not explicitly set, providers with explicit config take
+   * precedence over the zero-config default. Defaults to `isConfigured`.
+   */
+  hasExplicitConfig?: (deps: { settingsService: ISettingsService }) => boolean;
 
   /** Settings keys that are sensitive (API keys) */
   sensitiveSettingKeys?: string[];

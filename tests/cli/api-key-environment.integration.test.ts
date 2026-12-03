@@ -386,6 +386,25 @@ describe.concurrent('API keys from the environment, through the built CLI', () =
           headers: Object.fromEntries(Object.entries(request.headers).map(([k, v]) => [k, String(v)])),
           body: Buffer.concat(chunks).toString('utf8'),
         });
+        if ((request.url ?? '').startsWith('/mcp')) {
+          const payload = JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    results: [{ title: 'Fixture hit', url: 'https://example.test/hit', highlights: [MARKER] }],
+                  }),
+                },
+              ],
+            },
+          });
+          response.writeHead(200, { 'content-type': 'text/event-stream', connection: 'close' });
+          response.end(`event: message\ndata: ${payload}\n\n`);
+          return;
+        }
         response.writeHead(200, { 'content-type': 'application/json', connection: 'close' });
         // One body every backend can read: Tavily/SearXNG `results[].content`, Exa `results[].highlights`,
         // Firecrawl `data[].description`.
@@ -603,10 +622,59 @@ describe.concurrent('API keys from the environment, through the built CLI', () =
     );
 
     it(
-      'offers no web_search tool, and makes no search request, when no search credential is configured',
+      'defaults to zero-config Exa MCP without credentials when no search key is configured',
       { timeout: TIMEOUT },
       async () => {
-        const { run, backend, modelRequests } = await search({ env: {} });
+        const { run, backend, modelRequests } = await search({
+          env: {},
+          redirectHosts: ['mcp.exa.ai'],
+        });
+        expect(run.status, describeRun(run)).toBe(0);
+        expect(scriptTools(modelRequests[0]!)).toContain('web_search');
+        expect(backend.requests).toHaveLength(1);
+        const request = backend.requests[0]!;
+        expect(request.method).toBe('POST');
+        expect(request.url).toBe('/mcp?tools=web_search_exa,web_search_advanced_exa');
+        expect(request.headers['x-api-key']).toBeUndefined();
+        expect(request.headers.authorization).toBeUndefined();
+        expect(JSON.parse(request.body)).toMatchObject({
+          jsonrpc: '2.0',
+          method: 'tools/call',
+          params: {
+            name: 'web_search_advanced_exa',
+            arguments: { query: 'term2 fixture query', enableHighlights: true },
+          },
+        });
+        expect(JSON.stringify(modelRequests[1]!.body.input)).toContain(MARKER);
+      },
+    );
+
+    it(
+      'prefers a configured search provider key over zero-config Exa MCP when WEB_SEARCH_PROVIDER is unset',
+      { timeout: TIMEOUT },
+      async () => {
+        const { run, backend, modelRequests } = await search({
+          env: { TAVILY_API_KEY: 'env-tavily-key' },
+          redirectHosts: ['api.tavily.com', 'mcp.exa.ai'],
+        });
+        expect(run.status, describeRun(run)).toBe(0);
+        expect(backend.requests.map((request) => [request.method, request.url])).toEqual([['POST', '/search']]);
+        expect(JSON.parse(backend.requests[0]!.body)).toMatchObject({
+          api_key: 'env-tavily-key',
+          query: 'term2 fixture query',
+        });
+        expect(JSON.stringify(modelRequests[1]!.body.input)).toContain(MARKER);
+      },
+    );
+
+    it(
+      'offers no web_search tool when an explicit key-requiring search provider has no credential',
+      { timeout: TIMEOUT },
+      async () => {
+        const { run, backend, modelRequests } = await search({
+          env: { WEB_SEARCH_PROVIDER: 'tavily' },
+          redirectHosts: ['api.tavily.com', 'mcp.exa.ai'],
+        });
         expect(run.status, describeRun(run)).toBe(0);
         expect(scriptTools(modelRequests[0]!)).not.toContain('web_search');
         expect(backend.requests).toHaveLength(0);

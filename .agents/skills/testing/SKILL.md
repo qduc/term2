@@ -70,8 +70,8 @@ matches an inert run's tree and the parent's `main` run passed). When `main` mov
 merge, the trees differ and everything runs. A skipped `main` run cites the pull request run
 that is its evidence; rerunning it skips again.
 Each behavioral job owns exactly one test tier (`integration`, `e2e`, `provider-black-box`).
-Integration and E2E each shard their inventory across four runners
-(`scripts/run-ci-lane.mjs <lane> --shard=i/4`); provider black-box uses three.
+Integration shards its inventory across four runners, E2E across five, and provider black-box
+across three (`scripts/run-ci-lane.mjs <lane> --shard=i/n`).
 Integration keeps three workers per runner: the extra runner adds capacity without
 increasing same-runner contention. The three-shard integration control sometimes
 exceeded the 120 s code-time cap even with every test passing (run 46882663631, attempt 2).
@@ -203,7 +203,7 @@ reproducible, delay every frame:
 
 ```
 NODE_ENV=test TERM2_TEST_DAEMON_JITTER_MS=30 TERM2_TEST_DAEMON_JITTER_SEED=1 \
-  node scripts/run-ci-lane.mjs e2e --shard=1/4
+  node scripts/run-ci-lane.mjs e2e --shard=1/5
 ```
 
 - `TERM2_TEST_DAEMON_JITTER_MS=<max>` adds a random 0..max ms delay to each frame the client writes and each

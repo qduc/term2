@@ -389,7 +389,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     # Ubuntu 24.04 hosted runners reject bubblewrap loopback setup with RTM_NEWADDR EPERM;
     # sandbox-network.e2e.test.ts needs bubblewrap and socat on ubuntu-22.04.
     runs-on: ubuntu-22.04
@@ -402,10 +402,10 @@ jobs:
         id: setup
         with:
           ripgrep: 'true'
-      - name: Run E2E shard ${{ matrix.shard }}/4
+      - name: Run E2E shard ${{ matrix.shard }}/5
         env:
           RUN_SHELL_SANDBOX_INTEGRATION: '1'
-        run: /usr/bin/time -v node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/4 --emit-only
+        run: /usr/bin/time -v node scripts/run-ci-lane.mjs e2e --shard=${{ matrix.shard }}/5 --emit-only
       - name: Check golden parity
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && hashFiles('dist/.term2-build-provenance.json') != '' && matrix.shard == 1 }}
         run: node parity/run.mjs check --cli dist/cli.js

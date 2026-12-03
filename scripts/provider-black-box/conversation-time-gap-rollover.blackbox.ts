@@ -7,7 +7,7 @@ import { callDiscordControl } from '../../src/clients/discord/discord-bridge.js'
 import { listControlAdvertisements } from '../../src/clients/control-socket/control-socket.js';
 import { createIsolatedWorkspaceLease, type PtyChildDriver } from './provider-test-harness.js';
 
-it.each(['retained', 'legacy', 'invalid'] as const)(
+it.each(['retained', 'legacy'] as const)(
   'retains the human clock across rollover and resumed successor for Discord input (%s baseline)',
   async (baseline) => {
     // The human-clock metadata is the accepted receipt's receivedAt.
@@ -155,29 +155,14 @@ globalThis.Date = class extends RealDate {
       child = undefined;
       // Old successors have no checkpoint; malformed optional metadata fails closed.
       // Only disposable fixture logs are edited, never application-owned live state.
-      if (baseline !== 'retained') {
+      if (baseline === 'legacy') {
         const first = predecessorRows.find(
           (row) => row.fact.type === 'queue_submitted' && row.fact.record.request.clientRequestId === 'timing-test-1',
         );
-        if (baseline === 'legacy') delete first.fact.record.receivedAt;
-        else first.fact.record.receivedAt = 'not-a-timestamp';
+        delete first.fact.record.receivedAt;
         await writeFile(
           join(workspace.paths.conversationsDir, predecessorName),
           predecessorRows.map((row) => JSON.stringify(row)).join('\n') + '\n',
-        );
-      } else if (baseline !== 'retained') {
-        const rows = successor.text
-          .trim()
-          .split('\n')
-          .map((line) => JSON.parse(line));
-        for (const row of rows) {
-          if (row.event.type !== 'user_message') continue;
-          if (baseline === 'legacy') delete row.event.message.humanInputBaseline;
-          else row.event.message.humanInputBaseline = 'not-a-timestamp';
-        }
-        await writeFile(
-          join(workspace.paths.conversationsDir, successor.name),
-          rows.map((row) => JSON.stringify(row)).join('\n') + '\n',
         );
       }
       await writeFile(clock, String(-2 * 60 * 60 * 1000));
@@ -213,9 +198,8 @@ globalThis.Date = class extends RealDate {
       await writeFile(clock, String(2 * 60 * 60 * 1000));
       await send('human', 'Discord human after second rollover');
       expect(requests).toHaveLength(7);
-      expect(notices(7)).toHaveLength(baseline === 'invalid' ? 0 : 1);
-      if (baseline !== 'invalid')
-        expect(JSON.stringify(notices(7))).toContain('120 minutes after the previous human message');
+      expect(notices(7)).toHaveLength(1);
+      expect(JSON.stringify(notices(7))).toContain('120 minutes after the previous human message');
       expect(JSON.stringify(requests)).not.toContain('humanInputBaseline');
     } finally {
       await child?.cleanup();

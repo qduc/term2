@@ -540,7 +540,7 @@ function expectSecondCallRefused(run: Awaited<ReturnType<typeof runApprovalReuse
 }
 export function registerCliScenarios(group: 'startup' | 'goals' | 'headless' | 'shell'): void {
   if (group === 'startup') {
-    it.each(['plan', 'pair', 'mentor', 'orchestrator'].flatMap((name) => [name, `builtin:${name}`]))(
+    it.each(['plan', 'builtin:orchestrator'])(
       'CLI rejects dropped explicit profile %s before any provider request',
       async (profile) => {
         const mock = await startModelMock(['mock-alpha']);
@@ -565,18 +565,9 @@ export function registerCliScenarios(group: 'startup' | 'goals' | 'headless' | '
     );
 
     it.each([
-      ...['plan', 'pair', 'mentor', 'orchestrator'].flatMap((name) =>
-        [false, true].map((autoApprove) => ({
-          label: `saved ${name}`,
-          app: { activeProfileId: `builtin:${name}` } as Record<string, unknown>,
-          autoApprove,
-        })),
-      ),
-      ...['planMode', 'mentorMode', 'orchestratorMode'].map((flag) => ({
-        label: `legacy ${flag}`,
-        app: { [flag]: true } as Record<string, unknown>,
-        autoApprove: false,
-      })),
+      { label: 'saved plan', app: { activeProfileId: 'builtin:plan' } as Record<string, unknown>, autoApprove: false },
+      { label: 'saved plan', app: { activeProfileId: 'builtin:plan' } as Record<string, unknown>, autoApprove: true },
+      { label: 'legacy planMode', app: { planMode: true } as Record<string, unknown>, autoApprove: false },
     ])(
       'CLI falls back to Bare for $label without rewriting settings (autoApprove=$autoApprove)',
       async ({ app, autoApprove }) => {

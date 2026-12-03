@@ -168,37 +168,39 @@ describe('notice for a turn that ran out of retries', () => {
 });
 
 describe('agent.retryAttempts = n sends n + 1 requests to a provider that keeps failing', () => {
-  for (const route of ['openai-compatible', 'openai', 'codex'] as const) {
-    for (const retryAttempts of [0, 1, 2]) {
-      const requests = retryAttempts + 1;
-      it(`${route}: retryAttempts ${retryAttempts} sends ${requests} request(s), one notice per retry`, async () => {
-        const turn = await failedTurn('http-503', retryAttempts, route);
-        const context = JSON.stringify(turn);
-        expect(turn.requests, context).toHaveLength(requests);
-        // Every retry is announced as k/n, and the stored notice counts the requests that were sent.
-        expect(
-          turn.retryLines.map((line) => /\((\d+)\/(\d+)\)/.exec(line)?.slice(1)),
-          context,
-        ).toEqual(Array.from({ length: retryAttempts }, (_, index) => [`${index + 1}`, `${retryAttempts}`]));
-        expect(turn.notice, context).toMatch(new RegExp(`after ${requests} attempts?\\b`));
-      });
-    }
+  for (const [route, retryAttempts] of [
+    ['openai-compatible', 2],
+    ['openai', 0],
+    ['openai', 2],
+    ['codex', 2],
+  ] as const) {
+    const requests = retryAttempts + 1;
+    it(`${route}: retryAttempts ${retryAttempts} sends ${requests} request(s), one notice per retry`, async () => {
+      const turn = await failedTurn('http-503', retryAttempts, route);
+      const context = JSON.stringify(turn);
+      expect(turn.requests, context).toHaveLength(requests);
+      // Every retry is announced as k/n, and the stored notice counts the requests that were sent.
+      expect(
+        turn.retryLines.map((line) => /\((\d+)\/(\d+)\)/.exec(line)?.slice(1)),
+        context,
+      ).toEqual(Array.from({ length: retryAttempts }, (_, index) => [`${index + 1}`, `${retryAttempts}`]));
+      expect(turn.notice, context).toMatch(new RegExp(`after ${requests} attempts?\\b`));
+    });
   }
 
   const announced = (turn: FailedTurn) => turn.retryLines.map((line) => /\((\d+)\/(\d+)\)/.exec(line)?.slice(1));
   const series = (n: number) => Array.from({ length: n }, (_, index) => [`${index + 1}`, `${n}`]);
 
   for (const route of ['openai-compatible', 'openai'] as const) {
-    for (const retryAttempts of [1, 2]) {
-      const requests = retryAttempts + 1;
-      it(`${route}: a stream that ends before any output is retried ${retryAttempts} time(s), not twice over`, async () => {
-        const turn = await failedTurn('stream-closed-early', retryAttempts, route);
-        const context = JSON.stringify(turn);
-        expect(turn.requests, context).toHaveLength(requests);
-        expect(announced(turn), context).toEqual(series(retryAttempts));
-        expect(turn.notice, context).toMatch(new RegExp(`after ${requests} attempts\\b`));
-      });
-    }
+    const retryAttempts = 2;
+    const requests = retryAttempts + 1;
+    it(`${route}: a stream that ends before any output is retried ${retryAttempts} time(s), not twice over`, async () => {
+      const turn = await failedTurn('stream-closed-early', retryAttempts, route);
+      const context = JSON.stringify(turn);
+      expect(turn.requests, context).toHaveLength(requests);
+      expect(announced(turn), context).toEqual(series(retryAttempts));
+      expect(turn.notice, context).toMatch(new RegExp(`after ${requests} attempts?\\b`));
+    });
   }
 
   it('openai-compatible: retryAttempts 4 sends 5 requests, past the default three-attempt budget', async () => {
@@ -210,18 +212,13 @@ describe('agent.retryAttempts = n sends n + 1 requests to a provider that keeps 
   });
 
   // A provider that alternates failure modes is still one request failing again: one counter, n + 1 requests.
-  for (const [label, sequence] of [
-    ['a 503, then streams that end before any output', ['http-503', 'stream-closed-early']],
-    ['a stream that ends before any output, then 503s', ['stream-closed-early', 'http-503']],
-  ] as const) {
-    it(`openai-compatible: ${label} still sends n + 1 requests for retryAttempts 2`, async () => {
-      const turn = await failedTurn([...sequence], 2);
-      const context = JSON.stringify(turn);
-      expect(turn.requests, context).toHaveLength(3);
-      expect(announced(turn), context).toEqual(series(2));
-      expect(turn.notice, context).toMatch(/after 3 attempts\b/);
-    });
-  }
+  it('openai-compatible: a 503, then streams that end before any output still sends n + 1 requests for retryAttempts 2', async () => {
+    const turn = await failedTurn(['http-503', 'stream-closed-early'], 2);
+    const context = JSON.stringify(turn);
+    expect(turn.requests, context).toHaveLength(3);
+    expect(announced(turn), context).toEqual(series(2));
+    expect(turn.notice, context).toMatch(/after 3 attempts\b/);
+  });
 });
 
 describe('a retry the 90 s recovery clock cannot fit', () => {

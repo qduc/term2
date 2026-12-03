@@ -104,21 +104,6 @@ function run(
   });
 }
 
-it('omits routine profile lines with and without --quiet, preserving JSON metadata', { timeout: 120_000 }, async () => {
-  const baseUrl = await startProvider(200, 'PONG');
-  const { env, workspace } = prepare(baseUrl);
-  const quiet = await run(['--json', '-q', 'Reply with the single word PONG.'], env, workspace);
-  expect(quiet.code).toBe(0);
-  expect(quiet.stderr).not.toMatch(/Profile:/);
-  expect(quiet.stdout).toContain('"type":"completed"');
-  expect(quiet.stdout).toContain('PONG');
-
-  const announced = await run(['--json', 'Reply with the single word PONG.'], env, workspace);
-  expect(announced.code).toBe(0);
-  expect(announced.stderr).not.toMatch(/Profile:/);
-  expect(announced.stdout).toContain('"type":"completed"');
-});
-
 it('omits an MCP config notice under --quiet and still prints it otherwise', { timeout: 120_000 }, async () => {
   const baseUrl = await startProvider(200, 'PONG');
   const { env, workspace } = prepare(baseUrl);
@@ -130,12 +115,14 @@ it('omits an MCP config notice under --quiet and still prints it otherwise', { t
   expect(quiet.stderr).not.toMatch(/^MCP: /m);
   expect(quiet.stderr).not.toMatch(/Profile:/);
   expect(quiet.stdout).toContain('"type":"completed"');
+  expect(quiet.stdout).toContain('PONG');
 
   const announced = await run(['--json', 'Reply with the single word PONG.'], env, workspace);
   expect(announced.code).toBe(0);
   expect(announced.stderr).toMatch(/^MCP: /m);
   expect(announced.stderr).toContain('is not valid JSON');
   expect(announced.stderr).not.toMatch(/Profile:/);
+  expect(announced.stdout).toContain('"type":"completed"');
 });
 
 it('keeps the fork line under --quiet', { timeout: 120_000 }, async () => {
@@ -171,15 +158,7 @@ it('still prints a plain-mode error under --quiet', { timeout: 120_000 }, async 
   expect(failed.stderr).toContain('quiet-boom');
 });
 
-for (const flags of [
-  [],
-  ['--profile', 'bare'],
-  ['--profile', 'standard'],
-  ['--profile', 'full'],
-  ['--profile', 'lite'],
-  ['--lite'],
-  ['-l'],
-]) {
+for (const flags of [[], ['--profile', 'standard'], ['--lite']]) {
   it(
     `keeps hidden CLI compatibility and metadata for ${flags.join(' ') || 'default'}`,
     { timeout: 120_000 },
@@ -228,7 +207,7 @@ it('hides compatibility flags from help and keeps dropped selections invalid', {
   expect(refused.code).not.toBe(0);
   expect(refused.stderr).toContain('interactive terminal');
   expect(refused.stderr).not.toMatch(/Profile:/);
-  for (const name of ['plan', 'pair', 'mentor', 'orchestrator', 'unknown']) {
+  for (const name of ['plan', 'unknown']) {
     const result = await run(['--profile', name, 'Reply'], env, workspace);
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('Profile');

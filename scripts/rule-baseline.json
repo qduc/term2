@@ -1000,7 +1000,7 @@
     },
     {
       "file": "tests/cli/codex-quota.e2e.test.ts",
-      "count": 3,
+      "count": 2,
       "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 139 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count. Verifier V4 (F7): tightening the settle regex to the real settle/ack helpers surfaced more sites (now 3 in this file, new hits at lines 135, 139, 178); recorded, not audited. Same follow-up applies."
     },
     {

@@ -103,8 +103,8 @@ const tavilyProvider: WebSearchProvider = {
   sensitiveSettingKeys: ['webSearch.tavily.apiKey'],
 };
 
-// Register the Tavily provider as the default
-registerWebSearchProvider(tavilyProvider, { isDefault: true, builtin: true });
+// Register the Tavily provider
+registerWebSearchProvider(tavilyProvider, { builtin: true });
 
 // Export for testing purposes
 export { tavilyProvider, isConfigured as isTavilyConfigured };

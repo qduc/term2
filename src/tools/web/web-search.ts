@@ -110,10 +110,11 @@ const formatWebSearchCommandMessage: FormatCommandMessage = (item, index, toolCa
 };
 
 /**
- * True when the configured search provider has what it needs (its API key or base URL), the same test
- * `execute` applies before searching. Without it every call fails with "not properly configured", so the
- * tool is not offered at all. It is evaluated when a tool surface is built (see app/README.md), so the
- * answer is stable between rebuilds and the request prefix changes once when it flips.
+ * True when the configured search provider can execute searches (has its API key, base URL, or
+ * zero-config support such as Exa MCP), the same test `execute` applies before searching. Without
+ * it every call fails with "not properly configured", so the tool is not offered at all. It is
+ * evaluated when a tool surface is built (see app/README.md), so the answer is stable between
+ * rebuilds and the request prefix changes once when it flips.
  */
 export const isWebSearchAvailable = (settingsService: ISettingsService): boolean => {
   const provider = getConfiguredWebSearchProvider({ settingsService });
@@ -151,7 +152,7 @@ export const createWebSearchToolDefinition = (deps: {
         if (!provider.isConfigured({ settingsService })) {
           return (
             `Error: Web search provider '${provider.id}' is not properly configured. ` +
-            `Please set the required API key (e.g., TAVILY_API_KEY environment variable).`
+            `Please configure its required API key or base URL, or switch to 'exa' for zero-config search.`
           );
         }
 

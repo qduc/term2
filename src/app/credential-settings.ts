@@ -5,6 +5,6 @@ export const CREDENTIAL_SETTINGS: Readonly<
   openai: { settingKey: 'agent.openai.apiKey', required: true },
   openrouter: { settingKey: 'agent.openrouter.apiKey', required: true },
   tavily: { settingKey: 'webSearch.tavily.apiKey', required: true },
-  exa: { settingKey: 'webSearch.exa.apiKey', required: true },
+  exa: { settingKey: 'webSearch.exa.apiKey', required: false },
   firecrawl: { settingKey: 'webSearch.firecrawl.apiKey', required: true },
 };

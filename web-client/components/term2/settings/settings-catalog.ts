@@ -108,7 +108,7 @@ export const SERVER_DEFAULTS: Record<string, unknown> = {
   'agent.maxOutputTokens': 32000,
   'agent.maxStreamOutputChars': 100000,
   'agent.maxModelRequestDurationMs': 0,
-  'webSearch.provider': 'tavily',
+  'webSearch.provider': 'exa',
   'webSearch.searxng.baseUrl': undefined,
   'webSearch.firecrawl.baseUrl': undefined,
   'logging.logLevel': 'info',
@@ -143,12 +143,12 @@ export const NEVER_SHOWN_KEYS = new Set([
   'agent.reasoningEffort',
 ]);
 
-const SEARCH_PROVIDERS = ['tavily', 'exa', 'firecrawl', 'searxng'];
+const SEARCH_PROVIDERS = ['exa', 'tavily', 'firecrawl', 'searxng'];
 
-/** The search provider in effect: the gateway falls back to Tavily for any unknown value. */
+/** The search provider in effect: the gateway falls back to Exa for any unknown value. */
 export function effectiveSearchProvider(projection: SettingsProjection): string {
   const value = projection.settings.safeDefaults['webSearch.provider']?.value;
-  return typeof value === 'string' && SEARCH_PROVIDERS.includes(value) ? value : 'tavily';
+  return typeof value === 'string' && SEARCH_PROVIDERS.includes(value) ? value : 'exa';
 }
 
 const searchProviderIs = (id: string) => (projection: SettingsProjection) => effectiveSearchProvider(projection) === id;
@@ -246,8 +246,8 @@ export const SETTING_ITEMS: SettingItem[] = [
     keywords: ['search', 'internet', 'browse', 'web', 'online', 'lookup'],
     description: 'The search service used when the assistant looks things up online.',
     options: [
+      { value: 'exa', label: 'Exa', hint: 'Works without a key via Exa MCP; add a key for higher limits.' },
       { value: 'tavily', label: 'Tavily', hint: 'Needs a Tavily API key.' },
-      { value: 'exa', label: 'Exa', hint: 'Needs an Exa API key.' },
       { value: 'firecrawl', label: 'Firecrawl', hint: 'Needs a Firecrawl API key, or your own Firecrawl server.' },
       { value: 'searxng', label: 'SearXNG', hint: 'Uses your own SearXNG server. No key needed.' },
     ],
@@ -269,7 +269,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     kind: 'credential',
     label: 'Exa API key',
     keywords: ['api key', 'key', 'token', 'search'],
-    description: 'From your Exa account.',
+    description: 'Optional. Without a key, term2 uses Exa’s free hosted MCP server.',
     visibleWhen: searchProviderIs('exa'),
   },
   {

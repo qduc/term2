@@ -2470,8 +2470,8 @@ fs.createWriteStream = (filename, options) => {
             /Other tools \(call tools\.describe\(name\) before use\): .*web_fetch/,
           );
           expect(runCode.function.description).not.toContain('tools.web_fetch(');
-          // No search provider is configured here, so web_search is not offered at all.
-          expect(runCode.function.description).not.toContain('web_search');
+          // Zero-config Exa MCP is the default search provider, so web_search is offered without a key.
+          expect(runCode.function.description).toContain('web_search');
           const system = (request.messages as { role: string; content: string }[])
             .filter((m) => m.role === 'system')
             .map((m) => m.content)

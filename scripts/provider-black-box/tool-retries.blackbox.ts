@@ -440,9 +440,12 @@ const runCodeCatalogue = (request: { tools?: unknown[] } | undefined): string =>
     (tool) => tool.function?.name === 'run_code',
   )?.function?.description ?? '';
 
-it('web_search is offered to root and explorer only when a search provider is configured', async () => {
+it('web_search is offered by default via Exa MCP, and omitted when an explicit provider is unconfigured', async () => {
   const explore = ['run_subagent', { execution: 'foreground', role: 'explorer', task: 'look around' }] as const;
-  const without = await runScriptedToolCalls({ calls: [explore] });
+  const without = await runScriptedToolCalls({
+    calls: [explore],
+    settings: { webSearch: { provider: 'tavily' } },
+  });
   expect(without.exitCode, without.stderr + without.stdout).toBe(0);
   // Requests: root, explorer child, root again. web_fetch needs no configuration and stays.
   // The root reaches web tools through run_code's catalogue; the explorer has them as direct tools.
@@ -460,23 +463,20 @@ it('web_search is offered to root and explorer only when a search provider is co
   const explorerText = JSON.stringify(without.requests[1]);
   expect(explorerText).toContain('have a web fetch tool');
   expect(explorerText).not.toContain('have web search and web fetch tools');
-  const withKey = await runScriptedToolCalls({
-    calls: [explore],
-    settings: { webSearch: { tavily: { apiKey: 'fixture-key' } } },
-  });
-  expect(withKey.exitCode, withKey.stderr + withKey.stdout).toBe(0);
-  expect(runCodeCatalogue(withKey.requests[0])).toMatch(/\bweb_search\b/);
-  expect(toolNames(withKey.requests[1])).toContain('web_search');
-  expect(toolNames(withKey.requests[1])).toContain('web_fetch');
-  // Configured, the wording is exactly what it was before web_search became conditional.
-  const keyedExplorer = JSON.stringify(withKey.requests[1]);
-  expect(keyedExplorer).toContain('have web search and web fetch tools');
-  expect(keyedExplorer).toContain(
+  const withDefault = await runScriptedToolCalls({ calls: [explore] });
+  expect(withDefault.exitCode, withDefault.stderr + withDefault.stdout).toBe(0);
+  expect(runCodeCatalogue(withDefault.requests[0])).toMatch(/\bweb_search\b/);
+  expect(toolNames(withDefault.requests[1])).toContain('web_search');
+  expect(toolNames(withDefault.requests[1])).toContain('web_fetch');
+  // Available by default via Exa MCP, the wording includes web_search.
+  const defaultExplorer = JSON.stringify(withDefault.requests[1]);
+  expect(defaultExplorer).toContain('have web search and web fetch tools');
+  expect(defaultExplorer).toContain(
     '- Use `web_search` to find relevant external documentation, articles, or current information.\\n',
   );
-  expect(keyedExplorer).toContain('referenced by tools.web_search(...) inside run_code or by the user.');
-  // Configured, the explorer's tool list is exactly the unconfigured one plus web_search.
-  expect(toolNames(withKey.requests[1]).filter((name) => name !== 'web_search')).toEqual(
+  expect(defaultExplorer).toContain('referenced by tools.web_search(...) inside run_code or by the user.');
+  // Configured/default, the explorer's tool list is exactly the unconfigured one plus web_search.
+  expect(toolNames(withDefault.requests[1]).filter((name) => name !== 'web_search')).toEqual(
     toolNames(without.requests[1]),
   );
 });

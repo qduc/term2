@@ -34,9 +34,15 @@ export function createWebSearchRegistry(): WebSearchRegistry {
     getAllWebSearchProviders: () => Array.from(providers.values()),
     getConfiguredWebSearchProvider: (deps) => {
       const providerId = deps.settingsService.get('webSearch.provider');
-      if (providerId) {
+      const source = deps.settingsService.getSource?.('webSearch.provider');
+      const isExplicitProvider = Boolean(providerId) && source !== 'default';
+      if (isExplicitProvider && providerId) {
         const provider = providers.get(providerId);
         if (provider) return provider;
+      }
+      for (const provider of providers.values()) {
+        const hasExplicit = provider.hasExplicitConfig ? provider.hasExplicitConfig(deps) : provider.isConfigured(deps);
+        if (hasExplicit) return provider;
       }
       return defaultProviderId ? providers.get(defaultProviderId) : undefined;
     },
@@ -65,15 +71,11 @@ export function registerWebSearchProvider(
 }
 
 /**
- * Get the configured provider based on settings, falling back to default
+ * Get the configured provider based on settings, preferring any provider with explicit
+ * credentials/config when no provider is explicitly selected, and falling back to default.
  */
 export function getConfiguredWebSearchProvider(deps: {
   settingsService: ISettingsService;
 }): WebSearchProvider | undefined {
-  const providerId = deps.settingsService.get('webSearch.provider');
-  if (providerId) {
-    const provider = defaultWebSearchRegistry.getWebSearchProvider(providerId);
-    if (provider) return provider;
-  }
-  return defaultWebSearchRegistry.getDefaultWebSearchProvider();
+  return defaultWebSearchRegistry.getConfiguredWebSearchProvider(deps);
 }

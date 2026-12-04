@@ -282,6 +282,8 @@ export interface DirectSessionStore {
       readonly createdAt?: string;
       /** When the last accepted fact was written. */
       readonly updatedAt?: string;
+      /** When the person last sent a message; assistant output and background work do not move it. */
+      readonly lastUserMessageAt?: string;
       /** Sequence number of the last accepted fact (0 when empty). */
       readonly latestSequence?: number;
       /** Dormant status normalized across unclean exits. */

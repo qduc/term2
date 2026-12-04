@@ -11,6 +11,16 @@ import { canonicalTitleFromFacts, firstPromptFromFacts } from './list-preview.js
 import { activeTaskStatus, dormantSessionStatus } from '../activity.js';
 import { directLogCatalogue } from './log-catalogue.js';
 
+/** When the person last sent a message: the newest foreground turn start that carries a user message. */
+function lastUserMessageAt(entries: DirectLogLineage['entries']): string | undefined {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const { fact, at } = entries[index]!;
+    if (fact.type !== 'turn_started' || fact.silent || fact.display === false) continue;
+    if (fact.input.some((item) => item.type === 'user_message')) return at;
+  }
+  return undefined;
+}
+
 function project(lineage: DirectLogLineage) {
   const { metadata, entries, logicalSessionId } = lineage;
   const facts = entries.map((entry) => entry.fact);
@@ -21,6 +31,7 @@ function project(lineage: DirectLogLineage) {
   );
   const title = firstPromptFromFacts(facts);
   const fullTitle = canonicalTitleFromFacts(facts);
+  const lastUserAt = lastUserMessageAt(entries);
   return {
     messageCount: folded.messages.length,
     model: latestDirectConfiguration(facts)?.configuration.model ?? metadata.model,
@@ -28,6 +39,7 @@ function project(lineage: DirectLogLineage) {
     ...(fullTitle ? { fullTitle } : {}),
     createdAt: entries[0]!.at,
     updatedAt: entries.at(-1)!.at,
+    ...(lastUserAt ? { lastUserMessageAt: lastUserAt } : {}),
     latestSequence: entries.at(-1)!.seq,
     status: dormantSessionStatus(
       folded.status,
@@ -49,6 +61,7 @@ const persistedRows = z.array(
         fullTitle: z.string().optional(),
         createdAt: z.string(),
         updatedAt: z.string(),
+        lastUserMessageAt: z.string().optional(),
         latestSequence: z.number().int().positive(),
         status: z.enum(['idle', 'interrupted', 'closed']),
       }),
@@ -91,7 +104,7 @@ if (!isMainThread && workerData?.storeListProjectionJob) {
 }
 
 export function createStoreListCache(directory: string) {
-  const filename = `${directory}.list-v2.json`;
+  const filename = `${directory}.list-v3.json`;
   let rows: Map<string, CachedRow> | undefined;
   return async (workspace?: string) => {
     if (!rows) {

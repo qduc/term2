@@ -51,6 +51,8 @@ export interface SessionListItem {
   status: SessionStatus;
   createdAt: string;
   updatedAt: string;
+  /** Last human message; the sidebar sorts by it so background output cannot reshuffle chats. */
+  lastUserMessageAt?: string;
   latestSequence: number;
   title?: string;
   model?: { provider: string; model: string };

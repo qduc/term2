@@ -60,7 +60,7 @@ it('lists the same dormant session after restart and rechecks changed logs and c
     truncateSync(log.path, size);
     expect(await restarted.list()).toEqual(original);
 
-    writeFileSync(`${directory}.list-v2.json`, '[["unexpected", {}]]');
+    writeFileSync(`${directory}.list-v3.json`, '[["unexpected", {}]]');
     expect(await makeStore().list()).toEqual(original);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -70,7 +70,7 @@ it('lists the same dormant session after restart and rechecks changed logs and c
 it('rebuilds old cached titles from persisted image-first sessions on store reopen', async () => {
   const root = mkdtempSync(join(tmpdir(), 'term2-image-list-cache-'));
   const directory = join(root, 'logs');
-  const cachePath = `${directory}.list-v2.json`;
+  const cachePath = `${directory}.list-v3.json`;
   const model = { provider: 'fixture', model: 'fixture' };
   const makeStore = () =>
     createDirectSessionStore({

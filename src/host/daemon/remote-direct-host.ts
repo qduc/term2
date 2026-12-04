@@ -159,6 +159,7 @@ function toStoreSessionSummary(
     ...(item.title ? { fullTitle: item.title } : {}),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
+    ...(item.lastUserMessageAt ? { lastUserMessageAt: item.lastUserMessageAt } : {}),
     latestSequence: item.latestSequence,
     status: item.status,
   };

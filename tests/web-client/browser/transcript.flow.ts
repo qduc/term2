@@ -139,6 +139,48 @@ test('a turn with a tool call shows the same tool row and reply after a reload',
   expect(app.model.unscripted()).toEqual([]);
 });
 
+test('opening long history mounts recent turns and can reveal the rest without a scroll jump', async ({
+  page,
+  launch,
+}) => {
+  const prompts = Array.from({ length: 19 }, (_, index) => `history prompt ${index + 1}`);
+  const reply = (prompt: string) => `Reply to ${prompt}.`;
+  const app = await launch({
+    scripts: Object.fromEntries(prompts.map((prompt) => [prompt, [{ text: reply(prompt) }]])),
+  });
+  await openDraftChat(page, app);
+  async function sendAndSettle(prompt: string) {
+    await send(page, prompt);
+    await expect(turns(page).last()).toContainText(reply(prompt));
+    await expect(turns(page).last().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  }
+  for (const prompt of prompts.slice(0, -1)) await sendAndSettle(prompt);
+  await expect(turns(page)).toHaveCount(18);
+  await page.reload();
+  await expect(turns(page)).toHaveCount(16);
+  const anchor = turns(page).filter({ hasText: reply(prompts[2]!) });
+  await expect(turns(page).first()).toContainText(reply(prompts[2]!));
+  await expect(turns(page).last()).toContainText(reply(prompts[17]!));
+  await sendAndSettle(prompts[18]!);
+  await expect(turns(page)).toHaveCount(17);
+  await expect(turns(page).first()).toContainText(reply(prompts[2]!));
+
+  const showEarlier = conversation(page).getByRole('button', { name: 'Show earlier turns' });
+  await showEarlier.scrollIntoViewIfNeeded();
+  await showEarlier.focus();
+  const top = (await anchor.boundingBox())!.y;
+  await showEarlier.press('Enter');
+  await expect(turns(page)).toHaveCount(19);
+  await expect(turns(page).first()).toContainText(reply(prompts[0]!));
+  await expect(anchor).toBeFocused();
+  await expect.poll(async () => Math.abs((await anchor.boundingBox())!.y - top)).toBeLessThan(3);
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await page.reload();
+  await expect(turns(page)).toHaveCount(16);
+  await expect(turns(page).last()).toContainText(reply(prompts[18]!));
+  expect(app.model.unscripted()).toEqual([]);
+});
+
 test('a failed turn shows the provider error before and after a reload', async ({ page, launch }) => {
   const prompt = 'trigger the provider failure';
   const providerMessage = 'scripted provider failure 4711';

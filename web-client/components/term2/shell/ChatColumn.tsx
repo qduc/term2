@@ -68,7 +68,7 @@ export function ChatColumn() {
               <GoalBanner />
               <ModelBlockedCard />
               <EmptyChatCard />
-              <TranscriptTurns />
+              <TranscriptTurns scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} />
               <FirstMessagePreview />
               <SessionNotices />
               <LiveStatusLine />

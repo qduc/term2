@@ -10,20 +10,33 @@ import type { Term2CompletionNotice, Term2TurnView } from '../../../lib/term2/ty
 import { Term2RetryReply, Term2UserMessage } from '../Term2MessageActions';
 import { CompletionNoticeCard, Term2TurnTimeline, turnEndsWithToolGroup } from '../Term2TurnTimeline';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+import { usePrependTranscript, type TranscriptPosition } from './TranscriptScroll';
 import { currentTag } from '../../../lib/term2/shell-machine';
+
+const RECENT_TURNS_ON_OPEN = 16;
 
 function isBackgroundWakeupTurn(turn: Term2TurnView | undefined): boolean {
   return turn !== undefined && turn.userText === undefined && (turn.completionNoticesBefore?.length ?? 0) > 0;
 }
 
-/** The conversation's turns. Each turn re-renders only when it, or what it reads, changes. */
-export function TranscriptTurns() {
+/** Mount the visible range once the first snapshot arrives, separately for each chat. */
+export function TranscriptTurns(position: TranscriptPosition) {
+  const sessionId = useSessionView((v) => v.sessionId);
+  const hasSnapshot = useSessionView((v) => v.session !== undefined);
+  return hasSnapshot ? <OpenedTranscript key={sessionId} {...position} /> : null;
+}
+
+function OpenedTranscript(position: TranscriptPosition) {
   const shell = useShell();
   const displayMode = useStoreSelector(shell.prefs, (p) => p.displayMode);
   const turns = useSessionView((v) => v.turns);
   const tailCompletions = useSessionView((v) => v.session?.tailCompletionNotices);
   const rolledOver = useSessionView((v) => v.session?.rolledOver === true);
   const previousSegments = useSessionView((v) => v.session?.previousSegments);
+  // Keep the first visible turn stable as replies arrive; never drop a mounted turn to enforce the open limit.
+  const [initialBoundary, setInitialBoundary] = useState(() => turns.at(-RECENT_TURNS_ON_OPEN)?.turnId ?? null);
+  const start = initialBoundary ? Math.max(0, turns.findIndex((turn) => turn.turnId === initialBoundary)) : 0;
+  const preparePrepend = usePrependTranscript(position);
   const [showEarlier, setShowEarlier] = useState(false);
   const [copiedTurn, setCopiedTurn] = useState<string | null>(null);
   const copyTurn = useCallback((turnId: string, text: string) => {
@@ -76,8 +89,24 @@ export function TranscriptTurns() {
           </Fragment>
         ))}
       {rolledOver && !showEarlier && <RolloverSeparator />}
-      {turns.map((turn, turnIndex) => {
-        const prevTurn = turnIndex > 0 ? turns[turnIndex - 1] : undefined;
+      {start > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          onClick={() => {
+            preparePrepend(turns[start]!.turnId);
+            setInitialBoundary(null);
+          }}
+        >
+          Show earlier turns
+        </Button>
+      )}
+      {turns.slice(start).map((turn, index) => {
+        const turnIndex = start + index;
+        // A completion grouped under a hidden preceding turn still belongs in the visible timeline.
+        const prevTurn = turnIndex > start ? turns[turnIndex - 1] : undefined;
         const nextTurn = turnIndex < turns.length - 1 ? turns[turnIndex + 1] : undefined;
         const prevFoldedCompletions =
           prevTurn !== undefined &&
@@ -245,6 +274,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
     <article
       data-turn-id={turn.turnId}
       data-user-turn={turn.userText !== undefined ? '' : undefined}
+      tabIndex={-1}
       className={`t2-enter group space-y-5 ${followedByBackgroundWakeup ? 'mb-4!' : ''}`}
     >
       {turn.rolloverBrief && turn.userText !== undefined && <RolloverBriefCard text={turn.userText} />}

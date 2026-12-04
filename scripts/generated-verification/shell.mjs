@@ -65,6 +65,7 @@ const user = fc.oneof(
     ),
   }),
   fc.record({ kind: fc.constant('ready') }),
+  fc.record({ kind: fc.constant('retry_first') }),
   // A late result that started from what is shown now: an image read, a rewound prompt put back.
   fc.record({ kind: fc.constant('attach') }),
   fc.record({ kind: fc.constant('restore') }),
@@ -72,7 +73,10 @@ const user = fc.oneof(
   fc.record({ kind: fc.constant('boundary'), next: fc.boolean() }),
   // Resolve or fail one of the pending commands, picked by index. Weighted so chains of results (a retry's timer,
   // then its second answer) are reached.
-  { arbitrary: fc.record({ kind: fc.constant('settle'), index: fc.nat(7), ok: fc.boolean() }), weight: 6 },
+  {
+    arbitrary: fc.record({ kind: fc.constant('settle'), index: fc.nat(7), ok: fc.boolean(), uncertain: fc.boolean() }),
+    weight: 6,
+  },
 );
 // Whether the page reports address-bar changes late from the start (the `router` step can change it later).
 const script = fc.tuple(fc.boolean(), fc.array(user, { minLength: 1, maxLength: 30, size: 'max' }));
@@ -86,9 +90,8 @@ function run([lateFromStart, actions]) {
   // another chat in that folder before it is opened (or the user discards the draft or changes folder) would
   // leave it behind.
   let unopened = null;
-  let readyFor = null; // the chat READY_TO_SEND was last fed for
   const runningAt = new Map(); // requestId → whether a turn was running when it was sent
-  const submitted = new Set(); // requestIds submitted
+  const submitted = new Map(); // requestId → original payload
   const firstSends = []; // chats a first message was submitted to
   const drains = new Map(); // `${generation}|${boundary}` → asks
   const retryAnswered = new Set(); // `${generation}|${boundary}` whose ask was answered busy
@@ -107,15 +110,32 @@ function run([lateFromStart, actions]) {
     // The config shown is always the open chat's.
     if (state.config) assert.equal(state.config.sessionId, state.openChat, 'config of another chat is shown');
     if (action.type === 'URL_CHANGED' && action.sessionId !== before.openChat) {
-      if (before.pendingFirstSend?.sessionId === action.sessionId)
-        // A draft handing off to the chat it created keeps what the user wrote for its first message.
-        assert.equal(state.composer, before.composer, 'the handoff lost the first message');
-      else {
+      if (before.firstSend?.readySessionId === action.sessionId) {
+        assert.equal(state.sending, before.firstSend.message, 'the handoff lost or rebuilt the first message');
+        assert.equal(
+          commands.filter((command) => command.type === 'submit').length,
+          1,
+          'the handoff did not submit once',
+        );
+      } else {
         // Any other change of chat empties the message box and its notices and drops a send in flight.
         assert.deepEqual(state.composer, EMPTY_COMPOSER, 'the message box survived a chat change');
         assert.deepEqual(state.notices, NO_NOTICES, 'a notice survived a chat change');
         assert.equal(state.sending, null, 'a send survived a chat change');
+        assert.equal(state.firstSend, null, 'a first message preview survived a chat change');
       }
+    }
+    if (action.type === 'SEND_REQUESTED' && !before.openChat && state.firstSend !== before.firstSend) {
+      const { composer, message } = state.firstSend;
+      assert.equal(composer, before.composer, 'the original composer was not saved for refusal');
+      assert.equal(message.text, (action.overrideText ?? composer.input).trim(), 'the first message lost its text');
+      assert.equal(message.requestId, action.requestId, 'the first message was re-keyed');
+      assert.equal(
+        message.attachments,
+        !action.textOnly && composer.attachments.length ? composer.attachments : undefined,
+      );
+      assert.equal(message.skill, !action.textOnly ? composer.armedSkill ?? undefined : undefined);
+      assert.deepEqual(state.composer, EMPTY_COMPOSER, 'the first message stayed in the composer');
     }
     // Only the user opens or closes the running tasks panel and the sidebar (#394, #396).
     if (!action.type.startsWith('TASKS_PANEL_'))
@@ -190,8 +210,7 @@ function run([lateFromStart, actions]) {
       if (action.type === 'USER_CHANGED') {
         assert.equal(state.openChat, null, 'the previous user’s chat is still open');
         assert.equal(state.draft, null, 'the previous user’s draft stayed');
-        assert.equal(state.sendIntent, null, 'the previous user’s send stayed');
-        assert.equal(state.pendingFirstSend, null, 'the previous user’s first message would still be sent');
+        assert.equal(state.firstSend, null, 'the previous user’s first message would still be sent');
         assert.equal(state.sending, null, 'the previous user’s message is still on its way');
         assert.equal(state.starting, false, 'the previous user’s chat is still being created');
         assert.deepEqual(state.composer, EMPTY_COMPOSER, 'the previous user’s message box stayed');
@@ -213,14 +232,24 @@ function run([lateFromStart, actions]) {
       if (command.type === 'submit') {
         const { requestId } = command.message;
         assert.equal(command.tag.sessionId, state.openChat, 'a message was sent to a chat that is not open');
-        assert.ok(!submitted.has(requestId), 'a message was submitted twice');
-        submitted.add(requestId);
-        // Staged picks apply before a message that starts a turn; a steer or queued message leaves them staged.
-        if (!runningAt.get(requestId)) assert.equal(state.staged, null, 'a message was sent before its staged picks');
-        if (action.type === 'READY_TO_SEND') {
-          assert.equal(readyFor, state.openChat, 'a first message was sent before the chat was ready');
-          firstSends.push(state.openChat);
-        } else assert.ok(action.type === 'SEND_REQUESTED' || action.type === 'STAGED_APPLIED');
+        if (action.type === 'RETRY_FIRST_SEND') {
+          assert.ok(before.firstSend?.uncertain && command.first, 'retry without an uncertain first send');
+          assert.equal(command.message, submitted.get(requestId), 'retry changed the original payload or ID');
+        } else {
+          assert.ok(!submitted.has(requestId), 'a message was submitted twice');
+          submitted.set(requestId, command.message);
+          // Staged picks apply before a message that starts a turn; a steer or queued message leaves them staged.
+          if (!runningAt.get(requestId)) assert.equal(state.staged, null, 'a message was sent before its staged picks');
+          if (command.first) {
+            assert.equal(action.type, 'URL_CHANGED');
+            assert.equal(
+              before.firstSend?.readySessionId,
+              state.openChat,
+              'a first message was sent before draft config applied',
+            );
+            firstSends.push(state.openChat);
+          } else assert.ok(action.type === 'SEND_REQUESTED' || action.type === 'STAGED_APPLIED');
+        }
       }
       if (command.type === 'drainNotifications') {
         assert.equal(command.tag.sessionId, state.openChat, 'a drain was asked for a chat that is not open');
@@ -326,14 +355,12 @@ function run([lateFromStart, actions]) {
       case 'panel':
         dispatch(action.action);
         break;
-      case 'ready': {
-        if (!state.openChat) break;
-        readyFor = state.openChat;
-        const requestId = `request-${++requests}`;
-        runningAt.set(requestId, false);
-        dispatch({ type: 'READY_TO_SEND', sessionId: state.openChat, requestId, context: sendContext(false) });
+      case 'ready':
+        if (state.openChat) dispatch({ type: 'FIRST_MESSAGE_VISIBLE', sessionId: state.openChat });
         break;
-      }
+      case 'retry_first':
+        dispatch({ type: 'RETRY_FIRST_SEND' });
+        break;
       case 'attach':
         pending.push({ type: 'attachRead', tag: { sessionId: state.openChat, generation: state.generation } });
         break;
@@ -385,10 +412,10 @@ function run([lateFromStart, actions]) {
               type: 'SUBMIT_SETTLED',
               tag: command.tag,
               requestId: command.message.requestId,
-              accepted: action.ok,
+              outcome: action.ok ? 'accepted' : command.first && action.uncertain ? 'uncertain' : 'refused',
             });
             // A refused Edit or Retry puts its text back, and only in the chat it was sent from.
-            if (!action.ok && command.message.restoreOnFailure && isCurrentTag(before, command.tag))
+            if (!command.first && !action.ok && command.message.restoreOnFailure && isCurrentTag(before, command.tag))
               assert.equal(state.composer.input, command.message.text, 'a refused resend lost its text');
             break;
           }

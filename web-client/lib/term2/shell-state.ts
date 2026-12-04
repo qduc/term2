@@ -8,6 +8,7 @@ import type { ImageAttachmentPayload, ModelSummary, SessionConfigRecord, Session
 export type DraftConfig = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort' | 'approvalMode'>;
 export type StagedConfig = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort'>;
 export type Delivery = 'auto' | 'steer' | 'follow_up';
+export type SubmitOutcome = 'accepted' | 'refused' | 'uncertain';
 export type Tag = { readonly sessionId: string | null; readonly generation: number };
 
 /** A busy or failed background-notice drain is asked once more after this long. */
@@ -84,6 +85,7 @@ export type ShellState = {
     readonly message: OutgoingMessage;
     readonly composer: Composer;
     readonly readySessionId?: string;
+    readonly uncertain?: true;
   } | null;
   /** The open chat's configuration, only ever for `openChat`. */
   readonly config: SessionConfigRecord | null;
@@ -140,7 +142,8 @@ export type ShellAction =
   | { readonly type: 'CONFIG_LOADED'; readonly tag: Tag; readonly config: SessionConfigRecord }
   | { readonly type: 'STAGED_CHANGED'; readonly staged: StagedConfig | null }
   | { readonly type: 'STAGED_APPLIED'; readonly tag: Tag; readonly requestId: string; readonly ok: boolean }
-  | { readonly type: 'SUBMIT_SETTLED'; readonly tag: Tag; readonly requestId: string; readonly accepted: boolean }
+  | { readonly type: 'SUBMIT_SETTLED'; readonly tag: Tag; readonly requestId: string; readonly outcome: SubmitOutcome }
+  | { readonly type: 'RETRY_FIRST_SEND' }
   /** The accepted first message has replaced the local preview. */
   | { readonly type: 'FIRST_MESSAGE_VISIBLE'; readonly sessionId: string }
   /** The user edits the message box. */

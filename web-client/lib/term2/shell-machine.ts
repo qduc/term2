@@ -175,7 +175,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
         : result(state);
     case 'SEND_REQUESTED': {
       if (state.openChat) {
-        if (state.sending) return result(state);
+        if (state.sending || state.firstSend?.uncertain) return result(state);
         const message = outgoing(
           state,
           action.requestId,
@@ -243,14 +243,23 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       if (!action.ok) return result({ ...state, sending: null });
       return result({ ...state, staged: null }, [{ type: 'submit', tag: action.tag, message: state.sending }]);
     }
+    case 'RETRY_FIRST_SEND': {
+      if (!state.openChat || state.sending || !state.firstSend?.uncertain) return result(state);
+      const { message } = state.firstSend;
+      return result({ ...state, sending: message }, [{ type: 'submit', tag: currentTag(state), message, first: true }]);
+    }
     case 'SUBMIT_SETTLED': {
       const message = state.sending;
       if (!isCurrent(state, action.tag) || message?.requestId !== action.requestId) return result(state);
       if (state.firstSend?.message.requestId === message.requestId) {
-        if (action.accepted) return result(
-          { ...state, sending: null, notices: { ...state.notices, attachment: null } },
+        if (action.outcome === 'accepted') return result(
+          { ...state, sending: null, firstSend: { ...state.firstSend, uncertain: undefined }, notices: { ...state.notices, attachment: null } },
           message.fromComposer && message.text ? [{ type: 'rememberPrompt', text: message.text }] : [],
         );
+        // A later failure does not prove that the original attempt was refused.
+        if (action.outcome === 'uncertain' || state.firstSend.uncertain) return result({
+          ...state, sending: null, firstSend: { ...state.firstSend, uncertain: true },
+        });
         return result({
           ...state,
           sending: null,
@@ -258,7 +267,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           firstSend: null,
         });
       }
-      if (action.accepted) {
+      if (action.outcome === 'accepted') {
         if (!message.fromComposer) return result({ ...state, sending: null });
         const { composer } = state;
         return result(
@@ -288,10 +297,14 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
         notices: { ...state.notices, resend: 'The chat was rewound, but the message wasn’t sent. Send it again from here.' },
       });
     }
-    case 'FIRST_MESSAGE_VISIBLE':
-      return state.firstSend && action.sessionId === state.openChat && !state.sending
-        ? result({ ...state, firstSend: null })
-        : result(state);
+    case 'FIRST_MESSAGE_VISIBLE': {
+      if (!state.firstSend || action.sessionId !== state.openChat || state.sending) return result(state);
+      const { message, uncertain } = state.firstSend;
+      return result(
+        { ...state, firstSend: null },
+        uncertain && message.fromComposer && message.text ? [{ type: 'rememberPrompt', text: message.text }] : [],
+      );
+    }
     case 'COMPOSER_EDITED':
       return result({ ...state, composer: { ...state.composer, ...action.patch } });
     case 'TEXT_RESTORED':

@@ -36,6 +36,9 @@ test('first send creates the chat, and its transcript survives a reload', async 
   const stream = await hold(page, (url) => /^\/api\/agent\/sessions\/[^/]+\/events$/u.test(url.pathname));
   const config = await hold(page, (url) => /^\/api\/term2\/sessions\/[^/]+\/config$/u.test(url.pathname));
   const promptBubble = conversation(page).getByText(prompt, { exact: true }).and(page.locator('p'));
+  const admission = page
+    .waitForResponse((response) => new URL(response.url()).pathname.endsWith('/messages'))
+    .catch(() => null);
   try {
     await send(page, prompt);
     await creation.arrived;
@@ -49,6 +52,7 @@ test('first send creates the chat, and its transcript survives a reload', async 
     // Real model work can start while the browser's stream and config read are both still held.
     await Promise.all([stream.arrived, config.arrived]);
     await expect.poll(() => app.model.turn(prompt).length, { timeout: 10_000 }).toBe(1);
+    expect((await admission)?.status()).toBe(202);
     await expect(promptBubble).toHaveCount(1);
     await expect(turns(page)).toHaveCount(0);
   } finally {

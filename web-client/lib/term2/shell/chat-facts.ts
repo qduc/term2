@@ -250,7 +250,8 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     // turn and connection
     const interactionPending = view.status === 'awaiting_interaction';
     const aborting = view.status === 'aborting';
-    const submittingFirstMessage = Boolean(shell.firstSend && shell.sending?.requestId === shell.firstSend.message.requestId);
+    const submittingFirstMessage = Boolean(shell.firstSend &&
+      (shell.firstSend.uncertain || shell.sending?.requestId === shell.firstSend.message.requestId));
     const composerDisabled = isDraft
       ? startingChat
       : !sessionId ||

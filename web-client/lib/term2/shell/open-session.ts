@@ -9,6 +9,7 @@ import { diagnosticsOn } from '../browser-prefs';
 import { term2Client, Term2ApiError } from '../../api/term2';
 import { Term2SessionStore } from '../session-store';
 import { SessionEdits } from './session-edits';
+import type { SubmitOutcome } from '../shell-state';
 import { createStore, type ReadableStore, type Store } from '../store';
 import type {
   InteractionResolveRequest,
@@ -203,18 +204,18 @@ export class OpenSession {
     );
   }
 
-  async submit(clientRequestId: string, text: string, options?: MessageSubmitOptions, first = false): Promise<boolean> {
+  async submit(clientRequestId: string, text: string, options?: MessageSubmitOptions, first = false): Promise<SubmitOutcome> {
     const id = this.#sessionId;
     const hasAttachments = Boolean(options?.attachments && options.attachments.length > 0);
     if (
       !id ||
       (!text.trim() && !hasAttachments) ||
       // A configured draft's first message does not need to wait for the read-only stream.
-      (!first && (this.#currentView().sessionId !== id || !canSubmitSessionMessage(this.#currentView().status))) ||
-      this.#currentView().pendingInteraction !== null ||
+      (!first && (this.#currentView().sessionId !== id || !canSubmitSessionMessage(this.#currentView().status) ||
+        this.#currentView().pendingInteraction !== null)) ||
       this.#admitting.has(id)
     ) {
-      return false;
+      return 'refused';
     }
     const owner = this.#store;
     const sequenceAtSubmit = this.#currentView().lastAppliedSequence;
@@ -231,16 +232,20 @@ export class OpenSession {
           (entry) => entry.clientRequestId === clientRequestId && entry.kind !== 'rejected',
         )) throw error;
       }
-      if (owner !== this.#store || this.#sessionId !== id) return false;
+      if (owner !== this.#store || this.#sessionId !== id) return 'refused';
       const firstLine = text.trim().split('\n')[0]?.trim().slice(0, 120);
       if (firstLine) this.#chatTitled(id, firstLine);
       // Until the accepted turn arrives, show the chat as running (the next accepted frame clears this).
       const now = this.#currentView();
       if (canSubmitSessionMessage(now.status) && now.lastAppliedSequence === sequenceAtSubmit)
         owner?.setOverlay({ status: 'running', error: null });
-      return true;
+      return 'accepted';
     } catch (error) {
-      if (owner !== this.#store || this.#sessionId !== id) return false;
+      if (owner !== this.#store || this.#sessionId !== id) return 'refused';
+      // Transport failures and gateway errors can arrive after durable admission. The first-send preview
+      // keeps its request ID until the stream catches up or the user checks by retrying that same request.
+      if (first && (!(error instanceof Term2ApiError) || error.status < 400 || error.status >= 500 ||
+        error.status === 408 || error.code === 'idempotency_conflict')) return 'uncertain';
       // Keep a healthy stream alive and the composer usable so the user can edit/retry immediately.
       this.feedback.set((current) => ({
         ...current,
@@ -249,7 +254,7 @@ export class OpenSession {
           message: error instanceof Error ? error.message : 'Message was not accepted. Please try again.',
         },
       }));
-      return false;
+      return 'refused';
     } finally {
       this.#admitting.delete(id);
     }

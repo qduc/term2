@@ -129,8 +129,8 @@ test('a refused first message goes back to the composer of the chat that was cre
     '**/api/agent/sessions/*/messages',
     (route) =>
       route.fulfill({
-        status: 503,
-        json: { error: { code: 'gateway_unavailable', message: 'First message refused', retryable: true } },
+        status: 400,
+        json: { error: { code: 'validation_error', message: 'First message refused', retryable: false } },
       }),
     { times: 1 },
   );
@@ -145,6 +145,81 @@ test('a refused first message goes back to the composer of the chat that was cre
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   expect(app.model.turn(prompt)).toHaveLength(1);
   expect(await sessionIds(page, app)).toHaveLength(1);
+});
+
+test('a lost first-send response can be retried by the same ID before the stream catches up', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'do not send this twice';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'just once' }] } });
+  await openDraftChat(page, app);
+  const stream = await hold(page, (url) => /^\/api\/agent\/sessions\/[^/]+\/events$/u.test(url.pathname));
+  const requests: unknown[] = [];
+  const receipts: unknown[] = [];
+  await page.route('**/api/agent/sessions/*/messages', async (route) => {
+    requests.push(route.request().postDataJSON());
+    const response = await route.fetch();
+    receipts.push({ status: response.status(), body: await response.json() });
+    // The real gateway has already answered; from the browser's point of view neither response arrived.
+    await route.abort('connectionreset');
+  });
+
+  const retry = page.getByRole('button', { name: 'Retry delivery' });
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  try {
+    await send(page, prompt);
+    await stream.arrived;
+    await expect(retry).toBeVisible();
+    await expect(composer).toHaveValue('');
+    expect(receipts).toEqual([{ status: 202, body: expect.objectContaining({ replayed: false }) }]);
+
+    await retry.click();
+    await expect.poll(() => receipts.length).toBe(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(receipts[1]).toEqual({ status: 202, body: expect.objectContaining({ replayed: true }) });
+    await expect(retry).toBeVisible();
+  } finally {
+    stream.release();
+  }
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await expect(turns(page)).toHaveCount(1);
+  await expect(retry).toHaveCount(0);
+  await expect(composer).toBeEnabled();
+  await expect(composer).toHaveValue('');
+  expect(app.model.turn(prompt)).toHaveLength(1);
+});
+
+test('late creation does not navigate back or send after leaving the draft', async ({ page, launch }) => {
+  const prompt = 'left this draft';
+  const app = await launch({
+    scripts: { 'existing chat': [{ text: 'existing reply' }], [prompt]: [{ text: 'unexpected reply' }] },
+  });
+  await openDraftChat(page, app);
+  await send(page, 'existing chat');
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  const existing = new URL(page.url()).searchParams.get('agentSession');
+  await page
+    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
+    .first()
+    .click();
+  const creation = await hold(page, (url, method) => method === 'POST' && url.pathname === '/api/agent/sessions');
+  try {
+    await send(page, prompt);
+    await creation.arrived;
+    await page
+      .getByRole('button', { name: /^existing chat,/ })
+      .first()
+      .click();
+    await expect(turns(page).first()).toContainText('existing reply');
+  } finally {
+    creation.release();
+  }
+  // The runner has received the created chat, but it must not get the discarded draft's prompt.
+  await expect(page.getByRole('button', { name: new RegExp(`^${app.workspaceName} chat,`) }).first()).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('agentSession')).toBe(existing);
+  await expect(turns(page).first()).toContainText('existing reply');
+  expect(app.model.turn(prompt)).toHaveLength(0);
 });
 
 test('a chat list that was requested before the first send does not hide the chat it created', async ({

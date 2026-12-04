@@ -5,6 +5,11 @@
  * (rule web-chat-navigation, scripts/gates/web-shell-rules.mjs). No React here.
  */
 
+/** The address bar can be ahead of React's URL_CHANGED report. */
+export function currentChat(): string | null {
+  return new URLSearchParams(window.location.search).get('agentSession');
+}
+
 /** Opens a chat as a new history entry. */
 export function openChat(sessionId: string): void {
   const params = new URLSearchParams(window.location.search);

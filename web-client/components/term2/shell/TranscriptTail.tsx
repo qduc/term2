@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
+import { Button } from '@/components/ui/button';
 import { shellSandboxMachineFact } from '../../../lib/term2/shell-sandbox-notice';
 import { currentTag } from '../../../lib/term2/shell-machine';
 import { Term2InteractionPanel } from '../Term2InteractionPanel';
@@ -35,6 +36,14 @@ export function LiveStatusLine() {
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
   const interactionPending = useChatFacts((f) => f.interactionPending);
   const runningTurnId = useChatFacts((f) => f.runningTurnId);
+  const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));
+  const { dispatch } = useShell();
+  if (firstSendPending && confirmationUnknown) return (
+    <div className="-mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+      <span role="status">Message delivery not confirmed.</span>
+      <Button variant="outline" size="sm" onClick={() => dispatch({ type: 'RETRY_FIRST_SEND' })}>Retry delivery</Button>
+    </div>
+  );
   // A new chat's first send owns the line until its turn streams, so Enter is answered at once.
   const status = liveStatus ?? (firstSendPending ? 'Starting chat…' : null);
   // While a prompt is pending the card below is the status; a second line would repeat it.

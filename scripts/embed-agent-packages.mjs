@@ -1,18 +1,7 @@
-// Ship vendored agent-wire and the patched sandbox runtime beside their consumers.
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+// Ship the patched sandbox runtime beside its consumers.
+import { cp, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-for (const name of ['@qduc/agent-wire']) {
-  const destination = resolve('dist/node_modules', name);
-  await mkdir(destination, { recursive: true });
-  await cp(dirname(fileURLToPath(import.meta.resolve(name))), destination, { recursive: true });
-  await writeFile(
-    resolve(destination, 'package.json'),
-    JSON.stringify({ name, type: 'module', exports: './index.js' }) + '\n',
-  );
-}
 
 // Package-manager patches apply in this checkout, not in a downstream npm install.
 // Keep the runtime's JS, native helpers, license, and its private dependency versions together.

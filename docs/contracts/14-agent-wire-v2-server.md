@@ -1,6 +1,6 @@
 # Contract 14 — agent-wire v2 server transport
 
-The root and browser/BFF pin the vendored `@qduc/agent-wire` 0.2.3 artifact.
+The root and browser/BFF pin `@qduc/agent-wire` 0.2.3 from npm.
 `AGENT_WIRE_V2_RUNTIME_AVAILABLE` in [server-wire-v2.ts](../../src/host/server-wire-v2.ts)
 enables explicit v2 hydration, events and configuration mutations.
 
@@ -8,7 +8,7 @@ Task descriptors preserve `pendingQuestion`, native tool tracking and the last
 activity observation. These fields are validated by the shared package, not
 removed or relabeled to fit a parser. Wire 0.2.2 accepted question names but
 rejected the tracking carried by real child tool execution; 0.2.3 fixes that
-boundary. See [wire package ownership](../../vendor/README.md).
+boundary. See [wire package ownership](../reference/release-agent-wire.md).
 
 ## Access and compatibility
 
@@ -232,5 +232,5 @@ The direct HTTP launcher uses its own state directory and preserves old gateway
 and conversation data. The daemon listener also has HTTP state, separate from
 the native sessions owned by the daemon. See the
 [web gateway setup](../../website/src/content/docs/remote/web-gateway.md) for the
-operator topology and [wire package ownership](../../vendor/README.md) for
-updating the vendored artifact.
+operator topology and [wire package ownership](../reference/release-agent-wire.md) for
+updating the pinned version.

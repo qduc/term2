@@ -95,7 +95,7 @@ runs:
           !node_modules/.cache
           !node_modules/.vite
           !node_modules/.vite-temp
-        key: test-deps-v4-${{ inputs.web-client == 'true' && 'web' || 'cli' }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.image }}-node${{ steps.node.outputs.node-version }}-pnpm11.7.0-${{ steps.manifests.outputs.hash }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', 'web-client/.npmrc', 'vendor/*.tgz') }}
+        key: test-deps-v4-${{ inputs.web-client == 'true' && 'web' || 'cli' }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.image }}-node${{ steps.node.outputs.node-version }}-pnpm11.7.0-${{ steps.manifests.outputs.hash }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', 'web-client/.npmrc') }}
     # The installation key is exact, so any lockfile change misses it. A
     # prefix-restored package store limits that miss to the changed packages.
     - name: Locate package store

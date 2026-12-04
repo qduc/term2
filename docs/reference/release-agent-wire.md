@@ -1,23 +1,23 @@
 # Releasing `@qduc/agent-wire`
 
-The wire package is maintained and released from the separate
-`qduc/agent-runtime` repository (`/home/qduc/agent-runtime` locally), not Term2.
-Use that repository's release workflow and npm Trusted Publisher settings.
+The wire contracts live in [`qduc/agent-runtime`, under `packages/wire`](https://github.com/qduc/agent-runtime/tree/main/packages/wire)
+and are released from that repository's `publish-agent-packages.yml` workflow
+through npm Trusted Publishing. Term2 consumes an exact npm version: a runtime
+dependency of the root CLI (`src/host/server-wire-v2.ts`) and a development
+dependency of `web-client/`, which bundles it.
 
-Term2 and `web-client/` consume the `0.2.3` candidate through their vendored tarball development
-dependency. The CLI build embeds the installed wire package into root `dist`
-so the published root tarball remains self-contained before wire is on npm.
+Make contract changes in the owning repository and publish a new version there.
+Then update the pin in both manifests, `pnpm-workspace.yaml`'s
+`minimumReleaseAgeExclude` entry and `pnpm-lock.yaml` together, and repeat the
+affected native, BFF and browser acceptance. Do not copy shared source into
+Term2. Term2's publishing workflow publishes only `@qduc/term2`.
 
-Native web v2 is enabled with this matching artifact after combined
-native/BFF/browser question acceptance and independent review. Build any
-replacement from the shared repository; do not patch its tarball or copy shared
-source into Term2. Update both manifests and the lockfile integrity together,
-then repeat affected native/BFF/browser acceptance and independent review.
+## Retired vendored tarballs
 
-Once the wire release is visible, replace the vendored development dependency
-with a normal runtime dependency. Remove the embedded copy and its build step
-together, then rebuild and validate the root CLI tarball.
-
-Term2's publishing workflow publishes only `@qduc/term2`. See the
-[vendored artifacts inventory](../../vendor/README.md) for the wire tarball's
-provenance.
+Before `0.2.3` reached npm, Term2 pinned packed tarballs under `vendor/` and the
+build copied the installed package into `dist/node_modules` so the published
+CLI stayed self-contained. Both went away when Term2 switched to the registry
+release. The `0.2.3` tarball had been packed from agent-runtime commit
+[`489272d`](https://github.com/qduc/agent-runtime/commit/489272dcef0aa3d41072248d09e7c203b92c04c0);
+its `dist/` is byte-identical to the published `0.2.3`, which differs only in
+README and docs wording.

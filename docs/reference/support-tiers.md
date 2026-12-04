@@ -220,7 +220,7 @@ needs a row here, and a row whose name no longer appears in its registry is stal
 | Skins and themes | `SKIN_NAMES`, `THEME_NAMES` |
 | Log fact types | `Fact` in `src/session/facts.ts` |
 
-Not swept: `bench/`, `eval/`, `parity/`, `vendor/`, `scripts/`, `website/`, and
+Not swept: `bench/`, `eval/`, `parity/`, `scripts/`, `website/`, and
 the internals of `@qduc/agent-core`, which lives in another repository. The
 exact-pinned version of that package is itself an external dependency of every
 Core item above.

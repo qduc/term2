@@ -246,6 +246,9 @@ importers:
       '@qduc/agent-core':
         specifier: 0.3.0-alpha.4
         version: 0.3.0-alpha.4
+      '@qduc/agent-wire':
+        specifier: 0.2.3
+        version: 0.2.3
       '@qduc/web-fetch':
         specifier: ^0.1.4
         version: 0.1.4(supports-color@7.2.0)
@@ -334,9 +337,6 @@ importers:
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
-      '@qduc/agent-wire':
-        specifier: file:vendor/qduc-agent-wire-0.2.3.tgz
-        version: file:vendor/qduc-agent-wire-0.2.3.tgz
       '@types/better-sqlite3':
         specifier: ^9.6.0
         version: 9.6.0
@@ -416,8 +416,8 @@ importers:
   web-client:
     dependencies:
       '@qduc/agent-wire':
-        specifier: file:../vendor/qduc-agent-wire-0.2.3.tgz
-        version: file:vendor/qduc-agent-wire-0.2.3.tgz
+        specifier: 0.2.3
+        version: 0.2.3
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1192,9 +1192,8 @@ packages:
     resolution: {integrity: sha512-pvJ996MT6qFjtsQI/HTt3CqfBcKp2EhQUjKzdmnpUC86PdnmJc3mx05VkB1t2PzgvbokrUqy/cnNa0WyYs/BZg==}
     engines: {node: '>=24'}
 
-  '@qduc/agent-wire@file:vendor/qduc-agent-wire-0.2.3.tgz':
-    resolution: {integrity: sha512-+nw7QiaXKHj82Wq6MM8AHdb4EJW4Z9bY0j80FbZkBSrHPakM1qE/1/nWPUwv2HgQYEOINwkCD8MijlevZyyNyw==, tarball: file:vendor/qduc-agent-wire-0.2.3.tgz}
-    version: 0.2.3
+  '@qduc/agent-wire@0.2.3':
+    resolution: {integrity: sha512-hLzBWkwqr8pDa1KyUKvaWIH2+QnGCwPwMDac0bjt+nUgicw/B2sg4kRfArbpJCuURCnKqBtesPR/Ix72t8fN4A==}
     engines: {node: '>=20'}
 
   '@qduc/web-fetch@0.1.4':
@@ -5835,7 +5834,7 @@ snapshots:
 
   '@qduc/agent-core@0.3.0-alpha.4': {}
 
-  '@qduc/agent-wire@file:vendor/qduc-agent-wire-0.2.3.tgz': {}
+  '@qduc/agent-wire@0.2.3': {}
 
   '@qduc/web-fetch@0.1.4(supports-color@7.2.0)':
     dependencies:

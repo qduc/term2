@@ -19,7 +19,9 @@ points are:
   `@qduc/agent-core` runs the turn. It graduated to
   [qduc/agent-runtime](https://github.com/qduc/agent-runtime) (`packages/core/`) and is
   consumed here as an exact-pinned npm prerelease: change it there, publish a
-  release, then update the pin in `package.json` and `pnpm-lock.yaml`. `src/engine/` contains only compatibility contracts and
+  release, then update the pin in `package.json` and `pnpm-lock.yaml`. The event
+  contracts, `@qduc/agent-wire` (`packages/wire/`), follow the same route; see
+  `docs/reference/release-agent-wire.md`. `src/engine/` contains only compatibility contracts and
   history/continuity helpers.
 - `src/session/prompts/prompt-constructor.ts` assembles the main prompt from the
   Bare profile's `bare.md`; subagent prompts come from `src/session/prompts/subagents/`

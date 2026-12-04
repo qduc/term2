@@ -110,6 +110,7 @@ function summarizeCompletedTools(commands: Term2Command[], completions: readonly
     { taskKind: Term2CompletionNotice['taskKind']; status: Term2CompletionNotice['status']; count: number }
   >();
   for (const notice of completions) {
+    if (notice.status === 'failed') continue;
     const key = `${notice.taskKind}:${notice.status}`;
     const existing = completionCounts.get(key);
     if (existing) existing.count += 1;
@@ -126,10 +127,9 @@ function summarizeCompletedTools(commands: Term2Command[], completions: readonly
 const MAX_NAMED_FAILURES = 3;
 
 /** "2 failed: git tag, package.json": the quiet line under a run with failures, as in the TUI. */
-function describeFailures(commands: Term2Command[], completions: readonly Term2CompletionNotice[]): string | null {
+function describeFailures(commands: Term2Command[]): string | null {
   const failedCommands = commands.filter((c) => c.status === 'failed');
-  const failedCompletions = completions.filter((c) => c.status === 'failed');
-  const total = failedCommands.length + failedCompletions.length;
+  const total = failedCommands.length;
   if (total === 0) return null;
   const names: string[] = [];
   for (const command of failedCommands) {
@@ -141,11 +141,6 @@ function describeFailures(commands: Term2Command[], completions: readonly Term2C
     }
     const short = /[\\/]/.test(target) && !/\s/.test(target) ? target.split(/[\\/]/).filter(Boolean).pop() : target;
     names.push(short && short.length > 40 ? `${short.slice(0, 40)}…` : (short ?? verb));
-  }
-  for (const notice of failedCompletions) {
-    if (names.length >= MAX_NAMED_FAILURES) break;
-    const raw = notice.label?.trim() || `background ${notice.taskKind}`;
-    names.push(raw.length > 40 ? `${raw.slice(0, 40)}…` : raw);
   }
   const more = total - names.length;
   return `${total} failed: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
@@ -196,9 +191,8 @@ export function Term2ToolGroup({
   // that call settles, until the next call replaces it or the run ends: a fast call never makes a
   // line appear and vanish, and the row's height changes once, when other content follows it.
   const active = commands.filter((c) => c.status === 'running' || c.status === 'pending');
-  const failed =
-    commands.filter((c) => c.status === 'failed').length +
-    completions.filter((c) => c.status === 'failed').length;
+  const backgroundFailures = completions.filter((c) => c.status === 'failed').length;
+  const failed = commands.filter((c) => c.status === 'failed').length + backgroundFailures;
   const allFailed = failed === commands.length + completions.length;
   const summary = asSentence(summarizeCompletedTools(commands, completions));
   // A call that was issued but hasn't started yet reads as running, so line 2 doesn't cycle through
@@ -210,7 +204,7 @@ export function Term2ToolGroup({
   }${active.length > 0 ? '…' : ''}`;
   // Keep any failure summary steady once a call in the run has failed so it doesn't
   // toggle the row height on and off as subsequent tools in the same run start and finish.
-  const failures = describeFailures(commands, completions);
+  const failures = describeFailures(commands);
   const open = userOpen;
 
   return (
@@ -235,6 +229,11 @@ export function Term2ToolGroup({
         <span className="min-w-0">
           <span className="flex items-center gap-1.5 leading-5">
             <span className="truncate">{summary}</span>
+            {backgroundFailures > 0 && (
+              <span className="shrink-0 text-xs text-red-600 dark:text-red-400">
+                · {backgroundFailures} background {backgroundFailures === 1 ? 'failure' : 'failures'}
+              </span>
+            )}
             <ChevronRight
               aria-hidden
               className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${open ? 'rotate-90' : ''}`}

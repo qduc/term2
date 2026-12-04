@@ -175,6 +175,33 @@ test('opening long history mounts recent turns and can reveal the rest without a
   await expect(anchor).toBeFocused();
   await expect.poll(async () => Math.abs((await anchor.boundingBox())!.y - top)).toBeLessThan(3);
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+
+  // Refuse the edit without changing the persisted history. The receipt handler refreshes the same chat.
+  await page.route('**/edit-retry', async (route) => {
+    const { clientRequestId } = route.request().postDataJSON();
+    await route.fulfill({
+      status: 409,
+      json: {
+        receipt: {
+          request: { commandId: clientRequestId, operation: { kind: 'edit_retry' } },
+          outcome: { kind: 'rejected', message: 'Fixture rejected the earlier edit.' },
+        },
+      },
+    });
+  });
+  const refreshing = await hold(page, (url) => url.pathname.endsWith('/events'));
+  try {
+    await turns(page).first().getByRole('button', { name: 'Edit message' }).click();
+    await page.getByRole('textbox', { name: 'Edit message' }).fill('Changed earlier prompt');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await refreshing.arrived;
+    await expect(turns(page)).toHaveCount(0);
+  } finally {
+    refreshing.release();
+  }
+  await expect(turns(page)).toHaveCount(19);
+  await expect(turns(page).first()).toContainText(reply(prompts[0]!));
+  await expect(showEarlier).toHaveCount(0);
   await page.reload();
   await expect(turns(page)).toHaveCount(16);
   await expect(turns(page).last()).toContainText(reply(prompts[18]!));

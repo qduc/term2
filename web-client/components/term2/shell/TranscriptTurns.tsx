@@ -19,23 +19,24 @@ function isBackgroundWakeupTurn(turn: Term2TurnView | undefined): boolean {
   return turn !== undefined && turn.userText === undefined && (turn.completionNoticesBefore?.length ?? 0) > 0;
 }
 
-/** Mount the visible range once the first snapshot arrives, separately for each chat. */
+/** Keep the visible range for this open chat, including across in-place refreshes. */
 export function TranscriptTurns(position: TranscriptPosition) {
   const sessionId = useSessionView((v) => v.sessionId);
-  const hasSnapshot = useSessionView((v) => v.session !== undefined);
-  return hasSnapshot ? <OpenedTranscript key={sessionId} {...position} /> : null;
+  return sessionId ? <OpenedTranscript key={sessionId} {...position} /> : null;
 }
 
 function OpenedTranscript(position: TranscriptPosition) {
   const shell = useShell();
   const displayMode = useStoreSelector(shell.prefs, (p) => p.displayMode);
+  const hasSnapshot = useSessionView((v) => v.session !== undefined);
   const turns = useSessionView((v) => v.turns);
   const tailCompletions = useSessionView((v) => v.session?.tailCompletionNotices);
   const rolledOver = useSessionView((v) => v.session?.rolledOver === true);
   const previousSegments = useSessionView((v) => v.session?.previousSegments);
-  // Keep the first visible turn stable as replies arrive; never drop a mounted turn to enforce the open limit.
-  const [initialBoundary, setInitialBoundary] = useState(() => turns.at(-RECENT_TURNS_ON_OPEN)?.turnId ?? null);
-  const start = initialBoundary ? Math.max(0, turns.findIndex((turn) => turn.turnId === initialBoundary)) : 0;
+  // undefined: no snapshot yet; null: show everything. Capture the boundary only on the first snapshot.
+  const [boundary, setBoundary] = useState<string | null | undefined>();
+  if (hasSnapshot && boundary === undefined) setBoundary(turns.at(-RECENT_TURNS_ON_OPEN)?.turnId ?? null);
+  const start = boundary ? Math.max(0, turns.findIndex((turn) => turn.turnId === boundary)) : 0;
   const preparePrepend = usePrependTranscript(position);
   const [showEarlier, setShowEarlier] = useState(false);
   const [copiedTurn, setCopiedTurn] = useState<string | null>(null);
@@ -48,6 +49,7 @@ function OpenedTranscript(position: TranscriptPosition) {
       })
       .catch(() => undefined);
   }, []);
+  if (!hasSnapshot) return null;
   const lastTurn = turns.at(-1);
   const lastFoldedTail = Boolean(
     lastTurn && tailCompletions?.length && turnEndsWithToolGroup(lastTurn, displayMode),
@@ -97,7 +99,7 @@ function OpenedTranscript(position: TranscriptPosition) {
           className="text-muted-foreground"
           onClick={() => {
             preparePrepend(turns[start]!.turnId);
-            setInitialBoundary(null);
+            setBoundary(null);
           }}
         >
           Show earlier turns

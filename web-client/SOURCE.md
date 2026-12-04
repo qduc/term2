@@ -109,7 +109,8 @@ available, its result in expandable details; the notices survive reload independ
 is already in the browser view: **Show earlier turns** mounts it without another request, keeping the
 previous first visible turn in place and moving focus to it. Browser find covers mounted turns only
 until earlier turns are shown. The range grows as new turns arrive instead of unmounting what the
-reader could already see. Opening another chat or reloading resets the range. This is independent of
+reader could already see, and survives an in-place refresh. Switching chats or reloading the page
+resets the range. This is independent of
 **Show earlier context**, which reveals previous rollover segments as read-only history.
 
 After a rollover the snapshot carries only undelivered notices, so a predecessor's never reach the end.

@@ -3,12 +3,13 @@
 import { ArrowDown, CircleAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Term2QueueBar } from '../Term2QueueBar';
+import { DraftIntro, StarterPrompts } from './ChatNotices';
 import { Composer } from './Composer';
 import { SavedEdit } from './SavedEdit';
 import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 
 /** The bottom dock while a chat or draft is open: jump to latest, the queue, the notice banner and the composer. */
-export function ChatDock({ scrollToLatest }: { scrollToLatest: () => void }) {
+export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boolean; scrollToLatest: () => void }) {
   const shell = useShell();
   const sessionId = useChatFacts((f) => f.sessionId);
   const isDraft = useChatFacts((f) => f.isDraft);
@@ -19,8 +20,15 @@ export function ChatDock({ scrollToLatest }: { scrollToLatest: () => void }) {
   const { config: configError, attachment: attachmentError, resend: resendNotice } = notices;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-visible bg-gradient-to-t from-white from-65% to-transparent px-3 pb-3 pt-10 dark:from-zinc-900 sm:px-6 sm:pb-4">
-      {!pinned && (
+    <div
+      className={
+        isEmptyDraft
+          ? 'relative z-20 shrink-0 px-3 pb-8 sm:px-6'
+          : 'pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-visible bg-gradient-to-t from-white from-65% to-transparent px-3 pb-3 pt-10 dark:from-zinc-900 sm:px-6 sm:pb-4'
+      }
+    >
+      {isEmptyDraft && <DraftIntro />}
+      {!isEmptyDraft && !pinned && (
         <div className="mb-2 flex justify-center">
           <Button
             type="button"
@@ -59,6 +67,11 @@ export function ChatDock({ scrollToLatest }: { scrollToLatest: () => void }) {
       )}
 
       <Composer />
+      {isEmptyDraft && (
+        <div className="mx-auto mt-3 max-w-[46rem]">
+          <StarterPrompts quiet />
+        </div>
+      )}
     </div>
   );
 }

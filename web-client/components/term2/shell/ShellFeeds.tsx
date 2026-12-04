@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useChatFacts, useShell, useShellState } from './ShellContext';
+import { useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 
 /**
  * Renders nothing. The only effects in the chat page that dispatch: each turns a prop, or a fact derived from the
@@ -12,6 +12,7 @@ import { useChatFacts, useShell, useShellState } from './ShellContext';
 export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId: string | null; authUserId: string | null }) {
   const shell = useShell();
   const { dispatch } = shell;
+  const { settingsOpen } = useShellEnv();
 
   // The address bar owns the open chat.
   useEffect(() => {
@@ -32,6 +33,19 @@ export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId:
       dispatch({ type: 'USER_CHANGED' });
     }
   }, [authUserId, dispatch]);
+
+  // A ready landing page is a draft, not a setup step. Don't steal focus or navigate; NEW_DRAFT only sets up
+  // local state here. Read the current state after the URL/user feeds above, which may have changed it this commit.
+  const readyWorkspaceId = useChatFacts((f) => f.readyWorkspaceId);
+  const landing = useShellState((s) => !s.openChat && !s.draft && !s.pageError && !s.panels.dialog);
+  useEffect(() => {
+    if (initialSessionId || settingsOpen || !landing || !readyWorkspaceId) return;
+    const current = shell.store.get();
+    const workspaceId = shell.facts.get().readyWorkspaceId;
+    if (!current.openChat && !current.draft && !current.pageError && !current.panels.dialog && workspaceId) {
+      dispatch({ type: 'NEW_DRAFT', workspaceId });
+    }
+  }, [initialSessionId, settingsOpen, landing, readyWorkspaceId, shell, dispatch]);
 
   // Once the stream has the first user message, retire the local preview after admission settles.
   const firstMessageVisible = useChatFacts((f) => f.firstMessageVisible);

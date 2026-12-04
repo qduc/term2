@@ -105,6 +105,12 @@ pre-turn deliveries (`drain` / `reopened`) render before the turn that received 
 render at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
 available, its result in expandable details; the notices survive reload independently of the task panel.
 
+`ShellFeeds` can also open a local `NEW_DRAFT` when the landing page has a saved selected folder and, for
+local control, a configured provider. It waits for the address bar, does not run over a chat, settings or an
+open dialog, and neither focuses the input nor creates a session. `ChatDock` keeps one composer mounted as
+the starter layout gives way to the transcript on the first send. Removing a saved folder updates the browser
+folder list before leaving its chat, so the landing feed cannot immediately draft into the removed folder.
+
 `TranscriptTurns` mounts only the latest 16 current-context turns on open. The rest of the transcript
 is already in the browser view: **Show earlier turns** mounts it without another request, keeping the
 previous first visible turn in place and moving focus to it. Browser find covers mounted turns only

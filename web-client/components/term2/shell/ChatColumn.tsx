@@ -18,7 +18,7 @@ export function ChatColumn() {
   const sidebarOpen = useShellState((s) => s.panels.sidebar);
   const sessionId = useChatFacts((f) => f.sessionId);
   const hasConversation = useChatFacts((f) => Boolean(f.sessionId || f.firstSendPending));
-  const isDraft = useChatFacts((f) => f.isDraft);
+  const isEmptyDraft = useChatFacts((f) => f.isDraft && !f.firstSendPending);
   const pageError = useShellState((s) => s.pageError);
   const status = useSessionView((v) => v.status);
   const viewError = useSessionView((v) => v.error);
@@ -34,10 +34,14 @@ export function ChatColumn() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900 md:rounded-2xl md:border md:border-black/[0.06] md:shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:dark:border-white/[0.06]">
         <ChatHeaderRegion />
         <section
-          aria-label={hasConversation ? 'Conversation' : 'Chat setup'}
+          aria-label={hasConversation ? 'Conversation' : isEmptyDraft ? 'New chat draft' : 'Chat setup'}
           role={hasConversation ? 'log' : undefined}
           aria-live={hasConversation ? 'polite' : undefined}
-          className="relative flex min-h-0 flex-1 flex-col"
+          className={`relative flex min-h-0 flex-1 flex-col ${
+            isEmptyDraft
+              ? 'overflow-y-auto pt-[var(--draft-top-space)] [--composer-popover-room:calc(var(--draft-top-space)+4rem)] [--draft-top-space:clamp(1.5rem,23vh,12rem)]'
+              : ''
+          }`}
         >
           {(sessionId || pageError) && (
             <Term2StatusBanner
@@ -59,9 +63,13 @@ export function ChatColumn() {
             onPointerMove={(event) => {
               if (event.buttons) noteUserScroll();
             }}
-            className={`flex-1 overflow-y-auto px-4 pt-6 scrollbar-thin [scrollbar-gutter:stable] sm:px-6 ${
-              sessionId || isDraft ? 'pb-60' : 'pb-12'
-            }`}
+            className={
+              isEmptyDraft
+                ? 'shrink-0 px-3 sm:px-6'
+                : `flex-1 overflow-y-auto px-4 pt-6 scrollbar-thin [scrollbar-gutter:stable] sm:px-6 ${
+                    hasConversation ? 'pb-60' : 'pb-12'
+                  }`
+            }
           >
             <div className="mx-auto w-full max-w-[46rem] space-y-6">
               <WelcomeChecklist />
@@ -79,7 +87,7 @@ export function ChatColumn() {
             </div>
           </div>
           <TranscriptPin scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} readerScrollsRef={readerScrollsRef} />
-          <ChatDock scrollToLatest={scrollToLatest} />
+          <ChatDock isEmptyDraft={isEmptyDraft} scrollToLatest={scrollToLatest} />
         </section>
       </div>
     </div>

@@ -931,8 +931,8 @@
   "webShellEffects": [
     {
       "file": "web-client/components/term2/shell/ShellFeeds.tsx",
-      "count": 5,
-      "reason": "The five places a prop or a fact derived from the open chat becomes a machine action (address bar, first mount, user change, first send, notice drain). They are kept in this one file so a sixth is visible; each could go only if the machine read the session view itself."
+      "count": 6,
+      "reason": "External inputs become machine actions here: address bar, first mount, user change, eligible landing draft, first send, and notice drain. The landing feed waits for the URL/user feeds and loaded folder/provider facts before opening a real local draft; a derived visual-only draft would not share the existing send, edit, or model-selection state machine."
     }
   ],
   "webShellRequests": [

@@ -41,6 +41,8 @@ export type ChatFacts = {
   /** A new chat's first message is on its way but its turn has not appeared yet (creating, connecting or submitting). */
   readonly firstSendPending: boolean;
   readonly selectedWorkspaceId: string | null;
+  /** A saved folder that can open the landing draft without setup. */
+  readonly readyWorkspaceId: string | null;
   readonly hostWorkspaceId: string | null;
   readonly selectedWorkspaceKind: 'directory' | 'host' | 'ssh';
   readonly openChatFolder: string | null;
@@ -311,6 +313,11 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const providerId = sessionConfig?.providerId ?? '';
     const configuredProviderIds = configuredProviderIdsOf(settings);
     const hasAnyConfiguredProvider = configuredProviderIds.size > 0;
+    const readyWorkspaceId =
+      (!localControlEnabled || hasAnyConfiguredProvider) &&
+      inputs.folders.some((folder) => folder.workspaceId === selectedWorkspaceId)
+        ? selectedWorkspaceId
+        : null;
     const selectedProvider = settings?.settings.providers.find((item) => item.id === pickerConfig?.providerId);
     const selectedCredential =
       selectedProvider?.credential ?? settings?.settings.credentials[pickerConfig?.providerId ?? ''];
@@ -367,6 +374,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       startingChat,
       firstSendPending,
       selectedWorkspaceId,
+      readyWorkspaceId,
       hostWorkspaceId,
       selectedWorkspaceKind,
       openChatFolder,

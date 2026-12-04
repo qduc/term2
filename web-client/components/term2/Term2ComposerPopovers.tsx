@@ -33,7 +33,7 @@ export function Term2PathPopover({
     <div
       role="listbox"
       aria-label="Workspace files"
-      className="t2-enter absolute bottom-full left-0 z-40 mb-2 max-h-64 w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 scrollbar-thin"
+      className="t2-enter absolute bottom-full left-0 z-40 mb-2 max-h-[min(16rem,var(--composer-popover-room,100dvh))] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 scrollbar-thin"
     >
       <div className="flex items-center justify-between px-2.5 py-1 text-xs text-muted-foreground">
         <span>Mention a file {query ? `matching “${query}”` : ''}</span>
@@ -165,7 +165,7 @@ export function Term2QuickPalette({
       ref={listRef}
       role="listbox"
       aria-label="Quick actions"
-      className="t2-enter absolute bottom-full left-0 z-50 mb-2 max-h-[min(18rem,calc(100dvh-9rem))] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 scrollbar-thin"
+      className="t2-enter absolute bottom-full left-0 z-50 mb-2 max-h-[min(18rem,calc(100dvh-9rem),var(--composer-popover-room,100dvh))] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 scrollbar-thin"
       style={{ scrollbarWidth: 'thin' }}
     >
       <div className="flex items-center justify-between px-2.5 py-1 text-xs text-muted-foreground">

@@ -187,7 +187,14 @@ export function createShellOperations(runtime: {
       }
       const openChatWorkspace = sessionId ? openChatFolder ?? selectedWorkspaceId : null;
       // Its chats no longer open: back to the welcome screen (the machine navigates away from the open chat).
-      if (change.kind === 'removed' && openChatWorkspace === workspaceId) dispatch({ type: 'DRAFT_DISCARDED' });
+      if (change.kind === 'removed') {
+        // Removal has succeeded. Drop it from the local list before navigating, so landing cannot draft into it
+        // during the window before the refresh returns.
+        data.folders.update((folders) => folders.filter((folder) => folder.workspaceId !== workspaceId));
+        if (openChatWorkspace === workspaceId || store.get().draft?.workspaceId === workspaceId) {
+          dispatch({ type: 'DRAFT_DISCARDED' });
+        }
+      }
       try {
         await data.folders.refresh();
       } catch {

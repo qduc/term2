@@ -1,10 +1,8 @@
 'use client';
 
-import { CheckCircle2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
-import { shallowEqual } from '../../../lib/term2/store';
 import { useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 import { Wordmark } from './Wordmark';
 
@@ -21,14 +19,20 @@ export function WelcomeChecklist() {
   const hasAnyConfiguredProvider = useChatFacts((f) => f.hasAnyConfiguredProvider);
   const selectedWorkspaceId = useChatFacts((f) => f.selectedWorkspaceId);
   const hostWorkspaceId = useChatFacts((f) => f.hostWorkspaceId);
-  const selectedWorkspaceKind = useChatFacts((f) => f.selectedWorkspaceKind);
-  const selectedWorkspaceInfo = useChatFacts((f) => f.selectedWorkspaceInfo, shallowEqual);
   const startingChat = useChatFacts((f) => f.startingChat);
   const settingsLoaded = useStoreSelector(shell.data.settings, (s) => Boolean(s.data));
+  const settingsError = useStoreSelector(shell.data.settings, (s) => s.error);
   const folders = useStoreSelector(shell.data.folders, (s) => s.data);
-  const loadingWorkspaces = useStoreSelector(shell.data.folders, (s) => s.loading);
+  const loadingWorkspaces = useStoreSelector(shell.data.folders, (s) => !s.loaded && s.error === null);
   const pageError = useShellState((s) => s.pageError);
   if (sessionId || isDraft) return null;
+  if (loadingWorkspaces || (localControlEnabled && !settingsLoaded && settingsError === null)) {
+    return (
+      <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+        Loading your workspace…
+      </p>
+    );
+  }
   const openFolderDialog = () => dispatch({ type: 'DIALOG_OPENED', dialog: 'folder' });
 
   return (
@@ -44,157 +48,103 @@ export function WelcomeChecklist() {
       </p>
 
       <div className="mt-7 w-full space-y-3 text-left">
-        {localControlEnabled && (
+        {localControlEnabled && !hasAnyConfiguredProvider && (
           <div className="flex items-start justify-between gap-3 rounded-2xl border border-black/[0.08] bg-zinc-50/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.02]">
             <div className="flex items-start gap-3">
-              <span
-                className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                  hasAnyConfiguredProvider
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                {hasAnyConfiguredProvider ? <CheckCircle2 className="h-4 w-4" /> : '1'}
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                1
               </span>
               <div>
                 <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  {!settingsLoaded
-                    ? 'AI connection'
-                    : hasAnyConfiguredProvider
-                    ? 'AI provider connected'
-                    : 'Connect an AI service'}
+                  {settingsError ? 'Could not check AI connections' : 'Connect an AI service'}
                 </h3>
                 <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  {!settingsLoaded
-                    ? 'Checking for saved connections…'
-                    : hasAnyConfiguredProvider
-                    ? 'You can switch models or add more providers anytime in Settings.'
-                    : 'Sign in with ChatGPT, use an API key, or connect your own server.'}
+                  {settingsError ?? 'Sign in with ChatGPT, use an API key, or connect your own server.'}
                 </p>
               </div>
             </div>
             <Button
               type="button"
               size="sm"
-              variant={hasAnyConfiguredProvider ? 'outline' : 'default'}
-              onClick={ops.openProviderSetup}
-              disabled={!settingsLoaded}
+              onClick={settingsError ? () => void shell.data.settings.load() : ops.openProviderSetup}
             >
-              {hasAnyConfiguredProvider ? 'Manage' : 'Connect'}
+              {settingsError ? 'Retry' : 'Connect'}
             </Button>
           </div>
         )}
 
-        <div className="rounded-2xl border border-black/[0.08] bg-zinc-50/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.02]">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <span
-                className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                  selectedWorkspaceId
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                }`}
-              >
-                {selectedWorkspaceId ? <CheckCircle2 className="h-4 w-4" /> : '2'}
-              </span>
-              <div>
-                <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  {selectedWorkspaceId
-                    ? selectedWorkspaceKind === 'host'
-                      ? `Ready: ${selectedWorkspaceInfo.displayName}`
-                      : `Folder ready: ${selectedWorkspaceInfo.displayName}`
-                    : 'Choose a folder to work in'}
-                </h3>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  {selectedWorkspaceId
-                    ? selectedWorkspaceKind === 'host'
-                      ? `${
-                          selectedWorkspaceInfo.access === 'read_write'
-                            ? 'Read & write access'
-                            : 'Read-only access'
-                        } · free-roaming mode across any directory you approve.`
-                      : `${
-                          selectedWorkspaceInfo.access === 'read_write'
-                            ? 'Read & write access'
-                            : 'Read-only access'
-                        } · only files inside this folder are visible to Term2.`
-                    : 'Pick a local folder, or start directly on this machine without pinning to one directory.'}
-                </p>
-              </div>
-            </div>
-            {localControlEnabled && (
-              <div className="flex shrink-0 items-center gap-1.5">
-                {!selectedWorkspaceId && hostWorkspaceId && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={startingChat}
-                    onClick={() => void ops.createNewChat(hostWorkspaceId)}
-                  >
-                    This machine (~)
-                  </Button>
+        {(localControlEnabled || folders.length > 0) &&
+          !folders.some((folder) => folder.workspaceId === selectedWorkspaceId) && (
+            <div className="rounded-2xl border border-black/[0.08] bg-zinc-50/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.02]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">
+                    {localControlEnabled && !hasAnyConfiguredProvider ? '2' : '1'}
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Choose a folder to work in</h3>
+                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                      {localControlEnabled
+                        ? 'Pick a local folder, or start directly on this machine without pinning to one directory.'
+                        : 'Choose from the folders available to this deployment.'}
+                    </p>
+                  </div>
+                </div>
+                {localControlEnabled && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {hostWorkspaceId && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={startingChat}
+                        onClick={() => void ops.createNewChat(hostWorkspaceId)}
+                      >
+                        This machine (~)
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={hasAnyConfiguredProvider ? 'default' : 'outline'}
+                      onClick={openFolderDialog}
+                    >
+                      Browse
+                    </Button>
+                  </div>
                 )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={!selectedWorkspaceId && hasAnyConfiguredProvider ? 'default' : 'outline'}
-                  onClick={openFolderDialog}
-                >
-                  {selectedWorkspaceId ? 'Change' : 'Browse'}
-                </Button>
               </div>
-            )}
-          </div>
 
-          {folders.length > 0 && (
-            <div className="mt-3 pl-9">
-              <label className="sr-only" htmlFor="landing-workspace">
-                Saved folders
-              </label>
-              <Select
-                value={selectedWorkspaceId ?? NO_WORKSPACE}
-                onValueChange={(value) =>
-                  dispatch({ type: 'FOLDER_CHOSEN', workspaceId: value === NO_WORKSPACE ? null : value || null })
-                }
-              >
-                <SelectTrigger id="landing-workspace" size="sm" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  <SelectItem value={NO_WORKSPACE}>Choose a saved folder…</SelectItem>
-                  {folders.map((workspace) => (
-                    <SelectItem value={workspace.workspaceId} key={workspace.workspaceId}>
-                      {workspace.label} (
-                      {workspace.access === 'read_write' ? 'read & write' : 'read only'})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {folders.length > 0 && (
+                <div className="mt-3 pl-9">
+                  <label className="sr-only" htmlFor="landing-workspace">
+                    Saved folders
+                  </label>
+                  <Select
+                    value={NO_WORKSPACE}
+                    onValueChange={(value) =>
+                      dispatch({ type: 'FOLDER_CHOSEN', workspaceId: value === NO_WORKSPACE ? null : value || null })
+                    }
+                  >
+                    <SelectTrigger id="landing-workspace" size="sm" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper">
+                      <SelectItem value={NO_WORKSPACE}>Choose a saved folder…</SelectItem>
+                      {folders.map((workspace) => (
+                        <SelectItem value={workspace.workspaceId} key={workspace.workspaceId}>
+                          {workspace.label} ({workspace.access === 'read_write' ? 'read & write' : 'read only'})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
           )}
-        </div>
       </div>
 
-      {loadingWorkspaces ? (
-        <p role="status" className="mt-5 text-sm text-zinc-500">
-          Loading folders…
-        </p>
-      ) : (
-        selectedWorkspaceId && (
-          <Button
-            type="button"
-            size="lg"
-            disabled={startingChat}
-            onClick={() => void ops.createNewChat()}
-            className="mt-6"
-          >
-            <Plus aria-hidden />
-            {startingChat ? 'Starting chat…' : 'Start a new chat'}
-          </Button>
-        )
-      )}
-      {!loadingWorkspaces && !localControlEnabled && folders.length === 0 && !pageError && (
+      {!localControlEnabled && folders.length === 0 && !pageError && (
         <p className="mt-4 text-sm text-zinc-500">
           No folders are available yet. Ask the person who set up Term2 to add one.
         </p>

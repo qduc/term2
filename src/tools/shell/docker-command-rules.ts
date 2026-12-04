@@ -50,8 +50,9 @@ const GROUPS = new Set([
 // A word that is not a plain subcommand (a flag, a path, a URL) is never turned into a rule.
 const PLAIN_WORD = /^[a-z][a-z0-9-]*$/;
 
-// A flag that points the CLI at another daemon, config or TLS identity. Docker accepts these after the subcommand too.
-const REDIRECTING_FLAG = /^(?:-H|--host|--context|--config|--tls)/;
+// A flag that points the CLI at another daemon, config or TLS identity. Docker accepts these after the subcommand too,
+// and a short flag can sit inside a cluster (`-qHtcp://host`), so any short word containing H or c is refused.
+const REDIRECTING_FLAG = /^(?:--(?:host|context|config|tls)|-[A-Za-z0-9]*[Hc])/;
 
 // Everything in a granted command inherits the Docker socket, so a command is only remembered when each of its
 // other programs is one that cannot run code or reach the socket. Anything else makes the command unrememberable.
@@ -97,14 +98,17 @@ function invocations(command: string): string[] | undefined {
     if (!call) return true;
     const [binary, ...args] = call;
     call = undefined;
-    const rule = args.some((arg) => REDIRECTING_FLAG.test(arg)) ? undefined : ruleFor(binary!, args);
-    if (rule) rules.push(rule);
-    return rule !== undefined;
+    const rule = ruleFor(binary!, args);
+    const checked = rule === 'docker exec' ? execOptions(args.slice(1)) : args;
+    const redirected = checked === undefined || checked.some((arg) => REDIRECTING_FLAG.test(arg));
+    const accepted = redirected ? undefined : rule;
+    if (accepted) rules.push(accepted);
+    return accepted !== undefined;
   };
 
   for (const { value, isOperator } of tokenizeShellCommand(command)) {
     if (isOperator) {
-      if (!finish()) return undefined;
+      if (value === '<' || value === '>' || !finish()) return undefined;
       atCommandPosition = true;
       continue;
     }
@@ -118,6 +122,26 @@ function invocations(command: string): string[] | undefined {
     else if (!INERT_UTILITIES.has(value)) return undefined;
   }
   return finish() ? rules : undefined;
+}
+
+// `docker exec` stops parsing options at the container name, so what follows it is the inner command's own words
+// (`sh -c`, `ls -H`). Only the options before it can redirect the CLI. An option this list does not know makes
+// the call unreadable, so a flag that takes a value cannot hide a redirecting one behind it.
+const EXEC_FLAGS = new Set(['--detach', '--interactive', '--tty', '--privileged']);
+const EXEC_VALUE_FLAGS = new Set(['-e', '--env', '-u', '--user', '-w', '--workdir', '--env-file', '--detach-keys']);
+
+/** The options of a `docker exec` call before its container, or `undefined` when one is not understood. */
+function execOptions(args: string[]): string[] | undefined {
+  const options: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (!arg.startsWith('-')) return options;
+    options.push(arg);
+    if (EXEC_VALUE_FLAGS.has(arg)) index++;
+    else if (!EXEC_FLAGS.has(arg) && !/^-[dit]+$/.test(arg) && !/^--(?:env|user|workdir|env-file)=/.test(arg))
+      return undefined;
+  }
+  return options;
 }
 
 function ruleFor(binary: string, words: string[]): string | undefined {

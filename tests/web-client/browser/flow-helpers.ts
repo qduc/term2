@@ -22,6 +22,25 @@ export const test = base.extend<{ launch: typeof launchWebApp }>({
 
 export const conversation = (page: Page): Locator => page.getByRole('log', { name: 'Conversation' });
 
+/** Holds the first request matching `match` until `release()`; later ones pass. */
+export async function hold(page: Page, match: (url: URL, method: string) => boolean) {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let seen!: () => void;
+  const arrived = new Promise<void>((resolve) => (seen = resolve));
+  let taken = false;
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    if (!taken && match(new URL(request.url()), request.method())) {
+      taken = true;
+      seen();
+      await released;
+    }
+    await route.fallback();
+  });
+  return { arrived, release };
+}
+
 /** One element per turn. A tool card is an `article` too, nested in its turn; it belongs to that turn. */
 export const turns = (page: Page): Locator => conversation(page).locator('article:not(article article)');
 

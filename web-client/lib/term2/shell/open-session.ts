@@ -32,7 +32,7 @@ export const NO_SESSION: Term2SessionView = {
   reloadRequired: false,
 };
 
-// Messages need a live session stream to observe their accepted outcome.
+// Existing chats need a live view to decide whether to send, steer, or queue.
 export function canSubmitSessionMessage(status: Term2ConnectionStatus): boolean {
   return status === 'connected' || status === 'running' || status === 'interrupted';
 }
@@ -203,14 +203,14 @@ export class OpenSession {
     );
   }
 
-  async submit(text: string, options?: MessageSubmitOptions): Promise<boolean> {
+  async submit(clientRequestId: string, text: string, options?: MessageSubmitOptions, first = false): Promise<boolean> {
     const id = this.#sessionId;
     const hasAttachments = Boolean(options?.attachments && options.attachments.length > 0);
     if (
       !id ||
       (!text.trim() && !hasAttachments) ||
-      this.#currentView().sessionId !== id ||
-      !canSubmitSessionMessage(this.#currentView().status) ||
+      // A configured draft's first message does not need to wait for the read-only stream.
+      (!first && (this.#currentView().sessionId !== id || !canSubmitSessionMessage(this.#currentView().status))) ||
       this.#currentView().pendingInteraction !== null ||
       this.#admitting.has(id)
     ) {
@@ -218,13 +218,19 @@ export class OpenSession {
     }
     const owner = this.#store;
     const sequenceAtSubmit = this.#currentView().lastAppliedSequence;
-    const clientRequestId = crypto.randomUUID();
     this.#admitting.add(id);
     this.feedback.set((current) =>
       current.submitError?.sessionId === id ? { ...current, submitError: null } : current,
     );
     try {
-      await term2Client.submitMessage(id, text, clientRequestId, options);
+      try {
+        await term2Client.submitMessage(id, text, clientRequestId, options);
+      } catch (error) {
+        // The stream can establish acceptance even when the admission response was lost.
+        if (owner !== this.#store || !this.#currentView().session?.admissions.some(
+          (entry) => entry.clientRequestId === clientRequestId && entry.kind !== 'rejected',
+        )) throw error;
+      }
       if (owner !== this.#store || this.#sessionId !== id) return false;
       const firstLine = text.trim().split('\n')[0]?.trim().slice(0, 120);
       if (firstLine) this.#chatTitled(id, firstLine);

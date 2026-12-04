@@ -1,30 +1,20 @@
-import { expect, type Page, type Route } from '@playwright/test';
-import { expectNoRunningTurn, openDraftChat, send, sessionIds, test, turns } from './flow-helpers.js';
+import { expect, type Page } from '@playwright/test';
+import {
+  conversation,
+  expectNoRunningTurn,
+  hold,
+  openDraftChat,
+  send,
+  sessionIds,
+  test,
+  turns,
+} from './flow-helpers.js';
 
 /**
  * Late responses in the chat shell (web-transcript spec, section 5): a request that resolves after the user has
  * moved on must not change what the page now shows, and a chat must not be created twice or lost. Each flow holds
  * one request at the browser boundary until the user has acted, then lets it finish.
  */
-
-/** Holds the first request matching `match` until `release()`; later ones pass. */
-async function hold(page: Page, match: (url: URL, method: string) => boolean) {
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  let seen!: () => void;
-  const arrived = new Promise<void>((resolve) => (seen = resolve));
-  let taken = false;
-  await page.route('**/api/**', async (route: Route) => {
-    const request = route.request();
-    if (!taken && match(new URL(request.url()), request.method())) {
-      taken = true;
-      seen();
-      await released;
-    }
-    await route.fallback();
-  });
-  return { arrived, release };
-}
 
 const approvalChip = (page: Page) => page.getByRole('button', { name: /^Approval mode:/ });
 
@@ -120,12 +110,40 @@ test('a first send whose chat settings fail does not leave an extra chat behind 
 
   await send(page, prompt);
   await expect.poll(() => failed).toBe(true);
-  // The text is still there to send again.
+  // The failed draft has no preview or model request, and the text goes back to the composer.
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
+  await expect(conversation(page)).toHaveCount(0);
+  expect(app.model.turn(prompt)).toHaveLength(0);
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expectNoRunningTurn(page);
   // One conversation was started, so one chat exists.
+  expect(await sessionIds(page, app)).toHaveLength(1);
+});
+
+test('a refused first message goes back to the composer of the chat that was created', async ({ page, launch }) => {
+  const prompt = 'retry the refused first message';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'accepted on retry' }] } });
+  await openDraftChat(page, app);
+  await page.route(
+    '**/api/agent/sessions/*/messages',
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: 'gateway_unavailable', message: 'First message refused', retryable: true } },
+      }),
+    { times: 1 },
+  );
+
+  await send(page, prompt);
+  await expect(page.getByText('First message refused')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
+  await expect(conversation(page).getByText(prompt, { exact: true }).and(page.locator('p'))).toHaveCount(0);
+  expect(app.model.turn(prompt)).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  expect(app.model.turn(prompt)).toHaveLength(1);
   expect(await sessionIds(page, app)).toHaveLength(1);
 });
 

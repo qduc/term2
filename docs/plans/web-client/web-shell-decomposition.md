@@ -606,7 +606,7 @@ synchronous in the event, as `setState` is, or the caret jumps.
 | Address bar | `initialSessionId` prop | `URL_CHANGED` |
 | First mount | `window.innerWidth` | `SIDEBAR_SET` when at least 768 px; then `prefs.hydrate()` |
 | Signed-in user changed | `authUserId` prop, `prevUserIdRef` | removes `agentSession` from the URL; `URL_CHANGED` null; `DRAFT_DISCARDED` |
-| First send | facts `readyToSend`, `sessionId`, `runningTurnId`; state `pendingFirstSend` | `READY_TO_SEND` |
+| First message has arrived on the stream | facts `firstMessageVisible`, `sessionId`; first send is no longer in flight | `FIRST_MESSAGE_VISIBLE` (retires the local preview, never submits) |
 | Notice drain | facts `drainBoundary`, `sessionId` | `BOUNDARY` |
 | Status line | facts `liveStatus`, `deferLiveStatus` | `LIVE_STATUS` |
 
@@ -668,7 +668,7 @@ the component that owns the value.
 | `if (prevUserIdRef.current !== currentUserId)` | `ShellFeeds` |
 | `void reloadControlPlane()` | `runtime.start()` |
 | `void reloadSetupSettings(); void reloadModels()` | `runtime.start()` |
-| `READY_TO_SEND` | `ShellFeeds` |
+| `FIRST_MESSAGE_VISIBLE` | `ShellFeeds` |
 | `BOUNDARY` | `ShellFeeds` |
 | `LIVE_STATUS` | `ShellFeeds` |
 | `document.title` and notifications | `PageEffects` |

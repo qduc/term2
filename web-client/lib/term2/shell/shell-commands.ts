@@ -72,6 +72,7 @@ export function createCommandRunner(deps: {
         void (async () => {
           if (Object.keys(config).length > 0) {
             const latest = await term2Client.readSessionConfig(id);
+            if (!isCurrentTag(deps.getState(), tag)) return;
             const { result } = await term2Client.updateSessionConfig(id, {
               clientRequestId: crypto.randomUUID(),
               expectedRevision: latest.configRevision,
@@ -99,14 +100,14 @@ export function createCommandRunner(deps: {
       case 'submit': {
         const { tag, message } = command;
         void session
-          .submit(message.text, {
+          .submit(message.requestId, message.text, {
             delivery: message.delivery,
             ...(message.expectedSteerTurnId ? { expectedSteerTurnId: message.expectedSteerTurnId } : {}),
             ...(message.skill ? { skill: message.skill } : {}),
             ...(message.attachments
               ? { attachments: message.attachments.map(({ type, mediaType, data }) => ({ type, mediaType, data })) }
               : {}),
-          })
+          }, command.first)
           .then((accepted) => {
             dispatch({ type: 'SUBMIT_SETTLED', tag, requestId: message.requestId, accepted });
             deps.sendSettled(message.requestId, accepted);

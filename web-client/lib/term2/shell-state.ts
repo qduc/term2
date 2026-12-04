@@ -79,11 +79,12 @@ export type ShellState = {
   readonly draft: { readonly workspaceId: string; readonly config: DraftConfig; readonly createdSessionId?: string } | null;
   /** A draft's first send is in progress (creating the chat, applying its picks). */
   readonly starting: boolean;
-  /** What the first send asked for, kept while its chat is being created. */
-  readonly sendIntent: { readonly delivery?: Delivery; readonly overrideText?: string } | null;
-  readonly startError: string | null;
-  /** The first message waits for its new chat to be open, configured and live. */
-  readonly pendingFirstSend: { readonly sessionId: string; readonly delivery?: Delivery; readonly overrideText?: string } | null;
+  /** Local first-message preview and recovery data; the stream still owns accepted turns. */
+  readonly firstSend: {
+    readonly message: OutgoingMessage;
+    readonly composer: Composer;
+    readonly readySessionId?: string;
+  } | null;
   /** The open chat's configuration, only ever for `openChat`. */
   readonly config: SessionConfigRecord | null;
   /** Model or effort picked in the open chat, applied before its next message. */
@@ -140,8 +141,8 @@ export type ShellAction =
   | { readonly type: 'STAGED_CHANGED'; readonly staged: StagedConfig | null }
   | { readonly type: 'STAGED_APPLIED'; readonly tag: Tag; readonly requestId: string; readonly ok: boolean }
   | { readonly type: 'SUBMIT_SETTLED'; readonly tag: Tag; readonly requestId: string; readonly accepted: boolean }
-  /** Fed from the page: the open chat's config is loaded, sending is not blocked and its stream is live. */
-  | { readonly type: 'READY_TO_SEND'; readonly sessionId: string; readonly context: SendContext; readonly requestId: string }
+  /** The accepted first message has replaced the local preview. */
+  | { readonly type: 'FIRST_MESSAGE_VISIBLE'; readonly sessionId: string }
   /** The user edits the message box. */
   | { readonly type: 'COMPOSER_EDITED'; readonly patch: Partial<Composer> }
   /** Text put back into the message box after an await (a rewind that restores its prompt). */
@@ -180,7 +181,7 @@ export type ShellCommand =
   | { readonly type: 'navigate'; readonly sessionId: string | null; readonly history?: 'replace' }
   | { readonly type: 'loadConfig'; readonly tag: Tag }
   | { readonly type: 'applyStaged'; readonly tag: Tag; readonly requestId: string; readonly changes: StagedConfig }
-  | { readonly type: 'submit'; readonly tag: Tag; readonly message: OutgoingMessage }
+  | { readonly type: 'submit'; readonly tag: Tag; readonly message: OutgoingMessage; readonly first?: true }
   /** The message was accepted: remember it in the prompt history. */
   | { readonly type: 'rememberPrompt'; readonly text: string }
   | { readonly type: 'drainNotifications'; readonly tag: Tag; readonly boundary: string }
@@ -197,9 +198,7 @@ export const initialShellState = (openChat: string | null): ShellState => ({
   chosenFolder: null,
   draft: null,
   starting: false,
-  sendIntent: null,
-  startError: null,
-  pendingFirstSend: null,
+  firstSend: null,
   config: null,
   staged: null,
   composer: EMPTY_COMPOSER,

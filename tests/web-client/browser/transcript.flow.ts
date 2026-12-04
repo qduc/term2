@@ -1,7 +1,9 @@
 import { expect } from '@playwright/test';
 import {
+  conversation,
   expectNoRunningTurn,
   expectSameTranscriptAfterReload,
+  hold,
   openDraftChat,
   send,
   sessionIds,
@@ -30,7 +32,30 @@ test('first send creates the chat, and its transcript survives a reload', async 
   expect(new URL(page.url()).searchParams.get('agentSession')).toBeNull();
   await expect(page.getByText('No chats yet')).toBeVisible();
 
-  await send(page, prompt);
+  const creation = await hold(page, (url, method) => method === 'POST' && url.pathname === '/api/agent/sessions');
+  const stream = await hold(page, (url) => /^\/api\/agent\/sessions\/[^/]+\/events$/u.test(url.pathname));
+  const config = await hold(page, (url) => /^\/api\/term2\/sessions\/[^/]+\/config$/u.test(url.pathname));
+  const promptBubble = conversation(page).getByText(prompt, { exact: true }).and(page.locator('p'));
+  try {
+    await send(page, prompt);
+    await creation.arrived;
+    // Nothing is created yet, but the prompt has already moved out of the composer and into the transcript.
+    await expect.soft(promptBubble).toBeVisible({ timeout: 2_000 });
+    await expect.soft(page.getByRole('textbox', { name: 'Message' })).toHaveValue('', { timeout: 2_000 });
+    await expect(turns(page)).toHaveCount(0);
+    expect(app.model.turn(prompt)).toHaveLength(0);
+    creation.release();
+
+    // Real model work can start while the browser's stream and config read are both still held.
+    await Promise.all([stream.arrived, config.arrived]);
+    await expect.poll(() => app.model.turn(prompt).length, { timeout: 10_000 }).toBe(1);
+    await expect(promptBubble).toHaveCount(1);
+    await expect(turns(page)).toHaveCount(0);
+  } finally {
+    creation.release();
+    stream.release();
+    config.release();
+  }
   const turn = turns(page).first();
   await expect(turn.getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expectNoRunningTurn(page);
@@ -41,6 +66,7 @@ test('first send creates the chat, and its transcript survives a reload', async 
   await expect(page.getByText('No chats yet')).toHaveCount(0);
 
   // User bubble first, then the assistant's reply.
+  await expect(promptBubble).toHaveCount(1);
   await expect(turns(page)).toHaveCount(1);
   await expect(turn).toMatchAriaSnapshot(`
     - article:

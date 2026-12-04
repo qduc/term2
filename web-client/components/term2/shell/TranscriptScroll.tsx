@@ -87,7 +87,9 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
       // A background wake-up turn has no user message of its own; it is not a send to anchor on (#597).
       latest.userText !== undefined &&
       (latest.status === 'streaming' || latest.status === 'pending');
-    if (turnChanged) anchorTurnRef.current = newTurn ? turnId : null;
+    // A background wake-up turn has no user message, so it neither starts nor clears an exchange's room.
+    if (newTurn) anchorTurnRef.current = turnId;
+    else if (turnChanged && (previous?.sessionId !== sessionId || latest?.userText !== undefined)) anchorTurnRef.current = null;
     previousRef.current = { sessionId, turnId, hasSnapshot };
     const wasHidden = wasHiddenRef.current;
     wasHiddenRef.current = settingsOpen;

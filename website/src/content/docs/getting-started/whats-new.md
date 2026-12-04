@@ -7,6 +7,16 @@ description: Published release highlights and changes available only on main.
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.4.0 - December 4, 2026
+
+- Explorer, reviewer and worker subagents can run on Claude Code or Google Antigravity. Both are off by default and need Linux; see [Run subagents on Claude Code or Antigravity](/term2/modes/subagents/#run-subagents-on-claude-code-or-antigravity-optional).
+- `web_search` works with no setup: with no search key set it uses Exa's hosted endpoint. See [Web Research](/term2/safety/tools/#web-research).
+- **Breaking:** run budgets are retired. The `agent.runBudget.*` settings are ignored, and term2 no longer warns, pauses or stops a run on cost, time, tokens or stalls.
+- Log in to Codex and Grok from `/providers` inside the terminal UI.
+- The web interface sorts the sidebar by your last message, shows status dots, picks skills from the keyboard, and shows the finished reply in desktop notifications.
+
+See the [2.4.0 changelog](https://github.com/qduc/term2/blob/v2.4.0/CHANGELOG.md) for details.
+
 ## 2.3.0 - November 30, 2026
 
 - Every client now runs through a shared per-user daemon that starts on demand and exits after 10 idle minutes: the terminal UI, headless runs, `term2 serve`, ACP and the control socket. `--in-process` or `TERM2_IN_PROCESS=1` keeps the old in-process runtime. See [`term2 daemon`](/term2/reference/cli-flags/#daemon-term2-daemon) and [when the daemon refuses a launch](/term2/troubleshooting/#7-the-daemon-refuses-a-launch).
@@ -244,4 +254,4 @@ This documentation site builds from `main`, so it can describe work ahead of the
 
 The `web-client/` application is separate from this documentation site and connects through the private `term2 serve` gateway. Follow [gateway setup](/term2/remote/web-gateway/) for integration requirements.
 
-For the complete release history, see the [repository changelog](https://github.com/qduc/term2/blob/main/CHANGELOG.md). For changes on main since 2.3.0, see the [tag-to-main comparison](https://github.com/qduc/term2/compare/v2.3.0...main).
+For the complete release history, see the [repository changelog](https://github.com/qduc/term2/blob/main/CHANGELOG.md). For changes on main since 2.4.0, see the [tag-to-main comparison](https://github.com/qduc/term2/compare/v2.4.0...main).

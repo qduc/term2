@@ -44,7 +44,7 @@ API keys can be provided through environment variables. Direct Anthropic and Gem
 | **Anthropic** | `ANTHROPIC_API_KEY` |
 | **Google Gemini** | `GOOGLE_GENERATIVE_AI_API_KEY` |
 | **Tavily (Web Search)** | `TAVILY_API_KEY` |
-| **Exa (Web Search)** | `EXA_API_KEY` |
+| **Exa (Web Search)** | `EXA_API_KEY` (optional: without it, `web_search` uses Exa's hosted endpoint with lower rate limits) |
 
 When a key is also saved in `settings.json` (or in a custom provider entry), the saved key wins and the environment variable is ignored. The variable is the fallback for when no key is saved.
 

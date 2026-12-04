@@ -65,3 +65,55 @@ Subagent roles are mapped to configurable tiers in your settings:
 - **`agent.choreModel` / `agent.choreProvider`**: Narrow utility model for auto-approval evaluation.
 
 Pool values are configured in the settings UI or as arrays in the corresponding tier settings. Non-subagent consumers use the first configured model.
+
+## Run subagents on Claude Code or Antigravity (optional)
+
+Explorer, reviewer and worker subagents can run on another coding agent instead of a model term2 calls directly. Two are supported: Claude Code (`claude`) and Google Antigravity (`agy`). Both are off by default, and nothing changes until you enable one and route a tier to it.
+
+term2 starts your own installed and signed-in binary. A Claude Code subagent uses your Claude subscription, and its usage is recorded as subscription spend rather than API cost. The external agent's tool requests come back to term2 and go through your approval mode, the same as a native subagent's.
+
+**Requirements**
+
+- Linux. With `confinement` set to `required` (the default), term2 offers an executor only where it can contain the process, and containment is verified on Linux only. `preferred` falls back to supervised runs where containment is unavailable.
+- For Claude Code, the Agent SDK installed beside term2. term2 does not ship it:
+
+  ```bash
+  npm install -g @anthropic-ai/claude-agent-sdk@0.3.333 --os=none
+  ```
+
+  The version must match exactly. `--os=none` skips the SDK's bundled 414 MB `claude` binary, which term2 never runs.
+
+**Set it up**
+
+1. Enable the executor in `settings.json` (these settings are not runtime-modifiable, so restart term2 afterwards):
+
+   ```json
+   {
+     "externalAgents": {
+       "claude": { "enabled": true }
+     }
+   }
+   ```
+
+   Use `antigravity` in place of `claude` for Antigravity. `command` and `defaultModel` are optional; see [settings](/term2/reference/settings/).
+
+2. Route a tier to it by adding an entry with `"provider": "claude"` (or `"antigravity"`) to `agent.smartModel`, `agent.balancedModel` or `agent.cheapModel`:
+
+   ```json
+   {
+     "agent": {
+       "balancedModel": [{ "provider": "claude", "model": "sonnet" }]
+     }
+   }
+   ```
+
+   Subagent spawns take turns across a tier's pool, so you can mix external and native entries. Only explorer, reviewer and worker spawns use an external entry; other consumers of the tier use its first native entry.
+
+3. Check the setup:
+
+   ```bash
+   term2 doctor claude
+   term2 doctor antigravity
+   ```
+
+   Each prints one line per check and exits 1 if any check fails. Add `--no-live` to skip the live checks.

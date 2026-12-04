@@ -47,5 +47,5 @@ For example, ask “Find where this error is reported, explain the cause, and su
 
 ## Web Research
 
-- **`web_search`**: Search the web through the configured Tavily, Exa, Firecrawl, or SearXNG provider.
+- **`web_search`**: Search the web through Exa, Tavily, Firecrawl, or SearXNG. With no provider chosen and no search key or URL set, it uses Exa's hosted endpoint, which needs no setup but is rate-limited. If you set a Tavily, Firecrawl, or SearXNG key or URL, that provider is used instead; `webSearch.provider` overrides both. An `EXA_API_KEY` raises Exa's limits.
 - **`web_fetch`**: Fetch and extract content from a URL.

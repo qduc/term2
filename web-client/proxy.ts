@@ -12,4 +12,6 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: '/api/:path*' };
+// The message route enforces the same packaged Host check itself. Excluding it
+// avoids Next's proxy body clone, which otherwise truncates large uploads.
+export const config = { matcher: '/api/((?!agent/sessions/[^/]+/messages/?$).*)' };

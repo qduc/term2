@@ -138,6 +138,54 @@ test('a rejected send keeps the image for retry', async ({ page, launch }) => {
   expect(JSON.stringify(app.model.turn('retry'))).toContain(png.toString('base64'));
 });
 
+const compactionNotice =
+  '[Mode Notice] Local compaction cannot shorten this history yet: it needs an older completed turn or settled tool rounds and preserves all user requests. Continue the current work; keep outputs concise and save durable progress. If session_rollover is available, consider it at a safe idle boundary; live background work survives rollover, so do not wait for it solely to rotate. Do not repeat completed work or manufacture user turns to force compaction.';
+
+test('two individually valid 5 MiB images reach the model', async ({ page, launch }) => {
+  const app = await launch({
+    scripts: {
+      'large images': [{ text: 'large images received' }],
+      [compactionNotice]: [{ text: 'large images received' }],
+    },
+  });
+  await openDraftChat(page, app);
+  const image = Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024 - png.length)]);
+  await page
+    .locator('input[type=file]')
+    .setInputFiles(['first.png', 'second.png'].map((name) => ({ name, mimeType: 'image/png', buffer: image })));
+  await expect(page.getByRole('button', { name: 'Remove second.png' })).toBeVisible();
+  await send(page, 'large images');
+  await expect(page.getByText('large images received', { exact: true })).toBeVisible();
+  const requests = [...app.model.turn('large images'), ...app.model.turn(compactionNotice)];
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(requests[0]).split(image.toString('base64'))).toHaveLength(3);
+});
+
+test('four maximum-size images reach the model', async ({ page, launch }) => {
+  test.setTimeout(120_000);
+  const app = await launch({
+    scripts: {
+      'four images': [{ text: 'four images received' }],
+      [compactionNotice]: [{ text: 'four images received' }],
+    },
+  });
+  await openDraftChat(page, app);
+  const image = Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024 - png.length)]);
+  await page.locator('input[type=file]').setInputFiles(
+    ['first.png', 'second.png', 'third.png', 'fourth.png'].map((name) => ({
+      name,
+      mimeType: 'image/png',
+      buffer: image,
+    })),
+  );
+  await expect(page.getByRole('button', { name: 'Remove fourth.png' })).toBeVisible();
+  await send(page, 'four images');
+  await expect(page.getByText('four images received', { exact: true })).toBeVisible();
+  const requests = [...app.model.turn('four images'), ...app.model.turn(compactionNotice)];
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(requests[0]).split(image.toString('base64'))).toHaveLength(5);
+});
+
 test('editing an earlier image message keeps the image visible and explains the limitation', async ({
   page,
   launch,

@@ -8,9 +8,12 @@ import { dirname } from 'node:path';
 import type { ServerAuthentication } from './server-auth.js';
 import type { ServerRequest, ServerResult, ServerTransportOptions } from './server-contracts.js';
 import { mapServerError, publicError, ServerHttpError as HttpIngressError } from './server-errors.js';
+import { matchPrivateRoute } from './server-routes.js';
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
-const MAX_MESSAGE_REQUEST_BYTES = 12 * 1024 * 1024;
+// Four 5 MiB images need ~27 MiB when base64 encoded; allow for JSON and
+// 128k text characters (including escaping), while keeping other purposes at 1 MiB.
+const MAX_MESSAGE_REQUEST_BYTES = 32 * 1024 * 1024;
 const CORRELATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 export type DirectServerTransportOptions = ServerTransportOptions & {
   authentication: ServerAuthentication;
@@ -166,7 +169,10 @@ export class DirectServerTransport {
           claims,
           body: await readBody(
             request,
-            claims.purpose === 'message_submit' ? MAX_MESSAGE_REQUEST_BYTES : MAX_REQUEST_BYTES,
+            claims.purpose === 'message_submit' &&
+              matchPrivateRoute(request.method ?? '', url.pathname)?.purpose === 'message_submit'
+              ? MAX_MESSAGE_REQUEST_BYTES
+              : MAX_REQUEST_BYTES,
           ),
           request,
           url,

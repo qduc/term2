@@ -13,14 +13,7 @@ import {
 } from '../../protocol/client-api/client-api-schema.js';
 import { CLIENT_API_VERSION } from '../../protocol/client-api/version-negotiation.js';
 import type { DirectConnection, DirectHost, Principal, WorkspaceGrant } from '../in-process-direct-types.js';
-import type {
-  ModelCatalogEntry,
-  OAuthLoginRequest,
-  ServerConfiguration,
-  ServerWorkspaces,
-  SkillSummary,
-} from '../server-contracts.js';
-import { isOAuthLoginBody } from '../server-validation.js';
+import type { ModelCatalogEntry, ServerConfiguration, ServerWorkspaces, SkillSummary } from '../server-contracts.js';
 import type { GlobalMutationCoordinator } from './global-mutations.js';
 import type { SessionIndex } from './session-index.js';
 import { asRecord, ClientApiRpcError, mapCommandFailure, parseStrict, requireString } from './daemon-errors.js';
@@ -29,6 +22,7 @@ import {
   handleLocalLeaseMethod,
   handleMcpLogin,
   handleModelsList,
+  handleOAuthRpc,
   handleSessionHandoff,
   handleSessionList,
   handleSettingsGet,
@@ -431,35 +425,12 @@ export class DaemonRpc {
     method: 'oauth.login' | 'oauth.select' | 'oauth.delete',
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const provider = requireString(params, 'provider');
-    if (provider !== 'codex' && provider !== 'grok') {
-      throw new ClientApiRpcError('invalid_request', 'Unsupported OAuth provider.');
-    }
-    let loginRequest: OAuthLoginRequest | undefined;
-    if (method === 'oauth.login' && 'action' in params) {
-      const rest: Record<string, unknown> = { ...params };
-      delete rest.provider;
-      if (!isOAuthLoginBody(rest) || !('action' in rest)) {
-        throw new ClientApiRpcError('invalid_request', 'Invalid OAuth login request.');
-      }
-      loginRequest = rest as OAuthLoginRequest;
-    }
     return await this.deps.mutations.runOAuth(async () => {
-      const res =
-        method === 'oauth.login'
-          ? loginRequest
-            ? await this.#requireConfig('oauthLogin')(provider, loginRequest)
-            : await this.#requireConfig('oauthLogin')(provider)
-          : method === 'oauth.select'
-          ? await this.#requireConfig('oauthSelect')(provider, requireString(params, 'accountId'))
-          : await this.#requireConfig('oauthDelete')(
-              provider,
-              typeof params['accountId'] === 'string' ? params['accountId'] : '',
-            );
-      if (method !== 'oauth.login' || ('status' in res && res.status === 'completed')) {
+      const { result, publishSettings } = await handleOAuthRpc(method, params, this.deps.configuration);
+      if (publishSettings) {
         await this.deps.mutations.runSettings(() => this.#publishCurrentSettings());
       }
-      return res as Record<string, unknown>;
+      return result;
     });
   }
 

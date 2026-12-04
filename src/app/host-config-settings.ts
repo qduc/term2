@@ -7,7 +7,7 @@ import type {
   SettingsProjection,
   ShellSandboxNotice,
 } from '../host/server-contracts.js';
-import { OAuthLoginSessionManager, type OAuthLoginBackendOptions } from './oauth-login-sessions.js';
+import { OAuthLoginSessionManager, type OAuthLoginBackendOptions } from './lib/oauth-login-sessions.js';
 import { catalogDetails } from '../model/providers/model-catalog/catalog-details.js';
 import { getDefaultShellSandboxRunner } from '../tools/shell/sandbox/shell-sandbox-runner.js';
 import { ModelSelectionSchema, type ModelSelection } from '../config/settings/model-selection.js';

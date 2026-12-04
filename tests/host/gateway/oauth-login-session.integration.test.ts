@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { OAuthLoginSessionManager } from '../../../src/app/oauth-login-sessions.js';
+import { OAuthLoginSessionManager } from '../../../src/app/lib/oauth-login-sessions.js';
 import { runPkceLoopbackLogin } from '../../../src/model/providers/oauth-pkce.js';
 import { createDirectServerHost, createServerAuthentication } from '../../../src/host/server.js';
 import { createGatewayAssertion } from '../../../src/host/server-assertion.js';
@@ -154,16 +154,13 @@ it('starts a non-blocking OAuth login over HTTP, completes via loopback or paste
     expect(cbResponse.status).toBe(200);
     expect(await cbResponse.text()).toContain('Login complete');
 
-    // Poll until token exchange finishes (fast in-process fetch).
-    let finalStatus = await rpc({ action: 'status', loginId: started.body.loginId });
-    for (let i = 0; i < 20 && finalStatus.body.status === 'pending'; i++) {
-      await new Promise((r) => setTimeout(r, 15));
-      finalStatus = await rpc({ action: 'status', loginId: started.body.loginId });
-    }
-    expect(finalStatus).toEqual({
-      status: 200,
-      body: { status: 'completed', configured: true },
-    });
+    // Wait for token exchange to finish via status polling.
+    await expect
+      .poll(async () => await rpc({ action: 'status', loginId: started.body.loginId }))
+      .toEqual({
+        status: 200,
+        body: { status: 'completed', configured: true },
+      });
 
     // 2. Remote browser flow: paste an invalid callback, then paste the redirected URL.
     configured = false;

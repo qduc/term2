@@ -15,8 +15,14 @@ import type { SessionControlBindParams } from '../../protocol/client-api/client-
 import { isClientApiVersionAtLeast } from '../../protocol/client-api/version-negotiation.js';
 import type { z } from 'zod';
 import type { DirectConnection, DirectReplayConnection, Principal } from '../in-process-direct-types.js';
-import type { ProviderWriteInput, SafeSettingValue, ServerConfiguration } from '../server-contracts.js';
-import { ClientApiRpcError, parseStrict } from './daemon-errors.js';
+import type {
+  OAuthLoginRequest,
+  ProviderWriteInput,
+  SafeSettingValue,
+  ServerConfiguration,
+} from '../server-contracts.js';
+import { isOAuthLoginBody } from '../server-validation.js';
+import { ClientApiRpcError, parseStrict, requireString } from './daemon-errors.js';
 import type { GlobalMutationCoordinator } from './global-mutations.js';
 import type { SessionIndex } from './session-index.js';
 
@@ -367,4 +373,37 @@ export async function handleLocalLeaseMethod(
     return {};
   }
   return undefined;
+}
+
+export async function handleOAuthRpc(
+  method: 'oauth.login' | 'oauth.select' | 'oauth.delete',
+  params: Record<string, unknown>,
+  config: ServerConfiguration | undefined,
+): Promise<{ result: Record<string, unknown>; publishSettings: boolean }> {
+  const provider = requireString(params, 'provider');
+  if (provider !== 'codex' && provider !== 'grok') {
+    throw new ClientApiRpcError('invalid_request', 'Unsupported OAuth provider.');
+  }
+  if (method === 'oauth.login') {
+    if (!config?.oauthLogin) throw new ClientApiRpcError('unavailable', 'oauthLogin is unavailable.');
+    let loginRequest: OAuthLoginRequest | undefined;
+    if ('action' in params) {
+      const rest: Record<string, unknown> = { ...params };
+      delete rest.provider;
+      if (!isOAuthLoginBody(rest) || !('action' in rest)) {
+        throw new ClientApiRpcError('invalid_request', 'Invalid OAuth login request.');
+      }
+      loginRequest = rest as OAuthLoginRequest;
+    }
+    const res = loginRequest ? await config.oauthLogin(provider, loginRequest) : await config.oauthLogin(provider);
+    return { result: res as Record<string, unknown>, publishSettings: res.status === 'completed' };
+  }
+  if (method === 'oauth.select') {
+    if (!config?.oauthSelect) throw new ClientApiRpcError('unavailable', 'oauthSelect is unavailable.');
+    const res = await config.oauthSelect(provider, requireString(params, 'accountId'));
+    return { result: res as Record<string, unknown>, publishSettings: true };
+  }
+  if (!config?.oauthDelete) throw new ClientApiRpcError('unavailable', 'oauthDelete is unavailable.');
+  const res = await config.oauthDelete(provider, typeof params['accountId'] === 'string' ? params['accountId'] : '');
+  return { result: res as Record<string, unknown>, publishSettings: true };
 }

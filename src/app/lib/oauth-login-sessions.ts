@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PassThrough, type Readable } from 'node:stream';
-import type { OAuthLoginRequest, OAuthLoginResult } from '../host/server-contracts.js';
+import type { OAuthLoginRequest, OAuthLoginResult } from '../../host/server-contracts.js';
 
 export type OAuthLoginProvider = 'codex' | 'grok';
 

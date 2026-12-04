@@ -342,7 +342,7 @@ export const SETTING_ITEMS: SettingItem[] = [
     kind: 'boolean',
     label: 'Browser notifications',
     keywords: ['notify', 'alert', 'sound', 'background', 'desktop notification'],
-    description: 'Notify you when a background tab needs approval or finishes a reply.',
+    description: 'Notify you when a background tab needs approval or finishes a reply. Reply previews can appear on your desktop or lock screen.',
   },
   {
     id: 'local:diagnostics',

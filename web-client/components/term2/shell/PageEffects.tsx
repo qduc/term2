@@ -3,7 +3,20 @@
 import { useEffect, useRef } from 'react';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { startAnimationHeartbeat } from '../../../lib/term2/animationHeartbeat';
+import type { Term2TurnView } from '../../../lib/term2/types';
 import { useChatFacts, useSessionView, useShell, useShellEnv } from './ShellContext';
+
+const MAX_REPLY_PREVIEW = 180;
+
+function replyPreview(turn: Term2TurnView): string {
+  const finalText = turn.items?.findLast((item) => item.kind === 'text' && !item.draft && item.text.trim());
+  const text = (finalText?.kind === 'text' ? finalText.text : turn.text).replace(/\s+/gu, ' ').trim();
+  if (!text) return 'Open Term2 to see the result.';
+  const characters = Array.from(text);
+  return characters.length <= MAX_REPLY_PREVIEW
+    ? text
+    : `${characters.slice(0, MAX_REPLY_PREVIEW - 1).join('').trimEnd()}…`;
+}
 
 /** Renders nothing. What the page does to the browser around it: tab title, notifications, animation, shortcuts. */
 export function PageEffects() {
@@ -12,11 +25,14 @@ export function PageEffects() {
   const interactionPending = useChatFacts((f) => f.interactionPending);
   const hasStreamingTurn = useChatFacts((f) => f.hasStreamingTurn);
   const hasLiveAnimation = useChatFacts((f) => f.hasLiveAnimation);
+  const sessionId = useSessionView((v) => v.sessionId);
   const status = useSessionView((v) => v.status);
+  const lastTurnId = useSessionView((v) => v.turns.at(-1)?.turnId);
+  const lastTurnStatus = useSessionView((v) => v.turns.at(-1)?.status);
   const notificationsEnabled = useStoreSelector(shell.prefs, (p) => p.notificationsEnabled);
 
   // Browser tab title badge & optional background notifications.
-  const prevStatusRef = useRef(status);
+  const previous = useRef({ sessionId, status, lastTurnId, lastTurnStatus });
   useEffect(() => {
     if (interactionPending) {
       document.title = 'Approval needed · term2';
@@ -25,21 +41,29 @@ export function PageEffects() {
     } else {
       document.title = 'term2';
     }
-    const prev = prevStatusRef.current;
-    prevStatusRef.current = status;
+    const prev = previous.current;
+    previous.current = { sessionId, status, lastTurnId, lastTurnStatus };
     if (
       notificationsEnabled &&
       typeof Notification !== 'undefined' &&
       Notification.permission === 'granted' &&
       document.hidden
     ) {
-      if (interactionPending && prev !== 'awaiting_interaction') {
+      if (interactionPending && (prev.sessionId !== sessionId || prev.status !== 'awaiting_interaction')) {
         new Notification('Term2 needs your approval', { body: 'A tool action is waiting for your decision.' });
-      } else if (prev === 'running' && status === 'connected') {
-        new Notification('Term2 finished replying', { body: 'Your answer is ready.' });
+      } else if (
+        prev.sessionId === sessionId &&
+        prev.lastTurnId === lastTurnId &&
+        (prev.lastTurnStatus === 'streaming' || prev.lastTurnStatus === 'pending') &&
+        lastTurnStatus === 'completed'
+      ) {
+        const turn = shell.session.view.get().turns.at(-1);
+        if (turn?.turnId === lastTurnId && turn?.status === 'completed') {
+          new Notification('Term2 finished replying', { body: replyPreview(turn) });
+        }
       }
     }
-  }, [interactionPending, hasStreamingTurn, status, notificationsEnabled]);
+  }, [interactionPending, hasStreamingTurn, status, sessionId, lastTurnId, lastTurnStatus, notificationsEnabled, shell]);
 
   // Pause CSS animations when the tab is hidden or the window loses focus so
   // backgrounded and unfocused visible windows avoid compositor/GPU wakeups.

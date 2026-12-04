@@ -106,6 +106,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
           <Term2SkillsPopover
             skills={skills.data}
             loading={skills.loading}
+            failed={skills.error !== null}
             selectedSkill={armedSkill}
             onSelect={(skill) => {
               dispatch({ type: 'COMPOSER_EDITED', patch: { armedSkill: skill ? skill.name : null } });

@@ -79,11 +79,13 @@ export function Term2PathPopover({
 export function Term2SkillsPopover({
   skills,
   loading,
+  failed,
   selectedSkill,
   onSelect,
 }: {
   skills: SkillSummary[];
   loading: boolean;
+  failed: boolean;
   selectedSkill: string | null;
   onSelect: (skill: SkillSummary | null) => void;
 }) {
@@ -101,10 +103,15 @@ export function Term2SkillsPopover({
         )}
       </div>
       {loading && skills.length === 0 && <p className="px-2.5 py-3 text-xs text-muted-foreground">Loading skills…</p>}
-      {!loading && skills.length === 0 && (
+      {failed && (
+        <p role="alert" className="px-2.5 py-3 text-xs text-muted-foreground">
+          Couldn’t load skills. Reopen the menu to try again.
+        </p>
+      )}
+      {!loading && !failed && skills.length === 0 && (
         <p className="px-2.5 py-3 text-xs text-muted-foreground">
-          No skills installed yet. Place a <code>SKILL.md</code> folder under <code>~/.term2/skills/</code> or your
-          project’s <code>.agents/skills/</code>.
+          No skills installed yet. Add a folder containing <code>SKILL.md</code> under <code>~/.term2/skills/</code> or
+          your project’s <code>.agents/skills/</code>.
         </p>
       )}
       {skills.map((skill) => {

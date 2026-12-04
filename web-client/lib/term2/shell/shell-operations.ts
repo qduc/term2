@@ -75,11 +75,11 @@ export function createShellOperations(runtime: {
   const notice = (key: NoticeKey, message: string | null, tag: Tag = currentTag(store.get())) =>
     dispatch({ type: 'NOTICE', tag, key, message });
   const focusComposer = () => runtime.composer.current?.focus();
-  // A delayed focus after opening a draft or rewinding must not pull focus out of an already-open popover or dialog.
+  // A delayed focus after opening a draft or rewinding must not pull focus out of an already-open menu or dialog.
   const focusComposerIfIdle = () => {
     if (
       typeof document !== 'undefined' &&
-      document.querySelector('[data-slot="popover-content"], [role="dialog"], [role="alertdialog"]')
+      document.querySelector('[data-slot="popover-content"], [role="menu"], [role="dialog"], [role="alertdialog"]')
     ) {
       return;
     }

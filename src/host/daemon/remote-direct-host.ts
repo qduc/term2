@@ -89,7 +89,10 @@ export interface RemoteDirectHost extends DirectHost {
   deleteProvider(providerId: string): Promise<Record<string, unknown>>;
   setCredential(provider: string, value: string): Promise<Record<string, unknown>>;
   deleteCredential(provider: string): Promise<Record<string, unknown>>;
-  oauthLogin(provider: 'codex' | 'grok'): Promise<Record<string, unknown>>;
+  oauthLogin(
+    provider: 'codex' | 'grok',
+    request?: import('../server-contracts.js').OAuthLoginRequest,
+  ): Promise<Record<string, unknown>>;
   oauthSelect(provider: 'codex' | 'grok', accountId: string): Promise<Record<string, unknown>>;
   oauthDelete(provider: 'codex' | 'grok', accountId?: string): Promise<Record<string, unknown>>;
   listSkills(scope?: {
@@ -407,9 +410,9 @@ export function createRemoteDirectHost(rpc: UnixRpcClient, options: RemoteDirect
       ensureOpen();
       return await rpc.request('credentials.delete', { provider });
     },
-    async oauthLogin(provider) {
+    async oauthLogin(provider, request) {
       ensureOpen();
-      return await rpc.request('oauth.login', { provider });
+      return await rpc.request('oauth.login', request ? { provider, ...request } : { provider });
     },
     async oauthSelect(provider, accountId) {
       ensureOpen();

@@ -251,25 +251,48 @@ function validateCredential(value: unknown): {
     ...(input.source === undefined ? {} : { source: text(input.source, 64) }),
   };
 }
+export type OAuthLoginRequest =
+  | { action: 'start' }
+  | { action: 'status'; loginId: string }
+  | { action: 'complete'; loginId: string; callbackInput: string }
+  | { action: 'cancel'; loginId?: string };
+
+function validateOAuthAuthUrl(value: unknown): string {
+  const raw = text(value, 4096);
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Term2ApiError(503, 'Invalid agent response');
+  }
+  if (parsed.protocol !== 'https:') throw new Term2ApiError(503, 'Invalid agent response');
+  return parsed.toString();
+}
+
 function validateOAuthResult(value: unknown): {
-  status?: 'completed' | 'not_completed';
+  status?: 'pending' | 'completed' | 'not_completed';
+  loginId?: string;
+  authUrl?: string;
+  invalidCallback?: boolean;
   configured?: boolean;
   ok?: boolean;
   isSelected?: boolean;
   isInUse?: boolean;
 } {
   const input = object(value);
-  only(input, ['status', 'configured', 'ok', 'isSelected', 'isInUse']);
-  if (input.status !== undefined && !['completed', 'not_completed'].includes(String(input.status)))
+  only(input, ['status', 'loginId', 'authUrl', 'invalidCallback', 'configured', 'ok', 'isSelected', 'isInUse']);
+  if (input.status !== undefined && !['pending', 'completed', 'not_completed'].includes(String(input.status)))
     throw new Term2ApiError(503, 'Invalid agent response');
-  for (const key of ['configured', 'ok', 'isSelected', 'isInUse'])
+  for (const key of ['invalidCallback', 'configured', 'ok', 'isSelected', 'isInUse'])
     if (input[key] !== undefined && typeof input[key] !== 'boolean')
       throw new Term2ApiError(503, 'Invalid agent response');
   return {
-    ...(input.status === undefined ? {} : { status: input.status as 'completed' | 'not_completed' }),
+    ...(input.status === undefined ? {} : { status: input.status as 'pending' | 'completed' | 'not_completed' }),
+    ...(input.loginId === undefined ? {} : { loginId: id(input.loginId) }),
+    ...(input.authUrl === undefined ? {} : { authUrl: validateOAuthAuthUrl(input.authUrl) }),
+    ...(input.invalidCallback === undefined ? {} : { invalidCallback: input.invalidCallback as boolean }),
     ...(input.configured === undefined ? {} : { configured: input.configured as boolean }),
     ...(input.ok === undefined ? {} : { ok: input.ok as boolean }),
-    ...(input.configured === undefined ? {} : { configured: input.configured as boolean }),
     ...(input.isSelected === undefined ? {} : { isSelected: input.isSelected as boolean }),
     ...(input.isInUse === undefined ? {} : { isInUse: input.isInUse as boolean }),
   };
@@ -933,8 +956,13 @@ export const term2Client = {
       signal,
     );
   },
-  oauthLogin(provider: string, signal?: AbortSignal) {
-    return postJson(`/term2/oauth/${encodeURIComponent(id(provider))}/login`, {}, validateOAuthResult, signal);
+  oauthLogin(provider: string, request?: OAuthLoginRequest, signal?: AbortSignal) {
+    return postJson(
+      `/term2/oauth/${encodeURIComponent(id(provider))}/login`,
+      request ?? {},
+      validateOAuthResult,
+      signal,
+    );
   },
   oauthSelect(provider: string, accountId: string, signal?: AbortSignal) {
     return postJson(

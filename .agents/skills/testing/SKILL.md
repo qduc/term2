@@ -484,8 +484,17 @@ and `68ef50ff` (local-only evidence), not a result file to resume appending.
   its reply with “Connection interrupted” visible, although the reply appeared
   later. At 4x browser CPU throttling, re-scanning the accumulated partial frame
   on every chunk reproduced the stall and stream reset; incremental line
-  assembly removed it without extending the assertion deadline. Distinguish
-  resets during transfer from expected aborts during explicit refresh/teardown.
+  assembly removed it in the local probe without extending the assertion deadline.
+  This did not establish a CI timing guarantee: retaining that artificial 4x
+  throttle on two-core runners failed again after #600. A 20 MiB upload produces
+  a roughly 140 MiB initial queue frame (original/current content appears in the
+  change record, pending entries and submission records), plus later full queue
+  updates. The transport deliberately detaches a sustained slow reader. Keep
+  synthetic slowdown as a separate diagnostic, not an extra condition on the
+  maximum-payload delivery flow; use CPU affinity to reproduce runner contention.
+  The functional flow is not a deterministic complexity benchmark: even the old
+  parser passed one two-core unthrottled run. Distinguish resets during transfer
+  from expected aborts during explicit refresh/teardown.
   Also wait for the edited turn and reply before capturing a reload transcript:
   zero images can mean an empty reconnecting view, not successful image removal.
 - **Shared build-output race:** `pnpm test:provider-black-box` rebuilds the CLI

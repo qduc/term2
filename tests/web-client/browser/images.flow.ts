@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import {
   expectNoRunningTurn,
   expectSameTranscriptAfterReload,
@@ -8,6 +8,20 @@ import {
   transcript,
   turns,
 } from './flow-helpers.js';
+
+/** The message's thumbnail is this app's own content-addressed image URL, it renders, and it serves the sent bytes. */
+async function expectServedImage(page: Page, image: Locator, base64: string): Promise<void> {
+  await expect(image).toHaveAttribute('src', /^\/api\/agent\/sessions\/[\w-]+\/images\/[0-9a-f]{32}$/);
+  await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  const src = (await image.getAttribute('src'))!;
+  const served = await page.evaluate(async (url) => {
+    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  }, src);
+  expect(served).toBe(base64);
+}
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aAAAAABJRU5ErkJggg==',
@@ -30,9 +44,10 @@ test('attach, validate, remove and send an image through the web app', async ({ 
   await send(page, prompt);
   await expect(turns(page).first().getByText('image received')).toBeVisible();
   await expectNoRunningTurn(page);
-  await expect(turns(page).first().getByRole('img', { name: 'Attached image' })).toHaveAttribute(
-    'src',
-    `data:image/png;base64,${png.toString('base64')}`,
+  await expectServedImage(
+    page,
+    turns(page).first().getByRole('img', { name: 'Attached image' }),
+    png.toString('base64'),
   );
   expect(JSON.stringify(app.model.turn(prompt))).toContain(png.toString('base64'));
   await expectSameTranscriptAfterReload(page, await transcript(page));
@@ -170,6 +185,18 @@ test('four maximum-size images reach the model', async ({ page, launch }) => {
       [compactionNotice]: [{ text: 'four images received' }],
     },
   });
+  // The events stream names images by reference. Inline, these four images were re-sent in nearly every frame
+  // (hundreds of MB), which is what starved the page and timed this flow out under load.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  const streams = new Map<string, { url: string; bytes: number }>();
+  cdp.on('Network.requestWillBeSent', ({ requestId, request }) =>
+    streams.set(requestId, { url: request.url, bytes: 0 }),
+  );
+  cdp.on('Network.dataReceived', ({ requestId, dataLength }) => {
+    const entry = streams.get(requestId);
+    if (entry) entry.bytes += dataLength;
+  });
   await openDraftChat(page, app);
   const image = Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024 - png.length)]);
   await page.locator('input[type=file]').setInputFiles(
@@ -191,6 +218,11 @@ test('four maximum-size images reach the model', async ({ page, launch }) => {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('four edited images received', { exact: true })).toBeVisible();
   expect(JSON.stringify(app.model.turn('four edited images')).split(image.toString('base64'))).toHaveLength(5);
+  const eventBytes = [...streams.values()]
+    .filter((entry) => entry.url.includes('/events?'))
+    .reduce((sum, entry) => sum + entry.bytes, 0);
+  expect(eventBytes).toBeGreaterThan(0);
+  expect(eventBytes).toBeLessThan(2 * 1024 * 1024);
 });
 
 test('editing an earlier image message preserves its bytes in the model input and after reload', async ({
@@ -234,10 +266,7 @@ test('editing an earlier image message preserves its bytes in the model input an
   await expectNoRunningTurn(page);
   await expect(turns(page)).toHaveCount(1);
   await expect(page.getByText('later reply', { exact: true })).toHaveCount(0);
-  await expect(turns(page).first().getByRole('img', { name: 'Attached image' })).toHaveAttribute(
-    'src',
-    `data:image/png;base64,${preview}`,
-  );
+  await expectServedImage(page, turns(page).first().getByRole('img', { name: 'Attached image' }), preview);
   expect(JSON.stringify(app.model.turn('edited'))).toContain(preview);
   await expectSameTranscriptAfterReload(page, await transcript(page));
   expect(app.model.unscripted()).toEqual([]);

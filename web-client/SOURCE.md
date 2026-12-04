@@ -105,6 +105,10 @@ pre-turn deliveries (`drain` / `reopened`) render before the turn that received 
 render at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
 available, its result in expandable details; the notices survive reload independently of the task panel.
 After a rollover the snapshot carries only undelivered notices, so a predecessor's never reach the end.
+When a completed turn leaves an owned background task running, its text is shown as a progress update:
+Copy stays available on hover or keyboard focus, but there is no Retry or usage footer. The task's recorded
+completion keeps that treatment after a later wake-up or reload. A completion delivered inside its own
+starting turn does not suppress that turn's footer.
 
 The session stream uses one incremental `sse.ts#SseDecoder` per HTTP response.
 It scans only newly received text and joins a data line when its newline arrives;

@@ -30,9 +30,11 @@ export const rpc = {
   abort: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/abort`,
   rewindTargets: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/rewind-targets`,
   rewind: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/rewind`,
+  editRetry: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/edit-retry`,
   queue: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/queue`,
   tasks: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/tasks`,
   files: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/files`,
+  image: (sessionId: string, ref: string) => `/private/agent/v1/sessions/${sessionId}/images/${ref}`,
   quota: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/quota`,
   goal: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/goal`,
   handoff: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/handoff`,
@@ -99,6 +101,74 @@ export async function readJsonBody(request: Request): Promise<Record<string, unk
   }
 }
 
+export function assertPackagedHost(request: Request): void {
+  // Keep this packaged Host check equivalent to web-client/proxy.ts, which this
+  // route bypasses. The ordinary content-type and Origin checks still apply.
+  if (process.env.TERM2_PACKAGED_WEB === 'true') {
+    const host = request.headers.get('host');
+    if (!host || !/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host)) {
+      const error = new RequestValidationError('Invalid host');
+      error.status = 403;
+      throw error;
+    }
+  }
+}
+
+/** Read the message upload without letting Next's proxy clone or truncate it. */
+export async function readMessageJsonBody(request: Request): Promise<Record<string, unknown>> {
+  assertPackagedHost(request);
+  assertLocalStateChangingRequest(request);
+  const limit = 32 * 1024 * 1024;
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let disposing = false;
+  try {
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) {
+          // Keep consuming without retaining bytes until the 413's Connection:
+          // close shuts down the transport. Cancelling the Node-backed stream
+          // here can destroy its socket before the response is written.
+          disposing = true;
+          void (async () => {
+            try {
+              while (!(await reader.read()).done) { /* discard */ }
+            } catch {
+              // Closing an unfinished upload can reject its pending read.
+            } finally {
+              reader.releaseLock();
+            }
+          })();
+          const error = new RequestValidationError('Request body too large');
+          error.status = 413;
+          throw error;
+        }
+        chunks.push(value);
+      }
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new LocalValidationError('Invalid request body');
+    }
+    return parsed as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof RequestValidationError) throw error;
+    throw new LocalValidationError('Invalid JSON body');
+  } finally {
+    if (!disposing) reader?.releaseLock();
+  }
+}
+
 /** Pass the gateway's JSON response through with its status code. */
 export async function forward(
   client: Term2GatewayClient,
@@ -123,7 +193,10 @@ export async function forward(
 
 export function errorResponse(error: unknown): NextResponse {
   if (error instanceof RequestValidationError) {
-    return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: error.status });
+    return NextResponse.json(
+      { error: { code: error.code, message: error.message } },
+      { status: error.status, ...(error.status === 413 ? { headers: { Connection: 'close' } } : {}) },
+    );
   }
   if (error instanceof Term2GatewayError) {
     const details = error.code === 'settings_conflict' && isPlainObject(error.details) ? { details: error.details } : {};

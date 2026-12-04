@@ -1,11 +1,2 @@
-/** Term2 compatibility surface; implementation lives in the portable harness package. */
-export { clampRunBudgetPolicy } from '@qduc/agent-core';
-export type {
-  RunBudgetPolicy,
-  RunBudgetEvent,
-  RunBudgetEvidence,
-  RunBudgetSnapshot,
-  ToolStallObservation,
-  ModelRequestCost,
-} from '@qduc/agent-core';
-export { RunBudget, readRunBudgetPolicy } from './agent-runtime/run-budget.js';
+/** Physical usage and historical Run Budget facts keep their existing log shapes. */
+export type { RunBudgetEvent, RunBudgetSnapshot, ModelRequestCost } from '@qduc/agent-core';

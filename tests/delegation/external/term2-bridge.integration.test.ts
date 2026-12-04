@@ -213,9 +213,9 @@ describe('Term2 bridge', () => {
   }, 60_000);
 
   // A turn of the bridge is at most 256 short lines or a few 64 KiB ones, each refused on a constant-time prefix
-  // compare: well under a millisecond. 100 ms leaves room for GC and for a loaded machine (parallel test workers and
-  // the flooding process taking a core) while staying 70 times under the 7-11 s a flood held the loop for before.
-  const LOOP_BOUND_MS = 100;
+  // compare: well under a millisecond. 250 ms leaves room for GC and for a loaded machine (parallel test workers and
+  // the flooding process taking a core; a shared CI runner measured 114 ms) while staying ~30 times under the 7-11 s a flood held the loop for before.
+  const LOOP_BOUND_MS = 250;
 
   it.each([
     ['empty lines', '\n'],

@@ -10,7 +10,6 @@ const GROUPS = {
   'second-opinions': { label: 'Second opinions' },
   'model-picker': { label: 'Model picker' },
   openai: { label: 'OpenAI' },
-  'run-budget': { label: 'Run budget' },
   'shell-and-tools': { label: 'Shell and tools' },
   model: { label: 'Model' },
   'per-turn': { label: 'Per turn' },

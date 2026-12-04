@@ -100,12 +100,9 @@ imports Session, Engine or adopted code, and never opens conversation storage.
   interactions). The client keeps the ordered stream and lets the cancelled
   terminal decide instead of reporting a failure. A stale `closed` failure is
   treated the same way; other failures remain failures.
-- `budget_opened` for the submitted turn, or a pending budget in the attach
-  snapshot, is reported as `run_budget_paused`/exit 2 without answering it.
-  `--auto-approve` never grants run budget or turns. Today Session disposal and
-  crash replay close the pending check-in as a system stop, so the diagnostic
-  deliberately does not promise a resumable budget review. A real Session park
-  is required before the old review wording can return.
+- New runs do not open Run Budget check-ins. For compatibility with older hosts,
+  `budget_opened` for the submitted turn or a pending budget in the attach
+  snapshot is still reported as `run_budget_paused`/exit 2 without answering it.
 - Exit codes: completed 0; failed, interrupted, cancelled or a command/stream
   error 1; native `context_overflow` and resumable context failures (`request_input_limit`,
   `context_compaction_hard_fit`, `provider_context_overflow`, `context_paused`)
@@ -116,9 +113,7 @@ imports Session, Engine or adopted code, and never opens conversation storage.
   the accepted host notice on stdout; unresolved-goal diagnostics use stderr.
   JSON retains the accepted terminal cause and the final response text; earlier
   responses remain in turnItems rather than being concatenated into finalText.
-  A pending/opened run-budget check-in returns `budget_paused`/exit 2 with
-  truthful terminal wording; headless never grants budget. The app must map `blocked`
-  and `budget_paused` to exit 2.
+  The app also maps the compatibility outcome `budget_paused` to exit 2.
 - Exit code 141 (128 + SIGPIPE): the reader closed stdout or stderr while the
   run was still writing (`term2 --json "…" | head -1`). Node ignores SIGPIPE and
   reports EPIPE as an `'error'` event on the stream, which used to crash the CLI
@@ -288,9 +283,8 @@ app can map SIGINT/SIGTERM to their signal exit codes rather than ordinary error
   `detail`, `risk`, typed `questions` and `supportedGrants` (empty under the
   current M2 request contract), but not the old safety classification, the
   yellow command evaluator, MCP allowlists or `propose_goal` policy. The app
-  must inject the exact policy through `decideApproval`. Run-budget check-ins
-  have real `budget_opened`/`pendingBudgets` wire evidence; headless pauses and
-  exits 2 rather than granting them.
+  must inject the exact policy through `decideApproval`. Historical Run Budget
+  interactions retain their `budget_opened`/`pendingBudgets` wire shapes.
 - **Questions:** typed questions and structured `answers` are available to an
   app-injected decider, but headless itself has no interactive presenter. The
   default declines. Old ask_user parity still needs the app to choose answers,

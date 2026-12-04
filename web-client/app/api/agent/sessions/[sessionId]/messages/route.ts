@@ -1,13 +1,39 @@
 import { term2GatewayClient } from '@/lib/server/term2-gateway-client.js';
-import { errorResponse, forward, readJsonBody, rpc, validateOpaqueId, LocalValidationError } from '@/lib/server/proxy';
+import { assertPackagedHost, errorResponse, forward, readMessageJsonBody, rpc, validateOpaqueId, LocalValidationError } from '@/lib/server/proxy';
 import { resolveSessionWorkspace } from '@/lib/server/session-lookup';
 
 export const runtime = 'nodejs';
 
+// The matcher excludes this pathname for every method, not just POST. Retain
+// the proxy's packaged Host protection for Next's otherwise automatic responses.
+function unsupportedMethod(request: Request): Response {
+  try {
+    assertPackagedHost(request);
+    return new Response(null, { status: 405 });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export const GET = unsupportedMethod;
+export const HEAD = unsupportedMethod;
+export const PUT = unsupportedMethod;
+export const PATCH = unsupportedMethod;
+export const DELETE = unsupportedMethod;
+
+export function OPTIONS(request: Request): Response {
+  try {
+    assertPackagedHost(request);
+    return new Response(null, { status: 204, headers: { Allow: 'OPTIONS, POST' } });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
 export async function POST(request: Request, { params }: { params: Promise<{ sessionId: string }> }) {
   try {
     const { sessionId } = await params;
-    const body = await readJsonBody(request);
+    const body = await readMessageJsonBody(request);
     const resolved = await resolveSessionWorkspace(sessionId);
     if ('response' in resolved) return resolved.response;
     const allowed = new Set(['text', 'clientRequestId', 'delivery', 'expectedSteerTurnId', 'skill', 'attachments']);

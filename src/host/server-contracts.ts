@@ -37,9 +37,11 @@ export const ASSERTION_PURPOSES = [
   'events_connect',
   'session_rewind_targets',
   'session_rewind',
+  'session_edit_retry',
   'session_queue',
   'session_task_control',
   'session_files',
+  'session_image',
   'session_quota',
   'session_goal',
   'session_handoff',
@@ -254,6 +256,17 @@ export type ShellSandboxNotice = {
  * enforce the settings allowlist/revision transaction and persist before reporting committed.
  * The server serializes global settings/credential mutations and OAuth mutations separately.
  */
+export type OAuthLoginRequest =
+  | { action: 'start' }
+  | { action: 'status'; loginId: string }
+  | { action: 'complete'; loginId: string; callbackInput: string }
+  | { action: 'cancel'; loginId?: string };
+
+export type OAuthLoginResult =
+  | { status: 'pending'; loginId: string; authUrl?: string; invalidCallback?: boolean }
+  | { status: 'completed'; configured: boolean }
+  | { status: 'not_completed' };
+
 export interface ServerConfiguration {
   read?(): SettingsProjection | Promise<SettingsProjection>;
   write?(
@@ -264,9 +277,7 @@ export interface ServerConfiguration {
   deleteCredential?(
     id: string,
   ): Promise<{ status: 'deleted' | 'unchanged'; configured: boolean; source?: 'environment' }>;
-  oauthLogin?(
-    provider: 'codex' | 'grok',
-  ): Promise<{ status: 'completed'; configured: boolean } | { status: 'not_completed' }>;
+  oauthLogin?(provider: 'codex' | 'grok', request?: OAuthLoginRequest): Promise<OAuthLoginResult>;
   oauthSelect?(
     provider: 'codex' | 'grok',
     accountId: string,

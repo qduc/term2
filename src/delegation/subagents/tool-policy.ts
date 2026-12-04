@@ -48,7 +48,6 @@ import { createRunExplorerToolDefinition, type ExplorerRunner } from '../../tool
 import type { SkillsService } from '../../tools/skills/skills-service.js';
 import { registerToolFormatters } from '../../tools/command-message-formatters.js';
 import { boundModelToolOutput } from '../../shared/utils/output/trim-tool-output.js';
-import { injectRunBudgetWarning } from '../../session/inject-warning-into-tool-output.js';
 import { tryAcquireFileLock } from '../../tools/file/file-locks.js';
 import { classifyCommand, SafetyStatus } from '../../tools/shell/command-safety/index.js';
 import { evaluateShellAutoApprovalAdvisories } from '../../session/approval/shell-auto-approval-evaluator.js';
@@ -1419,11 +1418,7 @@ export class SubagentToolFactory {
           if (definition.preserveSerializedOutput) {
             return String(result ?? '');
           }
-          const trimmedResult = await boundModelToolOutput(result, maxOutputLength ?? undefined);
-          // Structured content-part results (read_file images) carry no single
-          // text slot for the run-budget advisory; deliver them unmodified so
-          // the image reaches the provider converter.
-          return typeof trimmedResult === 'string' ? injectRunBudgetWarning(trimmedResult, context) : trimmedResult;
+          return boundModelToolOutput(result, maxOutputLength ?? undefined);
         },
       };
       return wrapToolInvoke(wrapped, canonicalParameters, {

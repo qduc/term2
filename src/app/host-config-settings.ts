@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
 import type {
   ModelCatalogEntry,
+  OAuthLoginRequest,
+  OAuthLoginResult,
   ServerCapabilities,
   SettingsProjection,
   ShellSandboxNotice,
 } from '../host/server-contracts.js';
+import { OAuthLoginSessionManager, type OAuthLoginBackendOptions } from './oauth-login-sessions.js';
 import { catalogDetails } from '../model/providers/model-catalog/catalog-details.js';
 import { getDefaultShellSandboxRunner } from '../tools/shell/sandbox/shell-sandbox-runner.js';
 import { ModelSelectionSchema, type ModelSelection } from '../config/settings/model-selection.js';
@@ -49,7 +52,7 @@ export type DirectProviderBackend = {
 export type OAuthAccount = { id: string; label: string; isSelected: boolean; isInUse: boolean };
 export type DirectOAuthBackend = {
   list(provider: 'codex' | 'grok'): readonly OAuthAccount[];
-  login(provider: 'codex' | 'grok'): Promise<void>;
+  login(provider: 'codex' | 'grok', options?: OAuthLoginBackendOptions): Promise<void>;
   select(provider: 'codex' | 'grok', accountId: string): boolean;
   remove(provider: 'codex' | 'grok', accountId: string): boolean;
 };
@@ -217,15 +220,13 @@ export class DirectGlobalConfiguration {
     };
   }
 
-  async oauthLogin(
-    provider: 'codex' | 'grok',
-  ): Promise<{ status: 'completed'; configured: boolean } | { status: 'not_completed' }> {
-    try {
-      await this.oauth.login(provider);
-      return { status: 'completed', configured: this.#accounts(provider).length > 0 };
-    } catch {
-      return { status: 'not_completed' };
-    }
+  readonly #oauthLogins = new OAuthLoginSessionManager(
+    (provider, options) => this.oauth.login(provider, options),
+    (provider) => this.#accounts(provider).length > 0,
+  );
+
+  async oauthLogin(provider: 'codex' | 'grok', request?: OAuthLoginRequest): Promise<OAuthLoginResult> {
+    return this.#oauthLogins.handle(provider, request);
   }
 
   async oauthSelect(

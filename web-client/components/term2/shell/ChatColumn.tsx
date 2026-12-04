@@ -6,7 +6,7 @@ import { ChatHeaderRegion } from './ChatHeaderRegion';
 import { RunningTasksIndicator } from './RunningTasksIndicator';
 import { EmptyChatCard, GoalBanner, ModelBlockedCard, SessionNotices } from './ChatNotices';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
-import { DiagnosticsDetails, LiveStatusLine, PendingInteraction } from './TranscriptTail';
+import { DiagnosticsDetails, FirstMessagePreview, LiveStatusLine, PendingInteraction } from './TranscriptTail';
 import { TranscriptPin, useTranscriptScroll } from './TranscriptScroll';
 import { TranscriptTurns } from './TranscriptTurns';
 import { WelcomeChecklist } from './WelcomeChecklist';
@@ -17,6 +17,7 @@ export function ChatColumn() {
   const { settingsOpen } = useShellEnv();
   const sidebarOpen = useShellState((s) => s.panels.sidebar);
   const sessionId = useChatFacts((f) => f.sessionId);
+  const hasConversation = useChatFacts((f) => Boolean(f.sessionId || f.firstSendPending));
   const isDraft = useChatFacts((f) => f.isDraft);
   const pageError = useShellState((s) => s.pageError);
   const status = useSessionView((v) => v.status);
@@ -33,9 +34,9 @@ export function ChatColumn() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900 md:rounded-2xl md:border md:border-black/[0.06] md:shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:dark:border-white/[0.06]">
         <ChatHeaderRegion />
         <section
-          aria-label={sessionId ? 'Conversation' : 'Chat setup'}
-          role={sessionId ? 'log' : undefined}
-          aria-live={sessionId ? 'polite' : undefined}
+          aria-label={hasConversation ? 'Conversation' : 'Chat setup'}
+          role={hasConversation ? 'log' : undefined}
+          aria-live={hasConversation ? 'polite' : undefined}
           className="relative flex min-h-0 flex-1 flex-col"
         >
           {(sessionId || pageError) && (
@@ -68,6 +69,7 @@ export function ChatColumn() {
               <ModelBlockedCard />
               <EmptyChatCard />
               <TranscriptTurns />
+              <FirstMessagePreview />
               <SessionNotices />
               <LiveStatusLine />
               <PendingInteraction />

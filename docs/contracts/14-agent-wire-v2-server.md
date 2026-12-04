@@ -184,6 +184,25 @@ coverage. It is never added to a native aggregate or presented as a complete bil
 
 ## Interactions and configuration
 
+`host/server-session.ts` dispatches session routes; `host/server-commands.ts`
+owns keyed command/configuration admission and native receipt presentation.
+Configuration negotiation and its private ingress guards live with that adapter,
+so discovery, prepared mutation identity and receipt handling stay together.
+
+**Image bytes at the browser edge.** A `direct-wire-v2` stream opened with
+`images=ref` (valid only with that format, like `taskText=delta`) never carries
+image data. `host/server-images.ts` rewrites every inline image part in each
+frame to `{ type: 'image', mediaType, data: '', ref }`, where `ref` is the first
+32 hex characters of the SHA-256 of the base64 text. The bytes are served once
+by `GET /private/agent/v1/sessions/:id/images/:ref` (purpose `session_image`),
+which finds the image by hashing those in the session's current snapshot, so a
+ref survives reconnects and gateway restarts without a server-side store. Only
+this subscriber's encoding changes: the core wire, the TUI and the session log
+keep inline images. Without the option the stream is unchanged. Reason: an
+image sits in the snapshot four times (messages, turn results, both submission
+bodies), so four 5 MiB images made a 111 MB snapshot and hundreds of MB per
+send.
+
 Native interaction IDs may contain colons, e.g. `turn-7:question:1`. Projection,
 BFF requests, native routes and browser response validation accept
 `[A-Za-z0-9_:-]{1,256}` for these IDs. Session IDs retain their narrower validation.

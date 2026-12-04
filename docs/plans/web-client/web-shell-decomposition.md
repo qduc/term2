@@ -303,6 +303,7 @@ export class OpenSession {
   /** The open chat's view, or the constant `NO_SESSION` view. Notifies on every publication and on `open()`. */
   readonly view: ReadableStore<Term2SessionView>;
   readonly feedback: Store<SessionFeedback>;
+  readonly edits: SessionEdits;
   get sessionId(): string | null;
   /** Closes the previous chat's store and creates this one's; opens its stream if started. */
   open(sessionId: string | null): void;
@@ -326,6 +327,33 @@ The method bodies are the hook's callback bodies, moved: `sessionIdRef.current` 
 (`COMMAND_ERROR_MESSAGES`, `commandNoticeFor`, ...) move with them. `submit`'s title patch calls
 `deps.chatTitled`. The session-scoped reads the hook computed at return (`submitError` for this session only,
 `commandPending`, `commandNotice`) become facts.
+
+#### Durable message edits (current implementation)
+
+`SessionEdits` in `shell/session-edits.ts` owns edit feedback separately from
+ordinary submission. `submit(sessionId, request)` reserves the complete intent
+in IndexedDB before calling the single keyed native `edit-retry` endpoint.
+`pending-edits.ts` uses `add` per session, never an overwriting `put`; a second
+tab cannot erase an unresolved edit. Completion deletes only the matching
+request ID in a read/write transaction. Storage failure refuses the edit before
+any history mutation. Browser storage eviction cannot erase an edit already
+accepted by Session: its command start receipt contains the full edited intent.
+
+Unknown responses and pending receipts keep the saved text/images and original
+request ID. `open` reads saved intent without submitting it. `SavedEdit` in the
+dock offers review and an explicit `recover()` action using that same immutable
+request; it is not an automatic replay. Successful admission removes the intent;
+a definitive rejected/interrupted receipt permits explicit `dismiss()` after
+review. Navigation never converts an accepted operation into a fresh resend.
+There is no local rewind followed by a separate message submission.
+
+`resendFromTurn(turnId, text?, retainedImageIndexes?)` defaults to the actual
+native text/image parts for Retry, not the text summary's synthetic `[image]`.
+An edit may retain a subset of the original images; removal is staged in the
+inline editor until Send, and Cancel leaves the sent message untouched. Empty
+text is valid only with a retained image. `Term2UserContent` renders a bounded
+gallery above the caption. Its shared `ImagePreview` opens a contain-fit shadcn
+dialog, also used by composer thumbnails; thumbnail removal is a separate action.
 
 ### 4.6 Data layer: `lib/term2/data/`
 
@@ -578,7 +606,7 @@ synchronous in the event, as `setState` is, or the caret jumps.
 | Address bar | `initialSessionId` prop | `URL_CHANGED` |
 | First mount | `window.innerWidth` | `SIDEBAR_SET` when at least 768 px; then `prefs.hydrate()` |
 | Signed-in user changed | `authUserId` prop, `prevUserIdRef` | removes `agentSession` from the URL; `URL_CHANGED` null; `DRAFT_DISCARDED` |
-| First send | facts `readyToSend`, `sessionId`, `runningTurnId`; state `pendingFirstSend` | `READY_TO_SEND` |
+| First message has arrived on the stream | facts `firstMessageVisible`, `sessionId`; first send is no longer in flight | `FIRST_MESSAGE_VISIBLE` (retires the local preview, never submits) |
 | Notice drain | facts `drainBoundary`, `sessionId` | `BOUNDARY` |
 | Status line | facts `liveStatus`, `deferLiveStatus` | `LIVE_STATUS` |
 
@@ -640,7 +668,7 @@ the component that owns the value.
 | `if (prevUserIdRef.current !== currentUserId)` | `ShellFeeds` |
 | `void reloadControlPlane()` | `runtime.start()` |
 | `void reloadSetupSettings(); void reloadModels()` | `runtime.start()` |
-| `READY_TO_SEND` | `ShellFeeds` |
+| `FIRST_MESSAGE_VISIBLE` | `ShellFeeds` |
 | `BOUNDARY` | `ShellFeeds` |
 | `LIVE_STATUS` | `ShellFeeds` |
 | `document.title` and notifications | `PageEffects` |

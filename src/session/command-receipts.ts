@@ -34,6 +34,7 @@ const request = z
       z.object({ kind: z.literal('retry'), target: z.enum(['turn', 'tool']), executionId: id.optional() }).strict(),
       z.object({ kind: z.literal('compact') }).strict(),
       z.object({ kind: z.literal('rewind'), targetId: id }).strict(),
+      z.object({ kind: z.literal('edit_retry'), targetId: id, content: directContentSchema }).strict(),
       z.object({ kind: z.literal('configure'), configuration }).strict(),
       z
         .object({
@@ -51,6 +52,11 @@ const request = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (
+      value.operation.kind === 'edit_retry' &&
+      !value.operation.content.some((part) => part.type === 'image' || part.text.trim().length > 0)
+    )
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Empty edited input' });
     if (
       value.operation.kind === 'retry' &&
       value.operation.target === 'turn' &&
@@ -186,6 +192,8 @@ function operationKey(operation: DirectCommandRequest['operation']): string {
       return JSON.stringify([operation.kind, operation.target, operation.executionId ?? null]);
     case 'rewind':
       return JSON.stringify([operation.kind, operation.targetId]);
+    case 'edit_retry':
+      return JSON.stringify([operation.kind, operation.targetId, canonical(operation.content)]);
     case 'rollover':
       return JSON.stringify([operation.kind, operation.request?.brief ?? null, operation.request?.reason ?? null]);
     case 'configure':
@@ -201,10 +209,21 @@ function operationKey(operation: DirectCommandRequest['operation']): string {
       return operation.kind;
   }
 }
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => [k, canonical(v)]),
+    );
+  return value;
+}
 function assertOutcome(input: DirectCommandRequest, result: DirectCommandOutcome): void {
   if (result.kind === 'rejected' || result.kind === 'interrupted') return;
   const expected = {
     retry: 'retried',
+    edit_retry: 'retried',
     compact: 'compacted',
     rewind: 'rewound',
     configure: 'configured',

@@ -99,6 +99,7 @@ async function dispatch(
     case 'compact':
     case 'configure':
     case 'rewind':
+    case 'edit_retry':
     case 'rollover':
       return publicCommandResult(command.commandId, await session.command(nativeCommandRequest(command)));
     case 'command_status':

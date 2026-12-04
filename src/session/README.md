@@ -38,6 +38,36 @@ replay aggregation and final/legacy JSON projection. Usage facts count all input
 formatting recombines creation once, while total tokens count each token once.
 Old facts without optional creation counters remain readable.
 
+## Editing a retained user admission
+
+`command({ commandId, operation: { kind: 'edit_retry', targetId, content } })`
+replaces the selected admission's full text/image content and starts a retry from
+that retained input boundary, discarding its reply and later conversation history.
+It does not undo physical tool or file effects. Targets come from
+`rewindTargets()` and expire when the history/configuration revision changes.
+The web host supplies `admission: 'idle'`, so a racing turn rejects the edit
+instead of being cancelled by it.
+
+This is one keyed native command, not a client-side rewind followed by submit.
+The start receipt durably stores the exact edited content before any history
+replacement. Reusing its ID with the same request returns the original receipt;
+changing the content or target with that ID is a conflict. The accepted replacement
+names `editedMessageId`, so both native and public transcript projections update
+the existing user's identity rather than hiding the edit behind an old display
+observation. `editedTurnId` assigns that message to its new retry for transcript
+grouping, so its reply is not rendered as a separate empty-user turn. It is not
+`history_replaced.turnId`: replay requires that field to name an already-open
+engine turn, whereas this replacement precedes retry admission. Ordinary retry
+and compaction retain their existing behavior.
+
+Journal append groups are not transactions across JSONL lines. A crash may retain
+only a prefix of start, replacement, turn admission and finish. Reopen marks an
+unfinished command `interrupted` and never automatically replays its effect. The
+edited intent remains in the start receipt even if the replacement did not survive;
+a surviving replacement remains in history even if turn admission did not survive.
+Consumers must inspect the receipt and retained history, not interpret interrupted
+as permission to allocate another ID and resend.
+
 ## External agent branches
 
 `external/` holds the port an external agent process (Antigravity) implements

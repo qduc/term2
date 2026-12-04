@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as acp from '@agentclientprotocol/sdk/experimental/v2';
 import { createAcpAgent } from '../../../src/clients/acp/agent.js';
 import { createAcpBackend } from '../../../src/clients/acp/session-backend.js';
@@ -372,63 +372,18 @@ describe('independent ACP question and budget provenance over native Session', (
     });
   }, 15_000);
 
-  it.each([
-    ['explicit human extension', { action: 'accept', content: { decision: 'extend' } }, 'user', true],
-    ['explicit stop', { action: 'accept', content: { decision: 'stop' } }, 'user', false],
-    ['cancel', { action: 'cancel' }, 'user', false],
-    ['decline', { action: 'decline' }, 'user', false],
-    ['invalid decision', { action: 'accept', content: { decision: 'continue' } }, 'system', false],
-    ['extra field', { action: 'accept', content: { decision: 'extend', unapproved: true } }, 'system', false],
-  ] as const)(
-    'budget pause: %s',
-    async (_name, response, source, extendsBudget) => {
-      await interactionFixture('budget', async ({ connect, observe, workspace, facts, requests }) => {
-        let elicited = 0;
-        const client = await connect({
-          capabilities: { elicitation: { form: {} } },
-          elicitation: async (request) => {
-            elicited++;
-            expect(request.message).toContain('"dimension":"turns"');
-            return response as acp.CreateElicitationResponse;
-          },
-        });
-        const { sessionId } = await client.context.request(acp.methods.agent.session.new, { cwd: workspace });
-        await observe(sessionId);
-        await sendPrompt(client.context, sessionId);
-        await finished(facts);
-        const opened = facts.find((fact) => fact.type === 'budget_opened');
-        const closed = facts.filter((fact) => fact.type === 'budget_closed');
-        expect(elicited).toBe(1);
-        expect(closed).toHaveLength(1);
-        expect(closed[0]).toMatchObject({
-          requestId: opened?.type === 'budget_opened' ? opened.requestId : '',
-          decision: extendsBudget ? { kind: 'extend', grantedBy: 'human' } : { kind: 'stop' },
-          source,
-        });
-        expect(requests).toHaveLength(extendsBudget ? 2 : 1);
-        expect(facts.find((fact) => fact.type === 'turn_ended')).toMatchObject(
-          extendsBudget ? { outcome: 'completed' } : { outcome: 'interrupted', terminalCause: 'budget_exhausted' },
-        );
-      });
-    },
-    15_000,
-  );
-
-  it.each([{}, { elicitation: { form: {} } }])(
-    'stops a budget with no supported exchange: %j',
-    async (capabilities) => {
-      await interactionFixture('budget', async ({ connect, observe, workspace, facts, requests }) => {
-        const client = await connect({ capabilities });
-        const { sessionId } = await client.context.request(acp.methods.agent.session.new, { cwd: workspace });
-        await observe(sessionId);
-        await sendPrompt(client.context, sessionId);
-        await finished(facts);
-        expect(facts.filter((fact) => fact.type === 'budget_closed')).toMatchObject([
-          { decision: { kind: 'stop' }, source: 'system' },
-        ]);
-        expect(requests).toHaveLength(1);
-      });
-    },
-    15_000,
-  );
+  it('does not open a budget elicitation even when the runtime supplies an old policy', async () => {
+    await interactionFixture('budget', async ({ connect, observe, workspace, facts, requests }) => {
+      const elicitation = vi.fn(async (): Promise<acp.CreateElicitationResponse> => ({ action: 'decline' }));
+      const client = await connect({ capabilities: { elicitation: { form: {} } }, elicitation });
+      const { sessionId } = await client.context.request(acp.methods.agent.session.new, { cwd: workspace });
+      await observe(sessionId);
+      await sendPrompt(client.context, sessionId);
+      await finished(facts);
+      expect(elicitation).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(2);
+      expect(facts.map((fact) => fact.type)).not.toContain('budget_opened');
+      expect(facts.find((fact) => fact.type === 'turn_ended')).toMatchObject({ outcome: 'completed' });
+    });
+  }, 15_000);
 });

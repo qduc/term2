@@ -5,6 +5,7 @@
  * after an `await` is that entry value, as before, unless the old code read a ref there (`runtime.store.get()`).
  * No React here.
  */
+import { imageData } from '../image-refs';
 import type { ResendFromTurn } from '../../../components/term2/Term2MessageActions';
 import type { SelectedTerm2Workspace } from '../../../components/term2/Term2FolderSelector';
 import type { SavedFolderChange } from '../../../components/term2/Term2SavedFolderMenu';
@@ -25,12 +26,14 @@ import {
   type Tag,
 } from '../shell-machine';
 import type { ReadableStore } from '../store';
-import type { ModelSummary, RewindTargetSummary, SessionConfigUpdate } from '../types';
+import type { ImageAttachmentPayload, ModelSummary, RewindTargetSummary, SessionConfigUpdate } from '../types';
 import type { ChatFacts } from './chat-facts';
 import type { OpenSession } from './open-session';
 import type { ComposerHandle } from './shell-runtime';
 
 type ConfigSelection = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort' | 'mode' | 'approvalMode'>;
+
+type ImageSource = Pick<ImageAttachmentPayload, 'mediaType'> & { readonly data?: string; readonly src?: string };
 
 export interface ShellOperations {
   reloadLists(): Promise<void>;
@@ -350,8 +353,8 @@ export function createShellOperations(runtime: {
       await session.invokeCommand('retry-turn');
     },
 
-    // Edit and Retry: rewind to just before the turn's message, then send `text` as a new turn.
-    async resendFromTurn(turnId, text) {
+    // Edit and Retry preserve the original admission through one durable native command.
+    async resendFromTurn(turnId, text, retainedImageIndexes) {
       const entry = facts.get();
       const { sessionId, sendBlocked } = entry;
       if (!sessionId) return 'This chat is not open.';
@@ -359,7 +362,16 @@ export function createShellOperations(runtime: {
       dispatch({ type: 'RETRY_ERROR', tag: currentTag(store.get()), error: null });
       let targets: RewindTargetSummary[];
       // Rewind targets name the user message; every presented turn carries its opening message's id.
-      const messageId = session.view.get().turns.find((item) => item.turnId === turnId)?.userMessageId;
+      const turn = session.view.get().turns.find((item) => item.turnId === turnId);
+      const messageId = turn?.userMessageId;
+      const parts = turn?.userContent ?? [];
+      const sources = parts.flatMap((part) =>
+        part && typeof part === 'object' && 'type' in part && part.type === 'image' ? [part as unknown as ImageSource] : [],
+      );
+      const attachmentCount = sources.length;
+      const originalText = parts.length ? parts.flatMap((part) =>
+        part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string' ? [part.text] : [],
+      ).join('') : turn?.userText ?? '';
       try {
         // The same read path as the rewind dialog; it uses what its own request returned.
         targets = await data.rewindTargets.loadOrFail(sessionId);
@@ -368,11 +380,26 @@ export function createShellOperations(runtime: {
       }
       const target = messageId ? targets.find((item) => item.messageId === messageId) : undefined;
       if (!target) return 'This message can no longer be edited or retried. It may have been compacted away.';
-      if ((target.imageCount ?? 0) > 0) return 'Messages with images can’t be edited or retried yet.';
-      if (!(await session.rewind(target.targetId, undefined, { forResend: true }))) return 'Could not rewind the chat.';
-      // If it is refused, the machine puts the text back in this chat's message box with the resend notice.
-      await sendWith(entry, 'auto', text, { textOnly: true });
-      return null;
+      if (session.sessionId !== sessionId) return 'The open chat changed. No edit was sent.';
+      if ((target.imageCount ?? 0) !== attachmentCount) return 'The complete image content is unavailable. Reload before editing.';
+      const selectedSources = retainedImageIndexes === undefined ? sources : sources.filter((_, index) => retainedImageIndexes.includes(index));
+      const editedText = text ?? originalText;
+      if (!editedText.trim() && !selectedSources.length) return 'Add text or keep an image before sending.';
+      if (editedText.length > 128_000 || selectedSources.length > 4 || selectedSources.some((image) => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mediaType)))
+        return 'This message exceeds the web attachment limits and cannot be edited here.';
+      // Images arrive by reference; only the ones kept for the resend are read back (from the browser cache).
+      let selectedImages: ImageAttachmentPayload[];
+      try {
+        selectedImages = await Promise.all(selectedSources.map(async (image) => ({ type: 'image' as const, mediaType: image.mediaType, data: await imageData(image) })));
+      } catch {
+        return 'The image content could not be loaded. Reload before editing.';
+      }
+      if (selectedImages.some((image) => image.data.length > 7_000_000))
+        return 'This message exceeds the web attachment limits and cannot be edited here.';
+      return session.edits.submit(sessionId, {
+        clientRequestId: crypto.randomUUID(), targetId: target.targetId, text: editedText,
+        ...(selectedImages.length ? { attachments: selectedImages } : {}),
+      });
     },
 
     async retryReply(turnId, text) {

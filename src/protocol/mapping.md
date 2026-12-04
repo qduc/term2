@@ -430,6 +430,21 @@ void callbacks were not durable idempotence and have been removed.
 
 ## Keyed native commands (f14c9baa contract)
 
+The additional `edit_retry` wire command requires `commandId`, a current
+`targetId` from `rewind_targets`, and nonempty text/image `content`. It maps to
+the native command of the same name and uses the existing pending, conflict,
+rejected, interrupted and retried receipt vocabulary. A history replacement for
+an edit additionally publishes `editedMessage` (the original public identity and
+new content); the public fold replaces that retained message in place. No private
+provider history is exposed. Old producers may omit the field.
+
+The authenticated HTTP route `POST /private/agent/v1/sessions/:id/edit-retry`
+requires the `session_edit_retry` assertion purpose and an idle Session. Its body
+is `{ clientRequestId, targetId, text, attachments?, expectedRevision? }` using
+the submission image shape. Only that matching purpose/route pair, like message
+submission, permits a bounded 32 MiB JSON body for four 5 MiB images encoded as
+base64; unrelated and mismatched routes retain the 1 MiB transport cap.
+
 `Session.command(DirectCommandRequest):Promise<DirectCommandResult>` and
 `Session.rewindTargets()` are native committed APIs in lead `f14c9baa`, after
 command leaves `a9ce4b1d`. Wire retry/compact/configure/rewind/rollover now REQUIRE a

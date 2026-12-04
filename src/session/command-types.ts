@@ -24,6 +24,7 @@ export type DirectCommandOperation =
   | { readonly kind: 'retry'; readonly target: 'turn' | 'tool'; readonly executionId?: ExecutionId }
   | { readonly kind: 'compact' }
   | { readonly kind: 'rewind'; readonly targetId: string }
+  | { readonly kind: 'edit_retry'; readonly targetId: string; readonly content: readonly ContentPart[] }
   | { readonly kind: 'configure'; readonly configuration: DirectCommandConfiguration }
   | { readonly kind: 'rollover'; readonly request?: DirectRolloverRequest };
 export type DirectCommandRequest = {

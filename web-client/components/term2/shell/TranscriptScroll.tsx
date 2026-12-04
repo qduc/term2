@@ -84,6 +84,8 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
       previous.hasSnapshot &&
       turnChanged &&
       latest &&
+      // A background wake-up turn has no user message of its own; it is not a send to anchor on (#597).
+      latest.userText !== undefined &&
       (latest.status === 'streaming' || latest.status === 'pending');
     if (turnChanged) anchorTurnRef.current = newTurn ? turnId : null;
     previousRef.current = { sessionId, turnId, hasSnapshot };

@@ -11,9 +11,33 @@ import { getModelPricing, getModelPricingVersion } from '../model/cost/pricing.j
 import { isSubscriptionProvider } from '../model/cost/subscription-providers.js';
 import { withTerm2Host } from './harness-host/index.js';
 export type { TurnSpec, TurnResult, TurnEvent, TurnHandle } from '@qduc/agent-core';
+
+// Core alpha.4 emits durable request_cost events only when given a budget
+// descriptor. Disabled skips both threshold and tool-stall evaluation. This
+// descriptor preserves usage reporting, not a configurable or enforced budget.
+const accountingOnly = {
+  policy: Object.freeze({
+    escalation: 'disabled',
+    maxUsdMicros: 0,
+    maxUnpricedTokens: 0,
+    maxActiveTimeMs: 0,
+    warningHeadroomUsdMicros: 0,
+    warningHeadroomUnpricedTokens: 0,
+    warningHeadroomActiveTimeMs: 0,
+    softHeadroomUsdMicros: 0,
+    softHeadroomUnpricedTokens: 0,
+    softHeadroomActiveTimeMs: 0,
+    turnBackstop: 0,
+    extensionPercent: 0,
+    maxParentExtensions: 0,
+    identicalToolCallThreshold: 0,
+  } as const),
+} satisfies NonNullable<TurnDeps['budget']>;
+
 function withAccounting<AppCtx>(deps: TurnDeps<AppCtx>): TurnDeps<AppCtx> {
   return {
     ...withTerm2Host(deps),
+    budget: accountingOnly,
     accounting: deps.accounting ?? {
       getPrice: getModelPricing,
       getPricingVersion: getModelPricingVersion,

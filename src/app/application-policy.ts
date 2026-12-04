@@ -1,11 +1,9 @@
 /**
- * The run policy of one Session, read from its settings. The Session keeps each
- * run's budget state and costs; this file only supplies the limits. Provider
- * chaining needs a real endpoint and account, so without one the Session sends
+ * The run policy of one Session, read from its settings. Provider chaining
+ * needs a real endpoint and account, so without one the Session sends
  * full history, which is always correct.
  */
 import { getActiveCodexAccount } from '../model/providers/codex-auth.js';
-import { readRunBudgetPolicy } from '../session/recovery-budget.js';
 import { DirectContinuity } from '../engine/recovery-continuity.js';
 import type { ModelRef } from '../model/index.js';
 import type { DirectConversationRuntime } from '../session/store.js';
@@ -36,11 +34,10 @@ export function runPolicy(
   sessionId: string,
   model: ModelRef,
   sessionAccount: (providerId: string) => string | null = () => null,
-): Pick<RuntimeDeps, 'recovery' | 'budget' | 'compaction' | 'continuity'> {
+): Pick<RuntimeDeps, 'recovery' | 'compaction' | 'continuity'> {
   const endpoint = continuityEndpoint(model, sessionAccount);
   return {
     recovery: { maxTransientRetries: settings.get('agent.retryAttempts') },
-    budget: { policy: readRunBudgetPolicy(settings) },
     compaction: {
       settings: {
         enabled: settings.get('agent.contextCompaction.enabled'),

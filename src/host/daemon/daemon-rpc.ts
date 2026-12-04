@@ -13,7 +13,14 @@ import {
 } from '../../protocol/client-api/client-api-schema.js';
 import { CLIENT_API_VERSION } from '../../protocol/client-api/version-negotiation.js';
 import type { DirectConnection, DirectHost, Principal, WorkspaceGrant } from '../in-process-direct-types.js';
-import type { ModelCatalogEntry, ServerConfiguration, ServerWorkspaces, SkillSummary } from '../server-contracts.js';
+import type {
+  ModelCatalogEntry,
+  OAuthLoginRequest,
+  ServerConfiguration,
+  ServerWorkspaces,
+  SkillSummary,
+} from '../server-contracts.js';
+import { isOAuthLoginBody } from '../server-validation.js';
 import type { GlobalMutationCoordinator } from './global-mutations.js';
 import type { SessionIndex } from './session-index.js';
 import { asRecord, ClientApiRpcError, mapCommandFailure, parseStrict, requireString } from './daemon-errors.js';
@@ -369,7 +376,7 @@ export class DaemonRpc {
     const parsed = parseStrict(CLIENT_API_SCHEMAS.sessionCommandParams, rawParams, 'session.command');
     const rawCommand = { ...parsed.command };
     const commandType = rawCommand['type'];
-    if (this.#draining && (commandType === 'submit' || commandType === 'retry')) {
+    if (this.#draining && (commandType === 'submit' || commandType === 'retry' || commandType === 'edit_retry')) {
       throw new ClientApiRpcError('closed', 'Daemon is draining and not accepting new turns.', { retryable: true });
     }
     if (commandType === 'set_goal') {
@@ -428,17 +435,30 @@ export class DaemonRpc {
     if (provider !== 'codex' && provider !== 'grok') {
       throw new ClientApiRpcError('invalid_request', 'Unsupported OAuth provider.');
     }
+    let loginRequest: OAuthLoginRequest | undefined;
+    if (method === 'oauth.login' && 'action' in params) {
+      const rest: Record<string, unknown> = { ...params };
+      delete rest.provider;
+      if (!isOAuthLoginBody(rest) || !('action' in rest)) {
+        throw new ClientApiRpcError('invalid_request', 'Invalid OAuth login request.');
+      }
+      loginRequest = rest as OAuthLoginRequest;
+    }
     return await this.deps.mutations.runOAuth(async () => {
       const res =
         method === 'oauth.login'
-          ? await this.#requireConfig('oauthLogin')(provider)
+          ? loginRequest
+            ? await this.#requireConfig('oauthLogin')(provider, loginRequest)
+            : await this.#requireConfig('oauthLogin')(provider)
           : method === 'oauth.select'
           ? await this.#requireConfig('oauthSelect')(provider, requireString(params, 'accountId'))
           : await this.#requireConfig('oauthDelete')(
               provider,
               typeof params['accountId'] === 'string' ? params['accountId'] : '',
             );
-      await this.deps.mutations.runSettings(() => this.#publishCurrentSettings());
+      if (method !== 'oauth.login' || ('status' in res && res.status === 'completed')) {
+        await this.deps.mutations.runSettings(() => this.#publishCurrentSettings());
+      }
       return res as Record<string, unknown>;
     });
   }

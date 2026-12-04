@@ -72,12 +72,10 @@ model loop; it turns events into the native branch vocabulary:
   steers (`not_active`), even while the event stream closes; a steer sent
   after a policy refusal resumes the agent itself, so that refusal gets no
   continuation prompt of its own.
-- Usage: when `openBudget(turnId)` opens the branch's run budget under its
-  parent's (`conversation-background.nested()`), each `usage` event becomes
-  one `request_cost_recorded` through `acceptCost`, request ID
-  `<branchId>:<prompt>`, unpriced (`external-outcome.ts` `usageCost`). The
-  model is the launch's configured model; `antigravity` is a subscription
-  provider, so its tokens never count toward `maxUnpricedTokens`.
+- Usage: each `usage` event becomes one `request_cost_recorded` through
+  `acceptCost`, with request ID `<branchId>:<prompt>` and no per-request price
+  (`external-outcome.ts` `usageCost`). The model is the launch's configured
+  model. This is reporting only and cannot pause a run.
 - Every exit writes failed results for open calls, replay's recovery facts,
   then exactly one `turn_ended`, and only after `run.close()` has resolved.
 

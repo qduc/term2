@@ -25,7 +25,14 @@ export type WireModel = { readonly provider: string; readonly model: string };
 export type WireContent =
   | { readonly type: 'text'; readonly text: string }
   /** data is raw RFC 4648 base64 bytes, NOT a data URI/path/URL. Provider policy stays Session-owned. */
-  | { readonly type: 'image'; readonly mediaType: string; readonly data: string; readonly detail?: string };
+  /** On a stream opened with images=ref, data is '' and ref names the bytes the session's images route serves. */
+  | {
+      readonly type: 'image';
+      readonly mediaType: string;
+      readonly data: string;
+      readonly detail?: string;
+      readonly ref?: string;
+    };
 export type WireStatus = 'idle' | 'running' | 'awaiting_interaction' | 'interrupted' | 'closed';
 /** One accepted reasoning summary. `after` is the timeline entry it followed when accepted; null when none. */
 export type WireReasoningBlock = {
@@ -436,6 +443,7 @@ export type WireNativeCommandOperation =
   | { readonly kind: 'compact' }
   | { readonly kind: 'configure'; readonly configuration: WireConfigureRequest }
   | { readonly kind: 'rewind'; readonly targetId: string }
+  | { readonly kind: 'edit_retry'; readonly targetId: string; readonly content: readonly WireContent[] }
   | { readonly kind: 'rollover' };
 export type WireCommandPreconditions = { readonly admission?: 'idle'; readonly expectedRevision?: string };
 export type WireNativeCommandRequest = {

@@ -1,5 +1,5 @@
 /** Gateway-compatible ingress validation, independent of all runtime/session persistence. */
-import type { CommandBody, SessionUpdateBody } from './server-contracts.js';
+import type { CommandBody } from './server-contracts.js';
 import { ServerHttpError } from './server-errors.js';
 import { webSettingValue } from '../config/settings/web-settings-policy.js';
 export function hasDeferredModelSelectionField(body: unknown): boolean {
@@ -135,83 +135,29 @@ export function isOAuthSelectBody(body: unknown): body is { accountId: string } 
   );
 }
 
-/** Recognizes a selection patch missing admission identity; never supplies keys or accepts it for dispatch. */
-export function requiresSessionUpdateKeys(body: unknown): boolean {
+export function isOAuthLoginBody(
+  body: unknown,
+): body is Record<string, never> | import('./server-contracts.js').OAuthLoginRequest {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const value = body as Record<string, unknown>;
   const keys = Object.keys(value);
-  return (
-    keys.every((key) =>
-      [
-        'clientRequestId',
-        'expectedRevision',
-        'admission',
-        'modelSelection',
-        'reasoningEffort',
-        'mode',
-        'approvalMode',
-      ].includes(key),
-    ) &&
-    keys.some((key) => ['modelSelection', 'reasoningEffort', 'mode', 'approvalMode'].includes(key)) &&
-    (!Object.prototype.hasOwnProperty.call(value, 'clientRequestId') ||
-      !Object.prototype.hasOwnProperty.call(value, 'expectedRevision'))
-  );
-}
-
-export function isSessionUpdateBody(body: unknown): body is SessionUpdateBody {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
-  const value = body as Record<string, unknown>;
-  if (Object.keys(value).length === 0) return true; // Explicit read-only discovery.
-  if (
-    Object.keys(value).some(
-      (key) =>
-        ![
-          'clientRequestId',
-          'expectedRevision',
-          'admission',
-          'modelSelection',
-          'reasoningEffort',
-          'mode',
-          'approvalMode',
-        ].includes(key),
-    ) ||
-    typeof value.clientRequestId !== 'string' ||
-    value.clientRequestId.length === 0 ||
-    typeof value.expectedRevision !== 'string' ||
-    value.expectedRevision.length === 0 ||
-    (value.admission !== undefined && value.admission !== 'idle') ||
-    (value.modelSelection === undefined &&
-      value.reasoningEffort === undefined &&
-      value.mode === undefined &&
-      value.approvalMode === undefined)
-  )
-    return false;
-  if (value.modelSelection !== undefined) {
-    const selection = value.modelSelection;
-    if (!selection || typeof selection !== 'object' || Array.isArray(selection)) return false;
-    const pair = selection as Record<string, unknown>;
-    if (
-      Object.keys(pair).length !== 2 ||
-      !['model', 'provider'].every(
-        (key) => typeof pair[key] === 'string' && pair[key].length > 0 && pair[key].length <= 512,
-      )
-    )
-      return false;
+  if (keys.length === 0) return true;
+  if (value.action === 'start') return keys.length === 1;
+  if (value.action === 'status') return keys.length === 2 && isOpaqueId(value.loginId);
+  if (value.action === 'cancel') {
+    if (keys.length === 1) return true;
+    return keys.length === 2 && isOpaqueId(value.loginId);
   }
-  if (
-    value.reasoningEffort !== undefined &&
-    (typeof value.reasoningEffort !== 'string' ||
-      !['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(value.reasoningEffort))
-  )
-    return false;
-  if (
-    value.approvalMode !== undefined &&
-    (typeof value.approvalMode !== 'string' || !['off', 'auto', 'unattended', 'always'].includes(value.approvalMode))
-  )
-    return false;
-  return (
-    value.mode === undefined || (typeof value.mode === 'string' && ['standard', 'bare', 'lite'].includes(value.mode))
-  );
+  if (value.action === 'complete') {
+    return (
+      keys.length === 3 &&
+      isOpaqueId(value.loginId) &&
+      typeof value.callbackInput === 'string' &&
+      value.callbackInput.length > 0 &&
+      value.callbackInput.length <= 4096
+    );
+  }
+  return false;
 }
 
 export function isOpaqueId(value: unknown): value is string {
@@ -330,6 +276,43 @@ export function isRewindBody(
     isOpaqueId(v.clientRequestId) &&
     (v.expectedRevision === undefined || (typeof v.expectedRevision === 'string' && v.expectedRevision.length > 0))
   );
+}
+
+/** A keyed edit uses the same bounded web image shape as message submission. */
+export function editRetryBody(body: unknown): {
+  targetId: string;
+  clientRequestId: string;
+  expectedRevision?: string;
+  text: string;
+  attachments?: Array<{ type: 'image'; mediaType: string; data: string }>;
+} | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const v = body as Record<string, unknown>;
+  if (
+    !Object.keys(v).every((k) => ['targetId', 'clientRequestId', 'expectedRevision', 'text', 'attachments'].includes(k))
+  )
+    return null;
+  if (
+    typeof v.targetId !== 'string' ||
+    !v.targetId.length ||
+    v.targetId.length > 256 ||
+    !isOpaqueId(v.clientRequestId) ||
+    typeof v.text !== 'string' ||
+    v.text.length > 128_000 ||
+    (v.expectedRevision !== undefined && (typeof v.expectedRevision !== 'string' || !v.expectedRevision.length)) ||
+    (v.attachments !== undefined && !isImageAttachments(v.attachments)) ||
+    (!v.text.trim().length && v.attachments === undefined)
+  )
+    return null;
+  return {
+    targetId: v.targetId,
+    clientRequestId: v.clientRequestId,
+    text: v.text,
+    ...(typeof v.expectedRevision === 'string' ? { expectedRevision: v.expectedRevision } : {}),
+    ...(Array.isArray(v.attachments)
+      ? { attachments: v.attachments as Array<{ type: 'image'; mediaType: string; data: string }> }
+      : {}),
+  };
 }
 
 export function isQueueBody(body: unknown): body is

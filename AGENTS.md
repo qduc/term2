@@ -40,8 +40,20 @@ failure lessons and debugging evidence in the relevant existing docs instead.
 The experiment README contains the testing policy and decision criteria; historical unit-test
 references point to tag `unit-suite-baseline`.
 
-**GitHub-first workflow:** Work in isolated branches/worktrees and deliver changes
-through PRs. Do not merge locally into `main` or push directly to it. Commit
+**Delivery is tiered by risk, and the owner can overrule any of it.** The owner's
+word in the conversation beats every rule in this section (use a PR when told to,
+skip one when told to, merge or push when told to). Absent such an instruction:
+
+- **Small, low-risk changes** (docs, skills, comments, typo-level fixes, no runtime,
+  provider, prompt or test-harness behaviour): work in a branch/worktree, run the
+  relevant local gates, and fast-forward `main` locally. No PR. Pushing `main`
+  still waits for the owner's approval.
+- **Everything else** (runtime, providers, prompts, multi-slice or iterative work,
+  anything another agent depends on): use the PR flow below.
+- When unsure which tier applies, use the PR flow.
+
+**GitHub-first workflow (PR tier):** Work in isolated branches/worktrees and deliver changes
+through PRs. Outside the small-change tier, do not merge locally into `main` or push directly to it. Commit
 completed work on the branch without waiting for the user to ask, **but wait for
 the user's explicit go-ahead before creating a PR** (whether draft or non-draft):
 non-draft PRs from this repository get GitHub auto-merge

@@ -17,12 +17,27 @@ export function publicHistoryEdit(
   state: WireSnapshot,
 ): WireEventPayloads['history_replaced'] {
   const known = fact.retainTranscript ? null : new Set(state.messages.map((message) => message.id));
+  let editedMessage: WireEventPayloads['history_replaced']['editedMessage'];
+  if (fact.editedMessageId) {
+    const existing = state.messages.find((message) => message.id === fact.editedMessageId);
+    const item = fact.history.find((entry) => entry.id === fact.editedMessageId);
+    if (!existing || !item || item.type !== 'user_message') throw new Error('Edited public message is missing');
+    const projected = publicMessage(item, existing.turnId ?? '');
+    if (!projected) throw new Error('Edited public message cannot be projected');
+    editedMessage = {
+      ...existing,
+      content: projected.content,
+      text: projected.text,
+      ...(fact.editedTurnId ? { turnId: fact.editedTurnId } : {}),
+    };
+  }
   return {
     reason: fact.reason,
     ...(known ? { retainedMessageIds: fact.history.filter((item) => known.has(item.id)).map((item) => item.id) } : {}),
     ...(fact.retainTranscript ? { retainTranscript: true as const } : {}),
     ...(fact.compactionId !== undefined ? { compactionId: fact.compactionId } : {}),
     ...(fact.supersededTurnId !== undefined ? { supersededTurnId: fact.supersededTurnId } : {}),
+    ...(editedMessage ? { editedMessage } : {}),
   };
 }
 

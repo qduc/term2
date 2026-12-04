@@ -36,6 +36,7 @@ export interface Term2SessionFacts {
     /** The branch's turns, presented like the root's (the running-tasks panel's activity). */
     readonly branchTurns: readonly Term2TurnView[];
   })[];
+  admissions: WireSnapshot['admissions'];
   queue: WireSnapshot['queue'];
   queueState: WireSnapshot['queueState'];
   queuePauseReason: NonNullable<WireSnapshot['queuePauseReason']> | null;
@@ -120,6 +121,7 @@ type TurnInputs = {
   readonly blocks: readonly WireReasoningBlock[];
   readonly usage: WireUsage | undefined;
   readonly active: boolean;
+  readonly backgroundProgress: boolean;
   /** The last turn of an interrupted session reads as aborted (rule 6). */
   readonly interruptedLast: boolean;
   /** Everything else the turn reads from the snapshot; an idle turn reads only its own terminal. */
@@ -140,6 +142,7 @@ const sameInputs = (a: TurnInputs, b: TurnInputs) =>
   a.result === b.result &&
   a.usage === b.usage &&
   a.active === b.active &&
+  a.backgroundProgress === b.backgroundProgress &&
   a.interruptedLast === b.interruptedLast &&
   sameList(a.blocks, b.blocks) &&
   // Ids are snapshot indices: a removed earlier notice shifts them without changing this turn's notice objects.
@@ -352,6 +355,7 @@ function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot)
     commands,
     items,
     ...(completionsBefore.length ? { completionNoticesBefore: completionsBefore } : {}),
+    ...(inputs.backgroundProgress ? { backgroundProgress: true } : {}),
     ...(transientStatus ? { transientStatus } : {}),
     // Rule 10: a turn with no usage entry shows nothing, not zero.
     ...(usage
@@ -446,6 +450,7 @@ function branchTurns(root: WireSnapshot, branch: Branch): readonly Term2TurnView
         blocks: [],
         usage: undefined,
         active: scratch.activeTurnId === turnId,
+        backgroundProgress: false,
         interruptedLast: false,
         live: [],
       },
@@ -465,6 +470,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
       const branch = branchesByTask.get(task.id) ?? null;
       return { ...task, branch, branchTurns: branch ? branchTurns(snapshot, branch) : [] };
     }),
+    admissions: snapshot.admissions,
     queue: snapshot.queue,
     queueState: snapshot.queueState,
     queuePauseReason: snapshot.queuePauseReason ?? null,
@@ -592,6 +598,35 @@ function placeNotices(
   return { byTurn, loose, completionsInTurn, completionsBeforeTurn, tailCompletions };
 }
 
+/** A completed turn that hands work off is progress, even after the task wakes a later turn. */
+function backgroundProgressTurns(snapshot: WireSnapshot): Set<string> {
+  const owners = new Set<string>();
+  const tasks = new Map(snapshot.tasks.map((task) => [task.id, task]));
+  for (const task of snapshot.tasks) {
+    if (
+      task.mode === 'background' &&
+      task.turnId &&
+      (task.status === 'running' || task.status === 'awaiting_interaction' || task.status === 'cancelling')
+    ) {
+      owners.add(task.turnId);
+    }
+  }
+  const deliveries = new Map(
+    (snapshot.notifications?.deliveries ?? []).flatMap((delivery) =>
+      delivery.notificationIds.map((id) => [id, delivery.turnId] as const),
+    ),
+  );
+  for (const notice of snapshot.notifications?.notices ?? []) {
+    if (notice.kind !== 'completion') continue;
+    for (const id of notice.taskIds) {
+      const owner = tasks.get(id)?.turnId;
+      // A same-turn delivery means the assistant already got the result before replying.
+      if (owner && deliveries.get(notice.id) !== owner) owners.add(owner);
+    }
+  }
+  return owners;
+}
+
 /**
  * The view for one snapshot. `previous` is the view this returned last time for the same session; unchanged turns
  * are reused from it.
@@ -624,6 +659,7 @@ export function present(
     tailCompletions,
   } = placeNotices(snapshot, grouped);
   const results = new Map((snapshot.turnResults ?? []).map((result) => [result.turnId, result]));
+  const progressTurns = backgroundProgressTurns(snapshot);
   const usageByTurn = new Map((snapshot.turnUsage ?? []).map((entry) => [entry.turnId, entry.usage]));
   const blocksByTurn = new Map<string, WireReasoningBlock[]>();
   for (const block of snapshot.reasoningBlocks ?? []) {
@@ -639,15 +675,17 @@ export function present(
   const turns: Term2TurnView[] = [];
   for (const [turnId, entries] of grouped) {
     const active = snapshot.activeTurnId === turnId;
+    const result = results.get(turnId);
     const inputs: TurnInputs = {
       entries,
       notices: noticesByTurn.get(turnId) ?? [],
       completions: completionsInTurn.get(turnId) ?? [],
       completionsBefore: completionsBeforeTurn.get(turnId) ?? [],
-      result: results.get(turnId),
+      result,
       blocks: blocksByTurn.get(turnId) ?? [],
       usage: usageByTurn.get(turnId),
       active,
+      backgroundProgress: result?.outcome === 'completed' && progressTurns.has(turnId),
       interruptedLast: turnId === last,
       live: active
         ? live

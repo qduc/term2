@@ -39,9 +39,11 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'events_connect',
   'session_rewind_targets',
   'session_rewind',
+  'session_edit_retry',
   'session_queue',
   'session_task_control',
   'session_files',
+  'session_image',
   'session_quota',
   'session_goal',
   'session_handoff',
@@ -653,6 +655,7 @@ export class Term2GatewayClient {
       correlationId,
       stream: false,
       timeoutMs,
+      editCommandId: purpose === 'session_edit_retry' ? body?.clientRequestId : undefined,
       configureSessionId: preserveConfigureResult && purpose === 'session_update' ? sessionId : undefined,
     });
   }
@@ -683,7 +686,7 @@ export class Term2GatewayClient {
       assertOpaqueId(sessionId, 'session ID');
       if (
         typeof query !== 'string' ||
-        !/^(?:|\?after=\d{1,16}|\?format=agent-wire-v2(?:&after=\d{1,16})?|\?format=direct-wire-v2(?:&after=\d{1,16})?(?:&taskText=delta)?)$/u.test(query)
+        !/^(?:|\?after=\d{1,16}|\?format=agent-wire-v2(?:&after=\d{1,16})?|\?format=direct-wire-v2(?:&after=\d{1,16})?(?:&taskText=delta)?(?:&images=ref)?)$/u.test(query)
       )
         throw new Term2GatewayError('validation_error', 'Invalid gateway operation', {
           statusCode: 400,
@@ -718,7 +721,7 @@ export class Term2GatewayClient {
     return this.#retryAfterPairing(() => this.#streamOnce(args));
   }
 
-  #send(options, body, { correlationId, stream, signal, configureSessionId, timeoutMs: explicitTimeoutMs }) {
+  #send(options, body, { correlationId, stream, signal, configureSessionId, editCommandId, timeoutMs: explicitTimeoutMs }) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const timeoutMs =
@@ -797,7 +800,9 @@ export class Term2GatewayClient {
                 return;
               } catch { /* malformed native results use the existing safe failure path */ }
             }
-            if (response.statusCode >= 200 && response.statusCode < 300) {
+            if ((response.statusCode >= 200 && response.statusCode < 300) ||
+              (editCommandId && parsed?.receipt?.request?.commandId === editCommandId &&
+                parsed.receipt.request.operation?.kind === 'edit_retry')) {
               settled = true;
               if (timer) clearTimeout(timer);
               cleanupAbortListener();

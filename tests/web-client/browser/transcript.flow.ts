@@ -1,7 +1,9 @@
 import { expect } from '@playwright/test';
 import {
+  conversation,
   expectNoRunningTurn,
   expectSameTranscriptAfterReload,
+  hold,
   openDraftChat,
   send,
   sessionIds,
@@ -30,7 +32,34 @@ test('first send creates the chat, and its transcript survives a reload', async 
   expect(new URL(page.url()).searchParams.get('agentSession')).toBeNull();
   await expect(page.getByText('No chats yet')).toBeVisible();
 
-  await send(page, prompt);
+  const creation = await hold(page, (url, method) => method === 'POST' && url.pathname === '/api/agent/sessions');
+  const stream = await hold(page, (url) => /^\/api\/agent\/sessions\/[^/]+\/events$/u.test(url.pathname));
+  const config = await hold(page, (url) => /^\/api\/term2\/sessions\/[^/]+\/config$/u.test(url.pathname));
+  const promptBubble = conversation(page).getByText(prompt, { exact: true }).and(page.locator('p'));
+  const admission = page
+    .waitForResponse((response) => new URL(response.url()).pathname.endsWith('/messages'))
+    .catch(() => null);
+  try {
+    await send(page, prompt);
+    await creation.arrived;
+    // Nothing is created yet, but the prompt has already moved out of the composer and into the transcript.
+    await expect.soft(promptBubble).toBeVisible({ timeout: 2_000 });
+    await expect.soft(page.getByRole('textbox', { name: 'Message' })).toHaveValue('', { timeout: 2_000 });
+    await expect(turns(page)).toHaveCount(0);
+    expect(app.model.turn(prompt)).toHaveLength(0);
+    creation.release();
+
+    // Real model work can start while the browser's stream and config read are both still held.
+    await Promise.all([stream.arrived, config.arrived]);
+    await expect.poll(() => app.model.turn(prompt).length, { timeout: 10_000 }).toBe(1);
+    expect((await admission)?.status()).toBe(202);
+    await expect(promptBubble).toHaveCount(1);
+    await expect(turns(page)).toHaveCount(0);
+  } finally {
+    creation.release();
+    stream.release();
+    config.release();
+  }
   const turn = turns(page).first();
   await expect(turn.getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expectNoRunningTurn(page);
@@ -41,6 +70,7 @@ test('first send creates the chat, and its transcript survives a reload', async 
   await expect(page.getByText('No chats yet')).toHaveCount(0);
 
   // User bubble first, then the assistant's reply.
+  await expect(promptBubble).toHaveCount(1);
   await expect(turns(page)).toHaveCount(1);
   await expect(turn).toMatchAriaSnapshot(`
     - article:
@@ -971,5 +1001,218 @@ test('two reads in one response keep their call order after a reload', async ({ 
   await expect(reloadedArticles).toHaveCount(2);
   await expect(reloadedArticles.nth(0).getByRole('button', { name: /a\.txt/ })).toBeVisible();
   await expect(reloadedArticles.nth(1).getByRole('button', { name: /b\.txt/ })).toBeVisible();
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('mid-turn background finish folds into the previous tool group in concise mode', async ({ page, launch }) => {
+  const prompt = 'run helper and keep reading';
+  const reply = 'Both finished.';
+  const app = await launch({
+    files: { 'notes.txt': 'hello world\n' },
+    scripts: {
+      [prompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'check files' } } },
+        { call: { tool: 'read_file', args: { path: 'notes.txt' } }, hold: 'before-read' },
+      ],
+      'check files': [{ text: 'checked files', hold: 'bg-helper' }],
+      'background-wakeup': [{ text: reply, usage: { input: 110, output: 11 } }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await Promise.all([app.model.held('bg-helper'), app.model.held('before-read')]);
+  // Finish the background task while the root turn is still in a tool run so its completion injects mid-turn.
+  app.model.release('bg-helper');
+  await expect(page.getByRole('button', { name: /1 running/ })).toHaveCount(0);
+  app.model.release('before-read');
+
+  const turn = turns(page).first();
+  await expect(turn).toContainText(reply);
+  await expectNoRunningTurn(page);
+  await expect(turn.getByRole('button', { name: 'Retry reply' })).toBeAttached();
+  await expect(turn.getByText(/\d tokens$/)).toBeAttached();
+
+  // In concise mode, the mid-turn completion folds into the tool group rather than splitting it.
+  const toolGroups = turn.getByRole('region', { name: 'Tool calls' });
+  await expect(toolGroups).toHaveCount(1);
+  const summaryButton = toolGroups.first().getByRole('button', { name: /1 background task finished/ });
+  await expect(summaryButton).toBeVisible();
+  await expect(page.getByLabel('Background task completion')).toHaveCount(0);
+
+  const collapsed = await transcript(page);
+  await summaryButton.click();
+  const completion = toolGroups.first().getByLabel('Background task completion');
+  await expect(completion).toHaveCount(1);
+  await completion.locator('summary').click();
+  await expect(completion).toContainText('check files');
+  await summaryButton.click();
+
+  await expectSameTranscriptAfterReload(page, collapsed);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('a background pause keeps only hover/focus Copy, including after wake-up and reload', async ({ page, launch }) => {
+  const prompt = 'start a background helper';
+  const app = await launch({
+    scripts: {
+      [prompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'look around' } } },
+        { text: 'Started it in the background.', usage: { input: 400, output: 20 } },
+      ],
+      'look around': [{ text: 'looked around', hold: 'bg-wake' }],
+      'background-wakeup': [{ text: 'The background helper finished.', usage: { input: 110, output: 11 } }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await app.model.held('bg-wake');
+  const progress = turns(page).first();
+  const copy = progress.getByRole('button', { name: 'Copy reply' });
+  const copyActions = copy.locator('..');
+  const expectNoReplyFooter = async () => {
+    await expect(progress.getByRole('button', { name: 'Retry reply' })).toHaveCount(0);
+    await expect(progress.getByText(/\d tokens$/)).toHaveCount(0);
+  };
+  await expect(copy).toBeAttached();
+  await expectNoRunningTurn(page);
+  await expectNoReplyFooter();
+  await expect(copyActions).toHaveCSS('opacity', '0');
+  await progress.getByText('Started it in the background.').hover();
+  await expect(copyActions).toHaveCSS('opacity', '1');
+  await page.mouse.move(0, 0);
+  await expect(copyActions).toHaveCSS('opacity', '0');
+  await copy.focus();
+  await expect(copyActions).toHaveCSS('opacity', '1');
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  await expectNoReplyFooter();
+
+  app.model.release('bg-wake');
+  await expect(turns(page)).toHaveCount(2);
+  const final = turns(page).nth(1);
+  await expect(final).toContainText('The background helper finished.');
+  await expectNoRunningTurn(page);
+  await expect(final.getByText('121 tokens')).toBeAttached();
+  await expectNoReplyFooter();
+
+  const firstReply = turns(page).nth(0).getByText('Started it in the background.');
+  const wakeupCompletion = turns(page).nth(1).getByLabel('Background task completion').locator('summary');
+  await expect(wakeupCompletion).toBeVisible();
+
+  // Normal inter-block spacing (`space-y-4` = 16px) without an invisible action-bar empty line (~64px).
+  await expect
+    .poll(async () => {
+      const [replyBox, completionBox] = await Promise.all([firstReply.boundingBox(), wakeupCompletion.boundingBox()]);
+      return replyBox && completionBox ? completionBox.y - (replyBox.y + replyBox.height) : -1;
+    })
+    .toBeLessThanOrEqual(20);
+  const [replyBox, completionBox] = await Promise.all([firstReply.boundingBox(), wakeupCompletion.boundingBox()]);
+  const gap = completionBox!.y - (replyBox!.y + replyBox!.height);
+  expect(gap).toBeGreaterThanOrEqual(12);
+
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  await expectNoReplyFooter();
+  await expect(final.getByText('121 tokens')).toBeAttached();
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('background wake-up does not scroll the previous exchange out of view or pull a scrolled-up reader down', async ({
+  page,
+  launch,
+}) => {
+  const longPrompt = 'start helper after long reply';
+  const shortPrompt = 'start helper after short reply';
+  const scrolledPrompt = 'start helper while reading above';
+  const wakeupReply = 'Background helper finished.';
+  const app = await launch({
+    scripts: {
+      [longPrompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'helper long' } } },
+        { text: SCROLL_ROOM },
+      ],
+      [shortPrompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'helper short' } } },
+        { text: 'Short reply.' },
+      ],
+      [scrolledPrompt]: [
+        {
+          call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'helper scrolled' } },
+        },
+        { text: 'Scrolled reply.' },
+      ],
+      'helper long': [{ text: 'done long', hold: 'bg-long' }],
+      'helper short': [{ text: 'done short', hold: 'bg-short' }],
+      'helper scrolled': [{ text: 'done scrolled', hold: 'bg-scrolled' }],
+      'background-wakeup': [{ text: wakeupReply }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  const spacer = page.locator('[data-transcript-spacer]');
+
+  // 1. Long user turn (spacer = 0, pinned at bottom): a background wake-up must not reserve a
+  //    viewport-tall spacer or scroll the previous reply out of view.
+  await send(page, longPrompt);
+  await app.model.held('bg-long');
+  await expect(turns(page).nth(0)).toContainText('Paragraph 30');
+  await expect(turns(page).nth(0).getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
+
+  app.model.release('bg-long');
+  await expect(turns(page)).toHaveCount(2);
+  await expect(turns(page).nth(1)).toContainText(wakeupReply);
+  await expectNoRunningTurn(page);
+  await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
+  const lastParagraphVisible = await turns(page)
+    .nth(0)
+    .getByText('Paragraph 30:')
+    .evaluate((el) => {
+      const scroller = el.closest('.overflow-y-auto')!;
+      const p = el.getBoundingClientRect();
+      const s = scroller.getBoundingClientRect();
+      return p.bottom > s.top && p.top < s.bottom;
+    });
+  expect(lastParagraphVisible).toBe(true);
+
+  // 2. Short user turn (sitting at top of viewport with spacer below): a background wake-up must
+  //    appear below it without scrolling the user's message off the top.
+  await send(page, shortPrompt);
+  await app.model.held('bg-short');
+  await expect(turns(page).nth(2).getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  const shortTurnOffset = () =>
+    turns(page)
+      .nth(2)
+      .evaluate((el) => {
+        const scroller = el.closest('.overflow-y-auto')!;
+        return Math.round(el.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+      });
+  const offsetBeforeWakeup = await shortTurnOffset();
+  expect(offsetBeforeWakeup).toBeGreaterThanOrEqual(0);
+  expect(offsetBeforeWakeup).toBeLessThan(50);
+  const scrollTopBeforeShortWakeup = (await scrollState(page)).top;
+
+  app.model.release('bg-short');
+  await expect(turns(page)).toHaveCount(4);
+  await expect(turns(page).nth(3)).toContainText(wakeupReply);
+  await expectNoRunningTurn(page);
+  // Sub-pixel layout can move the rounded offset by 1px on CI fonts; a real scroll jump is far larger.
+  expect(Math.abs((await shortTurnOffset()) - offsetBeforeWakeup)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await scrollState(page)).top - scrollTopBeforeShortWakeup)).toBeLessThanOrEqual(4);
+
+  // 3. Reader scrolled up to earlier messages: a background wake-up must not pull them down.
+  await send(page, scrolledPrompt);
+  await app.model.held('bg-scrolled');
+  await expect(turns(page).nth(4).getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await scrollToTop(page);
+
+  app.model.release('bg-scrolled');
+  await expect(turns(page)).toHaveCount(6);
+  await expect(turns(page).nth(5)).toContainText(wakeupReply);
+  await expectNoRunningTurn(page);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect((await scrollState(page)).top).toBe(0);
+
+  await expectSameTranscriptAfterReload(page, await transcript(page));
   expect(app.model.unscripted()).toEqual([]);
 });

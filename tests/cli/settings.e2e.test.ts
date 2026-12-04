@@ -121,7 +121,7 @@ it('browses settings by section and searches across sections', { timeout: TIMEOU
     'shell.autoApproveMode',
     'tools.shell.enabled',
     'agent.contextCompaction.enabled',
-    'agent.runBudget.maxUsdMicros',
+    'agent.maxTurns',
     'hooks.user.enabled',
   ]) {
     await fresh(() => session!.write('\t'), key);
@@ -131,6 +131,7 @@ it('browses settings by section and searches across sections', { timeout: TIMEOU
   await waitForHarnessComposerValue(idlePath, '/settings logging.logLevel', { timeoutMs: 60_000 });
   session!.write('\x1b');
   await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 60_000 });
+  await fresh(() => session!.write('/settings agent.runBudget'), 'No settings match');
 });
 
 it.each([

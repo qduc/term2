@@ -8,6 +8,8 @@
 import { diagnosticsOn } from '../browser-prefs';
 import { term2Client, Term2ApiError } from '../../api/term2';
 import { Term2SessionStore } from '../session-store';
+import { SessionEdits } from './session-edits';
+import type { SubmitOutcome } from '../shell-state';
 import { createStore, type ReadableStore, type Store } from '../store';
 import type {
   InteractionResolveRequest,
@@ -31,7 +33,7 @@ export const NO_SESSION: Term2SessionView = {
   reloadRequired: false,
 };
 
-// Messages need a live session stream to observe their accepted outcome.
+// Existing chats need a live view to decide whether to send, steer, or queue.
 export function canSubmitSessionMessage(status: Term2ConnectionStatus): boolean {
   return status === 'connected' || status === 'running' || status === 'interrupted';
 }
@@ -99,6 +101,10 @@ export type SessionFeedback = {
 };
 
 export class OpenSession {
+  readonly edits = new SessionEdits({
+    refresh: (id) => { if (this.#sessionId === id) this.refresh(); },
+    pending: (id, active) => active ? this.#setPending(id) : this.#clearPending(id),
+  });
   readonly feedback: Store<SessionFeedback> = createStore<SessionFeedback>({
     submitError: null,
     command: null,
@@ -154,6 +160,7 @@ export class OpenSession {
     this.#unsubscribe = null;
     if (this.#started) this.#store?.close();
     this.#sessionId = sessionId;
+    this.edits.open(sessionId);
     this.#store = sessionId ? new Term2SessionStore(sessionId, { diagnostics: diagnosticsOn() }) : null;
     if (this.#store) {
       this.#unsubscribe = this.#store.subscribe(() => this.#notify());
@@ -197,38 +204,48 @@ export class OpenSession {
     );
   }
 
-  async submit(text: string, options?: MessageSubmitOptions): Promise<boolean> {
+  async submit(clientRequestId: string, text: string, options?: MessageSubmitOptions, first = false): Promise<SubmitOutcome> {
     const id = this.#sessionId;
     const hasAttachments = Boolean(options?.attachments && options.attachments.length > 0);
     if (
       !id ||
       (!text.trim() && !hasAttachments) ||
-      this.#currentView().sessionId !== id ||
-      !canSubmitSessionMessage(this.#currentView().status) ||
-      this.#currentView().pendingInteraction !== null ||
+      // A configured draft's first message does not need to wait for the read-only stream.
+      (!first && (this.#currentView().sessionId !== id || !canSubmitSessionMessage(this.#currentView().status) ||
+        this.#currentView().pendingInteraction !== null)) ||
       this.#admitting.has(id)
     ) {
-      return false;
+      return 'refused';
     }
     const owner = this.#store;
     const sequenceAtSubmit = this.#currentView().lastAppliedSequence;
-    const clientRequestId = crypto.randomUUID();
     this.#admitting.add(id);
     this.feedback.set((current) =>
       current.submitError?.sessionId === id ? { ...current, submitError: null } : current,
     );
     try {
-      await term2Client.submitMessage(id, text, clientRequestId, options);
-      if (owner !== this.#store || this.#sessionId !== id) return false;
+      try {
+        await term2Client.submitMessage(id, text, clientRequestId, options);
+      } catch (error) {
+        // The stream can establish acceptance even when the admission response was lost.
+        if (owner !== this.#store || !this.#currentView().session?.admissions.some(
+          (entry) => entry.clientRequestId === clientRequestId && entry.kind !== 'rejected',
+        )) throw error;
+      }
+      if (owner !== this.#store || this.#sessionId !== id) return 'refused';
       const firstLine = text.trim().split('\n')[0]?.trim().slice(0, 120);
       if (firstLine) this.#chatTitled(id, firstLine);
       // Until the accepted turn arrives, show the chat as running (the next accepted frame clears this).
       const now = this.#currentView();
       if (canSubmitSessionMessage(now.status) && now.lastAppliedSequence === sequenceAtSubmit)
         owner?.setOverlay({ status: 'running', error: null });
-      return true;
+      return 'accepted';
     } catch (error) {
-      if (owner !== this.#store || this.#sessionId !== id) return false;
+      if (owner !== this.#store || this.#sessionId !== id) return 'refused';
+      // Transport failures and gateway errors can arrive after durable admission. The first-send preview
+      // keeps its request ID until the stream catches up or the user checks by retrying that same request.
+      if (first && (!(error instanceof Term2ApiError) || error.status < 400 || error.status >= 500 ||
+        error.status === 408 || error.code === 'idempotency_conflict')) return 'uncertain';
       // Keep a healthy stream alive and the composer usable so the user can edit/retry immediately.
       this.feedback.set((current) => ({
         ...current,
@@ -237,7 +254,7 @@ export class OpenSession {
           message: error instanceof Error ? error.message : 'Message was not accepted. Please try again.',
         },
       }));
-      return false;
+      return 'refused';
     } finally {
       this.#admitting.delete(id);
     }

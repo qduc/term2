@@ -348,7 +348,7 @@ These replace the effects at TSX 458, 465, 885 and 1177, and the refs `draftSess
 | Rule | Transition |
 | --- | --- |
 | Only the user opens or closes the running-tasks panel | `tasksPanelOpen` changes on `TASKS_PANEL_TOGGLED` and `TASKS_PANEL_CLOSED` and nowhere else |
-| A chat is created on first send | `SEND_REQUESTED` in a draft emits `createSession`; `SESSION_CREATED` emits `applyConfig` and `navigate`; once `URL_CHANGED` names that chat, its config is loaded, `sendBlocked` is false and the stream is `live`, emit exactly one `submit` and clear `pendingFirstSend` |
+| A chat is created on first send | `SEND_REQUESTED` freezes the message in a local preview and creates the session; `SESSION_CREATED` applies explicit draft picks before navigating. `URL_CHANGED` to that session submits the frozen message without waiting for the read-only stream or config reload. The admission for the same request ID replaces the preview; a definite refusal restores the composer, while an uncertain delivery keeps the preview and can only retry the same request. |
 | A new chat starts in the folder the user chose | `NEW_DRAFT(folder?)` records the folder from the user's action; `createSession` uses that value and nothing derived from the open chat |
 | Sending waits for the live stream | no `submit` command while the stream phase is not `live` |
 | Changing chat resets the composer, staging, pin and notices | done inside the `URL_CHANGED` transition, except for a draft handing off to the chat it just created |

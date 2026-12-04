@@ -11,7 +11,10 @@ import type { DirectSession } from '../session/facade-types.js';
 import type { ExecutionId } from '../tools/index.js';
 import type { WireCommand, WireCommandReceipt, WireCommandResult, WireEvent, WireSnapshot } from './wire.js';
 
-type KeyedCommand = Extract<WireCommand, { readonly type: 'retry' | 'compact' | 'rewind' | 'configure' | 'rollover' }>;
+type KeyedCommand = Extract<
+  WireCommand,
+  { readonly type: 'retry' | 'compact' | 'rewind' | 'edit_retry' | 'configure' | 'rollover' }
+>;
 
 /** Forward the caller's invocation identity and exact body; Session owns key/body
  * conflicts, original duplicates, reservation and physical effect admission.
@@ -41,6 +44,12 @@ export function nativeCommandRequest(command: KeyedCommand): DirectCommandReques
       };
     case 'rewind':
       return { commandId, ...preconditions, operation: { kind: 'rewind', targetId: command.targetId } };
+    case 'edit_retry':
+      return {
+        commandId,
+        ...preconditions,
+        operation: { kind: 'edit_retry', targetId: command.targetId, content: structuredClone(command.content) },
+      };
     case 'compact':
     case 'rollover':
       return { commandId, ...preconditions, operation: { kind: command.type } };

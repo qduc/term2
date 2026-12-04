@@ -64,12 +64,8 @@ export function createExternalBranchDriver(options: {
   readonly accept: (fact: DirectBranchFact | DirectExternalSessionFact) => void;
   /** `tools.maxOutputChars`: the cap on a call's recorded output. */
   readonly maxOutputChars: number;
-  /**
-   * Opens the branch's run budget under its parent's, as the native driver's deps do; false when the session runs
-   * without one. Each prompt's usage is then committed through `acceptCost` as a `request_cost_recorded` fact.
-   */
-  readonly openBudget?: (turnId: TurnId) => boolean;
-  readonly acceptCost?: (turnId: TurnId, record: ModelRequestCost) => void;
+  /** Commits each prompt's usage as a `request_cost_recorded` fact. */
+  readonly acceptCost: (turnId: TurnId, record: ModelRequestCost) => void;
   /** What the bridge's read-only search may read of the parent conversation (parent-search.ts `searchableHistory`). */
   readonly parentHistory?: () => readonly Item[];
 }): DirectSubagentDriver {
@@ -81,7 +77,6 @@ export function createExternalBranchDriver(options: {
       context.signal.throwIfAborted();
       if (options.authority.failure !== undefined) throw new Error(options.authority.failure);
       const background = request.mode === 'background';
-      const budgeted = options.openBudget?.(turnId) === true;
       // The external branch gets a redacted copy; the parent's tool-call record is unchanged.
       const input = redactTokensDeep(request.items);
       const local: Fact[] = [{ type: 'turn_started', turnId, input }];
@@ -380,15 +375,14 @@ export function createExternalBranchDriver(options: {
                 cachedInputTokens: event.cachedReadTokens,
               },
             });
-            // Subscription spend (design §4.6): one unpriced record per prompt, counted toward the parent's tree.
-            if (budgeted)
-              options.acceptCost?.(
-                turnId,
-                usageCost(event, `${branchId}:${event.prompt}`, {
-                  provider: request.model.provider,
-                  model: external.launch.config['model'] ?? request.model.model,
-                }),
-              );
+            // Subscription usage: one unpriced record per prompt, attributed to its owning branch.
+            options.acceptCost(
+              turnId,
+              usageCost(event, `${branchId}:${event.prompt}`, {
+                provider: request.model.provider,
+                model: external.launch.config['model'] ?? request.model.model,
+              }),
+            );
             return;
           case 'sandbox_violation':
             if (network.violation(event.target, event.kind === 'network' ? event.destination : undefined))

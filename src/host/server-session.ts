@@ -9,12 +9,13 @@ import { pendingInteractionEntry } from './server-sse.js';
 import { parseWireCommand } from '../protocol/parse.js';
 import { projectServerSession } from './server-projection.js';
 import {
+  configureSession,
   invokeServerCommand,
   projectServerNativeCommand,
   projectServerRewind,
-  safeNativeCommandResult,
 } from './server-commands.js';
-import { AGENT_WIRE_V2_RUNTIME_AVAILABLE, encodeAgentConfigureResultV2 } from './server-wire-v2.js';
+import { AGENT_WIRE_V2_RUNTIME_AVAILABLE } from './server-wire-v2.js';
+import { imageInSnapshot } from './server-images.js';
 import * as validate from './server-validation.js';
 
 /** Does not own Session lifetime; its caller closes every non-streaming attachment. */
@@ -285,6 +286,20 @@ export async function handleSessionRoute(
       });
       return projectServerRewind(result);
     }
+    case 'session_edit_retry': {
+      const edit = validate.editRetryBody(body);
+      if (!edit) return invalid('edit retry request is invalid');
+      // Reuse the direct decoder's strict image/base64 rules before any effect.
+      const command = parseWireCommand({
+        type: 'edit_retry',
+        commandId: edit.clientRequestId,
+        targetId: edit.targetId,
+        admission: 'idle',
+        ...(edit.expectedRevision !== undefined ? { expectedRevision: edit.expectedRevision } : {}),
+        content: [{ type: 'text', text: edit.text }, ...(edit.attachments ?? [])],
+      });
+      return projectServerNativeCommand(await connection.send(command));
+    }
     case 'session_queue': {
       if (!validate.isQueueBody(body)) return invalid('queue request is invalid');
       const command: WireCommand =
@@ -317,6 +332,12 @@ export async function handleSessionRoute(
     case 'session_files': {
       if (!dependencies.presentation?.listFiles) return unavailable('workspace file listing');
       return { status: 200, body: await dependencies.presentation.listFiles(principal, connection.snapshot) };
+    }
+    case 'session_image': {
+      const image = imageInSnapshot(connection.snapshot, route.imageRef!);
+      return image
+        ? { status: 200, body: { mediaType: image.mediaType, data: image.data } }
+        : publicError(404, 'not_found', 'image not found');
     }
     case 'session_quota':
       return { status: 200, body: subscriptionQuotaView(connection.snapshot) };
@@ -377,102 +398,6 @@ async function resolveBudget(
     status: 202,
     body: { sessionId: connection.sessionId, turnId: budget.turnId, interactionId: budget.requestId, accepted: true },
   };
-}
-async function configureSession(
-  input: ServerSessionRequest,
-  dependencies: ServerHostDependencies,
-): Promise<ServerResult> {
-  const { connection, body, principal } = input;
-  const format = input.url.searchParams.get('format');
-  if (format !== null && format !== 'direct' && format !== 'agent-wire-v2')
-    return invalid('session config format is invalid');
-  const rawFormat = input.request.headers['x-term2-event-format'];
-  if (rawFormat !== undefined && typeof rawFormat !== 'string')
-    return invalid('session config format header is invalid');
-  if (rawFormat !== undefined && rawFormat !== 'agent-wire-v2')
-    return invalid('session config format header is invalid');
-  if (rawFormat === 'agent-wire-v2' && format !== 'agent-wire-v2')
-    return publicError(400, 'protocol_conflict', 'session config negotiation does not match');
-  if (validate.requiresSessionUpdateKeys(body))
-    return publicError(
-      400,
-      'protocol_upgrade_required',
-      'Upgrade the browser and BFF together and use format=agent-wire-v2 with clientRequestId and the original expectedRevision for every config mutation; do not auto-key, rebase or retry the old patch',
-      false,
-      { requiredFormat: 'agent-wire-v2', requiredFields: ['clientRequestId', 'expectedRevision'] },
-    );
-  if (!validate.isSessionUpdateBody(body)) return invalid('session config is invalid');
-  const v2 = format === 'agent-wire-v2';
-  const presentation = dependencies.presentation;
-  if (!presentation?.configuration)
-    return publicError(503, 'settings_unavailable', 'direct session config projection unavailable', true);
-  if (Object.keys(body).length === 0) {
-    // App observes installed settings and native commandRevision together. Do not
-    // combine this attachment's old snapshot selection with a later revision query.
-    return {
-      status: 200,
-      body: await presentation.configuration(principal, connection.snapshot),
-      ...(v2 ? { headers: { 'x-term2-config-format': 'agent-wire-v2' } } : {}),
-    };
-  }
-  if (v2 && !AGENT_WIRE_V2_RUNTIME_AVAILABLE)
-    return publicError(
-      503,
-      'agent_wire_v2_unavailable',
-      'agent-wire-v2 configure requires the shared v2 artifact and combined consumer migration',
-      true,
-      {
-        reloadRequired: true,
-        requiredFormat: 'agent-wire-v2',
-        requiredDependencies: ['shared-wire-v2-artifact', 'browser-v2-migration'],
-      },
-    );
-  if (!presentation.prepareConfiguration)
-    return publicError(503, 'session_config_unavailable', 'session configuration preparation unavailable', true);
-  let command: ReturnType<NonNullable<typeof presentation.prepareConfiguration>>;
-  try {
-    command = presentation.prepareConfiguration(principal, connection.snapshot, body);
-  } catch (error) {
-    // Validation failures are safe400s; ownership/authority failures retain their
-    // existing host error mapping instead of being mislabeled as invalid input.
-    if (error instanceof Error && (error.name === 'ZodError' || ('code' in error && error.code === 'invalid_command')))
-      return invalid('session config is invalid');
-    throw error;
-  }
-  if (
-    command.type !== 'configure' ||
-    command.commandId !== body.clientRequestId ||
-    command.expectedRevision !== body.expectedRevision ||
-    command.admission !== 'idle'
-  )
-    return unavailable('stable prepared configuration command');
-  // The pinned success projection cannot represent native pending/replayed or
-  // original accepted output. Direct opts into receipts; v2 wraps the same native
-  // result in the explicit versioned envelope. Canonical remains closed.
-  if (format !== 'direct' && format !== 'agent-wire-v2')
-    return publicError(
-      503,
-      'session_config_unavailable',
-      'canonical configuration mutation receipt contract unavailable',
-      true,
-    );
-  const result =
-    body.approvalMode !== undefined && presentation.withApprovalMode
-      ? await presentation.withApprovalMode(principal, connection.snapshot, body.approvalMode, () =>
-          connection.send(command),
-        )
-      : await connection.send(command);
-  if (format === 'agent-wire-v2') {
-    // Native non-receipt results are still versioned results; pre-dispatch validation/
-    // authorization failures use the normal safe HTTP error path.
-    const projected = projectServerNativeCommand(result);
-    return {
-      status: projected.status,
-      headers: { 'x-term2-config-format': 'agent-wire-v2' },
-      body: encodeAgentConfigureResultV2(connection.sessionId, safeNativeCommandResult(result)),
-    };
-  }
-  return projectServerNativeCommand(result);
 }
 function invalid(message: string): ServerResult {
   return publicError(400, 'validation_error', message);

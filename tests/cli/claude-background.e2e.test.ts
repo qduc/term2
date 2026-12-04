@@ -349,13 +349,12 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
   );
 
   it(
-    "records each prompt's usage as subscription spend that maxUnpricedTokens does not count",
+    "ignores a legacy run budget and still records each Claude prompt's subscription usage",
     { timeout: 180_000 },
     async () => {
       expect(await probeContainment()).toMatchObject({ available: true });
-      // A ceiling the agent's usage alone would pass many times over, were it unpriced API spend.
       const w = await world(once(background({ task: script([{ say: 'Explored.' }]) })), {
-        agent: { runBudget: { maxUnpricedTokens: 10 } },
+        agent: { runBudget: { maxUnpricedTokens: 1, maxActiveTimeMs: 1, turnBackstop: 1, escalation: 'pause' } },
       });
       const { status, output } = await w.run('unattended');
       expect(status, output).toBe(0);
@@ -375,13 +374,9 @@ describe.skipIf(process.platform !== 'linux')('Claude Code in the background', (
         reasoning_tokens: 2,
         total_tokens: 145,
       });
-      const unpriced = facts.flatMap((fact) => {
-        const evidence = (fact as { evidence?: { evidence?: { dimension?: string; used?: number } } }).evidence
-          ?.evidence;
-        return fact['type'] === 'budget_observed' && evidence?.dimension === 'unpriced_tokens' ? [evidence.used] : [];
-      });
-      expect(unpriced.length).toBeGreaterThan(0);
-      expect(unpriced.every((used) => used === 0)).toBe(true);
+      expect(costs.some((fact) => fact.record.provider === 'mockprov')).toBe(true);
+      expect(facts.map((fact) => fact['type'])).not.toContain('budget_observed');
+      expect(facts.map((fact) => fact['type'])).not.toContain('budget_opened');
     },
   );
 });

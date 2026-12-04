@@ -40,7 +40,7 @@ export interface ProviderWrites {
   setCredential(id: string, value: string, reread?: 'settings' | 'settings+models'): ReturnType<Client['setCredential']>;
   deleteCredential(id: string, reread?: 'settings' | 'settings+models'): ReturnType<Client['deleteCredential']>;
   /** Re-reads when the sign-in completed. */
-  oauthLogin(provider: string): ReturnType<Client['oauthLogin']>;
+  oauthLogin(provider: string, request?: Parameters<Client['oauthLogin']>[1]): ReturnType<Client['oauthLogin']>;
   oauthSelect(provider: string, accountId: string): ReturnType<Client['oauthSelect']>;
   oauthDelete(provider: string, accountId: string): ReturnType<Client['oauthDelete']>;
 }
@@ -269,8 +269,8 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
         await reread(what);
         return result;
       },
-      async oauthLogin(provider) {
-        const result = await client.oauthLogin(provider);
+      async oauthLogin(provider, request) {
+        const result = await client.oauthLogin(provider, request);
         if (result.status === 'completed') await providersChanged();
         return result;
       },

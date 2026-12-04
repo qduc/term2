@@ -80,16 +80,15 @@ export interface ResolvedAgentPermissions {
  *   exceeding the budget cancels/cancels further child work. Not a
  *   hard pre-call token count.
  * - `maxCost` is a typed preflight rejection only. Per-request USD is now
- *   priced (`ModelRequestCost.usdMicros`), but no route carries this
- *   per-handle limit into the run's envelope; use `agent.runBudget` for USD
- *   containment. Requesting `maxCost` produces a `limit_validation_error`.
+ *   priced (`ModelRequestCost.usdMicros`) for reporting, not enforcement.
+ *   Requesting `maxCost` produces a `limit_validation_error`.
  */
 export interface AgentLimits {
   /** Maximum model turns before forced termination. */
   maxTurns?: number;
   /** Maximum total tokens across model calls (provider response cap plus post-usage tree enforcement). */
   maxTokens?: number;
-  /** Maximum cost in USD (typed preflight rejection; use `agent.runBudget` instead). */
+  /** Maximum cost in USD (unsupported; typed preflight rejection). */
   maxCost?: number;
   /** Hard timeout in milliseconds enforced via AbortSignal. */
   timeoutMs?: number;

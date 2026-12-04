@@ -8,10 +8,11 @@
  * folded, an unavailable replay, or HTTP 410 ends in "Reload required", with no automatic retry.
  * A terminal resync is not a publication: retry from the last folded cursor, never the advertised log head.
  */
+import { resolveImageRefs } from './image-refs';
 import { term2Client, Term2ApiError } from '../api/term2';
 import { isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';
 import { present, type PresentConnection, type PresentInteractions } from './present';
-import { decodeSseText } from './sse';
+import { SseDecoder } from './sse';
 import type { InteractionProjection, Term2ConnectionStatus, Term2SessionView } from './types';
 
 const MAX_RECONNECT_DELAY = 10_000;
@@ -110,6 +111,7 @@ function parseFrame(data: string, sessionId: string): Frame {
     throw new FrameError('An accepted frame has no accepted seq.');
   if (frame.kind === 'snapshot' && frame.events.at(-1)?.type !== 'snapshot')
     throw new FrameError('A snapshot frame does not end in its snapshot.');
+  resolveImageRefs(frame, sessionId);
   return frame as Frame;
 }
 
@@ -276,14 +278,12 @@ export class Term2SessionStore {
         const reader = response.data.body?.getReader();
         if (!reader) throw new Error('The session stream has no body.');
         const decoder = new TextDecoder();
-        let carry = '';
+        const sseDecoder = new SseDecoder();
         try {
           for (;;) {
             const { value, done } = await reader.read();
             if (done || signal.aborted) break;
-            const decoded = decodeSseText(decoder.decode(value, { stream: true }), carry);
-            carry = decoded.carry;
-            for (const sse of decoded.frames) {
+            for (const sse of sseDecoder.read(decoder.decode(value, { stream: true }))) {
               if (sse.event === 'session.resync_required') throw new Error('Session observation interrupted.');
               try {
                 this.apply(parseFrame(sse.data, this.sessionId));

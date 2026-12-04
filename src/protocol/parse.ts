@@ -378,6 +378,16 @@ export function parseWireCommand(raw: unknown): WireCommand {
         targetId: id(value.targetId, 'targetId'),
         ...commandPreconditions(value),
       };
+    case 'edit_retry':
+      fields(value, ['type', 'commandId', 'targetId', 'content', 'admission', 'expectedRevision']);
+      if (!Array.isArray(value.content) || value.content.length === 0) return invalid('Expected edit content');
+      return {
+        type: 'edit_retry',
+        commandId: id(value.commandId, 'commandId'),
+        targetId: id(value.targetId, 'targetId'),
+        content: value.content.map(content),
+        ...commandPreconditions(value),
+      };
     case 'preview':
       fields(value, ['type', 'text', 'attachments']);
       if (value.attachments !== undefined && !Array.isArray(value.attachments)) invalid('Expected attachments array');

@@ -9,6 +9,12 @@ plus the linked owner plans (`run-budget-stall-escalation`, `tool-output-and-eff
 This record names the contract-level invariants and the deterministic matrix;
 the ledger remains the authoritative per-guard inventory.
 
+**Run Budget has been retired.** References below to `RunBudget` enforcement
+and its tests describe historical behavior. Term2 ignores old `agent.runBudget`
+settings, records usage without enforcing a run budget, and retains historical
+budget facts for session replay. This does not change the separate script-agent
+turn cap, request watchdogs, tool limits, approvals, or sandbox policy.
+
 ## 1. Contract
 
 | # | Invariant | User-visible harm it prevents |

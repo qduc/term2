@@ -359,8 +359,7 @@ export function createDirectSubagentTools(options: DirectSubagentToolsOptions) {
       model: Object.freeze({ provider: definition.provider, model: definition.model }),
       ...(definition.reasoningEffort !== 'default' ? { reasoning: definition.reasoningEffort as ReasoningEffort } : {}),
       ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
-      // Keep source maxTurns; the owning root RunBudget remains the tool-call
-      // containment authority rather than inventing a new per-child workload cap.
+      // Keep the role's model-call cap; do not add a per-child tool-call cap.
       budget: Object.freeze({ maxModelCalls: definition.maxTurns, maxToolCalls: Number.MAX_SAFE_INTEGER }),
     });
     authorities.set(

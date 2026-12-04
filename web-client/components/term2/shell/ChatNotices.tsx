@@ -184,8 +184,9 @@ export function EmptyChatCard() {
   const composerDisabled = useChatFacts((f) => f.composerDisabled);
   const folderName = useChatFacts((f) => f.selectedWorkspaceInfo.displayName);
   const noTurns = useSessionView((v) => v.turns.length === 0);
+  const firstSendPending = useChatFacts((f) => f.firstSendPending);
   const hasText = useShellState((s) => Boolean(s.composer.input.trim()));
-  if (!((sessionId && noTurns) || isDraft)) return null;
+  if (firstSendPending || !((sessionId && noTurns) || isDraft)) return null;
   return (
     <div className="rounded-2xl border border-black/[0.06] bg-zinc-50/70 p-5 dark:border-white/[0.07] dark:bg-white/[0.02]">
       <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">

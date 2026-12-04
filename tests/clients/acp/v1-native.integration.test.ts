@@ -348,55 +348,42 @@ describe('ACP v1 native permissions and cancellation', () => {
     15_000,
   );
 
-  it.each(['extend', 'stop', 'invalid'] as const)(
-    'uses negotiated budget form: %s',
-    async (choice) => {
-      await interactionFixture('budget', async ({ connect, observe, workspace, facts, requests }) => {
-        let elicited = 0;
-        const client = await connect({
-          capabilities: { elicitation: { form: {} } },
-          elicitation: async () => {
-            elicited++;
-            return { action: 'accept', content: { decision: choice === 'invalid' ? 'continue' : choice } };
-          },
-        });
-        const { sessionId } = await client.context.request(acp.methods.agent.session.new, {
-          cwd: workspace,
-          mcpServers: [],
-        });
-        await observe(sessionId);
-        await sendPrompt(client.context, sessionId);
-        await finished(facts);
-        expect(elicited).toBe(1);
-        expect(facts.filter((fact) => fact.type === 'budget_closed')).toMatchObject([
-          {
-            decision: choice === 'extend' ? { kind: 'extend', grantedBy: 'human' } : { kind: 'stop' },
-            source: choice === 'invalid' ? 'system' : 'user',
-          },
-        ]);
-        expect(requests).toHaveLength(choice === 'extend' ? 2 : 1);
+  it('does not use the negotiated budget form for a new run with an old policy', async () => {
+    await interactionFixture('budget', async ({ connect, observe, workspace, facts, requests }) => {
+      let elicited = 0;
+      const client = await connect({
+        capabilities: { elicitation: { form: {} } },
+        elicitation: async () => {
+          elicited++;
+          return { action: 'decline' };
+        },
       });
-    },
-    15_000,
-  );
+      const { sessionId } = await client.context.request(acp.methods.agent.session.new, {
+        cwd: workspace,
+        mcpServers: [],
+      });
+      await observe(sessionId);
+      await sendPrompt(client.context, sessionId);
+      await finished(facts);
+      expect(elicited).toBe(0);
+      expect(facts.map((fact) => fact.type)).not.toContain('budget_opened');
+      expect(requests).toHaveLength(2);
+    });
+  }, 15_000);
 
-  it.each(['question', 'budget'] as const)(
-    'stops unsupported %s interactions without requesting fabricated approval',
-    async (mode) => {
-      await interactionFixture(mode, async ({ connect, workspace }) => {
-        const client = await connect({
-          permission: async () => {
-            throw new Error('Unexpected permission request');
-          },
-        });
-        const { sessionId } = await client.context.request(acp.methods.agent.session.new, {
-          cwd: workspace,
-          mcpServers: [],
-        });
-        const result = await sendPrompt(client.context, sessionId);
-        expect(['end_turn', 'cancelled', 'refusal']).toContain(result.stopReason);
+  it('stops an unsupported question without requesting fabricated approval', async () => {
+    await interactionFixture('question', async ({ connect, workspace }) => {
+      const client = await connect({
+        permission: async () => {
+          throw new Error('Unexpected permission request');
+        },
       });
-    },
-    15_000,
-  );
+      const { sessionId } = await client.context.request(acp.methods.agent.session.new, {
+        cwd: workspace,
+        mcpServers: [],
+      });
+      const result = await sendPrompt(client.context, sessionId);
+      expect(['end_turn', 'cancelled', 'refusal']).toContain(result.stopReason);
+    });
+  }, 15_000);
 });

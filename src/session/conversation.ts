@@ -27,7 +27,7 @@ import { parseDirectOrigin } from './origin.js';
 import type { DirectQueueEffect } from './queue-types.js';
 import { planDirectQueue } from './queue.js';
 import { directRolloverAtBoundary } from './rollover.js';
-import { DirectRunBudgets } from './run-budget.js';
+import { requestCostFact } from './request-cost.js';
 import { foreignCompactionRefusal } from '../model/history-compatibility.js';
 import { effortTimelineForTurn } from './effort-timeline.js';
 import type { Conversation, ConversationDeps, StartedConversationTurn, TurnRequest } from './types.js';
@@ -67,17 +67,12 @@ function conversation(
   let nextTurnId = nextConversationTurnId(facts);
   let queueSettings: Omit<TurnRequest, 'input' | 'submission'> | undefined;
   let completionHeld: TurnId | null = null;
-  const runBudgets = new DirectRunBudgets(deps.budget, facts);
   let background: ConversationBackground | undefined;
   let capabilities: ReturnType<typeof bindDirectCapabilities> | undefined;
   let closed = false;
 
   const journal = new ConversationJournal(deps.log, facts, {
-    accepted: (line) => {
-      // Every committed cost fact, root or branch, counts toward its run tree's budget.
-      if (line.fact.type === 'request_cost_recorded') runBudgets.retain(line.fact);
-      capabilities?.accepted(line);
-    },
+    accepted: (line) => capabilities?.accepted(line),
     status: (...args) => capabilities?.status(...args),
     failed(error) {
       background?.poison(error);
@@ -111,7 +106,7 @@ function conversation(
     deps.rotationBoundary,
     (candidate, prepared) => installGeneration(candidate, prepared),
   );
-  background = new ConversationBackground(deps, journal, generation, runBudgets, {
+  background = new ConversationBackground(deps, journal, generation, {
     get closed() {
       return closed;
     },
@@ -313,7 +308,6 @@ function conversation(
         bindTerm2ToolContext({
           ...turnDeps,
           onTurnBoundary: ({ turnId }) => tasks!.releaseParent(turnId),
-          budget: runBudgets.open(turnId, undefined, turnDeps.budget),
           continuity: turnContinuity,
           takeSteering: boundary,
           prepareRequest: async (request, input) => {
@@ -334,7 +328,7 @@ function conversation(
         }),
       );
       const turn = ownConversationTurn(turnId, handle, journal, {
-        requestCost: (record) => runBudgets.costFact(turnId, record),
+        requestCost: (record) => requestCostFact(record, turnId, turnId),
         capabilities: capabilities!,
         publishNotice: deps.publishNotice,
         reviews,

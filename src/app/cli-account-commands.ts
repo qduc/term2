@@ -211,9 +211,9 @@ export function createDirectAccountPorts(service: ProductSettings): {
           isSelected: account.isSelected,
           isInUse: account.isInUse,
         })),
-      login: async (provider) => {
-        if (provider === 'codex') await loginToCodex();
-        else await loginToGrok();
+      login: async (provider, options) => {
+        if (provider === 'codex') await loginToCodex(options);
+        else await loginToGrok(options);
       },
       select: (provider, accountId) => setActiveOAuthAccount(provider, accountId),
       remove: (provider, accountId) => removeOAuthAccount(provider, accountId),

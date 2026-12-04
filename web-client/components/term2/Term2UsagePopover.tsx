@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Archive, Gauge } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
 import { summarizeReceiptCosts } from '../../lib/term2/receipt-cost';
 import type {
   ModelSummary,
@@ -29,15 +30,16 @@ function formatReset(resetAt: number): string {
 }
 
 const QUOTA_WINDOWS = [
-  { key: 'fiveHour', label: '5-hour limit', short: '5h' },
-  { key: 'weekly', label: 'Weekly limit', short: 'week' },
+  { key: 'fiveHour', label: '5-hour limit' },
+  { key: 'weekly', label: 'Weekly limit' },
 ] as const;
+const WARN_AT_PERCENT = 80;
 
 function liveWindows(quota: SessionQuota | null) {
   const now = Date.now() / 1000;
-  return QUOTA_WINDOWS.flatMap(({ key, label, short }) => {
+  return QUOTA_WINDOWS.flatMap(({ key, label }) => {
     const window: SubscriptionQuotaWindow | null = quota?.windows[key] ?? null;
-    return window && window.resetAt > now ? [{ key, label, short, ...window }] : [];
+    return window && window.resetAt > now ? [{ key, label, ...window }] : [];
   });
 }
 
@@ -75,11 +77,18 @@ export function Term2UsagePopover({
   const quota = view.session?.quota ?? null;
   const windows = liveWindows(quota);
   const subscription = quota?.subscription === true;
-  // The pill names the tightest window: the one closest to running out.
   const tightest = windows.reduce<(typeof windows)[number] | null>(
     (worst, window) => (!worst || window.usedPercent > worst.usedPercent ? window : worst),
     null,
   );
+  const contextNearLimit = contextRatio !== null && contextRatio * 100 >= WARN_AT_PERCENT;
+  const planNearLimit = tightest !== null && tightest.usedPercent >= WARN_AT_PERCENT;
+  const warning = contextNearLimit || planNearLimit;
+  const label = contextNearLimit
+    ? `Context ${Math.round(contextRatio * 100)}%`
+    : planNearLimit
+      ? `${tightest.label} ${Math.round(tightest.usedPercent)}%`
+      : 'Usage';
 
   if (totalTokens === 0 && !hasCost && !contextWindow && windows.length === 0) return null;
 
@@ -90,17 +99,15 @@ export function Term2UsagePopover({
           type="button"
           variant="ghost"
           size="xs"
-          aria-label="Session usage and context"
+          aria-label={warning ? `${label} — session usage and context` : 'Usage — session usage and context'}
           title="View token usage, context window, and cost"
-          className="rounded-full tabular-nums text-muted-foreground"
+          className={cn(
+            'rounded-full tabular-nums',
+            warning ? 'text-amber-800 dark:text-amber-200' : 'text-muted-foreground',
+          )}
         >
           <Gauge aria-hidden />
-          <span>
-            {totalTokens > 0 ? `${formatCompact(totalTokens)} tok` : 'Usage'}
-            {contextRatio !== null ? ` · ${Math.round(contextRatio * 100)}%` : ''}
-            {knownUsd !== null ? ` · $${knownUsd < 0.01 ? knownUsd.toFixed(4) : knownUsd.toFixed(2)}` : ''}
-            {tightest ? ` · ${tightest.short} ${Math.round(tightest.usedPercent)}%` : ''}
-          </span>
+          <span>{label}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent side="top" align="end" aria-label="Usage and context details" className="block w-72 text-xs">
@@ -121,7 +128,7 @@ export function Term2UsagePopover({
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                 <div
                   className={`h-full rounded-full transition-all ${
-                    (contextRatio ?? 0) > 0.8
+                    contextNearLimit
                       ? 'bg-amber-500'
                       : 'bg-teal-500'
                   }`}
@@ -132,6 +139,10 @@ export function Term2UsagePopover({
           )}
 
           <dl className="mt-3 grid grid-cols-2 gap-y-1.5 text-xs">
+            <dt className="text-zinc-500 dark:text-zinc-400">Total tokens</dt>
+            <dd className="text-right font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+              {totalTokens.toLocaleString()}
+            </dd>
             <dt className="text-zinc-500 dark:text-zinc-400">Input tokens</dt>
             <dd className="text-right font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
               {totalInput.toLocaleString()}
@@ -174,7 +185,7 @@ export function Term2UsagePopover({
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                     <div
-                      className={`h-full rounded-full ${window.usedPercent > 80 ? 'bg-amber-500' : 'bg-teal-500'}`}
+                      className={`h-full rounded-full ${window.usedPercent >= WARN_AT_PERCENT ? 'bg-amber-500' : 'bg-teal-500'}`}
                       style={{ width: `${Math.max(window.usedPercent > 0 ? 3 : 0, Math.round(window.usedPercent))}%` }}
                     />
                   </div>

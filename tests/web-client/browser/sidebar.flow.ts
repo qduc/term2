@@ -13,6 +13,63 @@ const png = Buffer.from(
   'base64',
 );
 
+test('Recent, Folders and search each show an open chat only once', async ({ page, launch }) => {
+  const app = await launch({
+    folders: ['second-folder'],
+    scripts: {
+      'Review the sidebar design': [{ text: 'First folder reply.' }],
+      'Investigate the build': [{ text: 'Second folder reply.' }],
+    },
+  });
+  const list = page.getByRole('region', { name: 'Chats and folders' });
+  const recent = list.getByRole('button', { name: 'Recent', exact: true });
+  const folders = list.getByRole('button', { name: 'Folders', exact: true });
+  const review = list.getByRole('button', { name: /^Review the sidebar design,/ });
+  const build = list.getByRole('button', { name: /^Investigate the build,/ });
+  const secondFolder = list.getByRole('button', { name: /^second-folder R\/W$/ });
+
+  await openDraftChat(page, app);
+  await send(page, 'Review the sidebar design');
+  await expect(page.getByText('First folder reply.', { exact: true })).toBeVisible();
+  await list.getByRole('button', { name: 'Add a folder' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Select second-folder' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New chat', exact: true })).toBeVisible();
+  await send(page, 'Investigate the build');
+  await expect(page.getByText('Second folder reply.', { exact: true })).toBeVisible();
+  const url = page.url();
+
+  await expect(recent).toHaveAttribute('aria-pressed', 'true');
+  await expect(secondFolder).toHaveCount(0);
+  await expect(review).toHaveCount(1);
+  await expect(build).toHaveCount(1);
+  await expect(build).toHaveAttribute('aria-current', 'page');
+  await expect(list.locator('[aria-current="page"]')).toHaveCount(1);
+
+  await folders.focus();
+  await page.keyboard.press('Enter');
+  await expect(folders).toHaveAttribute('aria-pressed', 'true');
+  await expect(secondFolder).toHaveAttribute('aria-expanded', 'true');
+  await expect(build).toHaveAttribute('aria-current', 'page');
+  await expect(build).toHaveCount(1);
+  await expect(page).toHaveURL(url);
+
+  await secondFolder.click();
+  await expect(build).toHaveCount(0);
+  const search = list.getByRole('searchbox', { name: 'Search chats' });
+  await search.fill('second-folder');
+  await expect(build).toHaveAttribute('aria-current', 'page');
+  await expect(build).toHaveCount(1);
+  await expect(review).toHaveCount(0);
+  await search.clear();
+  await expect(secondFolder).toHaveAttribute('aria-expanded', 'false');
+  await expect(build).toHaveCount(0);
+  await recent.click();
+  await expect(build).toHaveAttribute('aria-current', 'page');
+  await review.click();
+  await expect(page.getByText('First folder reply.', { exact: true })).toBeVisible();
+  await expect(review).toHaveAttribute('aria-current', 'page');
+});
+
 test('image first messages have consistent titles in the open chat and session list', async ({ page, launch }) => {
   const caption = 'Look at [image] here';
   const app = await launch({
@@ -82,8 +139,8 @@ test('sidebar marks the running thread', async ({ page, launch }) => {
   const sessions = (await response.json()) as { sessions: { status: string }[] };
   expect(sessions.sessions.map((session) => session.status)).toContain('running');
 
-  // One chat appears in Recent and in its folder, so at least one dot must show while it runs.
-  await expect.poll(() => runningDot.count()).toBeGreaterThan(0);
+  // Only one copy of the chat is visible, so it has one running dot.
+  await expect(runningDot).toHaveCount(1);
 
   app.model.release('sidebar-hold');
   await expectNoRunningTurn(page);

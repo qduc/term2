@@ -1,16 +1,16 @@
 'use client';
 
-import { Target } from 'lucide-react';
+import { ChevronDown, Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
 import { NoticeLine } from '../Term2TurnTimeline';
-import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
+import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 
 const STARTER_PROMPTS = [
-  'What files are in this folder?',
-  'Summarize how this project is organized',
-  'Find any TODOs or potential issues here',
+  { label: 'Explore this folder', prompt: 'What files are in this folder?' },
+  { label: 'Summarize the project', prompt: 'Summarize how this project is organized' },
+  { label: 'Find TODOs', prompt: 'Find any TODOs or potential issues here' },
 ];
 
 /** Runtime notices with no transcript position; anchored ones render inside their turn (present.ts placeNotices). */
@@ -176,17 +176,13 @@ export function ModelBlockedCard() {
   );
 }
 
-/** A chat or draft with no turns yet: starter prompts. */
+/** A saved chat with no turns yet; unsent drafts put prompts next to the composer instead. */
 export function EmptyChatCard() {
-  const shell = useShell();
   const sessionId = useChatFacts((f) => f.sessionId);
-  const isDraft = useChatFacts((f) => f.isDraft);
-  const composerDisabled = useChatFacts((f) => f.composerDisabled);
   const folderName = useChatFacts((f) => f.selectedWorkspaceInfo.displayName);
   const noTurns = useSessionView((v) => v.turns.length === 0);
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
-  const hasText = useShellState((s) => Boolean(s.composer.input.trim()));
-  if (firstSendPending || !((sessionId && noTurns) || isDraft)) return null;
+  if (firstSendPending || !sessionId || !noTurns) return null;
   return (
     <div className="rounded-2xl border border-black/[0.06] bg-zinc-50/70 p-5 dark:border-white/[0.07] dark:bg-white/[0.02]">
       <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
@@ -196,21 +192,52 @@ export function EmptyChatCard() {
         Click a suggestion to add it to your message, type <code className="font-mono">@</code> to mention
         a file, or paste an image.
       </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {STARTER_PROMPTS.map((prompt) => (
-          <Button
-            key={prompt}
-            type="button"
-            disabled={composerDisabled || hasText}
-            onClick={() => shell.composer.current?.setText(prompt)}
-            variant="outline"
-            size="sm"
-            className="rounded-full"
-          >
-            {prompt}
-          </Button>
-        ))}
+      <div className="mt-3">
+        <StarterPrompts />
       </div>
+    </div>
+  );
+}
+
+export function DraftIntro() {
+  const { dispatch } = useShell();
+  const { localControlEnabled } = useShellEnv();
+  const folderName = useChatFacts((f) => f.selectedWorkspaceInfo.displayName);
+  return (
+    <div className="mx-auto mb-5 max-w-[46rem] text-center">
+      <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">What would you like to work on?</h2>
+      <div className="mt-1 text-sm text-muted-foreground">
+        {localControlEnabled ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => dispatch({ type: 'DIALOG_OPENED', dialog: 'folder' })}>
+            In {folderName || 'this folder'} <ChevronDown aria-hidden />
+          </Button>
+        ) : (
+          <span>In {folderName || 'this folder'}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function StarterPrompts({ quiet = false }: { quiet?: boolean }) {
+  const shell = useShell();
+  const composerDisabled = useChatFacts((f) => f.composerDisabled);
+  const hasText = useShellState((s) => Boolean(s.composer.input.trim()));
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {STARTER_PROMPTS.map(({ label, prompt }) => (
+        <Button
+          key={prompt}
+          type="button"
+          disabled={composerDisabled || hasText}
+          onClick={() => shell.composer.current?.setText(prompt)}
+          variant={quiet ? 'ghost' : 'outline'}
+          size="sm"
+          className={quiet ? 'text-muted-foreground' : 'rounded-full'}
+        >
+          {quiet ? label : prompt}
+        </Button>
+      ))}
     </div>
   );
 }

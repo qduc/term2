@@ -441,15 +441,24 @@ test('per-reply token counts and the session total read the same before and afte
   expect(app.model.turn(first)).toHaveLength(2);
   expect(app.model.turn(second)).toHaveLength(1);
 
-  // Each reply shows its turn's last reported usage; the chip shows the session's total of three requests.
+  // Each reply shows its turn's last reported usage; usage details hold the total of three requests.
   await expect(turns(page)).toHaveCount(2);
   for (const index of [0, 1]) await expect(turns(page).nth(index)).toContainText('1,234 tokens');
-  const chip = page.getByRole('button', { name: 'Session usage and context' });
-  await expect(chip).toContainText('3.7k tok');
+  const chip = page.getByRole('button', { name: /session usage and context/i });
+  const expectSessionTotal = async () => {
+    await expect(chip).toHaveText('Usage');
+    await chip.click();
+    const details = page.getByRole('dialog', { name: 'Usage and context details' });
+    await expect(details.getByText('Total tokens', { exact: true })).toBeVisible();
+    await expect(details.getByText('3,702', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(details).toBeHidden();
+  };
+  await expectSessionTotal();
   const before = await transcript(page);
 
   await expectSameTranscriptAfterReload(page, before);
-  await expect(chip).toContainText('3.7k tok');
+  await expectSessionTotal();
   expect(hydrationReads).toEqual([]);
   expect(app.model.unscripted()).toEqual([]);
 });

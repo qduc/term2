@@ -34,7 +34,7 @@ export const APPROVAL_MODES: ReadonlyArray<{
   },
   {
     value: 'always',
-    shortLabel: 'Always',
+    shortLabel: 'Auto-approve all',
     label: 'Auto-approve all',
     hint: 'Bypass eligible permission prompts automatically.',
     caution: true,
@@ -130,7 +130,7 @@ export function Term2ApprovalPicker({
                   }}
                   className="bg-amber-600 text-white hover:bg-amber-700"
                 >
-                  Enable Always
+                  Enable auto-approve all
                 </Button>
               </div>
             </div>

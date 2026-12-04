@@ -5,6 +5,7 @@ import { validateSettings, validateSettingsWrite, validateSessionConfigResponse 
 export { Term2ApiError } from './term2-response';
 export { validateSettings } from './term2-settings-responses';
 import type { EditRetryRequest } from '../term2/pending-edits';
+import { parseSessionFileContent, type SessionFileContent } from '../term2/file-links';
 import {
   parsePendingInteraction,
   Term2ProtocolError,
@@ -920,6 +921,13 @@ export const term2Client = {
           truncated: input.truncated === true,
         };
       },
+      signal,
+    );
+  },
+  readSessionFile(sessionId: string, filePath: string, signal?: AbortSignal): Promise<SessionFileContent> {
+    return getJson(
+      `/agent/sessions/${encodeURIComponent(id(sessionId))}/file?path=${encodeURIComponent(filePath)}`,
+      (value) => parseSessionFileContent(value, filePath),
       signal,
     );
   },

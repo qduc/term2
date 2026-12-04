@@ -21,6 +21,7 @@ import type {
   WorkspaceAlias,
   WorkspaceFileEntry,
 } from '../types';
+import type { SessionFileContent } from '../file-links';
 import { createResource, type Resource } from './resource';
 import type { FolderDetail } from './folder-info';
 import { createSettingsWriter, type SettingsChange } from './settings-writer';
@@ -67,6 +68,7 @@ export interface ServerData {
     access: 'read' | 'read_write';
   }): Promise<WorkspaceAlias>;
   ensureFiles(scope: FileScope): void;
+  readSessionFile(sessionId: string, filePath: string, signal?: AbortSignal): Promise<SessionFileContent>;
   loadMoreChats(): Promise<void>;
   applySnapshot(sessions: readonly SessionListItem[], nextCursor: string | null): void;
   upsertSession(session: SessionListItem): void;
@@ -187,6 +189,7 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
       return workspace;
     },
     ensureFiles: (scope) => files.ensure(fileScopeKey(scope)),
+    readSessionFile: (sessionId, filePath, signal) => client.readSessionFile(sessionId, filePath, signal),
     async loadMoreChats() {
       const cursor = chats.get().data.nextCursor;
       if (!cursor) return;

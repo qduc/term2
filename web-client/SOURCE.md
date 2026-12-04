@@ -157,7 +157,8 @@ The public facade groups are:
   `resolveInteraction`, `commands` (compact/retry-tool/retry-turn),
   `listRewindTargets`, `rewindSession`, `manageQueue` (edit/retract/resume/discard),
   `controlTask` (cancel/check_in/foreground/background/drain_notifications),
-  `listSessionFiles` (for `@` path mentions), and `readSessionQuota` (retained for
+  `listSessionFiles` (for `@` path mentions), `readSessionFile` (for in-app code/image
+  link previews and raw `/api/agent/sessions/:id/file?path=...&raw=1` reads), and `readSessionQuota` (retained for
   on-demand gateway reads; the web UI reads quota from the `direct-wire-v2` stream
   without polling `/quota`). The shell (through
   `shell-machine.ts`) sends `drain_notifications` when an idle chat (no running root turn, root approval,

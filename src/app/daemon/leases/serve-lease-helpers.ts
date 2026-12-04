@@ -233,6 +233,7 @@ export function wrapPresentationWithLease(
     metadata: (principal, snapshot) => run(() => presentation.metadata(principal, snapshot)),
     configuration: (principal, snapshot) => run(() => presentation.configuration!(principal, snapshot)),
     listFiles: (principal, snapshot) => run(() => presentation.listFiles!(principal, snapshot)),
+    readFile: (principal, snapshot, filePath) => run(() => presentation.readFile!(principal, snapshot, filePath)),
     prepareSkillText: (principal, snapshot, skillName, text) =>
       run(() => presentation.prepareSkillText!(principal, snapshot, skillName, text)),
     withApprovalMode: (principal, snapshot, approvalMode, operation) =>

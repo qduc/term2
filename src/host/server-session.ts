@@ -333,6 +333,13 @@ export async function handleSessionRoute(
       if (!dependencies.presentation?.listFiles) return unavailable('workspace file listing');
       return { status: 200, body: await dependencies.presentation.listFiles(principal, connection.snapshot) };
     }
+    case 'session_file_read': {
+      if (!dependencies.presentation?.readFile) return unavailable('workspace file reading');
+      const obj = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+      const filePath = obj && Object.keys(obj).length === 1 && typeof obj.path === 'string' ? obj.path : null;
+      if (!filePath || filePath.length > 4096 || filePath.includes('\0')) return invalid('file path is invalid');
+      return { status: 200, body: await dependencies.presentation.readFile(principal, connection.snapshot, filePath) };
+    }
     case 'session_image': {
       const image = imageInSnapshot(connection.snapshot, route.imageRef!);
       return image

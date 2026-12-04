@@ -10,7 +10,7 @@ import { NestedApprovalOwner, type NestedApprovalSnapshot } from '../session/app
 import { protectedWriteForFileTool } from '../tools/workspace/protected-write-paths.js';
 import { SANDBOX_NETWORK_INTERACT } from '../tools/shell/sandbox/sandbox-network-approval.js';
 import { APPROVED_SHELL_ESCAPE } from '../tools/system/shell.js';
-import { dockerHostControlState } from '../session/approval/shell-sandbox-approval.js';
+import { isDockerHostControlShellApproval } from '../session/approval/shell-sandbox-approval.js';
 import type { SessionAccessState } from '../session/session/session-access-state.js';
 import { DOCKER_HOST_CONTROL_APPROVE_ANSWERS, supportsFolderSessionRead } from '../tools/conversation.js';
 import { dockerRuleGrantsForInput } from '../tools/shell/docker-command-rules.js';
@@ -123,12 +123,21 @@ function invocationFor(context: ToolContext, sessionId: string): Invocation & { 
   return { context: { sessionId }, signal: context.signal, [DIRECT_CONTEXT]: context };
 }
 
-function dockerState(name: string, input: unknown, options: SourceToolOptions) {
-  const sandboxOn = options.settings.get('sandbox.enabled') !== false;
-  return dockerHostControlState(name, input, options.sessionId, options.sessionAccess, sandboxOn);
-}
 function dockerApproval(name: string, input: unknown, options: SourceToolOptions): boolean {
-  return dockerState(name, input, options) === 'ask';
+  return isDockerHostControlShellApproval(name, input, options.sessionId, options.sessionAccess);
+}
+
+function dockerApprovalRequired(
+  name: string,
+  input: unknown,
+  context: ToolContext,
+  options: SourceToolOptions,
+): boolean {
+  if (!dockerApproval(name, input, options)) return false;
+  const cwd = context.app.workspace.root;
+  const { command } = input as { command: string };
+  const access = options.sessionAccess;
+  return !access.hasDockerProject(cwd) && !access.hasDockerSessionGrant(cwd) && !access.hasDockerRules(command, cwd);
 }
 
 const shellEscapeCwds = new WeakMap<object, string>();
@@ -169,9 +178,10 @@ async function approvalFor(
   // ask_user is a question, not consent to execute. Legacy asks it with the
   // response's other approvals; execute() then reads that answer.
   if (definition.name === 'ask_user') return { kind: 'question', request: questionRequest(definition, input) };
-  const docker = dockerApproval(definition.name, input, options);
+  const dockerRequest = dockerApproval(definition.name, input, options);
+  const docker = dockerApprovalRequired(definition.name, input, context, options);
   if (shellEscape(definition.name, input, options)) {
-    if (input.background || docker) {
+    if (input.background || dockerRequest) {
       return {
         kind: 'deny',
         reason: 'Outside-sandbox requests require a foreground shell without Docker host control.',
@@ -187,8 +197,6 @@ async function approvalFor(
       grants: ['unsandboxed-once'],
     };
   }
-  // A grant the session or project already holds covers this Docker call; execute still enforces it.
-  if (dockerState(definition.name, input, options) === 'granted') return { kind: 'none' };
   // The sandbox runner fails closed when it cannot confine a default command.
   if (options.shellEscapeCwd && options.sandboxedShellFastPath && definition.name === 'shell' && !docker) {
     if (
@@ -202,7 +210,8 @@ async function approvalFor(
     return { kind: 'none' };
   }
   // The floor holds in `always` too: the bypass below would skip the tool's own check (decision 3).
-  const protectedWrite = protectedWriteForFileTool(definition.name, input);
+  // Protected-write checks inspect the local filesystem and apply only to local workspaces (matching tool-surface.ts).
+  const protectedWrite = options.sessionAccess.isRemote ? undefined : protectedWriteForFileTool(definition.name, input);
   if (
     !protectedWrite &&
     !docker &&
@@ -421,7 +430,7 @@ function adaptTool(definition: AnyToolDefinition, options: SourceToolOptions, ow
       } else if (grant) {
         const access = { sessionId: options.sessionId, sessionAccess: options.sessionAccess };
         applyApprovalGrant(access, { answer: grant, toolName: definition.name, rawArguments: input });
-      } else if (dockerApproval(definition.name, input, options)) {
+      } else if (dockerApprovalRequired(definition.name, input, context, options)) {
         const command = (input as { command: string }).command;
         options.sessionAccess.grantDocker(command, context.app.workspace.root, 'once');
       }

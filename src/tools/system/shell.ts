@@ -806,8 +806,11 @@ export function createShellToolDefinition(deps: {
         const cwd = executionContext?.getCwd() || process.cwd();
         const sessionId = getConversationSessionId(context);
         const sandboxEnabled = isSandboxEnabled();
+        const sshService = executionContext?.getSSHService();
         // A Docker socket would let a read session write through the daemon, so it never gets one.
+        // SSH sessions run remotely without the local shell sandbox, so local Docker host control does not apply.
         const dockerHostControlRequested =
+          !sshService &&
           sandboxEnabled &&
           !readSession &&
           (sessionAccess?.requiresDockerApproval(params.command) ??
@@ -825,7 +828,6 @@ export function createShellToolDefinition(deps: {
         ) {
           return true;
         }
-        const sshService = executionContext?.getSSHService();
         if (!sshService && sandboxEnabled) {
           // If a previous sandboxed run denied a read for this command, require
           // approval so the user can allow/remember the path or escape unsandboxed.
@@ -900,6 +902,7 @@ export function createShellToolDefinition(deps: {
         return `Error: Working directory no longer exists: ${cwd}`;
       }
       const dockerHostControlRequested =
+        !sshService &&
         sandboxEnabled &&
         !readSession &&
         (sessionAccess?.requiresDockerApproval(command) ??

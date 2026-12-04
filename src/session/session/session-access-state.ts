@@ -35,6 +35,10 @@ export class SessionAccessState implements FileReadAccessPort, FileEditAccessPor
     return this.options.allowEdit === false;
   }
 
+  get isRemote(): boolean {
+    return this.options.isRemote?.() ?? false;
+  }
+
   recordCreatedFile(file: string, baseDir: string = getActiveWorkspaceRoot()): void {
     this.#createdFiles.add(this.#identity(file, baseDir));
   }
@@ -71,6 +75,8 @@ export class SessionAccessState implements FileReadAccessPort, FileEditAccessPor
   }
 
   requiresDockerApproval(command: string): boolean {
+    // Docker host control is a local host boundary; SSH sessions run remotely and read-only sessions never grant it.
+    if (this.options.isRemote?.() || this.options.allowEdit === false) return false;
     return requestsDockerHostControl(command) || this.#dockerDenials.has(command);
   }
 

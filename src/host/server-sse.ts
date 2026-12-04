@@ -11,6 +11,7 @@ import { agentWireV2Events, type AgentWireV2Envelope } from './server-wire-v2.js
 import type { ServerResult } from './server-contracts.js';
 import { sessionResyncPayload } from './daemon/session-resync.js';
 import { compactTaskBatches } from './in-process-direct-replay.js';
+import { externalizeImages } from './server-images.js';
 
 const SERVER_EVENT_HEARTBEAT_INTERVAL_MS = 15_000;
 // Containment for a subscriber that stops reading. These limits detach only the network
@@ -100,6 +101,7 @@ export function directWireV2EventStream(
   connection: DirectConnection | DirectReplayConnection,
   interactions: ServerInteractions,
   compactTaskText = false,
+  imageRefs = false,
 ): ServerResult | null {
   const batches = connection.batches;
   const cut = 'cut' in connection ? connection.cut : undefined;
@@ -117,7 +119,8 @@ export function directWireV2EventStream(
     // An empty accepted frame still costs a frame; count it as one.
     size: (batch) => Math.max(1, batch.events.length),
     encode(batch) {
-      const envelope = directWireV2Frame(connection.sessionId, batch, interactions);
+      const built = directWireV2Frame(connection.sessionId, batch, interactions);
+      const envelope = imageRefs ? externalizeImages(built) : built;
       return { id: envelope.kind === 'live' ? null : envelope.seq, event: envelope.kind, data: envelope };
     },
   });

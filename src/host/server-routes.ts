@@ -7,6 +7,7 @@ export type PrivateRoute = {
   /** Path workspace id; the assertion must carry the same one. */
   workspaceId?: string;
   interactionId?: string;
+  imageRef?: string;
 };
 export function matchPrivateRoute(method: string, pathname: string): PrivateRoute | null {
   if (method === 'POST' && pathname === '/') return { purpose: 'session_create', legacy: true };
@@ -57,7 +58,7 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
   if (method === 'GET' && pathname === '/private/agent/v1/sessions') return { purpose: 'session_list' };
   if (method === 'GET' && pathname === '/private/agent/v1/sessions/events') return { purpose: 'session_list_events' };
   const match = pathname.match(
-    /^\/private\/agent\/v1\/sessions\/([A-Za-z0-9_-]{1,256})(?:\/(messages|abort|events|config|commands|rewind-targets|rewind|edit-retry|queue|tasks|files|quota|goal|handoff|interactions\/([A-Za-z0-9_:-]{1,256})))?$/,
+    /^\/private\/agent\/v1\/sessions\/([A-Za-z0-9_-]{1,256})(?:\/(messages|abort|events|config|commands|rewind-targets|rewind|edit-retry|queue|tasks|files|quota|goal|handoff|interactions\/([A-Za-z0-9_:-]{1,256})|images\/([0-9a-f]{32})))?$/,
   );
   if (!match) return null;
   const sessionId = match[1]!;
@@ -73,6 +74,8 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
   if (method === 'POST' && match[2] === 'queue') return { purpose: 'session_queue', sessionId };
   if (method === 'POST' && match[2] === 'tasks') return { purpose: 'session_task_control', sessionId };
   if (method === 'GET' && match[2] === 'files') return { purpose: 'session_files', sessionId };
+  if (method === 'GET' && match[2]?.startsWith('images/'))
+    return { purpose: 'session_image', sessionId, imageRef: match[4] };
   if (method === 'GET' && match[2] === 'quota') return { purpose: 'session_quota', sessionId };
   if (method === 'POST' && match[2] === 'goal') return { purpose: 'session_goal', sessionId };
   if (method === 'POST' && match[2] === 'handoff') return { purpose: 'session_handoff', sessionId };

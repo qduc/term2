@@ -3,6 +3,8 @@
 import { Maximize2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog';
 
+const SESSION_IMAGE_URL = /^\/api\/agent\/sessions\/[A-Za-z0-9_-]{1,256}\/images\/[0-9a-f]{32}$/;
+
 /** A thumbnail and its accessible, contain-fit full-size view. */
 export function ImagePreview({ src, alt, className, imageClassName }: {
   src: string;
@@ -10,8 +12,9 @@ export function ImagePreview({ src, alt, className, imageClassName }: {
   className: string;
   imageClassName: string;
 }) {
-  // Never turn an attachment into a network request, even if persisted data is malformed.
-  if (!/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(src)) {
+  // An attachment is never an arbitrary network request, even if persisted data is malformed. The only URL
+  // allowed is this app's own content-addressed route for an image the session stream named by reference.
+  if (!/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(src) && !SESSION_IMAGE_URL.test(src)) {
     return <span className="text-sm text-muted-foreground">[Attachment unavailable]</span>;
   }
 

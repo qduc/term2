@@ -15,6 +15,7 @@ import {
   projectServerRewind,
 } from './server-commands.js';
 import { AGENT_WIRE_V2_RUNTIME_AVAILABLE } from './server-wire-v2.js';
+import { imageInSnapshot } from './server-images.js';
 import * as validate from './server-validation.js';
 
 /** Does not own Session lifetime; its caller closes every non-streaming attachment. */
@@ -331,6 +332,12 @@ export async function handleSessionRoute(
     case 'session_files': {
       if (!dependencies.presentation?.listFiles) return unavailable('workspace file listing');
       return { status: 200, body: await dependencies.presentation.listFiles(principal, connection.snapshot) };
+    }
+    case 'session_image': {
+      const image = imageInSnapshot(connection.snapshot, route.imageRef!);
+      return image
+        ? { status: 200, body: { mediaType: image.mediaType, data: image.data } }
+        : publicError(404, 'not_found', 'image not found');
     }
     case 'session_quota':
       return { status: 200, body: subscriptionQuotaView(connection.snapshot) };

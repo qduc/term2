@@ -117,6 +117,14 @@ Reconnect discards the incomplete decoder and resumes from the store's accepted
 cursor, never from a partial frame. The stateless `decodeSseText` compatibility
 entry remains for the small session-list stream.
 
+The session stream is opened with `images=ref`, so frames carry no image bytes.
+`lib/term2/image-refs.ts#resolveImageRefs` gives each referenced image its
+content-addressed URL as `src` while a frame is parsed; `ImagePreview` accepts
+only that exact route (or a `data:` image) and the browser caches it. Edit and
+Retry reads back just the images kept for the resend through `imageData`.
+`app/api/agent/sessions/[sessionId]/images/[ref]/route.ts` serves the bytes with
+immutable caching.
+
 Runtime notices (retry, compaction, history edits) render inside their turn, after the row each followed
 (`present.ts` `placeNotices`, the TUI's rule): a retry line stays where the retry happened instead of
 reading as the latest event. A notice whose row left the history is not shown; only one with no recorded

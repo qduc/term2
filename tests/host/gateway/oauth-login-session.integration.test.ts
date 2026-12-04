@@ -154,12 +154,14 @@ it('starts a non-blocking OAuth login over HTTP, completes via loopback or paste
     expect(cbResponse.status).toBe(200);
     expect(await cbResponse.text()).toContain('Login complete');
 
-    // Poll until token exchange finishes (fast in-process fetch).
-    let finalStatus = await rpc({ action: 'status', loginId: started.body.loginId });
-    for (let i = 0; i < 20 && finalStatus.body.status === 'pending'; i++) {
-      await new Promise((r) => setTimeout(r, 15));
-      finalStatus = await rpc({ action: 'status', loginId: started.body.loginId });
-    }
+    // Wait until token exchange finishes (fast in-process fetch). A terminal status is read once, so keep it.
+    let finalStatus!: Awaited<ReturnType<typeof rpc>>;
+    await expect
+      .poll(async () => {
+        finalStatus = await rpc({ action: 'status', loginId: started.body.loginId });
+        return finalStatus.body.status;
+      })
+      .not.toBe('pending');
     expect(finalStatus).toEqual({
       status: 200,
       body: { status: 'completed', configured: true },

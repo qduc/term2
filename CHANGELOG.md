@@ -1,3 +1,40 @@
+## [2.4.0] - 2026-12-04
+
+### Features
+
+- Delegate explorer, reviewer and worker subagents to an external coding agent: Google Antigravity (`agy`) or Claude Code. Both are off by default; enable them under `externalAgents`, then route work to them with `provider: "antigravity"` or `"claude"` entries in the helper-tier model pools. They run contained, support background runs, steering, resume and approval bridging, and Claude Code loads the optional `@anthropic-ai/claude-agent-sdk` peer only when launched.
+- Search the web with no setup: `web_search` now defaults to Exa's hosted MCP endpoint when no search key is set. Set `EXA_API_KEY`/`webSearch.exa.apiKey` for higher limits, or choose another provider with `webSearch.provider`.
+- Log in to Codex and Grok from `/providers` inside the terminal UI.
+- Pick skills from the keyboard in the web composer and open Settings from the web sidebar.
+- Show the completed reply in web desktop notifications.
+- Remember Docker subcommand grants from the web approval card.
+
+### Improvements
+
+- Sort the web sidebar by your last message rather than last activity, and show status dots (blue working, amber awaiting approval, green unread).
+- Polish the web chat entry screen, sidebar and composer.
+- Render the most recent web transcript turns first, start new web chats without waiting for transcript hydration, and keep earlier contexts viewable after a rollover with the handoff brief folded away.
+- Group adjacent background completions with concise tool activity in the transcript, and preserve natural word wrapping.
+- Preview local code and image links in the web chat, and add safe editing and previews for attached images.
+- Tell models to state what they are waiting for before ending a turn that waits on background work.
+- Report typed diagnostics for catalog failures, empty catalogs and provider remedies, with fixed ACP errors and per-command sandbox reports.
+- Keep headless runs open until their background work settles, and use the accepted terminal answer as the run result.
+- Show the build version at TUI launch and keep late terminal probe replies out of the composer.
+
+### Breaking Changes
+
+- Run budgets are retired. The `agent.runBudget.*` settings are ignored, and term2 records usage without warning, pausing or stopping a run on cost, time, tokens or stalls. Existing settings files keep loading.
+
+### Bug Fixes
+
+- Do not enforce local Docker host control over SSH, and honor session- and project-level Docker grants.
+- Fix web image attachments, large image streaming, background wake-up turns scrolling to the top, reopened threads showing blank space, and the web OAuth sign-in tab and remote redirect paste.
+- Fix workspace skill loading in the web composer and Connect SSH in the web folder picker.
+- Stop stale notices from burying the latest web reply, and place notices where they were said.
+- Settle called tools at the end of a turn, drawing unknown outcomes as failed, and keep accepted rows in order.
+- Upgrade idle daemons that cannot verify launch proofs, have the daemon leave the launch directory and name conflicting launch variables without values, and resume from the applied cursor after a daemon observation loss.
+- Close an accepted-observation race in daemon shutdown and resolve late steers in session admission.
+
 ## [2.3.0] - 2026-11-30
 
 ### Features

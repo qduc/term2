@@ -106,17 +106,26 @@ export class ServerGlobalRoutes {
         const [provider, resource] = route.interactionId!.split('\u0000');
         if (provider !== 'codex' && provider !== 'grok') return invalid('OAuth');
         if (route.purpose === 'oauth_select' && !validate.isOAuthSelectBody(body)) return invalid('OAuth');
-        if (route.purpose === 'oauth_login')
+        if (route.purpose === 'oauth_login') {
+          if (body !== undefined && !validate.isOAuthLoginBody(body)) return invalid('OAuth');
+          const request =
+            body && typeof body === 'object' && 'action' in body
+              ? (body as import('./server-contracts.js').OAuthLoginRequest)
+              : undefined;
           return config?.oauthLogin
             ? this.#serialize('oauth', async () => {
                 // The gateway intentionally reports an incomplete login without exposing provider errors.
                 try {
-                  return { status: 200, body: await config.oauthLogin!(provider) };
+                  return {
+                    status: 200,
+                    body: request ? await config.oauthLogin!(provider, request) : await config.oauthLogin!(provider),
+                  };
                 } catch {
                   return { status: 200, body: { status: 'not_completed' } };
                 }
               })
             : settingsMissing();
+        }
         if (route.purpose === 'oauth_select') {
           const selection = body as { accountId: string };
           return config?.oauthSelect

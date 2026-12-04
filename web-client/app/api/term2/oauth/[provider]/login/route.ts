@@ -7,11 +7,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
   try {
     const { provider: rawProvider } = await params;
     const provider = validateOpaqueId(rawProvider, 'provider');
-    await readJsonBody(request);
+    const body = await readJsonBody(request);
     return await forward(term2GatewayClient, {
       purpose: 'oauth_login',
       method: 'POST',
       rpcPath: rpc.oauthLogin(provider),
+      body,
       timeoutMs: 120_000,
     });
   } catch (error) {

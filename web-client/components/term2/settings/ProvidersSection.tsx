@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CircleAlert, ExternalLink, Loader2, Plus, RefreshCw, Search, Server } from 'lucide-react';
 import {
   AlertDialog,
@@ -331,8 +331,166 @@ function ProviderDetail({
   const [showAllModels, setShowAllModels] = useState(false);
   const [editingConnection, setEditingConnection] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [pendingLogin, setPendingLogin] = useState<{
+    loginId: string;
+    authUrl: string;
+    popupBlocked: boolean;
+  } | null>(null);
+  const [showPasteCallback, setShowPasteCallback] = useState(false);
+  const [callbackInput, setCallbackInput] = useState('');
+  const [callbackError, setCallbackError] = useState<string | null>(null);
+  const [submittingCallback, setSubmittingCallback] = useState(false);
+  const pendingLoginRef = useRef(pendingLogin);
+  pendingLoginRef.current = pendingLogin;
+  const submittingCallbackRef = useRef(submittingCallback);
+  submittingCallbackRef.current = submittingCallback;
   const docsUrl = docsUrlFor(provider, presets);
   const isOAuth = accounts !== undefined;
+
+  useEffect(() => {
+    if (!pendingLogin) return;
+    let cancelled = false;
+    let polling = false;
+    const poll = async () => {
+      if (cancelled || polling || submittingCallbackRef.current) return;
+      polling = true;
+      try {
+        const result = await data.providers.oauthLogin(provider.id, {
+          action: 'status',
+          loginId: pendingLogin.loginId,
+        });
+        if (cancelled) return;
+        if (result.status === 'completed') {
+          setPendingLogin(null);
+          setShowPasteCallback(false);
+          setCallbackInput('');
+          setCallbackError(null);
+          setNotice({ tone: 'ok', text: `Signed in to ${provider.label}.` });
+        } else if (result.status === 'not_completed') {
+          setPendingLogin(null);
+          setShowPasteCallback(false);
+          setCallbackInput('');
+          setCallbackError(null);
+          setNotice({ tone: 'error', text: 'Sign-in was not completed. Try again.' });
+        }
+      } catch {
+        // Keep polling through transient network glitches until the user cancels or the session settles.
+      } finally {
+        polling = false;
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [data.providers, pendingLogin, provider.id, provider.label]);
+
+  useEffect(() => {
+    return () => {
+      const active = pendingLoginRef.current;
+      if (active) {
+        void data.providers
+          .oauthLogin(provider.id, { action: 'cancel', loginId: active.loginId })
+          .catch(() => undefined);
+      }
+    };
+  }, [data.providers, provider.id]);
+
+  const startSignIn = () => {
+    // Open the tab synchronously inside the click gesture so browser popup blockers allow it.
+    const popup = window.open('about:blank', '_blank');
+    setSigningIn(true);
+    setNotice(null);
+    setCallbackError(null);
+    setCallbackInput('');
+    setShowPasteCallback(false);
+    void (async () => {
+      try {
+        const result = await data.providers.oauthLogin(provider.id, { action: 'start' });
+        if (result.status === 'pending' && result.loginId && result.authUrl) {
+          let popupBlocked = true;
+          if (popup && !popup.closed) {
+            try {
+              popup.opener = null;
+            } catch {
+              // Ignore cross-browser restrictions on clearing opener.
+            }
+            popup.location.href = result.authUrl;
+            popupBlocked = false;
+          }
+          setPendingLogin({ loginId: result.loginId, authUrl: result.authUrl, popupBlocked });
+          return;
+        }
+        popup?.close();
+        if (result.status === 'completed') {
+          setNotice({ tone: 'ok', text: `Signed in to ${provider.label}.` });
+          return;
+        }
+        setNotice({
+          tone: 'error',
+          text: 'Sign-in could not start. Close any other sign-in in progress and try again.',
+        });
+      } catch (reason) {
+        popup?.close();
+        setNotice({ tone: 'error', text: errorText(reason, 'Sign-in failed.') });
+      } finally {
+        setSigningIn(false);
+      }
+    })();
+  };
+
+  const cancelSignIn = () => {
+    const active = pendingLogin;
+    setPendingLogin(null);
+    setShowPasteCallback(false);
+    setCallbackInput('');
+    setCallbackError(null);
+    setNotice(null);
+    if (active) {
+      void data.providers
+        .oauthLogin(provider.id, { action: 'cancel', loginId: active.loginId })
+        .catch(() => undefined);
+    }
+  };
+
+  const submitCallback = () => {
+    if (!pendingLogin || submittingCallback) return;
+    const trimmed = callbackInput.trim();
+    if (!trimmed) return;
+    setSubmittingCallback(true);
+    setCallbackError(null);
+    void (async () => {
+      try {
+        const result = await data.providers.oauthLogin(provider.id, {
+          action: 'complete',
+          loginId: pendingLogin.loginId,
+          callbackInput: trimmed,
+        });
+        if (result.status === 'completed') {
+          setPendingLogin(null);
+          setShowPasteCallback(false);
+          setCallbackInput('');
+          setCallbackError(null);
+          setNotice({ tone: 'ok', text: `Signed in to ${provider.label}.` });
+        } else if (result.status === 'pending' && result.invalidCallback) {
+          setCallbackError('Paste the redirected localhost URL from the browser address bar.');
+        } else if (result.status === 'not_completed') {
+          setPendingLogin(null);
+          setShowPasteCallback(false);
+          setCallbackInput('');
+          setCallbackError(null);
+          setNotice({ tone: 'error', text: 'Sign-in was not completed. Try again.' });
+        }
+      } catch (reason) {
+        setCallbackError(errorText(reason, 'Could not complete sign-in.'));
+      } finally {
+        setSubmittingCallback(false);
+      }
+    })();
+  };
 
   /** Runs one change; each write re-reads settings and the model list itself, so the status line is current. */
   const run = async (
@@ -467,28 +625,92 @@ function ProviderDetail({
                     : 'term2 uses the active account.'}
                 </p>
               </div>
-              <Button
-                type="button"
-                variant={accounts.length === 0 ? 'default' : 'outline'}
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  setSigningIn(true);
-                  void run(
-                    async () => {
-                      const result = await data.providers.oauthLogin(provider.id);
-                      if (result.status !== 'completed') throw new Error('Sign-in was not completed. Try again.');
-                      return `Signed in to ${provider.label}.`;
-                    },
-                    'Sign-in failed.',
-                    `Finish signing in to ${provider.label} in the browser tab that opened…`,
-                  ).finally(() => setSigningIn(false));
-                }}
-              >
-                {signingIn && <Loader2 className="animate-spin" />}
-                {accounts.length === 0 ? 'Sign in' : 'Add account'}
-              </Button>
+              {pendingLogin ? (
+                <Button type="button" variant="outline" size="sm" disabled={submittingCallback} onClick={cancelSignIn}>
+                  Cancel
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant={accounts.length === 0 ? 'default' : 'outline'}
+                  size="sm"
+                  disabled={busy || signingIn}
+                  onClick={startSignIn}
+                >
+                  {signingIn && <Loader2 className="animate-spin" />}
+                  {accounts.length === 0 ? 'Sign in' : 'Add account'}
+                </Button>
+              )}
             </div>
+            {pendingLogin && (
+              <div className="mt-3 space-y-2.5 rounded-lg border bg-muted/30 p-3 text-sm">
+                <p className="flex items-center gap-2 text-foreground">
+                  <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
+                  {pendingLogin.popupBlocked
+                    ? `Your browser blocked the sign-in tab. Open the link below to sign in to ${provider.label}.`
+                    : `Finish signing in to ${provider.label} in the browser tab that opened.`}
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    asChild
+                    size="sm"
+                    variant={pendingLogin.popupBlocked ? 'default' : 'outline'}
+                  >
+                    <a href={pendingLogin.authUrl} target="_blank" rel="noopener noreferrer">
+                      Open sign-in page
+                      <ExternalLink className="size-3.5" />
+                    </a>
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    onClick={() => setShowPasteCallback((v) => !v)}
+                  >
+                    {showPasteCallback ? 'Hide manual redirect' : 'Signing in from another device?'}
+                  </button>
+                </div>
+                {showPasteCallback && (
+                  <form
+                    className="space-y-2 pt-1"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      submitCallback();
+                    }}
+                  >
+                    <p className="text-xs text-muted-foreground">
+                      After signing in, the browser redirects to a localhost address that cannot be reached remotely.
+                      Copy that full URL from the address bar and paste it here.
+                    </p>
+                    <div className="flex gap-2">
+                      <Input
+                        value={callbackInput}
+                        onChange={(event) => {
+                          setCallbackInput(event.target.value);
+                          if (callbackError) setCallbackError(null);
+                        }}
+                        placeholder="http://localhost:1455/auth/callback?code=..."
+                        disabled={submittingCallback}
+                        aria-label="Redirected callback URL"
+                        className="h-8 text-xs"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={submittingCallback || !callbackInput.trim()}
+                      >
+                        {submittingCallback && <Loader2 className="animate-spin" />}
+                        Finish
+                      </Button>
+                    </div>
+                    {callbackError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {callbackError}
+                      </p>
+                    )}
+                  </form>
+                )}
+              </div>
+            )}
             {accounts.length > 0 && (
               <ul className="mt-3 divide-y rounded-lg border">
                 {accounts.map((account) => (

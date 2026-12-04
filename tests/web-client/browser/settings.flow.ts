@@ -124,6 +124,83 @@ test('a settings page whose own read answered still saves when the start-up read
   await expect(memory).not.toHaveAttribute('aria-checked', before ?? '');
 });
 
+test('provider OAuth sign-in opens a browser tab to the authorize URL and supports manual redirect paste', async ({
+  page,
+  context,
+  launch,
+}) => {
+  const app = await launch({ scripts: {} });
+  const actions: Array<Record<string, unknown>> = [];
+  const authUrl = 'https://auth.openai.com/oauth/authorize?client_id=test&state=xyz';
+
+  await context.route('https://auth.openai.com/**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>OpenAI Sign In</h1>' });
+  });
+  await page.route('**/api/term2/oauth/codex/login', async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    actions.push(body);
+    if (body.action === 'start') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'pending', loginId: 'login-1', authUrl }),
+      });
+      return;
+    }
+    if (body.action === 'status') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'pending', loginId: 'login-1' }),
+      });
+      return;
+    }
+    if (body.action === 'complete') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'completed', configured: true }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'not_completed' }),
+    });
+  });
+
+  await page.goto(`${app.origin}/?settings=providers&provider=codex`);
+  const signInButton = page.getByRole('button', { name: /^(Sign in|Add account)$/ });
+  await expect(signInButton).toBeVisible();
+
+  const popupPromise = page.waitForEvent('popup');
+  await signInButton.click();
+  const popup = await popupPromise;
+  await expect(popup).toHaveURL(authUrl);
+  await popup.close();
+
+  await expect(page.getByText('Finish signing in to Codex in the browser tab that opened.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open sign-in page' })).toHaveAttribute('href', authUrl);
+
+  await page.getByRole('button', { name: 'Signing in from another device?' }).click();
+  await page
+    .getByRole('textbox', { name: 'Redirected callback URL' })
+    .fill('http://localhost:1455/auth/callback?code=abc&state=xyz');
+  await page.getByRole('button', { name: 'Finish' }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Signed in to Codex.' })).toBeVisible();
+  expect(actions.some((entry) => entry.action === 'start')).toBe(true);
+  expect(
+    actions.some(
+      (entry) =>
+        entry.action === 'complete' &&
+        entry.loginId === 'login-1' &&
+        entry.callbackInput === 'http://localhost:1455/auth/callback?code=abc&state=xyz',
+    ),
+  ).toBe(true);
+});
+
 test('a start-up read that arrives after a saved change does not put the old value back', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
   // The start-up read (the second settings GET) is answered by the server now, before the change, and delivered

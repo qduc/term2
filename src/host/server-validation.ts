@@ -135,6 +135,31 @@ export function isOAuthSelectBody(body: unknown): body is { accountId: string } 
   );
 }
 
+export function isOAuthLoginBody(
+  body: unknown,
+): body is Record<string, never> | import('./server-contracts.js').OAuthLoginRequest {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const value = body as Record<string, unknown>;
+  const keys = Object.keys(value);
+  if (keys.length === 0) return true;
+  if (value.action === 'start') return keys.length === 1;
+  if (value.action === 'status') return keys.length === 2 && isOpaqueId(value.loginId);
+  if (value.action === 'cancel') {
+    if (keys.length === 1) return true;
+    return keys.length === 2 && isOpaqueId(value.loginId);
+  }
+  if (value.action === 'complete') {
+    return (
+      keys.length === 3 &&
+      isOpaqueId(value.loginId) &&
+      typeof value.callbackInput === 'string' &&
+      value.callbackInput.length > 0 &&
+      value.callbackInput.length <= 4096
+    );
+  }
+  return false;
+}
+
 /** Recognizes a selection patch missing admission identity; never supplies keys or accepts it for dispatch. */
 export function requiresSessionUpdateKeys(body: unknown): boolean {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;

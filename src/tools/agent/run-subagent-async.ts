@@ -213,7 +213,7 @@ export function createRunSubagentAsyncToolDefinition(
     description:
       'Start a subagent that runs asynchronously in the background and returns a runId immediately — the call does NOT block. ' +
       'After a successful launch, do NOT immediately call tools.get_subagent_result(...) inside run_code; active runs are refused and must settle through their completion notification. ' +
-      'Instead, end your turn and wait for the harness completion notification, which inlines the full result so you can continue without a second tool call. ' +
+      'Instead, say what you are waiting for, end your turn, and wait for the harness completion notification, which inlines the full result so you can continue without a second tool call. ' +
       'A returned handle with status: "running" means the launch succeeded; do not duplicate the delegated task. ' +
       'Only call tools.get_subagent_result(...) inside run_code if, after honest assessment, you truly cannot take any other useful action or reply to the user without the result at all. ' +
       'Fresh runs support explorer, worker, mentor, reviewer, and librarian. ' +
@@ -237,7 +237,7 @@ export function createRunSubagentAsyncToolDefinition(
         if (handle.name) handleOutput.name = handle.name;
         if (handle.status === 'running') {
           handleOutput.hint =
-            'Background run launched — do NOT call tools.get_subagent_result(...) inside run_code now. End your turn; the completion notification will inline the full result.';
+            'Background run launched — do NOT call tools.get_subagent_result(...) inside run_code now. Say what you are waiting for and end your turn; the completion notification will inline the full result.';
         }
         return JSON.stringify(handleOutput);
       } catch (error: any) {

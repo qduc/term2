@@ -329,7 +329,7 @@ function formatBackgroundHandle(handle: SubagentRunHandle): string {
   const output: Record<string, string> = { runId: handle.runId, status: handle.status };
   if (handle.name) output.name = handle.name;
   output.hint =
-    'Background run launched — do NOT call get_subagent_result now. End your turn; the completion notification will inline the full result.';
+    'Background run launched — do NOT call get_subagent_result now. Say what you are waiting for and end your turn; the completion notification will inline the full result.';
   return JSON.stringify(output);
 }
 

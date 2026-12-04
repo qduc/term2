@@ -54,6 +54,8 @@ export type WireSnapshot = {
   readonly activeTurnId: string | null;
   readonly messages: readonly WireMessage[];
   readonly tools: readonly WireTool[];
+  /** Transcripts of earlier physical logs of this logical session, oldest first; each rollover appends one. */
+  readonly previousSegments?: readonly WirePreviousSegment[];
   /** Accepted branch read models at this outer seq; absent means unsupported, not empty history. */
   readonly branches?: readonly WireBranchSnapshot[];
   /** Results without accepted call metadata are retained, never assigned an invented tool name. */
@@ -124,6 +126,16 @@ export type WireSnapshot = {
    * results by real executionId; a result slot does not imply a call/start/name.
    * null means authoritative mixed transcript ordering is unavailable. */
   readonly timeline: readonly { readonly kind: 'message' | 'tool'; readonly id: string }[] | null;
+};
+
+/** What a rollover replaced: the predecessor log's visible transcript, kept so clients can show it. */
+export type WirePreviousSegment = {
+  readonly backingSessionId: string;
+  readonly messages: readonly WireMessage[];
+  readonly tools: readonly WireTool[];
+  readonly unmatchedToolResults: readonly WireToolResult[];
+  readonly timeline: WireSnapshot['timeline'];
+  readonly turnResults: readonly WireTurnResult[];
 };
 
 /** Accepted public child evidence at the enclosing logical Session's single cut.

@@ -927,3 +927,91 @@ test('two reads in one response keep their call order after a reload', async ({ 
   await expect(reloadedArticles.nth(1).getByRole('button', { name: /b\.txt/ })).toBeVisible();
   expect(app.model.unscripted()).toEqual([]);
 });
+
+test('mid-turn background finish folds into the previous tool group in concise mode', async ({ page, launch }) => {
+  const prompt = 'run helper and keep reading';
+  const reply = 'Both finished.';
+  const app = await launch({
+    files: { 'notes.txt': 'hello world\n' },
+    scripts: {
+      [prompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'check files' } } },
+        { call: { tool: 'read_file', args: { path: 'notes.txt' } }, hold: 'before-read' },
+      ],
+      'check files': [{ text: 'checked files', hold: 'bg-helper' }],
+      'background-wakeup': [{ text: reply }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await Promise.all([app.model.held('bg-helper'), app.model.held('before-read')]);
+  // Finish the background task while the root turn is still in a tool run so its completion injects mid-turn.
+  app.model.release('bg-helper');
+  await expect(page.getByRole('button', { name: /1 running/ })).toHaveCount(0);
+  app.model.release('before-read');
+
+  const turn = turns(page).first();
+  await expect(turn).toContainText(reply);
+  await expectNoRunningTurn(page);
+
+  // In concise mode, the mid-turn completion folds into the tool group rather than splitting it.
+  const toolGroups = turn.getByRole('region', { name: 'Tool calls' });
+  await expect(toolGroups).toHaveCount(1);
+  const summaryButton = toolGroups.first().getByRole('button', { name: /1 background task finished/ });
+  await expect(summaryButton).toBeVisible();
+  await expect(page.getByLabel('Background task completion')).toHaveCount(0);
+
+  const collapsed = await transcript(page);
+  await summaryButton.click();
+  const completion = toolGroups.first().getByLabel('Background task completion');
+  await expect(completion).toHaveCount(1);
+  await completion.locator('summary').click();
+  await expect(completion).toContainText('check files');
+  await summaryButton.click();
+
+  await expectSameTranscriptAfterReload(page, collapsed);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('wake-up turn from background finish leaves no empty line after the previous turn', async ({ page, launch }) => {
+  const prompt = 'start a background helper';
+  const app = await launch({
+    scripts: {
+      [prompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'look around' } } },
+        { text: 'Started it in the background.' },
+      ],
+      'look around': [{ text: 'looked around', hold: 'bg-wake' }],
+      'background-wakeup': [{ text: 'The background helper finished.' }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await app.model.held('bg-wake');
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+
+  app.model.release('bg-wake');
+  await expect(turns(page)).toHaveCount(2);
+  await expect(turns(page).nth(1)).toContainText('The background helper finished.');
+  await expectNoRunningTurn(page);
+
+  const firstReply = turns(page).nth(0).getByText('Started it in the background.');
+  const wakeupCompletion = turns(page).nth(1).getByLabel('Background task completion').locator('summary');
+  await expect(wakeupCompletion).toBeVisible();
+
+  // Normal inter-block spacing (`space-y-4` = 16px) without an invisible action-bar empty line (~64px).
+  await expect
+    .poll(async () => {
+      const [replyBox, completionBox] = await Promise.all([firstReply.boundingBox(), wakeupCompletion.boundingBox()]);
+      return replyBox && completionBox ? completionBox.y - (replyBox.y + replyBox.height) : -1;
+    })
+    .toBeLessThanOrEqual(20);
+  const [replyBox, completionBox] = await Promise.all([firstReply.boundingBox(), wakeupCompletion.boundingBox()]);
+  const gap = completionBox!.y - (replyBox!.y + replyBox!.height);
+  expect(gap).toBeGreaterThanOrEqual(12);
+
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  expect(app.model.unscripted()).toEqual([]);
+});

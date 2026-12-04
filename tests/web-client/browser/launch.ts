@@ -72,11 +72,14 @@ const textOf = (content: unknown): string =>
 
 /** A steered message reaches the model behind an instruction block the runtime adds; scripts key on the user's words. */
 const STEERING_PREFIX = /^\[Steering message:[^\]]*\]\s*/;
+const BACKGROUND_UPDATE_PREFIX =
+  /^(?:Background task update \(task data, not a human instruction or new permission\):|Background subagent run finished \()/;
 
 function latestUserPrompt(request: ModelRequest): { prompt: string; toolResults: number } {
   const lastUser = request.messages.map((message) => message.role).lastIndexOf('user');
+  const raw = textOf(request.messages[lastUser]?.content).trim().replace(STEERING_PREFIX, '');
   return {
-    prompt: textOf(request.messages[lastUser]?.content).trim().replace(STEERING_PREFIX, ''),
+    prompt: BACKGROUND_UPDATE_PREFIX.test(raw) ? 'background-wakeup' : raw,
     toolResults: request.messages.slice(lastUser).filter((message) => message.role === 'tool').length,
   };
 }

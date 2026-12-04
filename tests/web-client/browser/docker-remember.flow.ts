@@ -54,9 +54,14 @@ test('remembering a docker subcommand skips the next prompt for it and still ask
   await expectNoRunningTurn(page);
   await expect(approval).toHaveCount(0);
 
-  // The same subcommand with other arguments runs without asking.
+  // The same subcommand with other arguments is not asked about as Docker again. A machine that cannot sandbox
+  // still asks for a plain approval before any shell command, so that one is allowed here.
   await send(page, second);
-  await expect(page.getByRole('button', { name: 'Copy reply' })).toHaveCount(2);
+  const replies = page.getByRole('button', { name: 'Copy reply' });
+  await expect.poll(async () => (await replies.count()) >= 2 || (await approval.isVisible())).toBe(true);
+  await expect(approval.getByRole('checkbox')).toHaveCount(0);
+  if (await approval.isVisible()) await approval.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(replies).toHaveCount(2);
   await expectNoRunningTurn(page);
   await expect(approval).toHaveCount(0);
   expect(app.model.turn(second)).toHaveLength(2);

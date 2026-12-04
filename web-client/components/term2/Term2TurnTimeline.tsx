@@ -1,12 +1,14 @@
 'use client';
 
 import { memo, useState } from 'react';
-import { Brain, ChevronRight, CircleAlert, Info, Layers } from 'lucide-react';
+import { Brain, ChevronRight, Info } from 'lucide-react';
 import type { Term2Command, Term2CompletionNotice, Term2TurnItem, Term2TurnView } from '../../lib/term2/types';
 import { Term2Markdown } from './Term2Markdown';
-import { Term2ToolGroup } from './Term2ToolGroup';
+import { CompletionNoticeCard, Term2ToolGroup, type Term2ToolGroupEntry } from './Term2ToolGroup';
 import { Term2UserContent } from './Term2UserContent';
 import { useSmoothText } from './useSmoothText';
+
+export { CompletionNoticeCard };
 
 /**
  * How tool activity reads, matching the TUI's `ui.displayMode`: `standard` shows one
@@ -20,14 +22,15 @@ type RenderSegment =
   | { kind: 'user'; id: string; text: string; content?: readonly unknown[] }
   | { kind: 'reasoning'; id: string; text: string; streaming?: boolean }
   | { kind: 'text'; id: string; text: string }
-  | { kind: 'tools'; key: string; commands: Term2Command[] }
+  | { kind: 'tools'; key: string; commands: Term2Command[]; entries: Term2ToolGroupEntry[] }
   | { kind: 'notice'; id: string; text: string }
   | { kind: 'completion'; notice: Term2CompletionNotice };
 
 /**
- * In concise mode, fold each run of consecutive tool calls into one segment. Reasoning is
- * hidden there (matching the TUI's concise mode), so live thinking neither splits tool runs
- * nor expands and collapses the transcript between steps.
+ * In concise mode, fold each run of consecutive tool calls (and any background completion notice
+ * that immediately follows one) into one segment. Reasoning is hidden there (matching the TUI's
+ * concise mode), so live thinking neither splits tool runs nor expands and collapses the
+ * transcript between steps.
  */
 function foldToolRuns(segments: RenderSegment[]): RenderSegment[] {
   const folded: RenderSegment[] = [];
@@ -35,11 +38,22 @@ function foldToolRuns(segments: RenderSegment[]): RenderSegment[] {
   for (const segment of segments) {
     if (segment.kind === 'reasoning') continue;
     if (segment.kind === 'tools') {
-      if (run) run.commands.push(...segment.commands);
-      else {
-        run = { kind: 'tools', key: segment.key, commands: [...segment.commands] };
+      if (run) {
+        run.commands.push(...segment.commands);
+        run.entries.push(...segment.entries);
+      } else {
+        run = {
+          kind: 'tools',
+          key: segment.key,
+          commands: [...segment.commands],
+          entries: [...segment.entries],
+        };
         folded.push(run);
       }
+      continue;
+    }
+    if (segment.kind === 'completion' && run) {
+      run.entries.push({ kind: 'completion', notice: segment.notice });
       continue;
     }
     run = null;
@@ -52,24 +66,45 @@ function foldToolRuns(segments: RenderSegment[]): RenderSegment[] {
  * Keep thinking, text, and each tool call in chronological order. A tool call
  * is its own segment, including when one reply starts several at once.
  */
-function buildSegments(turn: Term2TurnView, displayMode: Term2DisplayMode): RenderSegment[] {
-  const segments = buildChronologicalSegments(turn);
+function buildSegments(
+  turn: Term2TurnView,
+  displayMode: Term2DisplayMode,
+  trailingCompletions?: readonly Term2CompletionNotice[],
+): RenderSegment[] {
+  const segments = buildChronologicalSegments(turn, trailingCompletions);
   return displayMode === 'concise' ? foldToolRuns(segments) : segments;
 }
 
-function buildChronologicalSegments(turn: Term2TurnView): RenderSegment[] {
+/** True when a turn's last concise block is a tool group with nothing rendered below it. */
+export function turnEndsWithToolGroup(turn: Term2TurnView, displayMode: Term2DisplayMode): boolean {
+  if (displayMode !== 'concise') return false;
+  if (turn.status !== 'completed' && turn.status !== 'streaming' && turn.status !== 'pending') return false;
+  if (turn.error || turn.errorMessage) return false;
+  return buildSegments(turn, displayMode).at(-1)?.kind === 'tools';
+}
+
+function buildChronologicalSegments(
+  turn: Term2TurnView,
+  trailingCompletions?: readonly Term2CompletionNotice[],
+): RenderSegment[] {
   const commandById = new Map(turn.commands.map((cmd) => [cmd.callId, cmd]));
   const usedTools = new Set<string>();
 
+  let segments: RenderSegment[];
   if (turn.items && turn.items.length > 0) {
-    const segments: RenderSegment[] = [];
+    segments = [];
     for (const entry of turn.items) {
       if (entry.kind === 'tool') {
         const cmd = commandById.get(entry.executionId);
         if (!cmd || usedTools.has(cmd.callId)) continue;
         usedTools.add(cmd.callId);
         // One row per call. A parallel reply must not collapse into a single "Read N files" line.
-        segments.push({ kind: 'tools', key: `tools:${cmd.callId}`, commands: [cmd] });
+        segments.push({
+          kind: 'tools',
+          key: `tools:${cmd.callId}`,
+          commands: [cmd],
+          entries: [{ kind: 'command', command: cmd }],
+        });
       } else if (entry.kind === 'reasoning') {
         if (!entry.text.trim()) continue;
         segments.push({ kind: 'reasoning', id: entry.id, text: entry.text, streaming: entry.streaming });
@@ -88,28 +123,43 @@ function buildChronologicalSegments(turn: Term2TurnView): RenderSegment[] {
     }
     const remainingTools = turn.commands.filter((cmd) => !usedTools.has(cmd.callId));
     for (const cmd of remainingTools) {
-      segments.push({ kind: 'tools', key: `tools:extra:${cmd.callId}`, commands: [cmd] });
+      segments.push({
+        kind: 'tools',
+        key: `tools:extra:${cmd.callId}`,
+        commands: [cmd],
+        entries: [{ kind: 'command', command: cmd }],
+      });
     }
-    return segments;
+  } else {
+    // Fallback for legacy turns without chronological item metadata.
+    segments = [];
+    if (turn.reasoning && turn.reasoning.trim()) {
+      segments.push({
+        kind: 'reasoning',
+        id: `${turn.turnId}:reasoning`,
+        text: turn.reasoning,
+        streaming: turn.status === 'streaming' && !turn.text && turn.commands.length === 0,
+      });
+    }
+    for (const cmd of turn.commands) {
+      segments.push({
+        kind: 'tools',
+        key: `${turn.turnId}:tools:${cmd.callId}`,
+        commands: [cmd],
+        entries: [{ kind: 'command', command: cmd }],
+      });
+    }
+    if (turn.text) {
+      segments.push({ kind: 'text', id: `${turn.turnId}:text`, text: turn.text });
+    }
   }
 
-  // Fallback for legacy turns without chronological item metadata.
-  const fallback: RenderSegment[] = [];
-  if (turn.reasoning && turn.reasoning.trim()) {
-    fallback.push({
-      kind: 'reasoning',
-      id: `${turn.turnId}:reasoning`,
-      text: turn.reasoning,
-      streaming: turn.status === 'streaming' && !turn.text && turn.commands.length === 0,
-    });
+  if (trailingCompletions?.length) {
+    for (const notice of trailingCompletions) {
+      segments.push({ kind: 'completion', notice });
+    }
   }
-  for (const cmd of turn.commands) {
-    fallback.push({ kind: 'tools', key: `${turn.turnId}:tools:${cmd.callId}`, commands: [cmd] });
-  }
-  if (turn.text) {
-    fallback.push({ kind: 'text', id: `${turn.turnId}:text`, text: turn.text });
-  }
-  return fallback;
+  return segments;
 }
 
 /**
@@ -148,52 +198,6 @@ function ReasoningBlock({ text, streaming }: { text: string; streaming: boolean 
   );
 }
 
-/** Durable background task completion row; rendered where `present.ts` placed it on the timeline. */
-export function CompletionNoticeCard({ notice }: { notice: Term2CompletionNotice }) {
-  const failed = notice.status === 'failed';
-  const title = `Background ${notice.taskKind} ${notice.status}`;
-  const Icon = failed ? CircleAlert : Layers;
-  const summary = (
-    <>
-      <Icon
-        aria-hidden
-        className={`h-4 w-4 shrink-0 ${failed ? 'text-red-600 dark:text-red-400' : ''}`}
-        strokeWidth={1.75}
-      />
-      <span>{title}</span>
-    </>
-  );
-  const rowClass =
-    '-ml-2 flex min-h-7 w-fit max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground';
-
-  if (!notice.label && !notice.output && !notice.reason) {
-    return <div className={rowClass}>{summary}</div>;
-  }
-
-  return (
-    <details className="group/background" aria-label="Background task completion">
-      <summary
-        className={`${rowClass} cursor-pointer list-none transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04] [&::-webkit-details-marker]:hidden`}
-      >
-        {summary}
-        <ChevronRight
-          aria-hidden
-          className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-open/background:rotate-90"
-        />
-      </summary>
-      <div className="mt-1 space-y-2 pl-6 text-xs">
-        {notice.label && <pre className="whitespace-pre-wrap break-words text-muted-foreground">{notice.label}</pre>}
-        {notice.reason && notice.reason !== notice.output && (
-          <p className="whitespace-pre-wrap break-words">{notice.reason}</p>
-        )}
-        {notice.output && (
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">{notice.output}</pre>
-        )}
-      </div>
-    </details>
-  );
-}
-
 /** A calm runtime line (retry, compaction, history edit); amber when it reports a failure. */
 export function NoticeLine({ text }: { text: string }) {
   const failed = /fail/iu.test(text);
@@ -218,11 +222,13 @@ function ReplyText({ text, streaming, replyStart }: { text: string; streaming: b
 export const Term2TurnTimeline = memo(function Term2TurnTimeline({
   turn,
   displayMode,
+  trailingCompletions,
 }: {
   turn: Term2TurnView;
   displayMode: Term2DisplayMode;
+  trailingCompletions?: readonly Term2CompletionNotice[];
 }) {
-  const segments = buildSegments(turn, displayMode);
+  const segments = buildSegments(turn, displayMode, trailingCompletions);
   if (segments.length === 0) return null;
 
   let reasoningOrdinal = 0;
@@ -258,6 +264,7 @@ export const Term2TurnTimeline = memo(function Term2TurnTimeline({
             <Term2ToolGroup
               key={segment.key}
               commands={segment.commands}
+              entries={segment.entries}
               displayMode={displayMode}
               // The run is still open while it is the turn's newest segment and the turn is streaming.
               live={turn.status === 'streaming' && index === segments.length - 1}

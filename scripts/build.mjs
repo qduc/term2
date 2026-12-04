@@ -70,11 +70,10 @@ fs.writeFileSync(
   { mode: 0o755 },
 );
 fs.writeFileSync(path.join(dist, 'cli.d.ts'), 'export {};\n');
-// Ship vendored agent-wire and the patched sandbox runtime beside the build.
+// Ship the patched sandbox runtime beside the build.
 const embed = spawnSync(process.execPath, ['scripts/embed-agent-packages.mjs'], { cwd: repo, stdio: 'inherit' });
 if (embed.error) throw embed.error;
 if (embed.status !== 0) process.exit(embed.status ?? 1);
-// After the embed: the gateway's @qduc/agent-wire import resolves to that copy.
 await bundleEntry(dist);
 
 await writeBuildInfo({

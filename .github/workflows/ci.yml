@@ -454,7 +454,7 @@ jobs:
         run: |
           # Git hashes tracked inputs without walking the installed workspace or generated files.
           inputs=$(git ls-tree HEAD -- web-client src scripts/build-web.mjs scripts/build-web-fold.mjs \
-            package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc vendor .github/actions/setup-tests)
+            package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .github/actions/setup-tests)
           tree=$(git hash-object --stdin <<< "$inputs")
           echo "key=${ImageOS}-$(node --version)-$tree" >> "$GITHUB_OUTPUT"
       - name: Restore the exact packaged web build

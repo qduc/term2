@@ -27,14 +27,15 @@ type RenderSegment =
   | { kind: 'completion'; notice: Term2CompletionNotice };
 
 /**
- * In concise mode, fold each run of consecutive tool calls (and any background completion notice
- * that immediately follows one) into one segment. Reasoning is hidden there (matching the TUI's
+ * In concise mode, fold consecutive tool calls and adjacent background completions into one segment.
+ * Completions without an adjacent tool keep their own rows. Reasoning is hidden (matching the TUI's
  * concise mode), so live thinking neither splits tool runs nor expands and collapses the
  * transcript between steps.
  */
 function foldToolRuns(segments: RenderSegment[]): RenderSegment[] {
   const folded: RenderSegment[] = [];
   let run: Extract<RenderSegment, { kind: 'tools' }> | null = null;
+  let leading: Extract<RenderSegment, { kind: 'completion' }>[] = [];
   for (const segment of segments) {
     if (segment.kind === 'reasoning') continue;
     if (segment.kind === 'tools') {
@@ -46,19 +47,23 @@ function foldToolRuns(segments: RenderSegment[]): RenderSegment[] {
           kind: 'tools',
           key: segment.key,
           commands: [...segment.commands],
-          entries: [...segment.entries],
+          entries: [...leading.map(({ notice }) => ({ kind: 'completion' as const, notice })), ...segment.entries],
         };
+        leading = [];
         folded.push(run);
       }
       continue;
     }
-    if (segment.kind === 'completion' && run) {
-      run.entries.push({ kind: 'completion', notice: segment.notice });
+    if (segment.kind === 'completion') {
+      if (run) run.entries.push({ kind: 'completion', notice: segment.notice });
+      else leading.push(segment);
       continue;
     }
     run = null;
-    folded.push(segment);
+    folded.push(...leading, segment);
+    leading = [];
   }
+  folded.push(...leading);
   return folded;
 }
 
@@ -70,8 +75,12 @@ function buildSegments(
   turn: Term2TurnView,
   displayMode: Term2DisplayMode,
   trailingCompletions?: readonly Term2CompletionNotice[],
+  leadingCompletions?: readonly Term2CompletionNotice[],
 ): RenderSegment[] {
   const segments = buildChronologicalSegments(turn, trailingCompletions);
+  if (leadingCompletions?.length) {
+    segments.unshift(...leadingCompletions.map((notice): RenderSegment => ({ kind: 'completion', notice })));
+  }
   return displayMode === 'concise' ? foldToolRuns(segments) : segments;
 }
 
@@ -81,6 +90,11 @@ export function turnEndsWithToolGroup(turn: Term2TurnView, displayMode: Term2Dis
   if (turn.status !== 'completed' && turn.status !== 'streaming' && turn.status !== 'pending') return false;
   if (turn.error || turn.errorMessage) return false;
   return buildSegments(turn, displayMode).at(-1)?.kind === 'tools';
+}
+
+/** A leading completion can join a tool run only if no visible content separates them. */
+export function turnStartsWithToolGroup(turn: Term2TurnView, displayMode: Term2DisplayMode): boolean {
+  return displayMode === 'concise' && buildSegments(turn, displayMode)[0]?.kind === 'tools';
 }
 
 function buildChronologicalSegments(
@@ -223,12 +237,14 @@ export const Term2TurnTimeline = memo(function Term2TurnTimeline({
   turn,
   displayMode,
   trailingCompletions,
+  leadingCompletions,
 }: {
   turn: Term2TurnView;
   displayMode: Term2DisplayMode;
   trailingCompletions?: readonly Term2CompletionNotice[];
+  leadingCompletions?: readonly Term2CompletionNotice[];
 }) {
-  const segments = buildSegments(turn, displayMode, trailingCompletions);
+  const segments = buildSegments(turn, displayMode, trailingCompletions, leadingCompletions);
   if (segments.length === 0) return null;
 
   let reasoningOrdinal = 0;

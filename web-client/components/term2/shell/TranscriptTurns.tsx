@@ -8,7 +8,7 @@ import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
 import type { Term2CompletionNotice, Term2TurnView } from '../../../lib/term2/types';
 import { Term2RetryReply, Term2UserMessage } from '../Term2MessageActions';
-import { CompletionNoticeCard, Term2TurnTimeline, turnEndsWithToolGroup } from '../Term2TurnTimeline';
+import { CompletionNoticeCard, Term2TurnTimeline, turnEndsWithToolGroup, turnStartsWithToolGroup } from '../Term2TurnTimeline';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { usePrependTranscript, type TranscriptPosition } from './TranscriptScroll';
 import { currentTag } from '../../../lib/term2/shell-machine';
@@ -233,6 +233,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
   const commandDisabled = f.commandDisabled || readOnly;
   const { sendBlocked, suggestedModel, modelBlocked } = f;
   const { configBusy, retryDraft } = local;
+  const foldLeadingCompletions = Boolean(leadingCompletions?.length && turnStartsWithToolGroup(turn, displayMode));
 
   const floatingReplyActions = turn.backgroundProgress || followedByBackgroundWakeup;
   const replyActions =
@@ -294,12 +295,13 @@ const TranscriptTurn = memo(function TranscriptTurn({
       )}
       <div className="relative min-w-0">
         <div className="min-w-0 space-y-4">
-          {leadingCompletions?.map((notice) => (
+          {!foldLeadingCompletions && leadingCompletions?.map((notice) => (
             <CompletionNoticeCard key={notice.id} notice={notice} />
           ))}
           <Term2TurnTimeline
             turn={turn}
             displayMode={displayMode}
+            leadingCompletions={foldLeadingCompletions ? leadingCompletions : undefined}
             trailingCompletions={trailingCompletions}
           />
           {turn.status !== 'completed' && turn.status !== 'streaming' && turn.status !== 'pending' && (

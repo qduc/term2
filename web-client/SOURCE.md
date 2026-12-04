@@ -109,6 +109,9 @@ render inside the turn timeline after the row they followed (`WireNoticeDelivery
 pre-turn deliveries (`drain` / `reopened`) render before the turn that received them, and undelivered notices
 render at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
 available, its result in expandable details; the notices survive reload independently of the task panel.
+Concise mode groups a completion with touching tool calls on either side, preserving their order inside the
+group. A user or assistant message breaks the group. Background failures keep a visible count in the collapsed
+summary; their details stay inside. Standard mode keeps separate rows.
 
 `ShellFeeds` can also open a local `NEW_DRAFT` when the landing page has a saved selected folder and, for
 local control, a configured provider. It waits for the address bar, does not run over a chat, settings or an

@@ -1130,6 +1130,64 @@ test('mid-turn background finish folds into the previous tool group in concise m
   expect(app.model.unscripted()).toEqual([]);
 });
 
+test('a failed background completion folds forward into the wake-up tools without reordering them', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'Start the background check';
+  const task = 'check the workspace';
+  const progress = 'The check is running in the background.';
+  const reply = 'I checked the notes after the background failure.';
+  const app = await launch({
+    files: { 'notes.txt': 'Fallback notes.' },
+    scripts: {
+      [prompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task } } },
+        { text: progress },
+      ],
+      [task]: [
+        { call: { tool: 'read_file', args: { path: 'notes.txt' } }, hold: 'background-error' },
+        { error: { status: 500, message: 'Fixture failure' } },
+      ],
+      'background-wakeup': [{ call: { tool: 'read_file', args: { path: 'notes.txt' } } }, { text: reply }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await app.model.held('background-error');
+  await expect(turns(page).first()).toContainText(progress);
+  await expectNoRunningTurn(page);
+  app.model.release('background-error');
+
+  const wakeup = turns(page).last();
+  await expect(wakeup).toContainText(reply);
+  await expectNoRunningTurn(page);
+  const group = wakeup.getByRole('region', { name: 'Tool calls' });
+  await expect(group).toHaveCount(1);
+  const summary = group.getByRole('button', { name: /Read 1 file.*1 background failure/ });
+  await expect(summary).toBeVisible();
+  await expect(wakeup.getByText('Background task failed', { exact: true })).toHaveCount(0);
+  const collapsed = await transcript(page);
+  await summary.click();
+  const completion = group.getByLabel('Background task completion');
+  await expect(completion).toBeVisible();
+  await expect(completion.getByText('Background task failed', { exact: true })).toBeVisible();
+  const tool = group.getByText(/notes\.txt/).first();
+  await expect(tool).toBeVisible();
+  const [completionBox, toolBox] = await Promise.all([completion.boundingBox(), tool.boundingBox()]);
+  expect(completionBox!.y).toBeLessThan(toolBox!.y);
+  await summary.click();
+  await expectSameTranscriptAfterReload(page, collapsed);
+
+  await page.evaluate(() => window.localStorage.setItem('term2.web.displayMode', 'standard'));
+  await page.reload();
+  await expect(wakeup).toContainText(reply);
+  await expect(wakeup.getByLabel('Background task completion')).toBeVisible();
+  await expect(group.getByLabel('Background task completion')).toHaveCount(0);
+  await expect(group.getByText(/notes\.txt/)).toBeVisible();
+});
+
 test('a background pause keeps only hover/focus Copy, including after wake-up and reload', async ({ page, launch }) => {
   const prompt = 'start a background helper';
   const app = await launch({

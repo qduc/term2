@@ -1150,7 +1150,8 @@ test('background wake-up does not scroll the previous exchange out of view or pu
   await expect(turns(page)).toHaveCount(4);
   await expect(turns(page).nth(3)).toContainText(wakeupReply);
   await expectNoRunningTurn(page);
-  expect(await shortTurnOffset()).toBe(offsetBeforeWakeup);
+  // Sub-pixel layout can move the rounded offset by 1px on CI fonts; a real scroll jump is far larger.
+  expect(Math.abs((await shortTurnOffset()) - offsetBeforeWakeup)).toBeLessThanOrEqual(1);
   expect(Math.abs((await scrollState(page)).top - scrollTopBeforeShortWakeup)).toBeLessThanOrEqual(4);
 
   // 3. Reader scrolled up to earlier messages: a background wake-up must not pull them down.

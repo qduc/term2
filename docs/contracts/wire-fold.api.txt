@@ -638,6 +638,12 @@ WireOrigin[kind=tui].readonly kind: "tui"
 WireOrigin[kind=tui].readonly skill?: { readonly name: string; readonly request: string; } | undefined
 WireOrigin[{ readonly kind: "cli" | "acp" | "api"; readonly id?: string | undefined; }].readonly id?: string | undefined
 WireOrigin[{ readonly kind: "cli" | "acp" | "api"; readonly id?: string | undefined; }].readonly kind: "cli" | "acp" | "api"
+WirePreviousSegment.readonly backingSessionId: string
+WirePreviousSegment.readonly messages: ReadonlyArray<WireMessage>
+WirePreviousSegment.readonly timeline: ReadonlyArray<{ readonly kind: "message" | "tool"; readonly id: string; }> | null
+WirePreviousSegment.readonly tools: ReadonlyArray<WireTool>
+WirePreviousSegment.readonly turnResults: ReadonlyArray<WireTurnResult>
+WirePreviousSegment.readonly unmatchedToolResults: ReadonlyArray<WireToolResult>
 WireQuestion.readonly allowCustom: boolean
 WireQuestion.readonly id: string
 WireQuestion.readonly multiple: boolean
@@ -730,6 +736,7 @@ WireSnapshot.readonly notices: ReadonlyArray<WireNotice>
 WireSnapshot.readonly notifications?: WireNotifications | undefined
 WireSnapshot.readonly pendingBudgets?: ReadonlyArray<WireBudgetRequest> | undefined
 WireSnapshot.readonly pendingInteractions: ReadonlyArray<WireInteraction>
+WireSnapshot.readonly previousSegments?: ReadonlyArray<WirePreviousSegment> | undefined
 WireSnapshot.readonly protocolVersion: 1
 WireSnapshot.readonly queue: ReadonlyArray<WireQueueEntry>
 WireSnapshot.readonly queuePauseReason?: "manual" | "failure" | "recovered_interrupted" | null | undefined

@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, CircleAlert, Copy, RotateCcw } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Copy, History, RotateCcw } from 'lucide-react';
 import { Fragment, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
@@ -23,6 +23,8 @@ export function TranscriptTurns() {
   const turns = useSessionView((v) => v.turns);
   const tailCompletions = useSessionView((v) => v.session?.tailCompletionNotices);
   const rolledOver = useSessionView((v) => v.session?.rolledOver === true);
+  const previousSegments = useSessionView((v) => v.session?.previousSegments);
+  const [showEarlier, setShowEarlier] = useState(false);
   const [copiedTurn, setCopiedTurn] = useState<string | null>(null);
   const copyTurn = useCallback((turnId: string, text: string) => {
     void navigator.clipboard
@@ -39,17 +41,41 @@ export function TranscriptTurns() {
   );
   return (
     <>
-      {rolledOver && (
-        <div
-          role="separator"
-          aria-label="Continued in a fresh context"
-          className="flex items-center gap-3 py-1 text-xs text-muted-foreground"
+      {rolledOver && previousSegments?.some((segment) => segment.length > 0) && (
+        <button
+          type="button"
+          aria-expanded={showEarlier}
+          onClick={() => setShowEarlier((open) => !open)}
+          className="-ml-2 flex min-h-7 w-fit items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04]"
         >
-          <span className="h-px flex-1 bg-border" />
-          <span>Continued in a fresh context</span>
-          <span className="h-px flex-1 bg-border" />
-        </div>
+          <History aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          <span>{showEarlier ? 'Hide earlier context' : 'Show earlier context'}</span>
+          <ChevronRight
+            aria-hidden
+            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${showEarlier ? 'rotate-90' : ''}`}
+          />
+        </button>
       )}
+      {showEarlier &&
+        previousSegments?.map((segment, segmentIndex) => (
+          <Fragment key={segmentIndex}>
+            {segment.map((turn) => (
+              <TranscriptTurn
+                key={turn.turnId}
+                turn={turn}
+                laterTurns={0}
+                isLast={false}
+                readOnly
+                copiedUser={copiedTurn === `${turn.turnId}:user`}
+                copiedReply={copiedTurn === turn.turnId}
+                copyTurn={copyTurn}
+                followedByBackgroundWakeup={false}
+              />
+            ))}
+            <RolloverSeparator />
+          </Fragment>
+        ))}
+      {rolledOver && !showEarlier && <RolloverSeparator />}
       {turns.map((turn, turnIndex) => {
         const prevTurn = turnIndex > 0 ? turns[turnIndex - 1] : undefined;
         const nextTurn = turnIndex < turns.length - 1 ? turns[turnIndex + 1] : undefined;
@@ -92,10 +118,44 @@ export function TranscriptTurns() {
   );
 }
 
+function RolloverSeparator() {
+  return (
+    <div
+      role="separator"
+      aria-label="Continued in a fresh context"
+      className="flex items-center gap-3 py-1 text-xs text-muted-foreground"
+    >
+      <span className="h-px flex-1 bg-border" />
+      <span>Continued in a fresh context</span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
+/** The handoff the harness wrote for the fresh context: one quiet row, opened only by the reader. */
+function RolloverBriefCard({ text }: { text: string }) {
+  return (
+    <details className="group/brief" aria-label="Rollover handoff">
+      <summary className="-ml-2 flex min-h-7 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04] [&::-webkit-details-marker]:hidden">
+        <History aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+        <span>Handoff from the previous context</span>
+        <ChevronRight
+          aria-hidden
+          className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-open/brief:rotate-90"
+        />
+      </summary>
+      <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-words pl-6 text-xs text-muted-foreground">
+        {text}
+      </pre>
+    </details>
+  );
+}
+
 const TranscriptTurn = memo(function TranscriptTurn({
   turn,
   laterTurns,
   isLast,
+  readOnly = false,
   copiedUser,
   copiedReply,
   copyTurn,
@@ -106,6 +166,8 @@ const TranscriptTurn = memo(function TranscriptTurn({
   turn: Term2TurnView;
   laterTurns: number;
   isLast: boolean;
+  /** A turn of an earlier context: it can be read and copied, never retried or resent. */
+  readOnly?: boolean;
   copiedUser: boolean;
   copiedReply: boolean;
   copyTurn: (turnId: string, text: string) => void;
@@ -137,7 +199,8 @@ const TranscriptTurn = memo(function TranscriptTurn({
     shallowEqual,
   );
   const displayMode = useStoreSelector(shell.prefs, (p) => p.displayMode);
-  const { commandDisabled, sendBlocked, suggestedModel, modelBlocked } = f;
+  const commandDisabled = f.commandDisabled || readOnly;
+  const { sendBlocked, suggestedModel, modelBlocked } = f;
   const { configBusy, retryDraft } = local;
 
   const floatingReplyActions = turn.backgroundProgress || followedByBackgroundWakeup;
@@ -163,7 +226,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
         >
           {copiedReply ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
-        {!turn.backgroundProgress && turn.userText ? (
+        {!readOnly && !turn.backgroundProgress && turn.userText ? (
           <Term2RetryReply
             turnId={turn.turnId}
             userText={turn.userText}
@@ -184,7 +247,8 @@ const TranscriptTurn = memo(function TranscriptTurn({
       data-user-turn={turn.userText !== undefined ? '' : undefined}
       className={`t2-enter group space-y-5 ${followedByBackgroundWakeup ? 'mb-4!' : ''}`}
     >
-      {turn.userText !== undefined && (
+      {turn.rolloverBrief && turn.userText !== undefined && <RolloverBriefCard text={turn.userText} />}
+      {turn.userText !== undefined && !turn.rolloverBrief && (
         <Term2UserMessage
           turnId={turn.turnId}
           text={turn.userText}

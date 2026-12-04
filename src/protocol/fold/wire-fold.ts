@@ -254,6 +254,17 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
       return {
         ...kept,
         notifications: settledNotifications(state.notifications),
+        previousSegments: [
+          ...(state.previousSegments ?? []),
+          {
+            backingSessionId: state.backingSessionId,
+            messages: state.messages,
+            tools: state.tools,
+            unmatchedToolResults: state.unmatchedToolResults ?? [],
+            timeline: state.timeline,
+            turnResults: state.turnResults ?? [],
+          },
+        ],
         backingSessionId: event.payload.backingSessionId,
         model: event.payload.configuration.model,
         configuration: { ...event.payload.configuration },

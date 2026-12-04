@@ -485,6 +485,8 @@ export interface Term2TurnView {
    * `turnId`; live turns use the message id as their `turnId`, so this is unset there.
    */
   userMessageId?: string;
+  /** The opening message is the harness-composed rollover handoff, shown folded rather than as the user's words. */
+  rolloverBrief?: true;
   /** The opening message's content parts (text and images), as accepted. */
   userContent?: readonly unknown[];
   text: string;

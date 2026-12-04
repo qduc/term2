@@ -59,6 +59,8 @@ export interface Term2SessionFacts {
   unorderedTranscript: boolean;
   /** True once this logical session has rolled over to a successor backing log. */
   rolledOver: boolean;
+  /** Turns of the logs before each rollover, oldest log first; empty until a rollover. */
+  previousSegments: readonly (readonly Term2TurnView[])[];
   /** Approvals currently being evaluated by the AI safety reviewer (live only). */
   reviewingApprovals: NonNullable<WireSnapshot['reviewingApprovals']>;
   /** Pending run-budget pause requests. */
@@ -347,6 +349,8 @@ function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot)
     turnId,
     role: 'assistant',
     ...(userText !== undefined ? { userText } : {}),
+    // The successor's opening message is the harness-composed handoff (session-rollover-brief.ts), not the user's words.
+    ...(userText?.startsWith('# Continuation briefing\n') ? { rolloverBrief: true as const } : {}),
     ...(userMessageId !== undefined ? { userMessageId } : {}),
     ...(userContent !== undefined ? { userContent } : {}),
     text: cap(texts.join('\n\n'), TEXT_CAP),
@@ -415,16 +419,31 @@ function presentedInteraction(snapshot: WireSnapshot, interactions: PresentInter
 }
 
 type Branch = NonNullable<WireSnapshot['branches']>[number];
-const branchMemo = new WeakMap<Branch, readonly Term2TurnView[]>();
+type Transcript = Pick<Branch, 'messages' | 'tools' | 'timeline' | 'turnResults' | 'terminal'> & {
+  /** The turn still running, if any; a settled transcript (a rolled-over segment) has none. */
+  readonly runningTurnId: string | null;
+};
+const branchMemo = new WeakMap<object, readonly Term2TurnView[]>();
 
 /** A subagent branch's turns, with the same rules as the root's; a branch with no terminal yet is running. */
 function branchTurns(root: WireSnapshot, branch: Branch): readonly Term2TurnView[] {
-  const known = branchMemo.get(branch);
+  return transcriptTurns(root, branch, { ...branch, runningTurnId: branch.terminal ? null : branch.turnId });
+}
+
+/** The transcripts a rollover replaced, oldest first; each is settled, so no turn is running. */
+function previousSegmentTurns(snapshot: WireSnapshot): readonly (readonly Term2TurnView[])[] {
+  return (snapshot.previousSegments ?? []).map((segment) =>
+    transcriptTurns(snapshot, segment, { ...segment, terminal: null, runningTurnId: null }),
+  );
+}
+
+function transcriptTurns(root: WireSnapshot, key: object, branch: Transcript): readonly Term2TurnView[] {
+  const known = branchMemo.get(key);
   if (known) return known;
   const scratch: WireSnapshot = {
     ...root,
-    status: branch.terminal ? 'idle' : 'running',
-    activeTurnId: branch.terminal ? null : branch.turnId,
+    status: branch.runningTurnId ? 'running' : 'idle',
+    activeTurnId: branch.runningTurnId,
     liveReasoning: undefined,
     thinking: false,
     retry: undefined,
@@ -457,7 +476,7 @@ function branchTurns(root: WireSnapshot, branch: Branch): readonly Term2TurnView
       scratch,
     ),
   );
-  branchMemo.set(branch, turns);
+  branchMemo.set(key, turns);
   return turns;
 }
 
@@ -499,6 +518,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     lastError: snapshot.lastError,
     unorderedTranscript: false,
     rolledOver: snapshot.backingSessionId !== snapshot.sessionId,
+    previousSegments: previousSegmentTurns(snapshot),
     reviewingApprovals: snapshot.reviewingApprovals ?? [],
     pendingBudgets: snapshot.pendingBudgets ?? [],
   };

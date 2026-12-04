@@ -259,7 +259,8 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
               ...composer,
               // Text typed while the message was on its way stays.
               input: composer.input.trim() === message.text ? '' : composer.input,
-              attachments: [],
+              // Images added while this request was in flight belong to the next draft.
+              attachments: composer.attachments.filter((image) => !message.attachments?.some((sent) => sent.id === image.id)),
               armedSkill: null,
               historyIndex: null,
             },

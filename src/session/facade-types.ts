@@ -212,6 +212,8 @@ export interface DirectSession {
   readonly id: string;
   /** Current durable log head, even if an observer has failed to project it. */
   acceptedSequence(): number;
+  /** When the person last spoke (accepted log time), or undefined if they never have. Automatic input does not count. */
+  lastHumanMessageAt(): string | undefined;
   snapshotInputPreview(
     request: import('./preview.js').DirectPreviewRequest,
   ): import('./preview.js').DirectPreviewSnapshot;
@@ -282,6 +284,8 @@ export interface DirectSessionStore {
       readonly createdAt?: string;
       /** When the last accepted fact was written. */
       readonly updatedAt?: string;
+      /** When the person last sent a message; assistant output and background work do not move it. */
+      readonly lastUserMessageAt?: string;
       /** Sequence number of the last accepted fact (0 when empty). */
       readonly latestSequence?: number;
       /** Dormant status normalized across unclean exits. */

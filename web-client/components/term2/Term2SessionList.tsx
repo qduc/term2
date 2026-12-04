@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Folder, Monitor, Plus, Search, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { chatActivityAt, compareChats } from '../../lib/term2/chat-order';
 import type { SessionListItem, WorkspaceAlias } from '../../lib/term2/types';
 import { Term2SavedFolderMenu, type SavedFolderChange } from './Term2SavedFolderMenu';
 
@@ -91,7 +92,7 @@ function ChatRow({
   onSelect: (id: string) => void;
 }) {
   const { session, title, folderName } = entry;
-  const when = relativeTime(session.updatedAt);
+  const when = relativeTime(chatActivityAt(session));
   return (
     <li>
       <button
@@ -116,7 +117,7 @@ function ChatRow({
           </span>
         ) : (
           <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-            {shortTime(session.updatedAt)}
+            {shortTime(chatActivityAt(session))}
           </span>
         )}
       </button>
@@ -221,9 +222,7 @@ export function Term2SessionList({
   const entries: Entry[] = useMemo(
     () =>
       [...sessions]
-        .sort((a, b) =>
-          a.updatedAt > b.updatedAt ? -1 : a.updatedAt < b.updatedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-        )
+        .sort(compareChats)
         .map((session) => {
           const name = folderName(session.workspaceId);
           const seenSequence = seen?.[session.id];

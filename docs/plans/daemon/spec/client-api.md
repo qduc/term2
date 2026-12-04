@@ -166,6 +166,7 @@ Every session summary returned by `session.list` or pushed on the session-list s
 - `awaitingKind`: optional `"approval" | "question" | "budget"` (present when `status === "awaiting_interaction"`, derived by precedence `budget > approval > question`)
 - `createdAt`: `UtcTimestamp`
 - `updatedAt`: `UtcTimestamp`
+- `lastUserMessageAt`: optional `UtcTimestamp` (additive; when the person last sent a message: the newest accepted foreground turn or steered message from a human origin, including an edit-and-retry. Automatic input such as rollover seeds, `term2 control` and agent or relayed messages does not count. Unlike `updatedAt` it is not moved by assistant output, tool results or background tasks. Absent for a session with no human message yet)
 - `latestSequence`: `NonNegativeInt` (`0` for a newly created session with no durable facts yet)
 - `title`: optional `ControlFreeString` (UTF-16 length `1..120`, first non-empty user message line; omitted when empty)
 - `model`: optional `{ provider: string, model: string }`
@@ -173,7 +174,7 @@ Every session summary returned by `session.list` or pushed on the session-list s
 - `pendingInteractionCount`: optional `NonNegativeInt` (sum of pending approvals/questions + pending budget pauses)
 - `activeBackgroundTaskCount`: optional `NonNegativeInt` (count of active background tasks)
 
-**Canonical ordering:** `updatedAt` descending (by parsed UTC instant, equivalent to lexicographic order on normalized `UtcTimestamp`), then `id` ascending (UTF-16 code-unit order).
+**Canonical ordering:** `updatedAt` descending (by parsed UTC instant, equivalent to lexicographic order on normalized `UtcTimestamp`), then `id` ascending (UTF-16 code-unit order). Server paging stays on this order. A client that wants a steadier display MAY re-sort the sessions it holds by `lastUserMessageAt` (falling back to `createdAt`), as the web sidebar does. Because `lastUserMessageAt <= updatedAt`, the most recently messaged sessions usually sit on the first page, but not always (a session with a recent human message and little other output can rank below many busy ones), and a later page can insert sessions into the middle of the re-sorted list.
 
 **Normative `status` derivation from `WireSnapshot`:**
 1. `snapshot.status === "closed"` → `"closed"`

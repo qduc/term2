@@ -24,6 +24,8 @@ export type SessionIndexRecord = {
   readonly awaitingKind?: 'approval' | 'question' | 'budget';
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** Last human message; sidebar order uses it so background output does not reshuffle the list. */
+  readonly lastUserMessageAt?: string;
   readonly latestSequence: number;
   readonly title?: string;
   readonly model?: WireModel;
@@ -111,6 +113,7 @@ function isImmediateChange(prev: SessionIndexRecord | undefined, next: SessionIn
     prev.status !== next.status ||
     prev.awaitingKind !== next.awaitingKind ||
     prev.title !== next.title ||
+    prev.lastUserMessageAt !== next.lastUserMessageAt ||
     prev.model?.provider !== next.model?.provider ||
     prev.model?.model !== next.model?.model ||
     prev.pendingInteractionCount !== next.pendingInteractionCount ||
@@ -149,6 +152,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
     ...(record.awaitingKind ? { awaitingKind: record.awaitingKind } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    ...(record.lastUserMessageAt ? { lastUserMessageAt: record.lastUserMessageAt } : {}),
     latestSequence: record.latestSequence,
     ...(record.title ? { title: record.title } : {}),
     ...(record.model ? { model: { provider: record.model.provider, model: record.model.model } } : {}),
@@ -227,6 +231,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
       status: dormantSessionStatus(summary.status),
       createdAt,
       updatedAt,
+      ...(summary.lastUserMessageAt ? { lastUserMessageAt: summary.lastUserMessageAt } : {}),
       latestSequence: summary.latestSequence ?? 0,
       ...(title ? { title } : {}),
       model: summary.model,
@@ -313,6 +318,9 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
           status: dormantSessionStatus(summary.status, summary.activeBackgroundTaskCount > 0),
           createdAt: existing?.createdAt ?? bindingMeta?.createdAt ?? now,
           updatedAt: existing?.updatedAt ?? bindingMeta?.updatedAt ?? now,
+          ...(event.lastUserMessageAt ?? existing?.lastUserMessageAt
+            ? { lastUserMessageAt: event.lastUserMessageAt ?? existing?.lastUserMessageAt }
+            : {}),
           latestSequence: summary.latestSequence || existing?.latestSequence || 0,
           ...(summary.title ?? existing?.title ? { title: summary.title ?? existing?.title } : {}),
           ...(summary.model ?? existing?.model ? { model: summary.model ?? existing?.model } : {}),
@@ -331,6 +339,8 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
           : undefined;
       const createdAt = existing?.createdAt ?? bindingMeta?.createdAt ?? batchTime ?? now;
       const updatedAt = batchTime ?? bindingMeta?.updatedAt ?? existing?.updatedAt ?? createdAt;
+      // The session decides who spoke from accepted origin evidence; the wire events carry no origin.
+      const lastUserMessageAt = event.lastUserMessageAt ?? existing?.lastUserMessageAt;
       const next: SessionIndexRecord = {
         id: event.sessionId,
         workspaceRoot: event.workspace.root,
@@ -339,6 +349,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
         ...(summary.awaitingKind ? { awaitingKind: summary.awaitingKind } : {}),
         createdAt,
         updatedAt,
+        ...(lastUserMessageAt ? { lastUserMessageAt } : {}),
         latestSequence: summary.latestSequence,
         ...(summary.title ? { title: summary.title } : {}),
         ...(summary.model ? { model: summary.model } : {}),

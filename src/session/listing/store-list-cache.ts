@@ -5,6 +5,7 @@ import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { z } from 'zod';
 import { latestDirectConfiguration } from '../configuration.js';
+import { isHumanMessageFact } from '../context.js';
 import type { DirectLogLineage } from '../rolling-log.js';
 import { initialDirectState, reduceDirectFact } from '../state.js';
 import { canonicalTitleFromFacts, firstPromptFromFacts } from './list-preview.js';
@@ -15,10 +16,13 @@ function project(lineage: DirectLogLineage) {
   const { metadata, entries, logicalSessionId } = lineage;
   const facts = entries.map((entry) => entry.fact);
   const workspace = metadata.workspaceIdentity ?? { root: metadata.workspace, target: 'local', access: 'read' };
-  const folded = facts.reduce(
-    (state, fact) => reduceDirectFact(state, fact),
-    initialDirectState(logicalSessionId, workspace, metadata.model),
-  );
+  // One fold gives both the final state and, in log order, when the person last spoke (`isHumanMessageFact`).
+  let folded = initialDirectState(logicalSessionId, workspace, metadata.model);
+  let lastUserAt: string | undefined;
+  for (const { fact, at } of entries) {
+    if (isHumanMessageFact(fact, folded.queue.records)) lastUserAt = at;
+    folded = reduceDirectFact(folded, fact);
+  }
   const title = firstPromptFromFacts(facts);
   const fullTitle = canonicalTitleFromFacts(facts);
   return {
@@ -28,6 +32,7 @@ function project(lineage: DirectLogLineage) {
     ...(fullTitle ? { fullTitle } : {}),
     createdAt: entries[0]!.at,
     updatedAt: entries.at(-1)!.at,
+    ...(lastUserAt ? { lastUserMessageAt: lastUserAt } : {}),
     latestSequence: entries.at(-1)!.seq,
     status: dormantSessionStatus(
       folded.status,
@@ -49,6 +54,7 @@ const persistedRows = z.array(
         fullTitle: z.string().optional(),
         createdAt: z.string(),
         updatedAt: z.string(),
+        lastUserMessageAt: z.string().optional(),
         latestSequence: z.number().int().positive(),
         status: z.enum(['idle', 'interrupted', 'closed']),
       }),
@@ -91,7 +97,7 @@ if (!isMainThread && workerData?.storeListProjectionJob) {
 }
 
 export function createStoreListCache(directory: string) {
-  const filename = `${directory}.list-v2.json`;
+  const filename = `${directory}.list-v3.json`;
   let rows: Map<string, CachedRow> | undefined;
   return async (workspace?: string) => {
     if (!rows) {

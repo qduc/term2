@@ -108,6 +108,8 @@ type Summary = {
   readonly createdAt?: string;
   /** When the last accepted fact was written. */
   readonly updatedAt?: string;
+  /** When the person last sent a message; assistant output and background work do not move it. */
+  readonly lastUserMessageAt?: string;
   readonly latestSequence?: number;
   readonly status?: ReturnType<typeof initialDirectState>['status'];
   readonly binding?: DirectBinding;

@@ -296,7 +296,7 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
   it('launches fresh sessions without rebuilding history and still resolves a stored workspace after restart', async () => {
     const { root, stateDir, runtimeDir, socketPath, workspace } = makeSandboxRoot();
     const conversationsDir = path.join(stateDir, 'conversations');
-    const cache = `${conversationsDir}.list-v2.json`;
+    const cache = `${conversationsDir}.list-v3.json`;
     const settingsDir = path.join(root, 'settings');
     const freshWorkspace = path.join(root, 'fresh');
     fs.mkdirSync(settingsDir);

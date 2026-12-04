@@ -8,6 +8,7 @@
  */
 import { SettingsConflictError, Term2ApiError, term2Client } from '../../api/term2';
 import { createStore, type Store } from '../store';
+import { compareChats } from '../chat-order';
 import type {
   ModelSummary,
   ProviderPresetEntry,
@@ -95,9 +96,7 @@ const NO_FOLDERS: WorkspaceAlias[] = [];
 const NO_CHATS: ChatList = { sessions: [], nextCursor: null };
 
 function sortCanonical(sessions: readonly SessionListItem[]): SessionListItem[] {
-  return [...sessions].sort((a, b) =>
-    a.updatedAt > b.updatedAt ? -1 : a.updatedAt < b.updatedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  );
+  return [...sessions].sort(compareChats);
 }
 
 export function createServerData(options: { localControlEnabled: boolean }): ServerData {

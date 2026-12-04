@@ -30,6 +30,7 @@ const SessionListItemV11Schema = z.looseObject({
   awaitingKind: z.enum(['approval', 'question', 'budget']).optional(),
   createdAt: UtcTimestamp,
   updatedAt: UtcTimestamp,
+  lastUserMessageAt: UtcTimestamp.optional(),
   latestSequence: NonNegativeInt,
   title: ControlFreeString.max(120).optional(),
   model: z.looseObject({ provider: ControlFreeString, model: ControlFreeString }).optional(),

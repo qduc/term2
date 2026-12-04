@@ -156,6 +156,7 @@ const SessionListItemSchema = z.looseObject({
   awaitingKind: AwaitingKindSchema.optional(),
   createdAt: UtcTimestamp,
   updatedAt: UtcTimestamp,
+  lastUserMessageAt: UtcTimestamp.optional(),
   latestSequence: NonNegativeInt,
   title: ControlFreeString.max(120).optional(),
   model: SessionModelSummaryOutSchema.optional(),

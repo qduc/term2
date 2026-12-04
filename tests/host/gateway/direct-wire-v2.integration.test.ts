@@ -199,6 +199,7 @@ function scriptedSession(script: typeof SCRIPT = SCRIPT) {
       return { ...capture(listener), replay: [...accepted] };
     },
     acceptedSequence: () => accepted.length,
+    lastHumanMessageAt: () => undefined,
   } as unknown as DirectSession;
   /** Publishes the next `count` steps of the script. */
   const publish = (count: number, deferDelivery = false) => {

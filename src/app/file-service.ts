@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import { promises as fs, type Dirent } from 'node:fs';
 import { default as createIgnore, type Ignore } from 'ignore';
@@ -222,6 +223,20 @@ function isInsideRoot(canonicalRoot: string, canonicalTarget: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+async function resolveAllowedTempRoots(): Promise<string[]> {
+  const candidates = new Set<string>([os.tmpdir()]);
+  if (process.platform !== 'win32') candidates.add('/tmp');
+  const roots: string[] = [];
+  for (const dir of candidates) {
+    try {
+      roots.push(await fs.realpath(dir));
+    } catch {
+      // Ignore unavailable temp roots.
+    }
+  }
+  return roots;
+}
+
 function hasNullByte(buffer: Buffer, length: number): boolean {
   const limit = Math.min(length, BINARY_SNIFF_BYTES);
   for (let i = 0; i < limit; i++) {
@@ -268,7 +283,11 @@ export async function readWorkspaceFile(
 
   const inside = isInsideRoot(canonicalRoot, canonical);
   if (options.confineToRoot && !inside) {
-    throw new DirectProtocolError('forbidden', 'File is outside the workspace.');
+    const tempRoots = await resolveAllowedTempRoots();
+    const insideTemp = tempRoots.some((tempRoot) => isInsideRoot(tempRoot, canonical));
+    if (!insideTemp) {
+      throw new DirectProtocolError('forbidden', 'File is outside the workspace.');
+    }
   }
 
   let stats;

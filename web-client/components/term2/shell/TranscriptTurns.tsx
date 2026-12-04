@@ -178,6 +178,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
   return (
     <article
       data-turn-id={turn.turnId}
+      data-user-turn={turn.userText !== undefined ? '' : undefined}
       className={`t2-enter group space-y-5 ${followedByBackgroundWakeup ? 'mb-4!' : ''}`}
     >
       {turn.userText !== undefined && (

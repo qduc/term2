@@ -1015,3 +1015,102 @@ test('wake-up turn from background finish leaves no empty line after the previou
   await expectSameTranscriptAfterReload(page, await transcript(page));
   expect(app.model.unscripted()).toEqual([]);
 });
+
+test('background wake-up does not scroll the previous exchange out of view or pull a scrolled-up reader down', async ({
+  page,
+  launch,
+}) => {
+  const longPrompt = 'start helper after long reply';
+  const shortPrompt = 'start helper after short reply';
+  const scrolledPrompt = 'start helper while reading above';
+  const wakeupReply = 'Background helper finished.';
+  const app = await launch({
+    scripts: {
+      [longPrompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'helper long' } } },
+        { text: SCROLL_ROOM },
+      ],
+      [shortPrompt]: [
+        { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'helper short' } } },
+        { text: 'Short reply.' },
+      ],
+      [scrolledPrompt]: [
+        {
+          call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'helper scrolled' } },
+        },
+        { text: 'Scrolled reply.' },
+      ],
+      'helper long': [{ text: 'done long', hold: 'bg-long' }],
+      'helper short': [{ text: 'done short', hold: 'bg-short' }],
+      'helper scrolled': [{ text: 'done scrolled', hold: 'bg-scrolled' }],
+      'background-wakeup': [{ text: wakeupReply }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  const spacer = page.locator('[data-transcript-spacer]');
+
+  // 1. Long user turn (spacer = 0, pinned at bottom): a background wake-up must not reserve a
+  //    viewport-tall spacer or scroll the previous reply out of view.
+  await send(page, longPrompt);
+  await app.model.held('bg-long');
+  await expect(turns(page).nth(0)).toContainText('Paragraph 30');
+  await expect(turns(page).nth(0).getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
+
+  app.model.release('bg-long');
+  await expect(turns(page)).toHaveCount(2);
+  await expect(turns(page).nth(1)).toContainText(wakeupReply);
+  await expectNoRunningTurn(page);
+  await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
+  const lastParagraphVisible = await turns(page)
+    .nth(0)
+    .getByText('Paragraph 30:')
+    .evaluate((el) => {
+      const scroller = el.closest('.overflow-y-auto')!;
+      const p = el.getBoundingClientRect();
+      const s = scroller.getBoundingClientRect();
+      return p.bottom > s.top && p.top < s.bottom;
+    });
+  expect(lastParagraphVisible).toBe(true);
+
+  // 2. Short user turn (sitting at top of viewport with spacer below): a background wake-up must
+  //    appear below it without scrolling the user's message off the top.
+  await send(page, shortPrompt);
+  await app.model.held('bg-short');
+  await expect(turns(page).nth(2).getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  const shortTurnOffset = () =>
+    turns(page)
+      .nth(2)
+      .evaluate((el) => {
+        const scroller = el.closest('.overflow-y-auto')!;
+        return Math.round(el.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+      });
+  const offsetBeforeWakeup = await shortTurnOffset();
+  expect(offsetBeforeWakeup).toBeGreaterThanOrEqual(0);
+  expect(offsetBeforeWakeup).toBeLessThan(50);
+  const scrollTopBeforeShortWakeup = (await scrollState(page)).top;
+
+  app.model.release('bg-short');
+  await expect(turns(page)).toHaveCount(4);
+  await expect(turns(page).nth(3)).toContainText(wakeupReply);
+  await expectNoRunningTurn(page);
+  expect(await shortTurnOffset()).toBe(offsetBeforeWakeup);
+  expect(Math.abs((await scrollState(page)).top - scrollTopBeforeShortWakeup)).toBeLessThanOrEqual(4);
+
+  // 3. Reader scrolled up to earlier messages: a background wake-up must not pull them down.
+  await send(page, scrolledPrompt);
+  await app.model.held('bg-scrolled');
+  await expect(turns(page).nth(4).getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await scrollToTop(page);
+
+  app.model.release('bg-scrolled');
+  await expect(turns(page)).toHaveCount(6);
+  await expect(turns(page).nth(5)).toContainText(wakeupReply);
+  await expectNoRunningTurn(page);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect((await scrollState(page)).top).toBe(0);
+
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  expect(app.model.unscripted()).toEqual([]);
+});

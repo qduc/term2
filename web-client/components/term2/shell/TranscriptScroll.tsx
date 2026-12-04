@@ -57,7 +57,7 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
 
   const updateSpace = useCallback((el: HTMLDivElement) => {
     const spacer = el.querySelector<HTMLElement>('[data-transcript-spacer]');
-    const articles = el.querySelectorAll<HTMLElement>('[data-turn-id]');
+    const articles = el.querySelectorAll<HTMLElement>('[data-user-turn]');
     const last = articles[articles.length - 1];
     if (!spacer) return;
     const style = getComputedStyle(el);
@@ -71,8 +71,12 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
     const el = scrollRef.current;
     const latest = turns.at(-1);
     const previous = previousRef.current;
-    const newTurn = Boolean(latest && (latest.status === 'streaming' || latest.status === 'pending') &&
-      (previous.sessionId !== sessionId || previous.turnId !== latest.turnId));
+    const newTurn = Boolean(
+      latest &&
+      latest.userText !== undefined &&
+      (latest.status === 'streaming' || latest.status === 'pending') &&
+      (previous.sessionId !== sessionId || previous.turnId !== latest.turnId),
+    );
     previousRef.current = { sessionId, turnId: latest?.turnId ?? null };
     const wasHidden = wasHiddenRef.current;
     wasHiddenRef.current = settingsOpen;

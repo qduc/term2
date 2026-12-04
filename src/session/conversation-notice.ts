@@ -80,11 +80,15 @@ function recordedNotices(
 ): ReadonlyMap<string, string> {
   const firstMessage = new Map<string, string>();
   const notices = new Map<string, string>();
+  let replacementTarget: string | undefined;
   facts.forEach((fact, index) => {
+    if (fact.type === 'history_replaced' && fact.reason !== 'compaction')
+      replacementTarget = [...fact.history].reverse().find((item) => item.type === 'user_message')?.id;
     if (fact.type !== 'turn_started') return;
     const first = fact.retryContext
-      ? firstMessage.get(fact.retryContext.sourceTurnId)
+      ? replacementTarget ?? firstMessage.get(fact.retryContext.sourceTurnId)
       : fact.input.find((item) => item.type === 'user_message')?.id;
+    replacementTarget = undefined;
     if (first) firstMessage.set(fact.turnId, first);
     const current = index >= openedAt || (mode !== undefined && fact.requestConfiguration?.mode === mode);
     if (current && fact.requestNotice && first && !notices.has(first)) notices.set(first, fact.requestNotice);

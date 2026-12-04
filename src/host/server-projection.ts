@@ -58,8 +58,19 @@ export type DerivedSnapshotSummary = {
 
 /** Normative Client API §5.1 status precedence + summary derivation from a WireSnapshot. */
 export function deriveSnapshotSummary(snapshot: WireSnapshot): DerivedSnapshotSummary {
-  const firstUser = snapshot.messages.find((message) => message.role === 'user' && message.text.trim().length > 0);
-  const firstLine = firstUser ? firstUser.text.trim().split('\n')[0]!.trim() : '';
+  const firstUser = snapshot.messages.find(
+    (message) => message.role === 'user' && (message.text.trim() || message.content?.length),
+  );
+  const content = firstUser?.content;
+  const contentText = content?.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
+  const text = content?.length
+    ? contentText?.trim()
+      ? contentText
+      : content.some((part) => part.type === 'image')
+      ? '[image]'
+      : ''
+    : firstUser?.text ?? '';
+  const firstLine = text.trim().split('\n')[0]!.trim();
   const title = firstLine ? projectionText(firstLine, 120) : undefined;
   const pendingBudgets = snapshot.pendingBudgets?.length ?? 0;
   const pendingInteractions = snapshot.pendingInteractions.length;

@@ -436,6 +436,7 @@ export type WireNativeCommandOperation =
   | { readonly kind: 'compact' }
   | { readonly kind: 'configure'; readonly configuration: WireConfigureRequest }
   | { readonly kind: 'rewind'; readonly targetId: string }
+  | { readonly kind: 'edit_retry'; readonly targetId: string; readonly content: readonly WireContent[] }
   | { readonly kind: 'rollover' };
 export type WireCommandPreconditions = { readonly admission?: 'idle'; readonly expectedRevision?: string };
 export type WireNativeCommandRequest = {

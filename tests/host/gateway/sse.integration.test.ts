@@ -16,6 +16,74 @@ const browserModule = (name: string) =>
 // agent-wire-v2 is still served (frozen) for the external consumer: frames are checked with the shared parser.
 const { parseEventEnvelope } = await browserModule('types');
 
+it('bounds message uploads separately from other authenticated requests over the socket', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-body-'));
+  const socketPath = path.join(directory, 'gateway.sock');
+  const transport = new DirectServerTransport({
+    socketPath,
+    authentication: {
+      verify: (token) => ({ sub: 'owner', purpose: token } as GatewayAssertionClaims),
+    },
+    handler: async () => ({ status: 200, body: { ok: true } }),
+  });
+  const send = (
+    purpose: string,
+    body: string,
+    method = 'POST',
+    route = '/private/agent/v1/sessions/session-1/messages',
+  ) =>
+    new Promise<number>((resolve, reject) => {
+      let status = 0;
+      let responseEnded = false;
+      let requestClosed = false;
+      const finish = () => {
+        if (responseEnded && requestClosed) resolve(status);
+      };
+      const request = http.request(
+        { socketPath, method, path: route, headers: { 'x-term2-assertion': purpose } },
+        (response) => {
+          status = response.statusCode ?? 0;
+          response.resume();
+          response.on('end', () => {
+            responseEnded = true;
+            finish();
+          });
+        },
+      );
+      request.on('error', reject);
+      request.on('close', () => {
+        requestClosed = true;
+        finish();
+      });
+      request.end(body);
+    });
+  try {
+    await transport.start();
+    const image = Buffer.alloc(5 * 1024 * 1024).toString('base64');
+    const message = JSON.stringify({
+      text: '\0'.repeat(128_000),
+      clientRequestId: 'request-1',
+      attachments: Array.from({ length: 4 }, () => ({ type: 'image', mediaType: 'image/png', data: image })),
+    });
+    expect(await send('message_submit', message)).toBe(200);
+    const editRoute = '/private/agent/v1/sessions/session-1/edit-retry';
+    expect(await send('session_edit_retry', message, 'POST', editRoute)).toBe(200);
+    expect(await send('session_edit_retry', JSON.stringify('x'.repeat(32 * 1024 * 1024)), 'POST', editRoute)).toBe(413);
+    expect(await send('message_submit', JSON.stringify('x'.repeat(32 * 1024 * 1024)))).toBe(413);
+    const oversized = JSON.stringify('x'.repeat(1024 * 1024));
+    expect(await send('settings_write', oversized)).toBe(413);
+    expect(await send('message_submit', oversized, 'POST', editRoute)).toBe(413);
+    expect(await send('session_edit_retry', oversized)).toBe(413);
+    expect(await send('session_edit_retry', oversized, 'PUT', editRoute)).toBe(413);
+    expect(await send('message_submit', oversized, 'POST', '/private/agent/v1/settings')).toBe(413);
+    expect(await send('message_submit', oversized, 'PUT')).toBe(413);
+    expect(await send('message_submit', oversized, 'POST', '/private/agent/v1/sessions/bad.id/messages')).toBe(413);
+  } finally {
+    await transport.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
 it('establishes an idle v2 stream before any event and closes its attachment on browser disconnect', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'idle-v2-'));
   const socketPath = path.join(directory, 'gateway.sock');

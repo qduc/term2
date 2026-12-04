@@ -12,4 +12,6 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: '/api/:path*' };
+// Upload routes enforce the packaged Host check themselves; exclude them to
+// avoid Next's proxy body clone truncating large image payloads.
+export const config = { matcher: '/api/((?!agent/sessions/[^/]+/(?:messages|edit-retry)/?$).*)' };

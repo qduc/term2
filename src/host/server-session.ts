@@ -285,6 +285,20 @@ export async function handleSessionRoute(
       });
       return projectServerRewind(result);
     }
+    case 'session_edit_retry': {
+      const edit = validate.editRetryBody(body);
+      if (!edit) return invalid('edit retry request is invalid');
+      // Reuse the direct decoder's strict image/base64 rules before any effect.
+      const command = parseWireCommand({
+        type: 'edit_retry',
+        commandId: edit.clientRequestId,
+        targetId: edit.targetId,
+        admission: 'idle',
+        ...(edit.expectedRevision !== undefined ? { expectedRevision: edit.expectedRevision } : {}),
+        content: [{ type: 'text', text: edit.text }, ...(edit.attachments ?? [])],
+      });
+      return projectServerNativeCommand(await connection.send(command));
+    }
     case 'session_queue': {
       if (!validate.isQueueBody(body)) return invalid('queue request is invalid');
       const command: WireCommand =

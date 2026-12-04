@@ -9,11 +9,13 @@ export function historyObservation(
     retainTranscript,
     retainedMessageIds,
     supersededTurnId,
+    editedMessage,
   }: Extract<WireEvent, { type: 'history_replaced' }>['payload'],
 ): WireSnapshot {
   if (retainTranscript) return state;
   const known = retainedMessageIds && new Map(state.messages.map((message) => [message.id, message]));
-  const messages = known && retainedMessageIds.flatMap((id) => known.get(id) ?? []);
+  const messages =
+    known && retainedMessageIds.flatMap((id) => (id === editedMessage?.id ? [editedMessage] : known.get(id) ?? []));
   const retained = messages && new Set(messages.map((message) => message.id));
   const turnsWithMessages = messages && new Set(messages.map((message) => message.turnId));
   // Historical logs and wire producers omit this field. Only the public fold selects a legacy result.

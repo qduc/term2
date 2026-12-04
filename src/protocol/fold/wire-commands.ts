@@ -91,6 +91,12 @@ export type WireCommand =
   | { readonly type: 'drain_background_notifications'; readonly requestId: string }
   | { readonly type: 'list_rewind_targets' }
   | ({ readonly type: 'rewind'; readonly commandId: string; readonly targetId: string } & WireCommandPreconditions)
+  | ({
+      readonly type: 'edit_retry';
+      readonly commandId: string;
+      readonly targetId: string;
+      readonly content: readonly WireContent[];
+    } & WireCommandPreconditions)
   | { readonly type: 'reset' }
   | ({ readonly type: 'rollover'; readonly commandId: string } & WireCommandPreconditions)
   | { readonly type: 'preview'; readonly text: string; readonly attachments?: readonly WireContent[] };

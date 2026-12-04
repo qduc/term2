@@ -102,7 +102,7 @@ export interface RewindTargetSummary {
   text: string;
   discardedTurns: number;
   discardedMessages: number;
-  /** Images in the target message; Edit and Retry resend text only, so they refuse these. */
+  /** Images in the retained target, checked before a full-content edit/retry. */
   imageCount?: number;
   editedFiles?: string[];
   affectedFiles?: string[];

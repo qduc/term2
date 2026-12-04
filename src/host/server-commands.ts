@@ -31,6 +31,7 @@ const SERVER_WIRE_COMMAND_PARITY: Record<WireCommand['type'], ServerWireCommandP
   drain_background_notifications: 'supported',
   list_rewind_targets: 'supported',
   rewind: 'supported',
+  edit_retry: 'supported',
   reset: 'by-design',
   rollover: 'supported',
   preview: 'by-design',

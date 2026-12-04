@@ -1,5 +1,6 @@
 import { parseAgentConfigureResultV2, type AgentConfigureResultV2 } from '@qduc/agent-wire';
 import { httpClient, HttpError, type HttpResponse } from '../http';
+import type { EditRetryRequest } from '../term2/pending-edits';
 import {
   parsePendingInteraction,
   Term2ProtocolError,
@@ -1155,6 +1156,29 @@ export const term2Client = {
       (value) => object(value),
       signal,
     );
+  },
+  async editRetry(sessionId: string, body: EditRetryRequest): Promise<
+    { kind: 'retried' } | { kind: 'pending' } | { kind: 'failed'; message: string }
+  > {
+    let value: unknown;
+    try {
+      value = (await httpClient.post<unknown>(`/agent/sessions/${encodeURIComponent(id(sessionId))}/edit-retry`, body,
+        { skipAuth: true, skipRetry: true })).data;
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw apiError(error);
+      value = error.data;
+    }
+    const result = object(value);
+    const receipt = object(result.receipt);
+    const request = object(receipt.request);
+    if (request.commandId !== body.clientRequestId || object(request.operation).kind !== 'edit_retry')
+      throw new Term2ApiError(503, 'Invalid edit receipt');
+    if (receipt.outcome === undefined && result.kind === 'command_pending') return { kind: 'pending' };
+    const outcome = object(receipt.outcome);
+    if (outcome.kind === 'retried' && typeof outcome.turnId === 'string' && result.ok === true) return { kind: 'retried' };
+    if (outcome.kind === 'rejected' && typeof outcome.message === 'string') return { kind: 'failed', message: outcome.message };
+    if (outcome.kind === 'interrupted') return { kind: 'failed', message: 'The edit was interrupted. Review the retained history and saved edit before dismissing it; it will not be replayed automatically.' };
+    throw new Term2ApiError(503, 'Invalid edit receipt');
   },
   manageQueue(sessionId: string, body: QueueManageAction, signal?: AbortSignal) {
     return postJson(

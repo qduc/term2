@@ -1,6 +1,7 @@
 'use client';
 
 import { Wand2, X } from 'lucide-react';
+import { ImagePreview } from '../ImagePreview';
 import { useShell, useShellState } from './ShellContext';
 
 /** The armed skill and the attached images, above the message box. */
@@ -30,7 +31,7 @@ export function ComposerAttachments() {
           key={img.id}
           className="relative flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-zinc-50 p-1 pr-2 dark:border-white/10 dark:bg-zinc-900"
         >
-          <img src={img.previewUrl} alt={img.name} className="h-9 w-9 rounded-lg object-cover" />
+          <ImagePreview src={img.previewUrl} alt={img.name} className="h-12 w-12 shrink-0 rounded-lg [&>span]:hidden" imageClassName="h-full w-full object-cover" />
           <span className="max-w-[7rem] truncate text-xs text-zinc-600 dark:text-zinc-300">
             {img.name}
           </span>

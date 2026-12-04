@@ -357,6 +357,43 @@ export function isRewindBody(
   );
 }
 
+/** A keyed edit uses the same bounded web image shape as message submission. */
+export function editRetryBody(body: unknown): {
+  targetId: string;
+  clientRequestId: string;
+  expectedRevision?: string;
+  text: string;
+  attachments?: Array<{ type: 'image'; mediaType: string; data: string }>;
+} | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const v = body as Record<string, unknown>;
+  if (
+    !Object.keys(v).every((k) => ['targetId', 'clientRequestId', 'expectedRevision', 'text', 'attachments'].includes(k))
+  )
+    return null;
+  if (
+    typeof v.targetId !== 'string' ||
+    !v.targetId.length ||
+    v.targetId.length > 256 ||
+    !isOpaqueId(v.clientRequestId) ||
+    typeof v.text !== 'string' ||
+    v.text.length > 128_000 ||
+    (v.expectedRevision !== undefined && (typeof v.expectedRevision !== 'string' || !v.expectedRevision.length)) ||
+    (v.attachments !== undefined && !isImageAttachments(v.attachments)) ||
+    (!v.text.trim().length && v.attachments === undefined)
+  )
+    return null;
+  return {
+    targetId: v.targetId,
+    clientRequestId: v.clientRequestId,
+    text: v.text,
+    ...(typeof v.expectedRevision === 'string' ? { expectedRevision: v.expectedRevision } : {}),
+    ...(Array.isArray(v.attachments)
+      ? { attachments: v.attachments as Array<{ type: 'image'; mediaType: string; data: string }> }
+      : {}),
+  };
+}
+
 export function isQueueBody(body: unknown): body is
   | {
       action: 'edit';

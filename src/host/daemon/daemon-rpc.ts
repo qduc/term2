@@ -376,7 +376,7 @@ export class DaemonRpc {
     const parsed = parseStrict(CLIENT_API_SCHEMAS.sessionCommandParams, rawParams, 'session.command');
     const rawCommand = { ...parsed.command };
     const commandType = rawCommand['type'];
-    if (this.#draining && (commandType === 'submit' || commandType === 'retry')) {
+    if (this.#draining && (commandType === 'submit' || commandType === 'retry' || commandType === 'edit_retry')) {
       throw new ClientApiRpcError('closed', 'Daemon is draining and not accepting new turns.', { retryable: true });
     }
     if (commandType === 'set_goal') {

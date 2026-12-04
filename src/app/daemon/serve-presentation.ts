@@ -11,7 +11,7 @@ import { DirectProtocolError } from '../../protocol/errors.js';
 import { createDurableGoal } from '../../session/goal.js';
 import type { DirectApplication } from '../application.js';
 import { prepareDirectSessionConfigurationCommand } from '../config-settings.js';
-import { scanDirectoryEntries } from '../file-service.js';
+import { readWorkspaceFile, scanDirectoryEntries } from '../file-service.js';
 import {
   directServeToolPosture,
   type DirectGlobalConfiguration,
@@ -93,6 +93,15 @@ export function createServePresentation(options: ServePresentationOptions): Dire
       if (grants.kindOf(grant.workspaceId) !== 'directory') return { entries: [], truncated: true };
       const scanned = await scanDirectoryEntries(workspace.root, { maxDepth: 12, maxTotalEntries: 2_000 });
       return { entries: scanned.entries, truncated: scanned.truncated };
+    },
+    async readFile(principal, snapshot, filePath) {
+      const { grant } = owned(principal, snapshot.sessionId, snapshot.seq);
+      const kind = grants.kindOf(grant.workspaceId);
+      if (kind === 'ssh') {
+        throw new DirectProtocolError('unavailable', 'File preview is not available for SSH workspaces.');
+      }
+      const { workspace } = grants.resolveWorkspace(principal, grant);
+      return readWorkspaceFile(workspace.root, filePath, { confineToRoot: kind === 'directory' });
     },
     prepareSkillText(principal, snapshot, skillName, text) {
       const { grant } = owned(principal, snapshot.sessionId, snapshot.seq);

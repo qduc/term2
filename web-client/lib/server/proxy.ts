@@ -34,6 +34,7 @@ export const rpc = {
   queue: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/queue`,
   tasks: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/tasks`,
   files: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/files`,
+  file: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/file`,
   quota: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/quota`,
   goal: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/goal`,
   handoff: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/handoff`,

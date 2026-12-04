@@ -41,6 +41,7 @@ export const ASSERTION_PURPOSES = [
   'session_queue',
   'session_task_control',
   'session_files',
+  'session_file_read',
   'session_quota',
   'session_goal',
   'session_handoff',
@@ -309,6 +310,32 @@ export type SessionConfiguration = {
   configRevision: string;
   defaultsRevision: string | number;
 };
+export type SessionFileContent =
+  | {
+      readonly kind: 'text';
+      readonly path: string;
+      readonly name: string;
+      readonly mimeType: string;
+      readonly size: number;
+      readonly truncated: boolean;
+      readonly content: string;
+    }
+  | {
+      readonly kind: 'image';
+      readonly path: string;
+      readonly name: string;
+      readonly mimeType: string;
+      readonly size: number;
+      readonly encoding: 'base64';
+      readonly content: string;
+    }
+  | {
+      readonly kind: 'binary' | 'too_large';
+      readonly path: string;
+      readonly name: string;
+      readonly mimeType: string;
+      readonly size: number;
+    };
 /** App-owned presentation and pure configuration intent preparation; no server settings writer. */
 export interface ServerSessionPresentation {
   metadata(principal: Principal, snapshot: WireSnapshot): SessionMetadata | Promise<SessionMetadata>;
@@ -317,6 +344,7 @@ export interface ServerSessionPresentation {
     principal: Principal,
     snapshot: WireSnapshot,
   ): Promise<{ entries: readonly WorkspaceFileEntry[]; truncated: boolean }>;
+  readFile?(principal: Principal, snapshot: WireSnapshot, filePath: string): Promise<SessionFileContent>;
   prepareSkillText?(
     principal: Principal,
     snapshot: WireSnapshot,

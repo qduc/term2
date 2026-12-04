@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { promises as fs, type Dirent } from 'node:fs';
 import { default as createIgnore, type Ignore } from 'ignore';
+import type { SessionFileContent } from '../host/server-contracts.js';
+import { DirectProtocolError } from '../protocol/errors.js';
 import { getActiveWorkspaceRoot } from '../tools/workspace/active-workspace-root.js';
 
 export type PathEntry = {
@@ -198,3 +200,139 @@ export const getWorkspaceEntriesMeta = (): WorkspaceEntriesMeta => ({
   truncatedByTotalLimit: lastLoadTruncatedByTotalLimit,
   limit: WORKSPACE_PATH_COMPLETION_ENTRY_LIMIT,
 });
+
+const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
+const MAX_IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024;
+const BINARY_SNIFF_BYTES = 8 * 1024;
+
+const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.avif': 'image/avif',
+};
+
+function isInsideRoot(canonicalRoot: string, canonicalTarget: string): boolean {
+  const rel = path.relative(canonicalRoot, canonicalTarget);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function hasNullByte(buffer: Buffer, length: number): boolean {
+  const limit = Math.min(length, BINARY_SNIFF_BYTES);
+  for (let i = 0; i < limit; i++) {
+    if (buffer[i] === 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Reads a bounded preview of a workspace file for the web client.
+ * Enforces canonical containment inside `root` when `confineToRoot` is true.
+ */
+export async function readWorkspaceFile(
+  root: string,
+  requestedPath: string,
+  options: { readonly confineToRoot: boolean },
+): Promise<SessionFileContent> {
+  const trimmed = requestedPath.trim();
+  if (!trimmed || trimmed.includes('\0') || trimmed.length > 4096) {
+    throw new DirectProtocolError('invalid_command', 'File path is invalid.');
+  }
+
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = await fs.realpath(root);
+  } catch {
+    throw new DirectProtocolError('not_found', 'Workspace root is not available.');
+  }
+
+  const resolved = path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(canonicalRoot, trimmed);
+  let canonical: string;
+  try {
+    canonical = await fs.realpath(resolved);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new DirectProtocolError('not_found', 'File not found.');
+    }
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new DirectProtocolError('forbidden', 'File is not readable.');
+    }
+    throw new DirectProtocolError('unavailable', 'Could not access file.');
+  }
+
+  const inside = isInsideRoot(canonicalRoot, canonical);
+  if (options.confineToRoot && !inside) {
+    throw new DirectProtocolError('forbidden', 'File is outside the workspace.');
+  }
+
+  let stats;
+  try {
+    stats = await fs.stat(canonical);
+  } catch {
+    throw new DirectProtocolError('not_found', 'File not found.');
+  }
+
+  if (stats.isDirectory()) {
+    throw new DirectProtocolError('invalid_command', 'Path is a directory.');
+  }
+  if (!stats.isFile()) {
+    throw new DirectProtocolError('invalid_command', 'Path is not a regular file.');
+  }
+
+  const displayPath = inside ? path.relative(canonicalRoot, canonical).split(path.sep).join('/') : canonical;
+  const name = path.basename(canonical);
+  const ext = path.extname(canonical).toLowerCase();
+  const imageMime = IMAGE_MIME_BY_EXT[ext];
+
+  if (imageMime) {
+    if (stats.size > MAX_IMAGE_PREVIEW_BYTES) {
+      return { kind: 'too_large', path: displayPath, name, mimeType: imageMime, size: stats.size };
+    }
+    const bytes = await fs.readFile(canonical);
+    return {
+      kind: 'image',
+      path: displayPath,
+      name,
+      mimeType: imageMime,
+      size: stats.size,
+      encoding: 'base64',
+      content: bytes.toString('base64'),
+    };
+  }
+
+  const toRead = Math.min(stats.size, MAX_TEXT_PREVIEW_BYTES);
+  const buffer = Buffer.allocUnsafe(toRead);
+  let bytesRead = 0;
+  if (toRead > 0) {
+    const handle = await fs.open(canonical, 'r');
+    try {
+      while (bytesRead < toRead) {
+        const res = await handle.read(buffer, bytesRead, toRead - bytesRead, bytesRead);
+        if (res.bytesRead === 0) break;
+        bytesRead += res.bytesRead;
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+
+  if (hasNullByte(buffer, bytesRead)) {
+    return { kind: 'binary', path: displayPath, name, mimeType: 'application/octet-stream', size: stats.size };
+  }
+
+  return {
+    kind: 'text',
+    path: displayPath,
+    name,
+    mimeType: 'text/plain; charset=utf-8',
+    size: stats.size,
+    truncated: stats.size > MAX_TEXT_PREVIEW_BYTES,
+    content: buffer.subarray(0, bytesRead).toString('utf8'),
+  };
+}

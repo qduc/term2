@@ -264,7 +264,7 @@ function waitFor(predicate: () => boolean, timeoutMs: number, describe: () => st
 export async function launchWebApp(options: {
   readonly scripts: Record<string, readonly ModelStep[]>;
   /** Files to create in the workspace before the gateway starts, by relative path. */
-  readonly files?: Record<string, string>;
+  readonly files?: Record<string, string | Buffer>;
   /** More folders to create beside the workspace, under the launch's HOME, for flows that switch folders. */
   readonly folders?: readonly string[];
 }): Promise<WebApp> {
@@ -280,7 +280,9 @@ export async function launchWebApp(options: {
   fs.mkdirSync(workspace);
   for (const folder of options.folders ?? []) fs.mkdirSync(path.join(world.home, folder));
   for (const [name, content] of Object.entries(options.files ?? {})) {
-    fs.writeFileSync(path.join(workspace, name), content);
+    const full = path.join(workspace, name);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
   }
   // Product defaults, apart from the provider and `retryAttempts: 0` that the helper writes.
   writeWorldSettings(world, model.baseUrl);

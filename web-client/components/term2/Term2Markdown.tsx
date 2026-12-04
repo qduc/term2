@@ -1,10 +1,12 @@
 'use client';
 
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { Check, Copy } from 'lucide-react';
+import { parseLocalFileLink, sessionFileRawUrl } from '../../lib/term2/file-links';
+import { useFilePreview, type FilePreviewContextValue } from './Term2FilePreview';
 import type { RevealFade } from './useSmoothText';
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -60,7 +62,13 @@ export function Term2CodeBlock({ code, language }: { code: string; language?: st
   );
 }
 
-const components: Components = {
+function urlTransform(url: string): string {
+  const trimmed = url.trim();
+  if (/^file:\/\//i.test(trimmed)) return trimmed;
+  return defaultUrlTransform(url);
+}
+
+const baseComponents: Components = {
   // Block code arrives as <pre><code class="language-x">; the pre is replaced
   // wholesale so highlighting and the header live in one component.
   pre({ children }) {
@@ -77,18 +85,6 @@ const components: Components = {
       >
         {children}
       </code>
-    );
-  },
-  a({ href, children }) {
-    return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="md-link font-medium text-teal-700 underline decoration-teal-700/30 underline-offset-[3px] hover:decoration-teal-700 dark:text-teal-400 dark:decoration-teal-400/30 dark:hover:decoration-teal-400"
-      >
-        {children}
-      </a>
     );
   },
   table({ children }) {
@@ -121,6 +117,64 @@ const components: Components = {
   ),
   hr: () => <hr className="my-6 border-black/[0.07] dark:border-white/[0.08]" />,
 };
+
+const LINK_CLASS =
+  'md-link font-medium text-teal-700 underline decoration-teal-700/30 underline-offset-[3px] hover:decoration-teal-700 dark:text-teal-400 dark:decoration-teal-400/30 dark:hover:decoration-teal-400';
+
+function buildComponents(filePreview: FilePreviewContextValue | null): Components {
+  return {
+    ...baseComponents,
+    a({ href, children }) {
+      const local = filePreview?.sessionId ? parseLocalFileLink(href) : null;
+      if (local && filePreview?.sessionId) {
+        const rawHref = sessionFileRawUrl(filePreview.sessionId, local.path);
+        return (
+          <a
+            href={rawHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={LINK_CLASS}
+            onClick={(event) => {
+              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+                event.preventDefault();
+                filePreview.openFile(local);
+              }
+            }}
+          >
+            {children}
+          </a>
+        );
+      }
+      const isHash = typeof href === 'string' && href.trim().startsWith('#');
+      return (
+        <a
+          href={href}
+          target={isHash ? undefined : '_blank'}
+          rel={isHash ? undefined : 'noopener noreferrer'}
+          className={LINK_CLASS}
+        >
+          {children}
+        </a>
+      );
+    },
+    img({ src, alt }) {
+      const srcString = typeof src === 'string' ? src : undefined;
+      const local = filePreview?.sessionId ? parseLocalFileLink(srcString) : null;
+      if (local && filePreview?.sessionId) {
+        const rawSrc = sessionFileRawUrl(filePreview.sessionId, local.path);
+        return (
+          <img
+            src={rawSrc}
+            alt={alt ?? ''}
+            onClick={() => filePreview.openFile(local)}
+            className="my-3 max-h-96 max-w-full cursor-zoom-in rounded-xl border border-black/[0.06] object-contain dark:border-white/[0.08]"
+          />
+        );
+      }
+      return <img src={srcString} alt={alt ?? ''} className="my-3 max-h-96 max-w-full rounded-xl object-contain" />;
+    },
+  };
+}
 
 const remarkPlugins = [remarkGfm];
 
@@ -194,13 +248,20 @@ export const Term2Markdown = memo(function Term2Markdown({
   fade?: RevealFade | null;
   replyStart?: boolean;
 }) {
+  const filePreview = useFilePreview();
+  const components = useMemo(() => buildComponents(filePreview), [filePreview]);
   const rehypePlugins = useMemo(() => (fade ? [rehypeRevealFade(fade)] : []), [fade]);
   return (
     <div
       data-reply-start={replyStart || undefined}
       className={`md-content text-[15px] leading-[1.7] text-zinc-800 dark:text-zinc-200 ${className ?? ''}`}
     >
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
+      <ReactMarkdown
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
+        urlTransform={urlTransform}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
     </div>

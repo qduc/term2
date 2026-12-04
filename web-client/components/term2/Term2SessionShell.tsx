@@ -6,6 +6,7 @@ import { parseSettingsSection } from './settings/settings-catalog';
 import { ChatColumn } from './shell/ChatColumn';
 import { ChatSidebar, SidebarScrim } from './shell/ChatSidebar';
 import { SettingsRegion } from './shell/SettingsRegion';
+import { Term2FilePreviewProvider } from './Term2FilePreview';
 import { Term2ShellProvider, type ShellEnv } from './shell/ShellContext';
 import { FolderDialog, HelpDialog, ProviderDialog, RewindDialog } from './shell/ShellDialogs';
 import { TasksPanelRegion } from './shell/TasksPanelRegion';
@@ -48,17 +49,19 @@ export function Term2SessionShell({
   );
   return (
     <Term2ShellProvider initialSessionId={initialSessionId} authUserId={authUserId ?? null} env={env}>
-      <main className="relative flex h-dvh max-h-dvh overflow-hidden bg-[#f7f7f8] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-        <ChatSidebar />
-        <SettingsRegion />
-        <ChatColumn />
-        <TasksPanelRegion />
-        <ProviderDialog />
-        <FolderDialog />
-        <SidebarScrim />
-        <HelpDialog />
-        <RewindDialog />
-      </main>
+      <Term2FilePreviewProvider>
+        <main className="relative flex h-dvh max-h-dvh overflow-hidden bg-[#f7f7f8] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+          <ChatSidebar />
+          <SettingsRegion />
+          <ChatColumn />
+          <TasksPanelRegion />
+          <ProviderDialog />
+          <FolderDialog />
+          <SidebarScrim />
+          <HelpDialog />
+          <RewindDialog />
+        </main>
+      </Term2FilePreviewProvider>
     </Term2ShellProvider>
   );
 }

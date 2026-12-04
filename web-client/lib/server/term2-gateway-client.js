@@ -43,6 +43,7 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'session_queue',
   'session_task_control',
   'session_files',
+  'session_file_read',
   'session_quota',
   'session_goal',
   'session_handoff',

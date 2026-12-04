@@ -21,7 +21,7 @@ export function renderBareToolGuidance(
   }
   if (options.backgroundShellEnabled) {
     rules.push(
-      '- To wait for something (CI, a deploy, a slow command), start one background shell command that exits when the wait is over, then end your turn: its exit wakes you. Make it exit on every final state (success, failure, cancelled, timeout), not only success. Never sleep or poll in the foreground.',
+      '- To wait for something (CI, a deploy, a slow command), start one background shell command that exits when the wait is over, say what you are waiting for, and end your turn: its exit wakes you. Make it exit on every final state (success, failure, cancelled, timeout), not only success. Never sleep or poll in the foreground.',
     );
   }
   if (options.fileReadEnabled) rules.push('- Use read_file to examine files instead of cat or sed.');

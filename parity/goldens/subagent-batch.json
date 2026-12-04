@@ -86,7 +86,7 @@
             },
             {
               "role": "tool",
-              "content": "{\"runId\":\"<RUN_ID>\",\"status\":\"running\",\"name\":\"batch-explorer\",\"hint\":\"Background run launched — do NOT call get_subagent_result now. End your turn; the completion notification will inline the full result.\"}",
+              "content": "{\"runId\":\"<RUN_ID>\",\"status\":\"running\",\"name\":\"batch-explorer\",\"hint\":\"Background run launched — do NOT call get_subagent_result now. Say what you are waiting for and end your turn; the completion notification will inline the full result.\"}",
               "tool_call_id": "call_1_0"
             }
           ],
@@ -231,7 +231,7 @@
             },
             {
               "role": "tool",
-              "content": "{\"runId\":\"<RUN_ID>\",\"status\":\"running\",\"name\":\"batch-explorer\",\"hint\":\"Background run launched — do NOT call get_subagent_result now. End your turn; the completion notification will inline the full result.\"}",
+              "content": "{\"runId\":\"<RUN_ID>\",\"status\":\"running\",\"name\":\"batch-explorer\",\"hint\":\"Background run launched — do NOT call get_subagent_result now. Say what you are waiting for and end your turn; the completion notification will inline the full result.\"}",
               "tool_call_id": "call_1_0"
             },
             {

@@ -27,7 +27,7 @@ Policy keeps one owner:
 | Concern | Owner |
 | --- | --- |
 | Approval decisions | `src/session/approval/` |
-| Retry classification, recovery decisions | `src/engine/retry/` |
+| Retry classification, recovery decisions | `@qduc/agent-core` (`engine/recovery*`); host continuity helpers in `src/engine/recovery-*.ts` |
 | Provider transport details | `src/model/providers/` |
 | Child-agent roles, pools, capability and safety policy | `src/delegation/` (see its `README.md`) |
 | Wiring concrete layers together | `src/app/` (`application.ts` is the composition root) |
@@ -38,14 +38,14 @@ The layer rules, file size, names, reachability and the exception lists are chec
 
 ## One live turn path
 
-Every conversation, every client and every child agent runs on one path. Clients (TUI, headless, ACP, control socket, Discord) attach to the in-process host, and a turn runs through `protocol/commands.ts`, the live session (`session/session.ts`, `session/conversation.ts`), `session/conversation-turn.ts` and `engine/turn.ts`. `conversation-turn.ts` appends each turn event's facts to the log before the turn advances, and every view is replayed from that log (`session/replay.ts`). "How a message travels" in `layers.md` is the path; [`architecture-overview.md`](../../../docs/architecture/architecture-overview.md) maps it. Child agents are launched by `src/delegation/direct/` and run as session branches (`session/branches.ts`) through `startNestedTurn` in the same `engine/turn.ts`.
+Every conversation, every client and every child agent runs on one path. Clients (TUI, headless, ACP, control socket, Discord) attach to the in-process host, and a turn runs through `protocol/commands.ts`, the live session (`session/session.ts`, `session/conversation.ts`), `session/conversation-turn.ts` and `engine/turn.ts` (which lives in `@qduc/agent-core`, not `src/engine/`). `conversation-turn.ts` appends each turn event's facts to the log before the turn advances, and every view is replayed from that log (`session/replay.ts`). "How a message travels" in `layers.md` is the path; [`architecture-overview.md`](../../../docs/architecture/architecture-overview.md) maps it. Child agents are launched by `src/delegation/direct/` and run as session branches (`session/branches.ts`) through `startNestedTurn` in the same `engine/turn.ts`.
 
 ## Retained shared policy
 
 The unused pre-rewrite runtime was removed in #197. The direct launcher still uses
 role loading, tool policy, role-pool selection and worker worktree helpers in
 `delegation/subagents/`, and live resolvers, budgets and the generation guard in
-`engine/agent-runtime/`. Their folder names do not imply a second execution path.
+`src/session/agent-runtime/`. Their folder names do not imply a second execution path.
 The old conversation-core, conversation-loop and assistant-output-recovery architecture
 documents are explicitly archived; use the live overview and layers instead.
 

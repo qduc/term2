@@ -43,7 +43,7 @@ The role sets the subagent’s default model and tool permissions.
 - **Purpose**: Answer design questions and review code.
 - **Permissions**: Advisory only (`canRead: false`, `canWrite: false`, `canRunShell: false`).
 - **Safety**: The assistant calls `ask_mentor` to get a recommendation.
-- **Default Model Tier**: `agent.smartModel`.
+- **Model**: not a tier pool. Each `agent.mentorPool` entry (up to 8) is consulted; with no pool, `agent.mentorSamples` repeats the default mentor model.
 
 ### 4. Librarian
 - **Purpose**: Persistent memory management, domain documentation indexing, and cross-session retrieval.

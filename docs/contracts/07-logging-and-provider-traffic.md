@@ -63,9 +63,9 @@ logging is enabled.
 
 - **Fetch Provider Middleware:** `src/model/providers/fetch/logging-middleware.ts:113-157` (formerly `source/providers/fetch/logging-middleware.ts`, invoking `recordRequestStart`, `recordResponseReceived`, and `recordRequestFailed` around HTTP provider calls for OpenAI, Anthropic, Gemini, OpenRouter, Ollama, DeepSeek).
 - **Codex / Responses Model Stream:** `src/model/providers/codex-responses-model.ts:1068, 1088, 1110, 1131` (formerly `source/providers/codex-responses-model.ts`, invoking `recordRequestStart`, `recordResponseReceived`, `recordResponseClosed`, and `recordRequestFailed` over WebSocket / SSE transports).
-- **Turn Loop & Session Stream:** `src/engine/turn.ts` and `src/session/conversation-turn.ts` (formerly pre-rewrite `source/services/agent-runtime/application-run-loop.ts` and `source/services/session/session-stream-processor.ts`).
+- **Turn Loop & Session Stream:** `src/session/harness.ts` and `src/session/conversation-turn.ts` (formerly pre-rewrite `source/services/agent-runtime/application-run-loop.ts` and `source/services/session/session-stream-processor.ts`).
 - **Conversation Logger Error Boundary:** `src/session/log.ts` (formerly pre-rewrite `source/services/logging/conversation-logger.ts`, retired in #197).
-- **CLI & Non-Interactive Bootstrap:** `src/app/cli.ts` and `src/app/non-interactive.ts` (formerly `source/cli.tsx` and `source/non-interactive.ts`).
+- **CLI & Non-Interactive Bootstrap:** `src/app/cli.ts` and `src/app/launch-headless.ts` (formerly `source/cli.tsx` and `source/non-interactive.ts`).
 - **UI Diagnostics & Menu Hooks:** `src/clients/tui/` presentation and menu hooks (formerly `source/hooks/`).
 
 ## 4. Identities and state crossing the boundary

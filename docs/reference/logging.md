@@ -36,5 +36,7 @@ for the privacy boundary.
 
 For daemon sessions, use persisted logging settings or set the environment in
 the daemon process. Automatic daemon startup forwards `TERM2_*` variables
-such as `TERM2_RAW_TRAFFIC`. It omits the unprefixed `LOG_*` variables and
-`DISABLE_LOGGING`. See [local daemon operations](local-daemon.md).
+such as `TERM2_RAW_TRAFFIC`, and also forwards the logging variables `LOG_LEVEL`,
+`LOG_CATEGORIES`, `LOG_SAMPLE_RATE`, `LOG_VERBOSE_PAYLOADS`, `LOG_FILE_OPERATIONS`,
+`DISABLE_LOGGING`, and `DEBUG_LOGGING` (`src/app/daemon/launches/launch-environment.ts`).
+See [local daemon operations](local-daemon.md).

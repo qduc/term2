@@ -3,15 +3,14 @@
 `server-events.ts` projects accepted direct `WireEvent`s into the pinned
 agent-wire vocabulary. It does not admit commands, open storage or advance turns.
 
-- `encodeCanonicalEvent(event, interactions, context)` returns zero or one v1
-  envelope. It requires the original positive durable cursor and accepted
-  timestamp when a candidate exists; it never manufactures either.
+- `encodeAgentWireV2(event, interactions, context)` in `server-wire-v2.ts` returns
+  zero or one v2 envelope (accepted or live). An accepted envelope requires the
+  original positive durable cursor and accepted timestamp; it never manufactures either.
 - `canonicalCandidate(event, interactions, context)` projects the payload without
   an envelope. `server-wire-v2.ts` reuses it inside its own accepted/live batching
   rules; null means no pinned public representation for that update.
 - `canonicalCommandMessageCandidates(event)` returns every actual command display
-  from a tool result for v2 batching. The v1 projection still refuses multiple
-  displays sharing one numeric-ID boundary.
+  from a tool result for v2 batching (`server-wire-v2.ts`).
 - `CanonicalEventContext.task` is immutable accepted task evidence at the replay
   cut, not a latest-task lookup. The candidate/context types remain exported by
   `server-events.ts`.

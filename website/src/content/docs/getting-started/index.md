@@ -22,7 +22,7 @@ and its private gateway together.
 
 ## Project instructions and skills
 
-term2 discovers `AGENTS.md` or `CLAUDE.md` in the project and parent directories. It also looks for skills in `.term2/skills`, `.agents/skills`, and `.claude/skills` in project and user scope. A skill is a directory containing a `SKILL.md` file.
+term2 reads `AGENTS.md` from the session's working directory and `~/.agents/AGENTS.md` as global instructions. It does not read `CLAUDE.md` or parent directories. It also looks for skills in `.term2/skills`, `.agents/skills`, and `.claude/skills` in project and user scope. A skill is a directory containing a `SKILL.md` file.
 
 ## Release or main?
 

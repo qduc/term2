@@ -79,7 +79,7 @@ human units.
 
 ### 5. Visibility: a tab or advanced
 
-**File:** `src/config/settings/settings-completion-config.ts`
+**File:** `src/app/settings-completion-config.ts`
 
 A setting listed in a `CATEGORY_KEYS` array (`models`, `providers`, `context`,
 `safety`, `tools`, `ui`, `hooks`) appears in that browse tab, at that position
@@ -135,7 +135,7 @@ export const RUNTIME_MODIFIABLE_SETTINGS = new Set<string>([
   Add per-key handling there only if a change needs more than that rebuild.
   Many settings don't — they take effect on the next LLM request or next session.
 
-- **`formatSettingsSummary`** — `src/shared/utils/settings-command.ts` (~line 62).
+- **`formatSettingsSummary`** — `src/app/settings-command.ts` (~line 62).
   Add an entry to the `entries` array only if the setting should appear in the
   plain-text `/settings` slash-command summary. The interactive menu
   (touchpoints 4–6) is the primary surface.

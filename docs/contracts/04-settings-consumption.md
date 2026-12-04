@@ -36,7 +36,7 @@ changes, `/settings` command for user entry).
   compactor).
 - Nested subagent, mentor, background, and workflow paths (inherited/attenuated
   settings).
-- Non-interactive mode (`src/app/non-interactive.ts`, formerly `source/non-interactive.ts`).
+- Non-interactive mode (`src/app/launch-headless.ts` and `src/clients/headless/`, formerly `source/non-interactive.ts`).
 - Runtime `/settings` mutation and reset; startup load (file/env/CLI).
 
 ## 4. Identities and state crossing the boundary

@@ -35,11 +35,11 @@ The evidence below records that baseline; ownership references describe the curr
   current ledger and pairing logic live in `src/session/tool-execution-ledger.ts`);
   `conversation-state-projector.ts` (the projection rules used inside Record for
   pairing and replacement boundaries); `ProviderContinuity` (chain and debt; current wire state in `src/model/providers/chained-wire-state.ts` and `src/engine/recovery-continuity.ts`);
-  `SessionInputPlanner` (chain vs full-history decision; current turn dispatch in `src/engine/turn.ts`); `filterChainedModelInput`
+  `SessionInputPlanner` (chain vs full-history decision; current turn dispatch in `src/session/harness.ts`); `filterChainedModelInput`
   in `src/shared/lib/chained-input-filter.ts` (delta validation);
   `ProviderContinuity.acceptSegment` (response/checkpoint publication and debt sync
   within Record acceptance); retry classification/policy. `ApplicationRunLoop`
-  invokes root session acceptance synchronously before publishing observed events (current turn loop in `src/engine/turn.ts`);
+  invokes root session acceptance synchronously before publishing observed events (current turn loop in `src/session/harness.ts`);
   `SessionStreamProcessor` retains presentation state, not history mutation authority.
 - **C2.6 request admission (enforcement):** `SessionInputPlanner.build` detects foreign opaque history before chained/full-history dispatch. `InitialInputPreparer` restores the unsubmitted user turn and surfaces actionable recovery guidance. Adapter-level non-serialization remains independently enforced.
 - **C2.6 adapter isolation (enforcement):** `toResponsesApiInput` (`openai-responses-model.ts`),

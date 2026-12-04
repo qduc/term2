@@ -1,6 +1,6 @@
 ---
-title: Approvals & Run Budgets
-description: Interactive tool approvals, auto-approve modes, and execution budgets.
+title: Approvals
+description: Interactive tool approvals, auto-approve modes, and unattended runs.
 ---
 
 When term2 wants to run a shell command in an interactive session, it normally asks for your approval. Read the proposed action and choose from the options in the prompt. Valid edits inside the local workspace can apply without a prompt; file tools have their own authorization and boundary checks.
@@ -31,7 +31,7 @@ The CLI options `--approval-mode` and `--show-review` select these settings sepa
 `unattended` is for runs nobody is watching. The reviewer's approval threshold is the same as in `auto`; what changes is where a request goes when the reviewer does not approve it.
 
 - **Refused, not asked.** The request is closed and the agent receives a refusal as the tool's result: what was refused, why (the reviewer's reasoning, or that the review was unavailable), and an instruction to try a different approach. It is recorded in the conversation as refused by policy.
-- **Refused without a review:** running a command outside the sandbox while the sandbox is on and available, Docker host control, writes to hooks, Term2's settings or git's hooks and config, retrying a read the sandbox denied, anything that needs an explicit answer from you, tools the reviewer is not allowed to grant (such as `propose_goal`), and run budget check-ins. To let the reviewer decide sandbox escapes as in `auto`, set `shell.unattendedEscapeReview` to `true`.
+- **Refused without a review:** running a command outside the sandbox while the sandbox is on and available, Docker host control, writes to hooks, Term2's settings or git's hooks and config, retrying a read the sandbox denied, anything that needs an explicit answer from you, tools the reviewer is not allowed to grant (such as `propose_goal`). To let the reviewer decide sandbox escapes as in `auto`, set `shell.unattendedEscapeReview` to `true`.
 - **Questions still ask.** In an interactive session `ask_user` still waits for your answer; a non-interactive run stops on a question as before.
 - **Refusal limit.** Three refusals in a row, or ten in one turn or task, stop that run before its next model request. The turn's final output lists every refusal and its reason. A non-interactive foreground run exits with code 2. A tool execution that finishes between refusals resets the consecutive count. A `run_code` script that contained a refusal preserves the streak. Each background task tracks its own refusals.
 
@@ -50,18 +50,6 @@ What unattended does not defend:
 - **Network hosts.** The reviewer may approve a network destination. Content the agent read could steer it into sending workspace files, a `.env` included, to an approved host. The sandbox's credential denials cover paths under your home directory, not files in the workspace.
 - **An agent working against its reviewer** is not something unattended tries to stop.
 
-## Manage a long run
+## Run budgets
 
-Run budgets can warn or pause a run based on cost, time, tokens, or signs of a stall. By default they warn rather than enforce a hard cap. Configure `agent.runBudget.escalation` if you want a pause instead, and review the thresholds below before relying on them.
-
-## Run Budgets (`agent.runBudget`)
-
-Run budgets track spending, unpriced tokens, active time, and stall evidence. The default escalation is `warn`: these thresholds are advisory, not hard spending or execution caps.
-
-- **Spending Cap (`agent.runBudget.maxUsdMicros`)**: Total priced API cost ceiling for a run (default: `$5.00` / `5,000,000` micros).
-- **Token Cap (`agent.runBudget.maxUnpricedTokens`)**: Unpriced token ceiling (default: `5,000,000` tokens).
-- **Active Time Cap (`agent.runBudget.maxActiveTimeMs`)**: Active execution time ceiling, excluding user idle wait time (default: 1 hour / `3,600,000` ms).
-- **Turn Backstop (`agent.runBudget.turnBackstop`)**: High turn-count safeguard to detect looping subagents (default: 150 turns).
-- **Budget Escalation (`agent.runBudget.escalation`)**: `warn` (default) reports advisory evidence. `contain` pauses at exhaustion while warning and stall evidence remain advisory. `pause` also stops on warning/stall evidence. `disabled` emits no budget evidence.
-
-In non-interactive runs, a budget check-in exits with code 2 and a resume hint. `--auto-approve` approves tools only; it never grants budget extensions. With `--json`, the pause is reported as `run_budget_paused`.
+Run budgets were removed: there are no `agent.runBudget.*` settings, and term2 does not warn or pause a run based on cost, tokens, active time, or turn count.

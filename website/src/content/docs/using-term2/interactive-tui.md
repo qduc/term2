@@ -32,11 +32,11 @@ To safely interrupt a turn:
 - Press `Escape` twice (**Double Escape**) while the composer is empty.
 - The first Escape arms the interrupt and displays a confirmation hint; the second Escape within 2 seconds cancels generation and stops any running foreground commands.
 - If the composer contains uncommitted text, the first Escape shows a hint; the second clears the composer buffer instead.
-- `Ctrl+C` clears a non-empty draft, or interrupts the active turn when the draft is empty. Press it again within 2 seconds to exit. `Ctrl+\\` exits immediately.
+- `Ctrl+C` clears a non-empty draft, or interrupts the active turn when the draft is empty. Press it again within 2 seconds to exit.
 
 ## Tool Approvals & Diffs
 
 When the agent attempts to modify a file or run a command:
 - **Diff Previews**: File changes show standard unified diff previews with added and removed lines.
-- **Approval Choices**: Use the labelled choices shown in the prompt. Number keys can allow once or deny, but cannot grant persistent permission. Docker host-control approvals use `y` / `n` instead.
+- **Approval Choices**: Use the labelled choices shown in the prompt. On ordinary tool approvals, number keys can allow once or deny, but cannot grant persistent permission, and `y` / `n` allow once or reject. Docker host-control approvals use arrow keys and `Enter`; a number key only denies.
 - **Rejection Reasons**: When a rejection reason prompt appears, explain why the action was rejected so the agent can adapt.

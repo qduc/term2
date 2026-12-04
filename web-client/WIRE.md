@@ -19,9 +19,9 @@ native frames retain their existing payload; agent-wire-v2 and direct-wire-v1
 do not use this option.
 
 This is an **implementation target, not activated or verified support**. M6's
-combined migration gates remain closed. This checkout still pins the historical
-0.1.0 artifact; named v2 imports require the packaging owner's local 0.2.0
-artifact and coordinated pin/lock/vendor updates. There is no automatic downgrade
+combined migration gates remain closed. This checkout pins the
+exact `@qduc/agent-wire` 0.2.3 npm release (root and `web-client/package.json`);
+named v2 imports still require coordinated pin and lockfile updates from the packaging owner. There is no automatic downgrade
 or fallback to the old runtime. No external ChatForge uptake is established.
 
 ## Version ledger and source dependencies
@@ -163,9 +163,11 @@ raw event evidence, not a claim of complete producer retention.
 ## Accepted public evidence and accounting
 
 The cost/goal/notice names plus `message`, `task_changed` and `tool_called` are
-**accepted only**, not additions to the live allowlist. `native-state.ts`
-validates/reduces observed message/task/cost/goal/notice state;
-`event-adapter.ts` validates/presents the exact accepted call. All install inside
+**accepted only**, not additions to the live allowlist. The browser's former
+`native-state.ts` and `event-adapter.ts` folds were removed (architecture gate
+`browser-owns-no-reducer`); accepted evidence is folded by the shared fold
+(`src/protocol/fold/`, bundled as `lib/term2/generated/wire-fold.js`) and presented
+by `lib/term2/present.ts`. The rows below describe the accepted changes; all install inside
 the same atomic accepted batch:
 
 | Change | Consumer meaning |
@@ -294,7 +296,7 @@ maps to the original **separate live `error` and `turn_failed` frames** (writer
 faults use `reason: 'provider_error'`), without a final answer, timestamp or
 cursor. Native Term2 does not emit a synthetic
 `turn_ended`. The same name in an accepted envelope retains the existing durable meaning; envelope kind
-must not be lost. `presentTerm2SessionView` overlays live failed activity/error
+must not be lost. `present` (`lib/term2/present.ts`) overlays live failed activity/error
 on the existing actual turn only. It creates no turn/result and does not mutate
 the accepted turn status, accepted transcript or checkpoint. UI labels the
 failure transient/live-only. A later accepted lifecycle supersedes this live

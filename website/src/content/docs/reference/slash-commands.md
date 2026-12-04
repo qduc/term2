@@ -28,6 +28,8 @@ Type `/` at the start of a prompt to open the command menu.
 | **`/goal`** | `[show\|set <outcome> [--criteria <text>]\|achieved\|abandon]` | Inspect or update the durable session goal; `/clear` retains it. |
 | **`/clear`** | — | Clear current conversation history and start a fresh session. |
 | **`/restart`** | `[stop]` | Reload the supported built CLI and resume the session; `stop` consents to stopping background work. See [restart limits](/term2/using-term2/sessions/#restart-the-built-cli). |
+| **`/profile`** | `[name]` | Select a profile. Bare is the only selectable profile in the TUI; other names are refused. `/bare` and `/lite` also resolve to Bare. |
+| **`/help`** | — | Show commands and keyboard shortcuts. |
 | **`/quit`** | — | Exit term2 session cleanly. |
 
 ---

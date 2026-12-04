@@ -156,9 +156,19 @@ canonical create route.
 | `POST /private/agent/v1/workspace/candidates/validate` | `workspace_candidate_validate` | `200` |
 | `POST /private/agent/v1/workspace/candidates/browse` | `workspace_candidate_browse` | `200` |
 | `POST /private/agent/v1/workspace/candidates/select` | `workspace_candidate_select` | `200` |
+| `GET /private/agent/v1/workspaces/ssh-hosts` | `workspace_ssh_hosts` | `200` |
+| `POST /private/agent/v1/workspaces/ssh` | `workspace_ssh_add` | `201` |
+| `DELETE /private/agent/v1/workspaces/:workspaceId` | `workspace_remove` | `200` |
+| `PUT /private/agent/v1/workspaces/:workspaceId/access` | `workspace_access_update` | `200` |
 | `GET /private/agent/v1/models` | `model_list` | `200` |
 | `GET /private/agent/v1/settings` | `settings_read` | `200` |
 | `PUT /private/agent/v1/settings` | `settings_write` | `200` |
+| `GET /private/agent/v1/providers/presets` | `provider_presets` | `200` |
+| `POST /private/agent/v1/providers` | `provider_write` | `200` |
+| `DELETE /private/agent/v1/providers/:providerId` | `provider_delete` | `200` |
+| `GET /private/agent/v1/hello` | `protocol_hello` | `200` |
+| `GET /private/agent/v1/daemon/status` | `daemon_status` | `200` |
+| `GET /private/agent/v1/skills` | `skills_list` | `200` |
 | `POST /private/agent/v1/credentials/:credentialId` | `credential_write` | `200` |
 | `DELETE /private/agent/v1/credentials/:credentialId` | `credential_delete` | `200` |
 | `POST /private/agent/v1/oauth/:provider/login` | `oauth_login` | `200` |
@@ -166,6 +176,7 @@ canonical create route.
 | `DELETE /private/agent/v1/oauth/:provider/accounts/:accountId` | `oauth_delete` | `200` |
 | `POST /private/agent/v1/sessions` | `session_create` | `201` |
 | `GET /private/agent/v1/sessions` | `session_list` | `200` |
+| `GET /private/agent/v1/sessions/events` | `session_list_events` | SSE `200` |
 | `POST /private/agent/v1/sessions/:sessionId` | `session_read` | `200` |
 | `POST /private/agent/v1/sessions/:sessionId/config` | `session_update` | `200` |
 | `POST /private/agent/v1/sessions/:sessionId/messages` | `message_submit` | `202` |
@@ -173,6 +184,17 @@ canonical create route.
 | `POST /private/agent/v1/sessions/:sessionId/commands` | `command_invoke` | `200` |
 | `POST /private/agent/v1/sessions/:sessionId/interactions/:interactionId` | `interaction_resolve` | `202` or `200` |
 | `GET /private/agent/v1/sessions/:sessionId/events` | `events_connect` | SSE `200` |
+| `GET /private/agent/v1/sessions/:sessionId/rewind-targets` | `session_rewind_targets` | `200` |
+| `POST /private/agent/v1/sessions/:sessionId/rewind` | `session_rewind` | `200` or `202` |
+| `POST /private/agent/v1/sessions/:sessionId/edit-retry` | `session_edit_retry` | `200` or `202` |
+| `POST /private/agent/v1/sessions/:sessionId/queue` | `session_queue` | `200` |
+| `POST /private/agent/v1/sessions/:sessionId/tasks` | `session_task_control` | `200` |
+| `GET /private/agent/v1/sessions/:sessionId/files` | `session_files` | `200` |
+| `POST /private/agent/v1/sessions/:sessionId/file` | `session_file_read` | `200` |
+| `GET /private/agent/v1/sessions/:sessionId/images/:imageRef` | `session_image` | `200` |
+| `GET /private/agent/v1/sessions/:sessionId/quota` | `session_quota` | `200` |
+| `POST /private/agent/v1/sessions/:sessionId/goal` | `session_goal` | `200` |
+| `POST /private/agent/v1/sessions/:sessionId/handoff` | `session_handoff` | `201` |
 
 There is also a legacy `POST /` session-create route for older pinned clients. It
 uses `session_create` and a `null` body, but new clients should use the versioned
@@ -341,7 +363,9 @@ sanitized `PendingInteractionDto`:
 `kind` is `tool_approval`, `ask_user`, or `check_in`. `variant` is one of
 `ordinary_tool`, `folder_read`, `outside_workspace_edit`, `denied_read`,
 `docker_host_control`, `sandbox_network_access`, `post_execute`, `max_turns`,
-`run_budget`, or `ask_user`. The descriptor can include `callId`, safe display
+`run_budget`, or `ask_user`. `run_budget` and `runBudgetEvidence` are legacy: Term2
+no longer creates run-budget requests, and they appear only for budget requests
+replayed from older sessions. The descriptor can include `callId`, safe display
 fields, `llmAdvisory`, `checkIn`, `deniedRead`, and `runBudgetEvidence`. Ask-user
 DTOs additionally include `askUser.questions`, `answers`, and
 `currentQuestionIndex`.

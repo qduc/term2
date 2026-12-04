@@ -20,8 +20,8 @@ description: Keyboard shortcuts for input, approvals, menus, and tasks.
 | `Ctrl + G` | Global / Composer | Toggle Background Task Manager. |
 | `Escape` | Composer | First press shows an Escape hint; a second press clears typed text. With an empty composer during a turn, double Escape interrupts the turn. |
 | `Up` / `Down` | Composer (empty) | Navigate input history (or queued messages if any are pending). |
+| `Ctrl + U` | Composer | Delete from the cursor back to the start of the current line. |
 | `Ctrl + C` | Global | Clear the draft first, or interrupt the active turn when the draft is empty. Press again within 2 seconds to exit with the usage summary. |
-| `Ctrl + \\` | Global | Exit immediately with the session usage summary. |
 
 ## Transcript Shortcuts
 
@@ -35,7 +35,9 @@ description: Keyboard shortcuts for input, approvals, menus, and tasks.
 
 | Shortcut | Context | Action |
 | :--- | :--- | :--- |
-| `y` / `n` | Docker host-control approval | Approve once / reject. Other tool approvals use the numbered choices shown in the prompt. |
+| `y` / `n` | Ordinary tool approval (not Docker host control, not a question) | Allow once / reject. `n` followed by text uses that text as the rejection reason. |
+| `1`–`9` | Ordinary tool approval | Selects the first choice (allow once) or the Deny/Reject choice. Other choices, including persistent grants, use arrow keys and `Enter`. |
+| `↑` / `↓` and `Enter` | Docker host-control approval | Navigate and select. A number key selects Deny only. |
 | `Escape` | Rejection Prompt | Cancel rejection reason prompt. |
 | `Enter` | Rejection Prompt | Submit rejection reason to model. |
 

@@ -176,8 +176,9 @@ ACP v1 offers a session-local **Approval mode** selector.
 | Mode | Shell sandbox | Approval behavior |
 | --- | --- | --- |
 | Ask (default) | On | Ask for actions that require approval. |
-| Assisted | On | Review eligible foreground approvals, including flagged sandboxed shell mutations, and auto-approve high-confidence, authorized, low-risk actions. Other actions requiring approval go to the client. |
-| Always · Sandbox off | Off | Run shell commands outside the sandbox and skip routine approvals. |
+| Assisted | Kept, not disabled | Review eligible foreground approvals, including flagged sandboxed shell mutations, and auto-approve high-confidence, authorized, low- or medium-risk actions. Other actions requiring approval go to the client. |
+| Unattended | Kept, not disabled | Same review as Assisted, but refuse actions that review does not approve. |
+| Always | Kept, not disabled | Skip eligible approval prompts. |
 
 In Ask and Assisted, a foreground shell can request **Run outside sandbox once**
 for a specific command and working directory. This always requires explicit

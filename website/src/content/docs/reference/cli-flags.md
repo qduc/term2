@@ -13,10 +13,15 @@ Usage:
 
 | Flag | Alias | Type | Default | Description |
 | :--- | :---: | :--- | :--- | :--- |
+| `--interactive` | `-i` | Boolean | `false` | Open the TUI and submit the positional prompt as its first input. |
+| `--lite` | `-l` | Boolean | `false` | Start in the Bare profile. |
+| `--profile <name>` | — | String | Saved profile (Bare on fresh settings) | Select a profile. `standard`, `full` and `lite` resolve to Bare. |
 | `--model <model>` | `-m` | String | Configured | Model pattern or ID. Supports `provider/id` and optional `:<thinking>` (e.g. `o3-mini:high`). Bare `-m`/`--model` opens the interactive picker in a TTY. |
 | `--provider <provider>` | `-p` | String | Configured | Override the configured provider (e.g. `openai`, `openrouter`, `grok`, `codex`). |
 | `--reasoning <effort>` | `-r` | String | Configured | Set reasoning effort (`default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`). |
 | `--auto-approve` | — | Boolean | `false` | Non-interactive mode: select `--approval-mode auto`, so the approval reviewer decides what would otherwise be refused. An explicit `--approval-mode` wins; a saved `unattended` or `always` is kept. |
+| `--approval-mode <mode>` | — | String | Saved setting | Approval policy: `off`, `auto`, `unattended` or `always`. |
+| `--show-review` | — | Boolean | `false` | Show AI assessments in human approval prompts. |
 | `--quiet` | `-q` | Boolean | `false` | Suppress non-error diagnostics on stderr in non-interactive mode. |
 | `--show-reasoning` | — | Boolean | `false` | Stream reasoning/thinking deltas to stderr in non-interactive mode. |
 | `--json` | — | Boolean | `false` | Emit newline-delimited JSON (NDJSON) events on stdout in non-interactive mode. |
@@ -78,7 +83,7 @@ Usage:
 | Flag | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `--local-owner <userId>` | String | **Yes** | Local operator user ID owning the gateway and workspaces. |
-| `--state-dir <dir>` | String | No | Gateway state directory. On Linux, the default is `gateway-next` under `$XDG_STATE_HOME/term2-nodejs` or `~/.local/state/term2-nodejs`. |
+| `--state-dir <dir>` | String | No | Absolute gateway state directory. Default: `gateway` under `$XDG_STATE_HOME/term2-nodejs` or `~/.local/state/term2-nodejs`. |
 | `--socket <path>` | String | No | Unix domain socket path (default: `<state-dir>/gateway.sock`, mode 0660). Mutually exclusive with `--listen`. |
 | `--listen <host:port>` | String | No | TCP host:port for TLS network mode. Mutually exclusive with `--socket`. Requires `--tls-cert` and `--tls-key`. |
 | `--tls-cert <pem>` | String | Conditional | TLS certificate PEM path (required with `--listen`). |
@@ -86,9 +91,8 @@ Usage:
 | `--allow-remote` | Boolean | No | Allow binding non-loopback network interfaces with `--listen`. |
 | `--pairing` | Boolean | Conditional | Enable interactive client pairing mode for initial credential setup. |
 | `--bff-key <kid>=<pem>` | String | Conditional | A trusted client's public key (by key ID and public-key PEM path) for signed requests (repeatable). |
-| `--workspace-root <dir>` | String | No | Allowed absolute workspace root directories (repeatable). Defaults to user home directory. |
 | `--issuer <iss>` | String | No | Expected token issuer value for client authentication. |
 | `--audience <aud>` | String | No | Expected token audience value for client authentication. |
-| `--allow-write` | Boolean | No | Allow `read_write` workspace grants. Use with an explicit workspace root narrower than `$HOME`. Without this flag, workspace grants are read-only. |
+| `--allow-write` | Boolean | No | Allow `read_write` workspace grants. Without this flag, every admitted workspace root is read-only. |
 
 Gateway examples must include either `--pairing` or `--bff-key`. In BFF-only mode, the browser does not pair or call the gateway directly; the BFF holds the key. BFF-key clients may assert `--local-owner`.

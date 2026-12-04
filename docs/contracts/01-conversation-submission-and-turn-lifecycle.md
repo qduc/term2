@@ -16,7 +16,7 @@ During the native single-log rewrite in #87/#88 and the legacy runtime retiremen
 
 ## 2. Owners
 
-- **Enforcement:** `src/session/queue.ts` (steer admission, queue state machine, and pending items), `src/session/conversation-turn.ts` (turn submission and lease boundary), `src/engine/turn.ts` (turn loop and execution), `src/session/conversation-journal.ts` (event logging and terminal settlement), and `src/protocol/projection.ts` (UI projections).
+- **Enforcement:** `src/session/queue.ts` (steer admission, queue state machine, and pending items), `src/session/conversation-turn.ts` (turn submission and lease boundary), `src/session/harness.ts` (Term2 adapter over the `@qduc/agent-core` turn loop), `src/session/conversation-journal.ts` (event logging and terminal settlement), and `src/protocol/projection.ts` (UI projections).
   Historical pre-rewrite enforcement was split across: `QueueController` (queue admission and queue-item state);
   `ConversationAdapter` (request identity, executable payload routing, promise
   settlement); `TurnStatusMachine` (turn status legality); `TurnCoordinator`

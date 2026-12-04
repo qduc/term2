@@ -33,7 +33,7 @@ grant; the owner-reviewed 2026-08-14 baseline rows C3.1–C3.6 are unchanged.
 ## 2. Owners
 
 - **Enforcement:**
-  - Current native owners: `createDirectSubagentTools` (`src/delegation/direct/subagent-tools.ts`); session branch and task admission in `src/session/branches.ts` and `src/session/conversation-background.ts`; turn execution in `src/engine/turn.ts` (`startNestedTurn`); permission and capability attenuation in `src/delegation/subagents/tool-policy.ts`; memory tool derivation in `src/session/memory.ts`.
+  - Current native owners: `createDirectSubagentTools` (`src/delegation/direct/subagent-tools.ts`); session branch and task admission in `src/session/branches.ts` and `src/session/conversation-background.ts`; turn execution in `src/session/harness.ts` (`startNestedTurn`); permission and capability attenuation in `src/delegation/subagents/tool-policy.ts`; memory tool derivation in `src/session/memory.ts`.
   - Historical pre-rewrite owners (retired in #197): `SubagentAsyncRegistry` (async identity, admission,
     cancellation, settlement); `NestedSubagentRunner` (foreground identity and
     lease); `SubagentToolPolicy` (permission attenuation); run-budget clamping

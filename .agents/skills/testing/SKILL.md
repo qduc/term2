@@ -348,8 +348,8 @@ CPU. The attribution and measurements are in
   the next thing to replace with a deterministic quiescence signal, so don't
   add more without need.
 - **Don't wait out a product deadline in real time.** Speed up the clock the
-  guard reads, from the child's `--import` preload. `discord-cli.e2e.test.ts`
-  divides `AbortSignal.timeout` and the one-second `timers/promises` sleep by 5
+  guard reads, from the child's `--import` preload. `tests/clients/discord/discord-drain-helper.ts`
+  (`REST_CLOCK_SPEEDUP = 5`) divides `AbortSignal.timeout` and the one-second `timers/promises` sleep by 5
   (republished with `syncBuiltinESMExports()`), so the bridge's own 10 s REST
   deadline still decides the boundary, in 2 s. Don't add a production override
   just so a test runs faster: the guard ledger

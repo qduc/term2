@@ -12,6 +12,6 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
-// The message route enforces the same packaged Host check itself. Excluding it
-// avoids Next's proxy body clone, which otherwise truncates large uploads.
-export const config = { matcher: '/api/((?!agent/sessions/[^/]+/messages/?$).*)' };
+// Upload routes enforce the packaged Host check themselves; exclude them to
+// avoid Next's proxy body clone truncating large image payloads.
+export const config = { matcher: '/api/((?!agent/sessions/[^/]+/(?:messages|edit-retry)/?$).*)' };

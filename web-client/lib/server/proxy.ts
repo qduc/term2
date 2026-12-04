@@ -30,6 +30,7 @@ export const rpc = {
   abort: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/abort`,
   rewindTargets: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/rewind-targets`,
   rewind: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/rewind`,
+  editRetry: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/edit-retry`,
   queue: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/queue`,
   tasks: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/tasks`,
   files: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/files`,

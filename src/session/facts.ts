@@ -191,6 +191,10 @@ export type DirectHistoryFact = {
   readonly retainTranscript?: true;
   readonly turnId?: TurnId;
   readonly reason: 'compaction' | 'retry_turn' | 'retry_tool' | 'rewind';
+  /** Edited user identity for the public transcript projection. */
+  readonly editedMessageId?: import('../model/index.js').ItemId;
+  /** Public ownership of the edited admission; not an already-open engine turn. */
+  readonly editedTurnId?: TurnId;
   /** The prior root turn whose outcome this retry supersedes. Absent on historical edits. */
   readonly supersededTurnId?: TurnId;
   /** Exact engine attempt whose replacement was accepted; old/other edits may omit it. */

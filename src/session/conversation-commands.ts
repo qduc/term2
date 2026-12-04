@@ -312,7 +312,8 @@ export class ConversationCommands {
           };
         }
         const snapshot = this.snapshot();
-        if (operation.kind !== 'retry' && operation.kind !== 'rewind') throw new Error('Unsupported history command');
+        if (operation.kind !== 'retry' && operation.kind !== 'rewind' && operation.kind !== 'edit_retry')
+          throw new Error('Unsupported history command');
         const plan = planDirectHistoryCommand(snapshot, operation);
         if (plan.kind === 'rejected')
           return { result: finish({ kind: 'rejected', code: plan.code, message: plan.message }) };
@@ -377,7 +378,11 @@ export class ConversationCommands {
         const retryNotice = target && text ? { messageId: target.id, text } : undefined;
         if (
           !this.journal.commit([
-            { ...plan.fact, supersededTurnId: source.turnId },
+            {
+              ...plan.fact,
+              supersededTurnId: source.turnId,
+              ...(plan.fact.editedMessageId ? { editedTurnId: turnId } : {}),
+            },
             {
               type: 'turn_started',
               turnId,

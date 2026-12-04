@@ -49,6 +49,7 @@ const PRIVATE_ROUTES: readonly [AssertionPurpose, string, string][] = [
   ['events_connect', 'GET', '/sessions/SESSION/events?format=direct'],
   ['session_rewind_targets', 'GET', '/sessions/SESSION/rewind-targets'],
   ['session_rewind', 'POST', '/sessions/SESSION/rewind'],
+  ['session_edit_retry', 'POST', '/sessions/SESSION/edit-retry'],
   ['session_queue', 'POST', '/sessions/SESSION/queue'],
   ['session_task_control', 'POST', '/sessions/SESSION/tasks'],
   ['session_files', 'GET', '/sessions/SESSION/files'],

@@ -173,7 +173,17 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
       const retained = new Set<string>(fact.history.map((item) => item.id));
       const messages = fact.history.flatMap((item) => {
         const known = state.messages.find((message) => message.id === item.id);
-        return known ? [known.transcriptObservation ? known : { ...known, ...messageFor(item)[0] }] : [];
+        return known
+          ? [
+              known.transcriptObservation && item.id !== fact.editedMessageId
+                ? known
+                : {
+                    ...known,
+                    ...messageFor(item)[0],
+                    ...(item.id === fact.editedMessageId && fact.editedTurnId ? { turnId: fact.editedTurnId } : {}),
+                  },
+            ]
+          : [];
       });
       const messageIds = new Set(messages.map((message) => message.id));
       return {

@@ -38,17 +38,24 @@ export function listDirectRewindTargets(snapshot: DirectCommandSnapshot): readon
 /** Propose retry or exclusive rewind from an authoritative settled capture; never mutate physical audit. */
 export function planDirectHistoryCommand(
   snapshot: DirectCommandSnapshot,
-  operation: Extract<DirectCommandOperation, { kind: 'retry' | 'rewind' }>,
+  operation: Extract<DirectCommandOperation, { kind: 'retry' | 'rewind' | 'edit_retry' }>,
 ): DirectHistoryCommandPlan {
   if (!snapshot.executionsSettled) return rejected('busy', 'Foreground execution and cleanup must settle first.');
   const boundaries = admissionBoundaries(snapshot);
   let cut: number;
   let next: Extract<DirectHistoryCommandPlan, { kind: 'replace' }>['next'];
-  if (operation.kind === 'rewind') {
+  let editedMessageId: ItemId | undefined;
+  if (operation.kind === 'rewind' || operation.kind === 'edit_retry') {
     const boundary = boundaries.find((candidate) => targetId(snapshot, candidate) === operation.targetId);
     if (!boundary) return rejected('stale', 'Rewind target is no longer present at this revision.');
-    cut = boundary.index;
-    next = { kind: 'rewound', draft: { content: structuredClone(boundary.item.content) } };
+    if (operation.kind === 'rewind') {
+      cut = boundary.index;
+      next = { kind: 'rewound', draft: { content: structuredClone(boundary.item.content) } };
+    } else {
+      cut = boundary.through + 1;
+      editedMessageId = boundary.item.id;
+      next = { kind: 'retry', input: [] };
+    }
   } else {
     if (operation.target === 'turn') {
       if (operation.executionId !== undefined)
@@ -79,6 +86,12 @@ export function planDirectHistoryCommand(
     next = { kind: 'retry', input: [] };
   }
   const history = structuredClone(snapshot.history.slice(0, cut));
+  if (operation.kind === 'edit_retry') {
+    const index = uniqueIndex(history, editedMessageId!);
+    const item = history[index]!;
+    if (item.type !== 'user_message') throw new Error('Edited admission is not a user Item');
+    history[index] = { ...item, content: structuredClone(operation.content) };
+  }
   if (!hasCompleteDirectToolPairs(history))
     return rejected('ineligible', 'The selected boundary would leave an incomplete tool round.');
   return {
@@ -86,7 +99,13 @@ export function planDirectHistoryCommand(
     expectedRevision: snapshot.revision,
     fact: {
       type: 'history_replaced',
-      reason: operation.kind === 'rewind' ? 'rewind' : operation.target === 'turn' ? 'retry_turn' : 'retry_tool',
+      reason:
+        operation.kind === 'rewind'
+          ? 'rewind'
+          : operation.kind === 'edit_retry' || operation.target === 'turn'
+          ? 'retry_turn'
+          : 'retry_tool',
+      ...(editedMessageId ? { editedMessageId } : {}),
       history,
     },
     clearContinuity: true,

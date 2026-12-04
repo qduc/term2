@@ -248,6 +248,11 @@ function directAcceptedGoalWindow(facts: readonly Fact[]): readonly DirectGoalHi
   const partials = new Map<number, { text: string; completed: boolean }>();
   const admissions = new Map<string, import('./queue-types.js').DirectQueueRecord>();
   for (const fact of facts) {
+    if (fact.type === 'history_replaced' && fact.editedMessageId) {
+      // The previous goal window belongs to a later, now discarded admission.
+      window = [];
+      partials.clear();
+    }
     if (fact.type === 'queue_submitted') admissions.set(fact.record.messageId, fact.record);
     if (fact.type === 'turn_started' || fact.type === 'queue_steered') {
       const human = startsDirectHumanWindow(fact, [...admissions.values()]);

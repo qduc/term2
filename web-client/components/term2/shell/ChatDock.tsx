@@ -4,6 +4,7 @@ import { ArrowDown, CircleAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Term2QueueBar } from '../Term2QueueBar';
 import { Composer } from './Composer';
+import { SavedEdit } from './SavedEdit';
 import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 
 /** The bottom dock while a chat or draft is open: jump to latest, the queue, the notice banner and the composer. */
@@ -35,6 +36,7 @@ export function ChatDock({ scrollToLatest }: { scrollToLatest: () => void }) {
       )}
 
       <DockQueueBar />
+      <SavedEdit />
 
       {(submitError || configError || attachmentError || resendNotice) && (
         <div

@@ -254,6 +254,14 @@ export const nativeSchemas: Record<string, FactSchema> = {
     check.optionalText(fact, 'supersededTurnId');
     if ('supersededTurnId' in fact && fact['reason'] !== 'retry_turn' && fact['reason'] !== 'retry_tool')
       check.fail('supersededTurnId');
+    if ('editedMessageId' in fact) {
+      if (fact['reason'] !== 'retry_turn') check.fail('editedMessageId');
+      check.text(fact['editedMessageId'], 'editedMessageId');
+    }
+    if ('editedTurnId' in fact) {
+      if (!('editedMessageId' in fact)) check.fail('editedTurnId');
+      check.text(fact['editedTurnId'], 'editedTurnId');
+    }
     if ('compactionId' in fact) {
       check.text(fact['compactionId'], 'compactionId');
       check.text(fact['turnId'], 'turnId');

@@ -250,7 +250,7 @@ test('an edited message whose send resolves after switching chats does not land 
   // Hold the resent message at the boundary; switch to chat B before it answers.
   const held = await hold(
     page,
-    (url, method) => method === 'POST' && url.pathname === `/api/agent/sessions/${chatA}/messages`,
+    (url, method) => method === 'POST' && url.pathname === `/api/agent/sessions/${chatA}/edit-retry`,
   );
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await held.arrived;
@@ -261,7 +261,7 @@ test('an edited message whose send resolves after switching chats does not land 
   await expect(page.getByRole('heading', { level: 1, name: 'chat b' })).toBeVisible();
   held.release();
   await page.waitForResponse(
-    (response) => new URL(response.url()).pathname === `/api/agent/sessions/${chatA}/messages`,
+    (response) => new URL(response.url()).pathname === `/api/agent/sessions/${chatA}/edit-retry`,
   );
   await expectNoRunningTurn(page);
   // Chat B's message box is its own: A's text and A's notice stay out of it.
@@ -418,7 +418,7 @@ test('editing the first message is sent even when the rewound chat would block a
   await turns(page).first().getByRole('button', { name: 'Edit message' }).click();
   await page.getByRole('textbox', { name: 'Edit message' }).fill('edited a');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  // The rewind empties the chat; the edited text still goes, as it did before the rewind.
+  // The keyed edit retains its admission rather than temporarily emptying the chat.
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expect(turns(page).first()).toContainText('edited a');
   await expect(turns(page).first()).toContainText('reply edited');

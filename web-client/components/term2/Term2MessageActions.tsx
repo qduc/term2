@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Loader2, Pencil, RotateCcw } from 'lucide-react';
+import { Check, Copy, Loader2, Pencil, RotateCcw, X } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,10 +16,11 @@ import { Button } from '@/components/ui/button';
 import { Term2UserContent } from './Term2UserContent';
 
 /**
- * Rewinds to just before a turn's user message and sends `text` as a new turn.
- * Resolves to an error message, or null when the message was sent.
+ * Replaces a retained admission and retries it in one keyed command. Omit text
+ * to retry its actual content, not the display summary's synthetic image marker.
+ * Resolves to an error message, or null when the retry was admitted.
  */
-export type ResendFromTurn = (turnId: string, text: string) => Promise<string | null>;
+export type ResendFromTurn = (turnId: string, text?: string, retainedImageIndexes?: readonly number[]) => Promise<string | null>;
 
 function laterTurnsNote(laterTurns: number): string {
   return laterTurns === 0 ? '' : ` and the ${laterTurns === 1 ? 'turn' : `${laterTurns} turns`} after it`;
@@ -50,9 +51,10 @@ export function Term2UserMessage({
   const [draft, setDraft] = useState(text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removedImages, setRemovedImages] = useState<number[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const images = content?.filter((part) => part && typeof part === 'object' && 'type' in part && part.type === 'image') ?? [];
-  const hasImages = images.length > 0;
+  const hasImages = images.length > removedImages.length;
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -74,10 +76,10 @@ export function Term2UserMessage({
   };
   const send = async () => {
     const next = draft.trim();
-    if (!next || busy || hasImages) return;
+    if ((!next && !hasImages) || busy || disabled) return;
     setBusy(true);
     setError(null);
-    const failure = await onResend(turnId, next);
+    const failure = await onResend(turnId, next, images.flatMap((_, index) => removedImages.includes(index) ? [] : [index]));
     setBusy(false);
     if (failure) setError(failure);
     else setEditing(false);
@@ -86,14 +88,20 @@ export function Term2UserMessage({
   if (editing) {
     return (
       <div className="ml-auto w-full max-w-[85%] rounded-3xl bg-zinc-100 px-4 py-3 dark:bg-white/[0.07]">
-        {hasImages && <div className="mb-2"><Term2UserContent text="" content={images} /></div>}
+        {hasImages && <div className="mb-3 grid grid-cols-2 gap-2">
+          {images.map((image, index) => removedImages.includes(index) ? null : <div key={index} className="relative min-w-0">
+            <Term2UserContent text="" content={[image]} />
+            <Button type="button" variant="secondary" size="icon-xs" className="absolute right-1.5 top-1.5 rounded-full shadow-sm"
+              aria-label={`Remove image ${index + 1}`} disabled={busy}
+              onClick={() => setRemovedImages((current) => [...current, index])}><X className="h-3.5 w-3.5" /></Button>
+          </div>)}
+        </div>}
         <textarea
           ref={textareaRef}
           value={draft}
           aria-label="Edit message"
           rows={1}
           disabled={busy}
-          readOnly={hasImages}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
@@ -107,7 +115,7 @@ export function Term2UserMessage({
           className="block w-full resize-none bg-transparent text-[15px] leading-6 outline-none"
         />
         <p className="mt-2 text-xs text-muted-foreground">
-          {hasImages ? 'Messages with images can’t be edited yet.' : <>Replaces this message and its reply{laterTurnsNote(laterTurns)}. File changes the agent made stay as they are.</>}
+          Replaces this message and its reply{laterTurnsNote(laterTurns)}. File changes the agent made stay as they are.
         </p>
         {error && (
           <p role="alert" className="mt-1 text-xs text-destructive">
@@ -118,7 +126,7 @@ export function Term2UserMessage({
           <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={cancel}>
             Cancel
           </Button>
-          <Button type="button" size="sm" disabled={busy || disabled || hasImages || !draft.trim()} onClick={() => void send()}>
+          <Button type="button" size="sm" disabled={busy || disabled || (!hasImages && !draft.trim())} onClick={() => void send()}>
             {busy && <Loader2 className="animate-spin" />}
             Send
           </Button>
@@ -153,6 +161,7 @@ export function Term2UserMessage({
           size="icon-xs"
           className="text-muted-foreground"
           onClick={() => {
+            setRemovedImages([]);
             setDraft(content?.length ? content.map((part) => part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string' ? part.text : '').join('') : text);
             setError(null);
             setEditing(true);
@@ -171,7 +180,6 @@ export function Term2UserMessage({
  */
 export function Term2RetryReply({
   turnId,
-  userText,
   disabled,
   laterTurns,
   onResend,
@@ -188,7 +196,7 @@ export function Term2RetryReply({
 
   const retry = async () => {
     setBusy(true);
-    await onResend(turnId, userText);
+    await onResend(turnId);
     setBusy(false);
     setConfirming(false);
   };

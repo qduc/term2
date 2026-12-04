@@ -66,9 +66,15 @@ it('bounds message uploads separately from other authenticated requests over the
       attachments: Array.from({ length: 4 }, () => ({ type: 'image', mediaType: 'image/png', data: image })),
     });
     expect(await send('message_submit', message)).toBe(200);
+    const editRoute = '/private/agent/v1/sessions/session-1/edit-retry';
+    expect(await send('session_edit_retry', message, 'POST', editRoute)).toBe(200);
+    expect(await send('session_edit_retry', JSON.stringify('x'.repeat(32 * 1024 * 1024)), 'POST', editRoute)).toBe(413);
     expect(await send('message_submit', JSON.stringify('x'.repeat(32 * 1024 * 1024)))).toBe(413);
     const oversized = JSON.stringify('x'.repeat(1024 * 1024));
     expect(await send('settings_write', oversized)).toBe(413);
+    expect(await send('message_submit', oversized, 'POST', editRoute)).toBe(413);
+    expect(await send('session_edit_retry', oversized)).toBe(413);
+    expect(await send('session_edit_retry', oversized, 'PUT', editRoute)).toBe(413);
     expect(await send('message_submit', oversized, 'POST', '/private/agent/v1/settings')).toBe(413);
     expect(await send('message_submit', oversized, 'PUT')).toBe(413);
     expect(await send('message_submit', oversized, 'POST', '/private/agent/v1/sessions/bad.id/messages')).toBe(413);

@@ -8,6 +8,7 @@
 import { diagnosticsOn } from '../browser-prefs';
 import { term2Client, Term2ApiError } from '../../api/term2';
 import { Term2SessionStore } from '../session-store';
+import { SessionEdits } from './session-edits';
 import { createStore, type ReadableStore, type Store } from '../store';
 import type {
   InteractionResolveRequest,
@@ -99,6 +100,10 @@ export type SessionFeedback = {
 };
 
 export class OpenSession {
+  readonly edits = new SessionEdits({
+    refresh: (id) => { if (this.#sessionId === id) this.refresh(); },
+    pending: (id, active) => active ? this.#setPending(id) : this.#clearPending(id),
+  });
   readonly feedback: Store<SessionFeedback> = createStore<SessionFeedback>({
     submitError: null,
     command: null,
@@ -154,6 +159,7 @@ export class OpenSession {
     this.#unsubscribe = null;
     if (this.#started) this.#store?.close();
     this.#sessionId = sessionId;
+    this.edits.open(sessionId);
     this.#store = sessionId ? new Term2SessionStore(sessionId, { diagnostics: diagnosticsOn() }) : null;
     if (this.#store) {
       this.#unsubscribe = this.#store.subscribe(() => this.#notify());

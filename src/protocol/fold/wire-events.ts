@@ -216,6 +216,8 @@ export type WireEventPayloads = {
     readonly reason: 'compaction' | 'retry_turn' | 'retry_tool' | 'rewind';
     /** Ordered public message identities surviving a destructive history edit. */
     readonly retainedMessageIds?: readonly string[];
+    /** Replacement of a retained user message at this same accepted boundary. */
+    readonly editedMessage?: WireMessage;
     /** Null means a retry with no accepted source outcome, not a guess from list order. */
     readonly supersededTurnId?: string | null;
     readonly compactionId?: string;

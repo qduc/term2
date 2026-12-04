@@ -110,8 +110,21 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
   const firstMessagesOf = memo((sessionId: string | null, turns: readonly Term2TurnView[]) => {
     const map: Record<string, string> = {};
     if (sessionId) {
-      const firstUserTurn = turns.find((turn) => turn.userText && turn.userText.trim().length > 0);
-      if (firstUserTurn?.userText) map[sessionId] = firstUserTurn.userText;
+      for (const turn of turns) {
+        const content = turn.userContent;
+        const contentText = content?.flatMap((part) =>
+          part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string'
+            ? [part.text]
+            : [],
+        ).join('');
+        const text = content?.length
+          ? contentText?.trim() ? contentText : content.some((part) => part && typeof part === 'object' && 'type' in part && part.type === 'image') ? '[image]' : ''
+          : turn.userText;
+        if (text?.trim()) {
+          map[sessionId] = text;
+          break;
+        }
+      }
     }
     return map;
   });

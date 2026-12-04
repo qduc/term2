@@ -113,7 +113,7 @@ export function createStoreListCache(directory: string) {
       try {
         const { stamp, bytes } = candidate.snapshot();
         const cached = rows.get(id);
-        if (cached?.stamp === stamp && cached.summary) {
+        if (cached?.stamp === `title-v2:${stamp}` && cached.summary) {
           result.push({ id, metadata: candidate.metadata, summary: cached.summary });
           continue;
         }
@@ -157,7 +157,7 @@ export function createStoreListCache(directory: string) {
         const { metadata, summary, stamp } = projection;
         result.push({ id, metadata, summary });
         if (stamp) {
-          rows.set(id, { stamp, summary });
+          rows.set(id, { stamp: `title-v2:${stamp}`, summary });
           dirty = true;
         }
       } catch (error) {

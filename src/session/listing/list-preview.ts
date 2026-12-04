@@ -36,7 +36,10 @@ export function canonicalTitleFromFacts(facts: readonly Fact[]): string | undefi
         .flatMap((part) => (part.type === 'text' ? [part.text] : []))
         .join('')
         .trim();
-      if (!raw) continue;
+      if (!raw) {
+        if (item.content.some((part) => part.type === 'image')) return '[image]';
+        continue;
+      }
       const firstLine = raw.split('\n')[0]!.trim();
       if (firstLine) return firstLine.slice(0, 120).replace(/[\u0000-\u001f\u007f]/gu, '\uFFFD');
     }

@@ -20,8 +20,7 @@ export const rpc = {
   providerPresets: '/private/agent/v1/providers/presets',
   providers: '/private/agent/v1/providers',
   providerDelete: (providerId: string) => `/private/agent/v1/providers/${providerId}`,
-  skills: (workspaceId?: string) =>
-    workspaceId ? `/private/agent/v1/skills?workspaceId=${encodeURIComponent(workspaceId)}` : '/private/agent/v1/skills',
+  skills: '/private/agent/v1/skills',
   sessions: '/private/agent/v1/sessions',
   sessionListEvents: '/private/agent/v1/sessions/events',
   session: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}`,

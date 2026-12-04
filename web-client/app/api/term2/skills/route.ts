@@ -11,7 +11,8 @@ export async function GET(request: NextRequest) {
     return await forward(term2GatewayClient, {
       purpose: 'skills_list',
       method: 'GET',
-      rpcPath: rpc.skills(workspaceId),
+      rpcPath: rpc.skills,
+      query: workspaceId ? `?${new URLSearchParams({ workspaceId })}` : undefined,
     });
   } catch (error) {
     return errorResponse(error);

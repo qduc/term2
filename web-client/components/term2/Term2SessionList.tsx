@@ -19,7 +19,7 @@ function StatusDot({ status, unread }: { status: SessionListItem['status']; unre
     return <span title="Waiting for approval" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />;
   }
   if (status === 'running') {
-    return <span title="Working" className="t2-breathe h-2 w-2 shrink-0 rounded-full bg-blue-500" />;
+    return <span title="Running" className="t2-breathe h-2 w-2 shrink-0 rounded-full bg-blue-500" />;
   }
   if (unread) {
     return <span title="Done, not yet viewed" className="h-2 w-2 shrink-0 rounded-full bg-green-500" />;

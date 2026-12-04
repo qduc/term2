@@ -33,6 +33,12 @@ export type {
  * `authority`), matched by shape: the host does not import app code. A removed and
  * re-added root keeps its old sessions in the store's list under the new grant.
  */
+/** The person's latest message time as a lifecycle-event field, absent when they never spoke. */
+function humanTime(session: DirectSession): { readonly lastUserMessageAt?: string } {
+  const at = session.lastHumanMessageAt();
+  return at ? { lastUserMessageAt: at } : {};
+}
+
 function deniedByAuthority(error: unknown): boolean {
   if (error instanceof DirectProtocolError) return error.code === 'forbidden';
   return (
@@ -86,6 +92,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
                 workspace,
                 snapshot,
                 batch,
+                ...humanTime(session),
               });
             },
           }
@@ -264,7 +271,13 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
         attached.close();
         if (attachments.get(sessionId) === pending) attachments.delete(sessionId);
         try {
-          deps.onSessionLifecycle?.({ kind: 'closed', sessionId, workspace, lastSnapshot });
+          deps.onSessionLifecycle?.({
+            kind: 'closed',
+            sessionId,
+            workspace,
+            lastSnapshot,
+            ...humanTime(attached.session),
+          });
         } catch {
           // Index notification must never disrupt session cleanup.
         }

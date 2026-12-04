@@ -79,12 +79,15 @@ export type DirectHostLifecycleEvent =
       readonly workspace: DirectSessionState['workspace'];
       readonly snapshot: WireSnapshot;
       readonly batch: WireEventBatch | null;
+      /** Accepted time of the person's latest message; the list index orders by it, not by activity. */
+      readonly lastUserMessageAt?: string;
     }
   | {
       readonly kind: 'closed';
       readonly sessionId: string;
       readonly workspace: DirectSessionState['workspace'];
       readonly lastSnapshot: WireSnapshot;
+      readonly lastUserMessageAt?: string;
     };
 export type DirectHostDeps = {
   readonly sessions: DirectSessionStore;

@@ -246,6 +246,21 @@ export function planDirectHumanContext(deps: {
   };
 }
 
+/**
+ * Whether an accepted fact is the person speaking: a foreground turn or a steered message that came from a human
+ * origin. Goal windows and the web sidebar's order both read this, so they cannot disagree about who spoke.
+ * Automatic input (rollover seeds, `term2 control`, agent and relayed Discord messages, background notices) is
+ * excluded; an edit-and-retry is the person acting, so unlike a goal window it counts.
+ */
+export function isHumanMessageFact(
+  fact: Fact | DirectContextFact,
+  queueRecords: readonly DirectQueueRecord[] = [],
+): boolean {
+  if (fact.type === 'turn_started')
+    return !fact.maintenance && !fact.silent && fact.display !== false && isDirectHumanOrigin(fact.submission?.origin);
+  return fact.type === 'queue_steered' && startsDirectHumanWindow(fact, queueRecords);
+}
+
 /** Classify a goal-window boundary from accepted origin evidence, not model notice text. */
 export function startsDirectHumanWindow(
   fact: Fact | DirectContextFact,

@@ -17,6 +17,7 @@ import type {
   DirectSubmission,
 } from './facade-types.js';
 import type { Fact, FactLine } from './facts.js';
+import { isHumanMessageFact } from './context.js';
 import { recoverDirectFinalWindow } from './final.js';
 import type { ConversationLog } from './log.js';
 import { pendingDirectNotifications } from './notifications.js';
@@ -69,6 +70,8 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
   const durable: DirectDurableUpdate[] = [];
   let position = 0;
   let seq = 0;
+  /** When the person last spoke, from the same accepted facts the log holds. */
+  let lastHumanAt: string | undefined;
   let active: Active | null = null;
   let closing = false;
   const commands = new Set<Promise<unknown>>();
@@ -94,6 +97,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       const finalWindow = recoverDirectFinalWindow(factsByTurn.get(fact.turnId) ?? [], fact);
       if (finalWindow !== undefined) fact = { ...fact, finalWindow };
     }
+    if (isHumanMessageFact(fact, state.queue.records)) lastHumanAt = entry.at;
     state = reduceDirectFact(state, fact, entry.seq);
     seq = entry.seq;
     durable.push({ type: 'fact', position: ++position, seq: entry.seq, at: entry.at, fact });
@@ -162,13 +166,18 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       // Invalid projections fail before disk mutation; install/publication happen
       // only after the sole underlying writer has accepted the complete batch.
       let candidate = state;
-      for (const [index, fact] of projected.entries()) candidate = reduceDirectFact(candidate, fact, seq + index + 1);
+      const human: boolean[] = [];
+      for (const [index, fact] of projected.entries()) {
+        human.push(isHumanMessageFact(fact, candidate.queue.records));
+        candidate = reduceDirectFact(candidate, fact, seq + index + 1);
+      }
       const lines = options.log.append(accepted);
       state = candidate;
       for (const fact of accepted) acceptedFacts.push(fact);
       reopened = false;
       for (const [index, line] of lines.entries()) {
         seq = line.seq;
+        if (human[index]) lastHumanAt = line.at;
         const update: DirectDurableUpdate = {
           type: 'fact',
           position: ++position,
@@ -422,6 +431,7 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       advance();
     },
     acceptedSequence: () => seq,
+    lastHumanMessageAt: () => lastHumanAt,
     capture,
     captureFrom(fromSeq, listener) {
       if (!Number.isSafeInteger(fromSeq) || fromSeq < 0 || fromSeq > seq)

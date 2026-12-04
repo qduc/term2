@@ -318,7 +318,9 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
           status: dormantSessionStatus(summary.status, summary.activeBackgroundTaskCount > 0),
           createdAt: existing?.createdAt ?? bindingMeta?.createdAt ?? now,
           updatedAt: existing?.updatedAt ?? bindingMeta?.updatedAt ?? now,
-          ...(existing?.lastUserMessageAt ? { lastUserMessageAt: existing.lastUserMessageAt } : {}),
+          ...(event.lastUserMessageAt ?? existing?.lastUserMessageAt
+            ? { lastUserMessageAt: event.lastUserMessageAt ?? existing?.lastUserMessageAt }
+            : {}),
           latestSequence: summary.latestSequence || existing?.latestSequence || 0,
           ...(summary.title ?? existing?.title ? { title: summary.title ?? existing?.title } : {}),
           ...(summary.model ?? existing?.model ? { model: summary.model ?? existing?.model } : {}),
@@ -337,17 +339,8 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
           : undefined;
       const createdAt = existing?.createdAt ?? bindingMeta?.createdAt ?? batchTime ?? now;
       const updatedAt = batchTime ?? bindingMeta?.updatedAt ?? existing?.updatedAt ?? createdAt;
-      // A foreground turn that carries a message is the person speaking; everything else keeps the old value.
-      const humanSpoke =
-        batchTime !== undefined &&
-        event.batch !== null &&
-        event.batch.events.some(
-          (entry) =>
-            entry.type === 'turn_started' &&
-            !entry.payload.silent &&
-            entry.payload.input.some((message) => message.role === 'user'),
-        );
-      const lastUserMessageAt = humanSpoke ? batchTime : existing?.lastUserMessageAt;
+      // The session decides who spoke from accepted origin evidence; the wire events carry no origin.
+      const lastUserMessageAt = event.lastUserMessageAt ?? existing?.lastUserMessageAt;
       const next: SessionIndexRecord = {
         id: event.sessionId,
         workspaceRoot: event.workspace.root,

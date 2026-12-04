@@ -212,6 +212,8 @@ export interface DirectSession {
   readonly id: string;
   /** Current durable log head, even if an observer has failed to project it. */
   acceptedSequence(): number;
+  /** When the person last spoke (accepted log time), or undefined if they never have. Automatic input does not count. */
+  lastHumanMessageAt(): string | undefined;
   snapshotInputPreview(
     request: import('./preview.js').DirectPreviewRequest,
   ): import('./preview.js').DirectPreviewSnapshot;

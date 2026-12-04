@@ -8,13 +8,19 @@
 
 term2 reads your codebase, edits files and runs commands. You pick the model: sign in with ChatGPT, use an API key, or point it at a local server. Shell commands run in a sandbox and ask before they run, unless you hand approval to an AI reviewer.
 
-![term2 tracing, fixing, and testing a real bug from its own history](docs/demo/demo.gif)
+**In the terminal:** fixing a date bug, running the tests, and having a reviewer subagent check the change.
+
+![term2 in the terminal fixing a date-handling bug, approving a sandbox network request, and getting a reviewer subagent's findings](docs/demo/terminal.gif)
+
+**In the browser:** adding a feature from `term2-web`, including approving a network request.
+
+![term2 in the browser: a prompt typed into the chat, tool activity, an approval card, and the finished result](docs/demo/web.gif)
 
 [Documentation](https://qduc.github.io/term2/) · [First run](https://qduc.github.io/term2/getting-started/first-run/) · [Web interface](https://qduc.github.io/term2/remote/web-gateway/) · [Safety](https://qduc.github.io/term2/safety/approvals/) · [Changelog](CHANGELOG.md)
 
 ## Why term2
 
-- **One session, three ways in.** Use the terminal UI, a local browser interface (`term2-web`), or an editor that speaks ACP, such as Zed or JetBrains Air. A background daemon is shared by all of them, so one session can be open in the terminal and the browser at the same time.
+- **One session, three ways in.** Use the terminal UI, a local browser interface (`term2-web`), or an editor that speaks ACP, such as Zed or JetBrains Air. They share a background daemon, so a session started in the terminal also shows up in the browser, where you can read it and follow a running turn live. To continue or approve it, use the terminal.
 - **Your model, your account.** Log in with ChatGPT/Codex or Grok, use an OpenAI or OpenRouter key, or add Anthropic, Gemini or a local endpoint (Ollama, llama.cpp). Switch with `/model`.
 - **Sandboxed shell, explicit approvals.** Commands run in an OS sandbox that fails closed. By default you approve each one. You can switch to an AI reviewer (`auto`) or to `unattended`, which refuses anything the reviewer cannot approve and snapshots your workspace first. The reviewer is a model, not a security boundary.
 - **Subagents and long tasks.** Explorer, worker and reviewer subagents, background tasks you can follow or stop, and goals that survive resume. Subagents can optionally run on [Claude Code or Antigravity](https://qduc.github.io/term2/modes/subagents/#run-subagents-on-claude-code-or-antigravity-optional).

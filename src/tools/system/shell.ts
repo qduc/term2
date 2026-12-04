@@ -819,6 +819,7 @@ export function createShellToolDefinition(deps: {
         if (
           dockerHostControlRequested &&
           !(sessionAccess?.hasDockerProject(cwd) ?? nestedCompatibility?.docker.hasProject(cwd) ?? false) &&
+          !(sessionAccess?.hasDockerRules(params.command, cwd) ?? false) &&
           !(
             sessionAccess?.hasDockerSessionGrant(cwd) ??
             (sessionId ? nestedCompatibility?.docker.hasSession(sessionId, cwd) : false) ??

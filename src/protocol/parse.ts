@@ -12,8 +12,9 @@ import type {
   WireQuestionAnswer,
 } from './wire.js';
 import { DirectProtocolError } from './errors.js';
+import { isDockerRuleGrant } from '../shared/contracts/docker-rule-grant.js';
 
-const WIRE_GRANTS: readonly WireGrant[] = [
+const WIRE_GRANTS: readonly string[] = [
   'network-allow-once',
   'allow-project',
   'allow-remember',
@@ -25,7 +26,8 @@ const WIRE_GRANTS: readonly WireGrant[] = [
   'docker-allow-session',
   'docker-allow-project',
 ];
-export const isWireGrant = (value: string): value is WireGrant => (WIRE_GRANTS as readonly string[]).includes(value);
+export const isWireGrant = (value: string): value is WireGrant =>
+  (WIRE_GRANTS as readonly string[]).includes(value) || isDockerRuleGrant(value);
 
 type ObjectValue = Record<string, unknown>;
 const invalid = (message: string): never => {
@@ -47,6 +49,9 @@ function id(value: unknown, name: string): string {
 }
 function choice<T extends string>(value: unknown, allowed: readonly T[], name: string): T {
   return typeof value === 'string' && allowed.includes(value as T) ? (value as T) : invalid(`Invalid ${name}`);
+}
+function wireGrant(value: unknown): WireGrant {
+  return typeof value === 'string' && isWireGrant(value) ? value : invalid('Invalid grant');
 }
 function decision(raw: unknown): WireDecision {
   const value = object(raw);
@@ -80,7 +85,7 @@ function decision(raw: unknown): WireDecision {
       if (value.reason !== undefined || value.answer !== undefined) invalid('Grant has no answer/reason');
       return {
         kind: 'grant',
-        grant: choice(value.grant, WIRE_GRANTS, 'grant'),
+        grant: wireGrant(value.grant),
         ...stop,
       };
     case 'allow':

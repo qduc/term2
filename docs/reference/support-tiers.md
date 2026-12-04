@@ -144,7 +144,7 @@ set does not yet back.
 | Hooks | `~/.term2/hooks`, `.term2/hooks`, `hooks.*`, package export `./hooks` | Supported | The event names are a published interface. |
 | Tool toggles | `tools.*.enabled` | Supported | |
 | Async subagent controls | `get_subagent_result`, `get_subagent_status`, `send_message`, `cancel_run` | Experimental | Offered only with the `builtin:integration/async-subagents` integration. |
-| Docker host control | `sandbox.dockerHostControlProjects` | Experimental | |
+| Docker host control | `sandbox.dockerHostControlProjects`, `sandbox.dockerHostControlRules` | Experimental | |
 | Agent workflow tool | `run_agent_workflow`, `enable_agent_workflow`, `agentWorkflow.*` | Experimental | Not reachable at `b275968`: `agent.ts` registers it only when an agent runtime is supplied, and the one supplier, `getAgentRuntime` in `tool-surface.ts`, returns `null`. |
 
 ## Conversations, context and configuration

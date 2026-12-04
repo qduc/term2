@@ -19,6 +19,8 @@ export interface ShellAccessPort {
   hasDockerProject(cwd: string): boolean;
   hasDockerSessionGrant(cwd: string): boolean;
   hasDockerGrant(command: string, cwd: string): boolean;
+  /** True when remembered Docker subcommands cover every docker call in the command. */
+  hasDockerRules(command: string, cwd: string): boolean;
   consumeDockerDenial(command: string): boolean;
   recordDockerDenial(command: string): void;
 }

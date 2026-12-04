@@ -11,7 +11,9 @@ export type WireGrant =
   | 'allow-edit-folder-session'
   | 'docker-allow-once'
   | 'docker-allow-session'
-  | 'docker-allow-project';
+  | 'docker-allow-project'
+  /** `docker-rule-session:docker exec`: remember docker subcommands (src/shared/contracts/docker-rule-grant.ts). */
+  | `docker-rule-${'session' | 'project'}:${string}`;
 export type WireQuestion = {
   readonly id: string;
   readonly prompt: string;

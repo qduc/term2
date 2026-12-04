@@ -14,8 +14,11 @@ import type { PendingInteractionDto } from '@qduc/agent-wire';
 import type { InteractionResolveBody } from './server-contracts.js';
 import { ServerHttpError } from './server-errors.js';
 import { sanitizeApprovalReviewText } from '../shared/contracts/approval-review.js';
+import { dockerRuleCaution, isDockerRuleGrant, parseDockerRuleGrant } from '../shared/contracts/docker-rule-grant.js';
 
-type Choice = { id: string; label: string };
+type Choice = { id: string; label: string; description?: string };
+const REMEMBER = 'remember';
+const RULE_PREFIX = 'rule:';
 export type ServerInteraction = PendingInteractionDto;
 type Progress = { answers: (string | readonly string[])[] };
 type Resolution = { kind: 'next'; interaction: ServerInteraction } | { kind: 'decision'; decision: WireDecision };
@@ -62,14 +65,7 @@ export class ServerInteractions {
           { id: 'decline', label: 'Decline' },
           { id: 'cancel', label: 'Cancel' },
         ]
-      : [
-          ...(interaction.toolName === 'sandbox_network_access' ||
-          interaction.supportedGrants.includes('unsandboxed-once')
-            ? []
-            : [{ id: 'approve', label: 'Allow' }]),
-          ...interaction.supportedGrants.map((grant) => ({ id: grant, label: grantLabel(grant) })),
-          { id: 'reject', label: 'Reject' },
-        ];
+      : approvalChoices(interaction);
     const renderedQuestions = questions?.map((value, questionIndex) => ({
       index: questionIndex,
       question: safeText(value.prompt, 4_096),
@@ -153,7 +149,7 @@ export class ServerInteractions {
     const dto = this.project(sessionId, interaction);
     if (body.revision !== dto.revision)
       throw new ServerHttpError(409, 'stale_interaction', 'interaction revision is stale');
-    if (!dto.choices.some((choice) => choice.id === body.answer)) invalid();
+    if (!dto.choices.some((choice) => choice.id === body.answer) || body.answer.startsWith(RULE_PREFIX)) invalid();
     if (
       body.rejectionReason !== undefined &&
       (dto.kind === 'ask_user' ||
@@ -163,6 +159,11 @@ export class ServerInteractions {
       invalid();
     if (interaction.kind === 'approval') {
       if (body.answer === 'approve') return { kind: 'decision', decision: { kind: 'allow' } };
+      if (body.answer === REMEMBER) {
+        const grant = interaction.supportedGrants.find((grant) => grant === body.approvalAnswer);
+        if (!grant || !isDockerRuleGrant(grant)) invalid();
+        return { kind: 'decision', decision: { kind: 'grant', grant } };
+      }
       const grant = interaction.supportedGrants.find((grant) => grant === body.answer);
       if (grant) return { kind: 'decision', decision: { kind: 'grant', grant } };
       return {
@@ -220,6 +221,36 @@ function questionAnswer(question: WireQuestion | undefined, body: InteractionRes
 }
 function invalid(): never {
   throw new ServerHttpError(400, 'validation_error', 'interaction decision is invalid');
+}
+/**
+ * A Docker prompt that can remember subcommands shows a checklist instead of scope buttons: one `rule:` choice per
+ * subcommand, and `remember`, which the client answers with the chosen `docker-rule-<scope>:` grant in approvalAnswer.
+ * Only Allow once and Reject stay as buttons; the broad cwd-wide session and project grants are not offered.
+ */
+function approvalChoices(interaction: WireInteraction): Choice[] {
+  const ruleGrants = interaction.supportedGrants.filter(isDockerRuleGrant);
+  if (ruleGrants.length) {
+    const rules = ruleGrants
+      .map((grant) => parseDockerRuleGrant(grant))
+      .filter((parsed) => parsed?.scope === 'session' && parsed.rules.length === 1)
+      .map((parsed) => parsed!.rules[0]!);
+    return [
+      ...rules.map((rule) => {
+        const caution = dockerRuleCaution(rule);
+        return { id: `${RULE_PREFIX}${rule}`, label: rule, ...(caution ? { description: caution } : {}) };
+      }),
+      { id: 'docker-allow-once', label: 'Allow once' },
+      { id: REMEMBER, label: 'Allow & remember' },
+      { id: 'reject', label: 'Reject' },
+    ];
+  }
+  return [
+    ...(interaction.toolName === 'sandbox_network_access' || interaction.supportedGrants.includes('unsandboxed-once')
+      ? []
+      : [{ id: 'approve', label: 'Allow' }]),
+    ...interaction.supportedGrants.map((grant) => ({ id: grant, label: grantLabel(grant) })),
+    { id: 'reject', label: 'Reject' },
+  ];
 }
 function grantLabel(grant: string): string {
   const labels: Record<string, string> = {

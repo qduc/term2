@@ -82,6 +82,7 @@ const SETTINGS_SOURCE_KEYS = {
     readPolicy: 'sandbox.readPolicy',
     allowReadExtra: 'sandbox.allowReadExtra',
     dockerHostControlProjects: 'sandbox.dockerHostControlProjects',
+    dockerHostControlRules: 'sandbox.dockerHostControlRules',
     allowNetworking: 'sandbox.allowNetworking',
   },
   subagent: {

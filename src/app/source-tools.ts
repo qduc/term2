@@ -13,6 +13,7 @@ import { APPROVED_SHELL_ESCAPE } from '../tools/system/shell.js';
 import { isDockerHostControlShellApproval } from '../session/approval/shell-sandbox-approval.js';
 import type { SessionAccessState } from '../session/session/session-access-state.js';
 import { DOCKER_HOST_CONTROL_APPROVE_ANSWERS, supportsFolderSessionRead } from '../tools/conversation.js';
+import { dockerRuleGrantsForInput } from '../tools/shell/docker-command-rules.js';
 import { applyApprovalGrant } from '../session/approval/approval-grant-executor.js';
 import { resolveSessionReadFolder } from '../session/approval/session-read-grant-target.js';
 import { shouldBypassToolApproval } from '../session/approval/shell-auto-approval-resolver.js';
@@ -134,7 +135,9 @@ function dockerApprovalRequired(
 ): boolean {
   if (!dockerApproval(name, input, options)) return false;
   const cwd = context.app.workspace.root;
-  return !options.sessionAccess.hasDockerProject(cwd) && !options.sessionAccess.hasDockerSessionGrant(cwd);
+  const { command } = input as { command: string };
+  const access = options.sessionAccess;
+  return !access.hasDockerProject(cwd) && !access.hasDockerSessionGrant(cwd) && !access.hasDockerRules(command, cwd);
 }
 
 const shellEscapeCwds = new WeakMap<object, string>();
@@ -234,7 +237,7 @@ async function approvalFor(
     detail: JSON.stringify(input),
     // The session grants legacy's prompt offers for this call (ApprovalPrompt's folder and Docker options).
     ...(docker
-      ? { grants: [...DOCKER_HOST_CONTROL_APPROVE_ANSWERS] }
+      ? { grants: [...DOCKER_HOST_CONTROL_APPROVE_ANSWERS, ...dockerRuleGrantsForInput(input)] }
       : supportsFolderSessionRead(definition.name) && resolveSessionReadFolder(definition.name, input)
       ? { grants: ['allow-folder-session'] }
       : {}),

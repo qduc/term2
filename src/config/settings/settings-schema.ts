@@ -310,6 +310,8 @@ const SandboxSettingsSchema = z.object({
   readPolicy: z.enum(['standard', 'strict']).optional().default('standard'),
   allowReadExtra: z.array(z.string()).optional().default([]),
   dockerHostControlProjects: z.array(z.string()).optional().default([]),
+  /** `docker exec @ /abs/project`: a Docker subcommand remembered for one project. */
+  dockerHostControlRules: z.array(z.string()).optional().default([]),
   allowNetworking: z.boolean().optional().default(true),
 });
 
@@ -817,6 +819,7 @@ export interface SettingsWithSources {
     readPolicy: SettingWithSource<'standard' | 'strict'>;
     allowReadExtra: SettingWithSource<string[]>;
     dockerHostControlProjects: SettingWithSource<string[]>;
+    dockerHostControlRules: SettingWithSource<string[]>;
     allowNetworking: SettingWithSource<boolean>;
   };
   subagent: {
@@ -980,6 +983,7 @@ export const SETTING_KEYS = {
   SANDBOX_READ_POLICY: 'sandbox.readPolicy',
   SANDBOX_ALLOW_READ_EXTRA: 'sandbox.allowReadExtra',
   SANDBOX_DOCKER_HOST_CONTROL_PROJECTS: 'sandbox.dockerHostControlProjects',
+  SANDBOX_DOCKER_HOST_CONTROL_RULES: 'sandbox.dockerHostControlRules',
   SANDBOX_ALLOW_NETWORKING: 'sandbox.allowNetworking',
   AGENT_AUTO_APPROVE_REASONING_EFFORT: 'agent.autoApproveReasoningEffort',
   AGENT_DECISION_MODEL: 'agent.decisionModel',
@@ -1123,6 +1127,7 @@ export const RUNTIME_MODIFIABLE_SETTINGS = new Set<string>([
   SETTING_KEYS.SANDBOX_READ_POLICY,
   SETTING_KEYS.SANDBOX_ALLOW_READ_EXTRA,
   SETTING_KEYS.SANDBOX_DOCKER_HOST_CONTROL_PROJECTS,
+  SETTING_KEYS.SANDBOX_DOCKER_HOST_CONTROL_RULES,
   SETTING_KEYS.SANDBOX_ALLOW_NETWORKING,
   SETTING_KEYS.UI_PASTE_THRESHOLD,
   SETTING_KEYS.UI_DISPLAY_MODE,
@@ -1240,6 +1245,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
     readPolicy: 'standard',
     allowReadExtra: [],
     dockerHostControlProjects: [],
+    dockerHostControlRules: [],
     allowNetworking: true,
   },
   agentWorkflow: {

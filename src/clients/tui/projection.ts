@@ -1,3 +1,4 @@
+import { isDockerRuleGrant } from '../../shared/contracts/docker-rule-grant.js';
 import { noticeRows } from './notice-rows.js';
 import type {
   WireInteraction,
@@ -133,7 +134,9 @@ function interactionView(interaction: WireInteraction, callId: string | undefine
         ? [
             { id: 'allow', label: 'Allow' },
             { id: 'deny', label: 'Deny (optional reason)' },
-            ...interaction.supportedGrants.map((grant) => ({ id: `grant:${grant}`, label: `Grant: ${grant}` })),
+            ...interaction.supportedGrants
+              .filter((grant) => !isDockerRuleGrant(grant))
+              .map((grant) => ({ id: `grant:${grant}`, label: `Grant: ${grant}` })),
           ]
         : [
             { id: 'answer', label: 'Answer (text required)' },

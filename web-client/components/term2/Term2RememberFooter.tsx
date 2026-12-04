@@ -18,6 +18,11 @@ function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 }
 
+/** Enter on a focused button or link is that control's own click; a hotkey must not take it over. */
+function isActivating(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('button, a[href], [role="radio"]') !== null;
+}
+
 /**
  * The approval footer for a prompt that can remember what it allows: a checklist of the commands the prompt
  * covers, a session/project scope, and Allow once as the one filled button. Remembering sends the chosen
@@ -68,6 +73,7 @@ export function Term2RememberFooter({
       if (isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
       const current = latest.current;
       if (event.key === 'Enter') {
+        if (event.repeat || isActivating(event.target)) return;
         event.preventDefault();
         if (current.rejecting) current.sendReject();
         else if (event.shiftKey) current.remember();

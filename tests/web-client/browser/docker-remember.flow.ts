@@ -78,6 +78,14 @@ test('remembering a docker subcommand skips the next prompt for it and still ask
   await expect(approval.getByRole('checkbox', { name: /docker stop/ })).toBeChecked();
   await page.keyboard.press('1');
   await expect(approval.getByRole('checkbox', { name: /docker stop/ })).not.toBeChecked();
+  // Enter on a focused Reject is Reject's own click (it opens the reason box); it must not approve.
+  await approval.getByRole('button', { name: /^Reject/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(approval.getByLabel('Optional rejection reason')).toBeVisible();
+  await expect(approval).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(approval.getByLabel('Optional rejection reason')).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Copy reply' })).toHaveCount(4);
   await expectNoRunningTurn(page);

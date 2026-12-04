@@ -36,9 +36,12 @@ export function dockerHostControlState(
   args: unknown,
   sessionId: string | undefined,
   sessionAccess?: SessionAccessState,
+  sandboxEnabled = true,
 ): 'none' | 'granted' | 'ask' {
   if (!isDockerHostControlShellApproval(toolName, args, sessionId, sessionAccess)) return 'none';
-  if (!sessionAccess) return 'ask';
+  // Execution gates Docker only for a writable session inside the sandbox, so a grant cannot stand in for the
+  // call's other approval checks anywhere else.
+  if (!sessionAccess || !sandboxEnabled || sessionAccess.isReadOnly) return 'ask';
   const fields = args as { command: string; cwd?: unknown };
   const cwd = typeof fields.cwd === 'string' ? fields.cwd : getActiveWorkspaceRoot();
   return sessionAccess.hasDockerProject(cwd) ||

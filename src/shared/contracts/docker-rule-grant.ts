@@ -20,9 +20,13 @@ export function parseDockerRuleGrant(id: string): { scope: DockerRuleScope; rule
 
 export const isDockerRuleGrant = (id: string): id is DockerRuleGrantId => parseDockerRuleGrant(id) !== undefined;
 
-const CAUTION_SUBCOMMANDS = new Set(['exec', 'run', 'build', 'create', 'start', 'attach', 'up']);
+// Subcommands that run code in a container, and ones that change this computer's files or reach other services.
+const RUNS_CODE = new Set(['exec', 'run', 'build', 'create', 'start', 'restart', 'attach', 'up', 'install', 'enable']);
+const REACHES_OUT = new Set(['cp', 'commit', 'save', 'load', 'import', 'push', 'login', 'use', 'update']);
 
 /** Why a remembered subcommand deserves a warning; undefined for subcommands that only inspect or stop things. */
 export function dockerRuleCaution(rule: string): string | undefined {
-  return CAUTION_SUBCOMMANDS.has(rule.split(' ').pop() ?? '') ? 'Can run any command inside a container' : undefined;
+  const last = rule.split(' ').pop() ?? '';
+  if (RUNS_CODE.has(last)) return 'Can run any command inside a container';
+  return REACHES_OUT.has(last) ? 'Can change files on this computer or reach other services' : undefined;
 }

@@ -47,65 +47,76 @@ const GROUPS = new Set([
   'swarm',
   'trust',
   'config',
+  'scout',
+  'model',
+  'mcp',
+  'sandbox',
+  'offload',
 ]);
 // A word that is not a plain subcommand (a flag, a path, a URL) is never turned into a rule.
 const PLAIN_WORD = /^[a-z][a-z0-9-]*$/;
 
-/** The direct docker invocations in a command, or `undefined` when any of them is not rememberable. */
+// A flag that points the CLI at another daemon, config or TLS identity. Docker accepts these after the subcommand too.
+const REDIRECTING_FLAG = /^(?:-H|--host|--context|--config|--tls)/;
+const mentionsIn = (word: string): number => word.match(/docker/gi)?.length ?? 0;
+
+/**
+ * The direct docker invocations in a command, or `undefined` when any of them is not rememberable. A call is
+ * rememberable only when the word is exactly `docker` or `docker-compose` (no path, no case variant), with no
+ * wrapper or environment assignment before it, a plain subcommand, and no flag that redirects the CLI. Every word
+ * that mentions docker anywhere else (`bash -c 'docker …'`, `eval`, `d=docker`, `DOCKER_HOST=…`, `./docker`,
+ * `Docker`) is counted against the words the scanner accounted for, so a hidden call makes the command unrememberable.
+ */
 function invocations(command: string): string[] | undefined {
   const rules: string[] = [];
-  let atCommandPosition = true;
-  let afterWrapper = false;
-  let dockerWord: string | undefined;
-  let subWords: string[] = [];
   let ok = true;
+  let mentions = 0;
+  let accounted = 0;
+  let atCommandPosition = true;
+  let preamble = false;
+  let call: string[] | undefined;
   const finish = () => {
-    if (dockerWord === undefined) return;
-    const rule = ruleFor(dockerWord, subWords);
+    if (!call) return;
+    const [binary, ...args] = call;
+    const rule = args.some((arg) => REDIRECTING_FLAG.test(arg)) ? undefined : ruleFor(binary!, args);
     if (rule) rules.push(rule);
     else ok = false;
-    dockerWord = undefined;
-    subWords = [];
+    call = undefined;
   };
 
   for (const { value, isOperator } of tokenizeShellCommand(command)) {
-    if (dockerWord !== undefined) {
-      if (!isOperator && subWords.length < 2) {
-        subWords.push(value);
-        continue;
-      }
-      finish();
-    }
     if (isOperator) {
+      finish();
       atCommandPosition = true;
-      afterWrapper = false;
+      preamble = false;
+      continue;
+    }
+    const count = mentionsIn(value);
+    mentions += count;
+    if (call) {
+      call.push(value);
+      accounted += count;
       continue;
     }
     if (!atCommandPosition) continue;
-    if (ENV_ASSIGNMENT.test(value)) continue;
-    const name = value.split('/').pop() ?? '';
-    if (DOCKER_BINARIES.has(name)) {
-      dockerWord = name;
-      atCommandPosition = false;
+    if (ENV_ASSIGNMENT.test(value) || COMMAND_WRAPPERS.has(value) || (preamble && WRAPPER_OPTION.test(value))) {
+      preamble = true;
       continue;
     }
-    if (COMMAND_WRAPPERS.has(name)) {
-      afterWrapper = true;
-      continue;
-    }
-    if (afterWrapper && WRAPPER_OPTION.test(value)) continue;
     atCommandPosition = false;
-    afterWrapper = false;
+    if (DOCKER_BINARIES.has(value) && !preamble) {
+      call = [value];
+      accounted += count;
+    } else if (count > 0 && DOCKER_BINARIES.has(value.split('/').pop() ?? '')) ok = false;
   }
   finish();
-  return ok ? rules : undefined;
+  return ok && mentions === accounted ? rules : undefined;
 }
 
 function ruleFor(binary: string, words: string[]): string | undefined {
   const [first, second] = words;
   if (first === undefined || !PLAIN_WORD.test(first)) return undefined;
-  const group = binary === 'docker-compose' ? 'docker-compose' : undefined;
-  if (group) return `docker-compose ${first}`;
+  if (binary === 'docker-compose') return `docker-compose ${first}`;
   if (GROUPS.has(first)) {
     if (second === undefined || !PLAIN_WORD.test(second)) return undefined;
     return `docker ${first} ${second}`;
@@ -113,16 +124,10 @@ function ruleFor(binary: string, words: string[]): string | undefined {
   return `docker ${first}`;
 }
 
-/** Any `docker` word the scanner did not account for (inside `bash -c '…'`, a script argument) makes the rule unsafe to trust. */
-function hasUnaccountedDocker(command: string, accountedFor: number): boolean {
-  const mentions = command.match(/(?<![\w./-])docker(?:-compose)?(?![\w-])/g)?.length ?? 0;
-  return mentions !== accountedFor;
-}
-
 /** Candidates the prompt can offer to remember, in command order; empty when none can be remembered safely. */
 function dockerRuleCandidates(command: string): DockerRuleCandidate[] {
   const found = invocations(command);
-  if (!found?.length || hasUnaccountedDocker(command, found.length)) return [];
+  if (!found?.length) return [];
   const unique = [...new Set(found)];
   if (unique.length > MAX_DOCKER_RULE_CANDIDATES) return [];
   return unique.map((rule) => ({ rule, caution: dockerRuleCaution(rule) !== undefined }));

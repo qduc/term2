@@ -123,8 +123,12 @@ function invocationFor(context: ToolContext, sessionId: string): Invocation & { 
   return { context: { sessionId }, signal: context.signal, [DIRECT_CONTEXT]: context };
 }
 
+function dockerState(name: string, input: unknown, options: SourceToolOptions) {
+  const sandboxOn = options.settings.get('sandbox.enabled') !== false;
+  return dockerHostControlState(name, input, options.sessionId, options.sessionAccess, sandboxOn);
+}
 function dockerApproval(name: string, input: unknown, options: SourceToolOptions): boolean {
-  return dockerHostControlState(name, input, options.sessionId, options.sessionAccess) === 'ask';
+  return dockerState(name, input, options) === 'ask';
 }
 
 const shellEscapeCwds = new WeakMap<object, string>();
@@ -184,8 +188,7 @@ async function approvalFor(
     };
   }
   // A grant the session or project already holds covers this Docker call; execute still enforces it.
-  if (dockerHostControlState(definition.name, input, options.sessionId, options.sessionAccess) === 'granted')
-    return { kind: 'none' };
+  if (dockerState(definition.name, input, options) === 'granted') return { kind: 'none' };
   // The sandbox runner fails closed when it cannot confine a default command.
   if (options.shellEscapeCwd && options.sandboxedShellFastPath && definition.name === 'shell' && !docker) {
     if (

@@ -8,19 +8,21 @@ import { Term2SavedFolderMenu, type SavedFolderChange } from './Term2SavedFolder
 
 const RECENT_COUNT = 5;
 const COLLAPSED_KEY = 'term2:sidebar:collapsedFolders';
+const SEEN_KEY = 'term2:sidebar:seenSequence';
 
-/** Only live sessions get a dot; idle ones stay quiet. Kept static so background sessions never trigger compositor wakeups. */
-function StatusDot({ status }: { status: SessionListItem['status'] }) {
+/**
+ * Blue breathing = working, amber = waiting for approval, green = finished since you last looked. Everything else
+ * stays quiet. Working is the only moving dot, and it is stepped (see `.t2-breathe`) to keep wakeups low.
+ */
+function StatusDot({ status, unread }: { status: SessionListItem['status']; unread: boolean }) {
   if (status === 'awaiting_interaction') {
-    return (
-      <span
-        title="Waiting for approval"
-        className="h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-2 ring-amber-400/35"
-      />
-    );
+    return <span title="Waiting for approval" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />;
   }
   if (status === 'running') {
-    return <span title="Running" className="h-2 w-2 shrink-0 rounded-full bg-teal-500" />;
+    return <span title="Working" className="t2-breathe h-2 w-2 shrink-0 rounded-full bg-blue-500" />;
+  }
+  if (unread) {
+    return <span title="Done, not yet viewed" className="h-2 w-2 shrink-0 rounded-full bg-green-500" />;
   }
   return null;
 }
@@ -70,6 +72,8 @@ interface Entry {
   session: SessionListItem;
   title: string;
   folderName: string;
+  /** Finished while another chat was open: not viewed since. */
+  unread: boolean;
 }
 
 function ChatRow({
@@ -105,7 +109,7 @@ function ChatRow({
         onClick={() => onSelect(session.id)}
       >
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        <StatusDot status={session.status} />
+        <StatusDot status={session.status} unread={entry.unread} />
         {meta === 'folder' && folderName ? (
           <span className="max-w-[6rem] shrink-0 truncate rounded bg-black/[0.05] px-1.5 py-px text-xs font-normal text-muted-foreground dark:bg-white/[0.07]">
             {folderName}
@@ -175,6 +179,39 @@ export function Term2SessionList({
     });
   };
 
+  // Last sequence seen per chat, kept per browser. A chat we first meet while it is busy starts at -1,
+  // so finishing counts as unread; one we first meet idle starts fully read.
+  const [seen, setSeen] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    try {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? '{}');
+      setSeen(parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {});
+    } catch {
+      setSeen({});
+    }
+  }, []);
+  useEffect(() => {
+    if (!seen) return;
+    const next = { ...seen };
+    let changed = false;
+    for (const session of sessions) {
+      const busy = session.status === 'running' || session.status === 'awaiting_interaction';
+      const want =
+        session.id === selected ? session.latestSequence : next[session.id] ?? (busy ? -1 : session.latestSequence);
+      if (next[session.id] !== want) {
+        next[session.id] = want;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    setSeen(next);
+    try {
+      window.localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+    } catch {
+      // Unread dots are a convenience; ignore storage failures.
+    }
+  }, [sessions, selected, seen]);
+
   const folderName = (workspaceId: string) => {
     const label = workspaceMetadata?.[workspaceId]?.displayName || workspaces.find((w) => w.workspaceId === workspaceId)?.label || '';
     if (!label || label.startsWith('ws_')) return '';
@@ -189,11 +226,17 @@ export function Term2SessionList({
         )
         .map((session) => {
           const name = folderName(session.workspaceId);
-          return { session, folderName: name, title: sessionTitle(session, firstMessages?.[session.id], name) };
+          const seenSequence = seen?.[session.id];
+          const unread =
+            session.status === 'idle' &&
+            session.id !== selected &&
+            seenSequence !== undefined &&
+            session.latestSequence > seenSequence;
+          return { session, folderName: name, unread, title: sessionTitle(session, firstMessages?.[session.id], name) };
         }),
     // folderName reads workspaces and workspaceMetadata, which are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, firstMessages, workspaces, workspaceMetadata],
+    [sessions, firstMessages, workspaces, workspaceMetadata, seen, selected],
   );
 
   // Saved folders first (in gateway order), then any folder a listed chat uses that isn't saved.

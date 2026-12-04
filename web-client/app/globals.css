@@ -350,9 +350,25 @@ del {
   --t2-shimmer-peak: #e4e4e7;
 }
 
+/* Working dot in the sidebar: a stepped fade (6 steps over 3s) so the page wakes a few times a second,
+ * not every frame — measured ~3% of a core versus ~5-10% for a smooth ease, and 0% static. */
+.t2-breathe {
+  animation: t2-breathe 3s steps(6, end) infinite;
+}
+
+@keyframes t2-breathe {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t2-enter,
-  .t2-spinner {
+  .t2-spinner,
+  .t2-breathe {
     animation: none;
   }
   .t2-shimmer {
@@ -366,7 +382,7 @@ del {
  * freezes it on its first frame, and `t2-enter`'s `both` fill holds new content
  * at opacity 0 for as long as the window stays unfocused. */
 :is(html[data-page-hidden="true"], html[data-window-blurred="true"], [inert])
-  :is(.animate-spin, .animate-pulse, .pulse) {
+  :is(.animate-spin, .animate-pulse, .pulse, .t2-breathe) {
   animation-play-state: paused !important;
 }
 

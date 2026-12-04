@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileText, Folder, Sparkles, Wand2, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -89,6 +89,10 @@ export function Term2SkillsPopover({
   selectedSkill: string | null;
   onSelect: (skill: SkillSummary | null) => void;
 }) {
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const matches = skills.filter((skill) => skill.name.toLowerCase().includes(needle));
+  const choose = (skill: SkillSummary) => onSelect(selectedSkill === skill.name ? null : skill);
   return (
     <>
       <div className="flex items-center justify-between px-2.5 py-1.5 text-xs text-muted-foreground">
@@ -96,11 +100,21 @@ export function Term2SkillsPopover({
           <Wand2 className="h-3 w-3 text-muted-foreground" />
           Skills
         </span>
-        {selectedSkill && (
-          <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => onSelect(null)}>
-            Clear active
-          </Button>
-        )}
+      </div>
+      <div className="px-1.5 pb-1.5">
+        <input
+          type="search"
+          aria-label="Search skills"
+          placeholder="Search skills by name…"
+          className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (matches[0]) choose(matches[0]);
+          }}
+        />
       </div>
       {loading && skills.length === 0 && <p className="px-2.5 py-3 text-xs text-muted-foreground">Loading skills…</p>}
       {failed && (
@@ -114,13 +128,16 @@ export function Term2SkillsPopover({
           your project’s <code>.agents/skills/</code>.
         </p>
       )}
-      {skills.map((skill) => {
+      {skills.length > 0 && matches.length === 0 && (
+        <p role="status" className="px-2.5 py-3 text-xs text-muted-foreground">No matching skills.</p>
+      )}
+      {matches.map((skill) => {
         const active = selectedSkill === skill.name;
         return (
           <button
             key={skill.name}
             type="button"
-            onClick={() => onSelect(active ? null : skill)}
+            onClick={() => choose(skill)}
             className={`flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:bg-accent ${
               active
                 ? 'bg-accent text-accent-foreground'
@@ -142,6 +159,11 @@ export function Term2SkillsPopover({
           </button>
         );
       })}
+      {selectedSkill && (
+        <Button type="button" variant="link" size="xs" className="m-1" onClick={() => onSelect(null)}>
+          Clear active skill
+        </Button>
+      )}
     </>
   );
 }

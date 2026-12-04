@@ -20,7 +20,8 @@ The owner judges layouts against mainstream apps (ChatGPT, Claude, Linear, VS Co
 settings). "I never see an app put them there" and "I never see a settings screen
 like this" are real objections, not taste.
 
-- Global actions (settings, help, theme) live in the **header**, not a sidebar footer.
+- **Settings** lives in the sidebar footer, with a header fallback when the sidebar is closed.
+  Help and theme stay in the header.
 - Settings is a **full page with search**, sections on the left. Searching matches
   everyday words ("dark", "cost", "internet"), not only setting names.
 - Providers use a **two-pane list → detail** layout.

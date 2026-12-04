@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, CircleHelp, Folder, History, Plus, RotateCcw, Settings } from 'lucide-react';
+import { Archive, CircleHelp, Folder, History, Plus, RotateCcw, Settings, Wand2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
@@ -15,6 +15,7 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
     (facts) => ({
       selectedWorkspaceId: facts.selectedWorkspaceId,
       startingChat: facts.startingChat,
+      composerDisabled: facts.composerDisabled,
       commandDisabled: facts.commandDisabled,
       sendBlocked: facts.sendBlocked,
       lastTurnStatus: facts.lastTurn?.status,
@@ -25,6 +26,17 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
   return useMemo(() => {
     const { dispatch, ops, session } = shell;
     const items: QuickActionItem[] = [
+      {
+        id: 'skill',
+        label: 'Use a skill…',
+        hint: 'Find a skill and attach it to your next message',
+        icon: Wand2,
+        disabled: f.composerDisabled || !f.selectedWorkspaceId,
+        run: () => {
+          clearPalette();
+          ops.toggleSkills();
+        },
+      },
       {
         id: 'new-chat',
         label: 'New chat',

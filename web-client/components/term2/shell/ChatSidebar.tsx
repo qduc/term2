@@ -1,7 +1,8 @@
 'use client';
 
-import { PanelLeft, SquarePen } from 'lucide-react';
+import { PanelLeft, Settings, SquarePen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { openSettings } from '../../../lib/term2/navigation';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
 import { Term2SessionList } from '../Term2SessionList';
@@ -103,6 +104,21 @@ export function ChatSidebar() {
         />
         )}
       </div>
+      {localControlEnabled && (
+        <div className="shrink-0 border-t border-border px-3 py-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label="Open settings"
+            onClick={() => openSettings()}
+            className="w-full justify-start text-muted-foreground hover:text-foreground"
+          >
+            <Settings aria-hidden strokeWidth={1.75} />
+            Settings
+          </Button>
+        </div>
+      )}
     </aside>
   );
 }

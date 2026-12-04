@@ -41,7 +41,8 @@ export function Term2HelpDialog({ allowWrite }: { allowWrite: boolean }) {
             attach up to 4 images.
           </li>
           <li>
-            Use the <strong>Skills</strong> button to attach reusable workflow instructions to your next message.
+            Type <kbd className="font-mono">/skill</kbd> and press Enter, or choose <strong>Use a skill…</strong> from the
+            + menu. Search by name and press Enter to attach the first match to your next message.
           </li>
           <li>
             Hover any previous message to <strong>Copy</strong> or <strong>Rewind &amp; edit</strong> the conversation

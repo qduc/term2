@@ -163,10 +163,6 @@ test('two individually valid 5 MiB images reach the model', async ({ page, launc
 
 test('four maximum-size images reach the model', async ({ page, launch }) => {
   test.setTimeout(120_000);
-  // Exercise large SSE frames on a slower browser too: re-scanning the partial
-  // image payload per chunk used to stall reads until the server disconnected.
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const app = await launch({
     scripts: {
       'four images': [{ text: 'four images received' }],

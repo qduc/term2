@@ -77,7 +77,7 @@ export type ChatFacts = {
   readonly sendBlocked: boolean;
   readonly suggestedModel: ModelSummary | undefined;
   // feeds and status
-  readonly readyToSend: boolean;
+  readonly firstMessageVisible: boolean;
   readonly drainBoundary: string | null;
   readonly liveStatus: string | null;
   readonly hasLiveAnimation: boolean;
@@ -220,7 +220,6 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const startingChat = shell.starting;
     const draftWorkspaceId = shell.draft?.workspaceId ?? null;
     const draftConfig = shell.draft?.config ?? NO_DRAFT_CONFIG;
-    const pendingFirstSend = shell.pendingFirstSend;
     const isDraft = !sessionId && draftWorkspaceId !== null;
     // The folder in use: an open chat's own folder; otherwise the user's choice, else the first saved one.
     const openChatFolder = sessionId ? inputs.chats.find((item) => item.id === sessionId)?.workspaceId ?? null : null;
@@ -251,11 +250,14 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     // turn and connection
     const interactionPending = view.status === 'awaiting_interaction';
     const aborting = view.status === 'aborting';
+    const submittingFirstMessage = Boolean(shell.firstSend &&
+      (shell.firstSend.uncertain || shell.sending?.requestId === shell.firstSend.message.requestId));
     const composerDisabled = isDraft
       ? startingChat
       : !sessionId ||
         view.sessionId !== sessionId ||
         !canSubmitSessionMessage(view.status) ||
+        submittingFirstMessage ||
         interactionPending ||
         aborting;
     const commandPending = sessionId !== null && feedback.commandPendingSessionId === sessionId;
@@ -264,13 +266,11 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const activeStreamingTurn = view.turns.find((turn) => turn.status === 'streaming' || turn.status === 'pending');
     const hasStreamingTurn = Boolean(activeStreamingTurn);
     const lastTurn = view.turns[view.turns.length - 1];
-    // The gap between Enter and the first turn appearing: the draft is creating its chat, the new chat is
-    // connecting, or its first message is submitting. The status line owns this so Enter is never a blank wait.
-    const firstSendPending = Boolean(
-      startingChat ||
-        (sessionId && pendingFirstSend?.sessionId === sessionId) ||
-        (sessionId && shell.sending && view.turns.length === 0),
+    const firstMessageVisible = Boolean(
+      shell.firstSend && sessionId && view.sessionId === sessionId &&
+      view.session?.admissions.some((entry) => entry.clientRequestId === shell.firstSend?.message.requestId && entry.kind !== 'rejected'),
     );
+    const firstSendPending = Boolean(shell.firstSend && !firstMessageVisible);
 
     // model and config
     const sessionConfig = shell.config?.sessionId === sessionId ? shell.config : null;
@@ -298,7 +298,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
         implicitModel?.provider &&
         sessionConfig.providerId === implicitModel.provider &&
         sessionConfig.modelId === implicitModel.model &&
-        pendingFirstSend?.sessionId !== sessionId,
+        !shell.firstSend,
     );
     const needsModelChoice =
       (isDraft && !draftModel) || (requiresEmptyChatModelChoice && !stagedForChat?.modelSelection);
@@ -340,10 +340,6 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     );
 
     // feeds and status
-    // The open chat can take a message: its config is loaded, sending is not blocked and its stream is live.
-    const readyToSend = Boolean(
-      sessionId && sessionConfig && !sendBlocked && view.sessionId === sessionId && canSubmitSessionMessage(view.status),
-    );
     const drainBoundary = drainBoundaryOf(view, sessionId);
     // Like the TUI's working line: while a turn runs there is always one status, so the line never blinks out.
     const liveStatus = interactionPending
@@ -404,7 +400,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       modelBlocked,
       sendBlocked,
       suggestedModel,
-      readyToSend,
+      firstMessageVisible,
       drainBoundary,
       liveStatus,
       hasLiveAnimation,

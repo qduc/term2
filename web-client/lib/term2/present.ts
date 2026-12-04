@@ -36,6 +36,7 @@ export interface Term2SessionFacts {
     /** The branch's turns, presented like the root's (the running-tasks panel's activity). */
     readonly branchTurns: readonly Term2TurnView[];
   })[];
+  admissions: WireSnapshot['admissions'];
   queue: WireSnapshot['queue'];
   queueState: WireSnapshot['queueState'];
   queuePauseReason: NonNullable<WireSnapshot['queuePauseReason']> | null;
@@ -465,6 +466,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
       const branch = branchesByTask.get(task.id) ?? null;
       return { ...task, branch, branchTurns: branch ? branchTurns(snapshot, branch) : [] };
     }),
+    admissions: snapshot.admissions,
     queue: snapshot.queue,
     queueState: snapshot.queueState,
     queuePauseReason: snapshot.queuePauseReason ?? null,

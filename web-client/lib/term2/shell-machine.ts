@@ -42,12 +42,13 @@ const opened = (state: ShellState): readonly ShellCommand[] =>
 /**
  * What leaving the current screen clears: the message box, its notices, a send in flight and the drain boundary.
  */
-const LEFT_SCREEN: Pick<ShellState, 'composer' | 'notices' | 'sending' | 'pinned' | 'drain'> = {
+const LEFT_SCREEN: Pick<ShellState, 'composer' | 'notices' | 'sending' | 'pinned' | 'drain' | 'firstSend'> = {
   composer: EMPTY_COMPOSER,
   notices: NO_NOTICES,
   sending: null,
   pinned: true,
   drain: null,
+  firstSend: null,
 };
 
 /** Per-chat intent: cleared by every transition that changes what the page shows (it bumps `generation`). */
@@ -102,30 +103,34 @@ function sendInChat(state: ShellState, message: OutgoingMessage, running: boolea
   return result(next, [{ type: 'submit', tag, message }]);
 }
 
+function restoreFirstComposer(state: ShellState, original: ShellState['composer']): ShellState['composer'] {
+  return { ...original, attachments: [...original.attachments, ...state.composer.attachments].slice(0, 4) };
+}
+
 export function step(state: ShellState, action: ShellAction): { state: ShellState; commands: readonly ShellCommand[] } {
   switch (action.type) {
     case 'URL_CHANGED': {
       if (action.sessionId === state.openChat) return result(state);
       // A draft handing off to the chat it just created keeps its first send and its message box; any other
       // change drops them.
-      const handoff = state.pendingFirstSend?.sessionId === action.sessionId ? state.pendingFirstSend : null;
+      const handoff = state.firstSend?.readySessionId === action.sessionId ? state.firstSend : null;
       const next: ShellState = {
         ...state,
-        ...(handoff ? { pinned: true } : LEFT_SCREEN),
+        ...(handoff ? { pinned: true, sending: handoff.message } : LEFT_SCREEN),
         ...NO_CHAT_INTENT,
         panels: panelsLeaving(state.panels),
         openChat: action.sessionId,
         generation: state.generation + 1,
         // Opening a real chat ends the draft; leaving one (no chat named) keeps a draft just opened.
         draft: action.sessionId ? null : state.draft,
-        starting: action.sessionId ? false : state.starting,
-        sendIntent: action.sessionId ? null : state.sendIntent,
-        startError: null,
-        pendingFirstSend: handoff,
+        starting: false,
         config: null,
         staged: null,
       };
-      return result(next, opened(next));
+      // The draft's picks are already in effect. Admission can run alongside the stream and config read.
+      return result(next, handoff
+        ? [{ type: 'submit', tag: currentTag(next), message: handoff.message, first: true }, ...opened(next)]
+        : opened(next));
     }
     case 'NEW_DRAFT': {
       // Not while a first send is creating its chat (the page disables New chat then too).
@@ -144,7 +149,6 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           chosenFolder: action.workspaceId,
           pageError: null,
           draft: { workspaceId: action.workspaceId, config: {}, ...(created ? { createdSessionId: created } : {}) },
-          startError: null,
           staged: null,
         },
         state.openChat ? [{ type: 'navigate', sessionId: null }] : [],
@@ -160,8 +164,6 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           generation: state.generation + 1,
           draft: null,
           starting: false,
-          sendIntent: null,
-          startError: null,
         },
         state.openChat ? [{ type: 'navigate', sessionId: null }] : [],
       );
@@ -173,35 +175,27 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
         : result(state);
     case 'SEND_REQUESTED': {
       if (state.openChat) {
-        if (state.sending) return result(state);
-        // A draft's first message still waiting to go (READY_TO_SEND) is the same text: this send takes its place, so
-        // one message goes and none waits on a chat that never becomes ready.
-        const base =
-          state.pendingFirstSend?.sessionId === state.openChat ? { ...state, pendingFirstSend: null } : state;
+        if (state.sending || state.firstSend?.uncertain) return result(state);
         const message = outgoing(
-          base,
+          state,
           action.requestId,
           action.context,
           action.delivery,
           action.overrideText,
           Boolean(action.textOnly),
         );
-        return message ? sendInChat(base, message, Boolean(action.context.runningTurnId)) : result(state);
+        return message ? sendInChat(state, message, Boolean(action.context.runningTurnId)) : result(state);
       }
-      // A draft: create its chat first; the message goes once that chat is open and live (READY_TO_SEND).
+      // Freeze the first message now. The composer is empty while the transcript shows its local preview.
       if (!state.draft || state.starting) return result(state);
-      if (!(action.overrideText ?? state.composer.input).trim() && state.composer.attachments.length === 0)
-        return result(state);
+      const message = outgoing(state, action.requestId, { runningTurnId: null }, action.delivery, action.overrideText, Boolean(action.textOnly));
+      if (!message) return result(state);
       const tag = currentTag(state);
       const next: ShellState = {
         ...state,
         starting: true,
-        startError: null,
-        pendingFirstSend: null,
-        sendIntent: {
-          ...(action.delivery ? { delivery: action.delivery } : {}),
-          ...(action.overrideText !== undefined ? { overrideText: action.overrideText } : {}),
-        },
+        composer: EMPTY_COMPOSER,
+        firstSend: { message, composer: state.composer },
       };
       const created = state.draft.createdSessionId;
       return result(next, [
@@ -218,20 +212,24 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       ]);
     }
     case 'DRAFT_CONFIG_APPLIED': {
-      if (!isCurrent(state, action.tag) || !state.draft || !state.starting) return result(state);
+      if (!isCurrent(state, action.tag) || !state.draft || !state.firstSend) return result(state);
       return result(
         {
           ...state,
-          starting: false,
-          sendIntent: null,
-          pendingFirstSend: { sessionId: action.sessionId, ...state.sendIntent },
+          firstSend: { ...state.firstSend, readySessionId: action.sessionId },
         },
         [{ type: 'navigate', sessionId: action.sessionId }],
       );
     }
     case 'DRAFT_START_FAILED': {
-      if (!isCurrent(state, action.tag)) return result(state);
-      return result({ ...state, starting: false, sendIntent: null, startError: action.message, pageError: action.message });
+      if (!isCurrent(state, action.tag) || !state.firstSend) return result(state);
+      return result({
+        ...state,
+        starting: false,
+        composer: restoreFirstComposer(state, state.firstSend.composer),
+        firstSend: null,
+        pageError: action.message,
+      });
     }
     case 'CONFIG_LOADED':
       return isCurrent(state, action.tag) && action.config.sessionId === state.openChat
@@ -245,10 +243,31 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       if (!action.ok) return result({ ...state, sending: null });
       return result({ ...state, staged: null }, [{ type: 'submit', tag: action.tag, message: state.sending }]);
     }
+    case 'RETRY_FIRST_SEND': {
+      if (!state.openChat || state.sending || !state.firstSend?.uncertain) return result(state);
+      const { message } = state.firstSend;
+      return result({ ...state, sending: message }, [{ type: 'submit', tag: currentTag(state), message, first: true }]);
+    }
     case 'SUBMIT_SETTLED': {
       const message = state.sending;
       if (!isCurrent(state, action.tag) || message?.requestId !== action.requestId) return result(state);
-      if (action.accepted) {
+      if (state.firstSend?.message.requestId === message.requestId) {
+        if (action.outcome === 'accepted') return result(
+          { ...state, sending: null, firstSend: { ...state.firstSend, uncertain: undefined }, notices: { ...state.notices, attachment: null } },
+          message.fromComposer && message.text ? [{ type: 'rememberPrompt', text: message.text }] : [],
+        );
+        // A later failure does not prove that the original attempt was refused.
+        if (action.outcome === 'uncertain' || state.firstSend.uncertain) return result({
+          ...state, sending: null, firstSend: { ...state.firstSend, uncertain: true },
+        });
+        return result({
+          ...state,
+          sending: null,
+          composer: restoreFirstComposer(state, state.firstSend.composer),
+          firstSend: null,
+        });
+      }
+      if (action.outcome === 'accepted') {
         if (!message.fromComposer) return result({ ...state, sending: null });
         const { composer } = state;
         return result(
@@ -278,20 +297,13 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
         notices: { ...state.notices, resend: 'The chat was rewound, but the message wasn’t sent. Send it again from here.' },
       });
     }
-    case 'READY_TO_SEND': {
-      const pending = state.pendingFirstSend;
-      if (!pending || pending.sessionId !== state.openChat || action.sessionId !== state.openChat) return result(state);
-      const message = outgoing(
-        state,
-        action.requestId,
-        action.context,
-        pending.delivery,
-        pending.overrideText,
-        false,
+    case 'FIRST_MESSAGE_VISIBLE': {
+      if (!state.firstSend || action.sessionId !== state.openChat || state.sending) return result(state);
+      const { message, uncertain } = state.firstSend;
+      return result(
+        { ...state, firstSend: null },
+        uncertain && message.fromComposer && message.text ? [{ type: 'rememberPrompt', text: message.text }] : [],
       );
-      const next = { ...state, pendingFirstSend: null };
-      // A new chat has nothing staged: the draft's picks were applied when it was created.
-      return message ? sendInChat(next, message, Boolean(action.context.runningTurnId)) : result(next);
     }
     case 'COMPOSER_EDITED':
       return result({ ...state, composer: { ...state.composer, ...action.patch } });
@@ -388,9 +400,6 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           generation: state.generation + 1,
           draft: null,
           starting: false,
-          sendIntent: null,
-          startError: null,
-          pendingFirstSend: null,
         },
         [{ type: 'navigate', sessionId: null, history: 'replace' }],
       );

@@ -33,15 +33,13 @@ export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId:
     }
   }, [authUserId, dispatch]);
 
-  // A draft's first message goes once its new chat is configured, unblocked and live; the machine sends it once.
-  const readyToSend = useChatFacts((f) => f.readyToSend);
+  // Once the stream has the first user message, retire the local preview after admission settles.
+  const firstMessageVisible = useChatFacts((f) => f.firstMessageVisible);
   const sessionId = useChatFacts((f) => f.sessionId);
-  const runningTurnId = useChatFacts((f) => f.runningTurnId);
-  const pendingFirstSend = useShellState((s) => s.pendingFirstSend);
+  const previewSettled = useShellState((s) => Boolean(s.firstSend && !s.sending));
   useEffect(() => {
-    if (readyToSend && sessionId && pendingFirstSend?.sessionId === sessionId)
-      dispatch({ type: 'READY_TO_SEND', sessionId, requestId: crypto.randomUUID(), context: { runningTurnId } });
-  }, [readyToSend, sessionId, pendingFirstSend, runningTurnId, dispatch]);
+    if (firstMessageVisible && sessionId && previewSettled) dispatch({ type: 'FIRST_MESSAGE_VISIBLE', sessionId });
+  }, [firstMessageVisible, sessionId, previewSettled, dispatch]);
 
   // A background task that finishes while the chat is idle only records a notice; the Session admits the silent
   // turn that tells the agent once an attached client asks it to drain (the TUI does the same). The machine asks

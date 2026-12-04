@@ -26,6 +26,14 @@ function laterTurnsNote(laterTurns: number): string {
   return laterTurns === 0 ? '' : ` and the ${laterTurns === 1 ? 'turn' : `${laterTurns} turns`} after it`;
 }
 
+export function Term2UserBubble({ text, content }: { text: string; content?: readonly unknown[] }) {
+  return (
+    <div className="max-w-[85%] rounded-3xl bg-zinc-100 px-4 py-2.5 dark:bg-white/[0.07]">
+      <Term2UserContent text={text} content={content} />
+    </div>
+  );
+}
+
 /** A user message bubble with Copy and Edit; Edit swaps the bubble for an inline editor. */
 export function Term2UserMessage({
   turnId,
@@ -137,9 +145,7 @@ export function Term2UserMessage({
 
   return (
     <div className="flex flex-col items-end gap-1">
-      <div className="max-w-[85%] rounded-3xl bg-zinc-100 px-4 py-2.5 dark:bg-white/[0.07]">
-        <Term2UserContent text={text} content={content} />
-      </div>
+      <Term2UserBubble text={text} content={content} />
       <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
         <Button
           type="button"

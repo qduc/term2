@@ -23,9 +23,12 @@ export function createCommandRunner(deps: {
   localControlEnabled: boolean;
 }): (command: ShellCommand) => void {
   const { dispatch, session, data } = deps;
+  const isCurrentDraft = (tag: Tag) =>
+    isCurrentTag(deps.getState(), tag) && chatNavigation.currentChat() === tag.sessionId;
 
   /** A draft's first send failed; the machine keeps any chat it already created for the retry. */
   const failDraftStart = (tag: Tag, error: unknown) => {
+    if (!isCurrentDraft(tag)) return;
     if (error instanceof Term2ApiError && error.status === 409) void data.chats.refresh().catch(() => undefined);
     const message =
       error instanceof Error && error.message
@@ -58,10 +61,11 @@ export function createCommandRunner(deps: {
         void term2Client.createSession(command.workspaceId).then(
           (projection) => {
             data.chatCreated(projection);
+            if (!isCurrentDraft(command.tag)) return;
             // Open the stream now, while the draft config applies, so connecting overlaps it instead of
             // starting after navigation. The runtime's open() for the navigated chat is then a no-op, and it
             // closes this early stream if the draft is discarded before its chat opens.
-            if (isCurrentTag(deps.getState(), command.tag)) session.open(projection.id);
+            session.open(projection.id);
             dispatch({ type: 'SESSION_CREATED', tag: command.tag, sessionId: projection.id });
           },
           (error: unknown) => failDraftStart(command.tag, error),
@@ -72,6 +76,7 @@ export function createCommandRunner(deps: {
         void (async () => {
           if (Object.keys(config).length > 0) {
             const latest = await term2Client.readSessionConfig(id);
+            if (!isCurrentDraft(tag)) return;
             const { result } = await term2Client.updateSessionConfig(id, {
               clientRequestId: crypto.randomUUID(),
               expectedRevision: latest.configRevision,
@@ -81,7 +86,7 @@ export function createCommandRunner(deps: {
             if (!result.ok || result.kind !== 'command_finished')
               throw new Error(!result.ok ? result.message : 'The chat settings have not taken effect.');
           }
-          dispatch({ type: 'DRAFT_CONFIG_APPLIED', tag, sessionId: id });
+          if (isCurrentDraft(tag)) dispatch({ type: 'DRAFT_CONFIG_APPLIED', tag, sessionId: id });
         })().catch((error: unknown) => failDraftStart(tag, error));
         return;
       }
@@ -99,17 +104,17 @@ export function createCommandRunner(deps: {
       case 'submit': {
         const { tag, message } = command;
         void session
-          .submit(message.text, {
+          .submit(message.requestId, message.text, {
             delivery: message.delivery,
             ...(message.expectedSteerTurnId ? { expectedSteerTurnId: message.expectedSteerTurnId } : {}),
             ...(message.skill ? { skill: message.skill } : {}),
             ...(message.attachments
               ? { attachments: message.attachments.map(({ type, mediaType, data }) => ({ type, mediaType, data })) }
               : {}),
-          })
-          .then((accepted) => {
-            dispatch({ type: 'SUBMIT_SETTLED', tag, requestId: message.requestId, accepted });
-            deps.sendSettled(message.requestId, accepted);
+          }, command.first)
+          .then((outcome) => {
+            dispatch({ type: 'SUBMIT_SETTLED', tag, requestId: message.requestId, outcome });
+            deps.sendSettled(message.requestId, outcome === 'accepted');
           });
         return;
       }

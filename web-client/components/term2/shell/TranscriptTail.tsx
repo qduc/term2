@@ -2,12 +2,29 @@
 
 import { useEffect, useState } from 'react';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
+import { Button } from '@/components/ui/button';
 import { shellSandboxMachineFact } from '../../../lib/term2/shell-sandbox-notice';
 import { currentTag } from '../../../lib/term2/shell-machine';
 import { Term2InteractionPanel } from '../Term2InteractionPanel';
+import { Term2UserBubble } from '../Term2MessageActions';
 import { Term2NativeEvidence } from '../Term2NativeEvidence';
 import { Term2SessionConfig } from '../Term2SessionConfig';
-import { useChatFacts, useSessionView, useShell, useShellEnv } from './ShellContext';
+import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+
+/** A local receipt for Send, not a turn. The stream renders the actual message as soon as it arrives. */
+export function FirstMessagePreview() {
+  const message = useShellState((s) => s.firstSend?.message);
+  const pending = useChatFacts((f) => f.firstSendPending);
+  if (!pending || !message) return null;
+  const content = message.attachments
+    ? [...message.attachments, ...(message.text ? [{ type: 'text', text: message.text }] : [])]
+    : undefined;
+  return (
+    <div className="flex flex-col items-end">
+      <Term2UserBubble text={message.text} content={content} />
+    </div>
+  );
+}
 
 /**
  * The live status line under the last turn, like the TUI's working line: `Thinking… 12s`. While a turn runs it
@@ -19,6 +36,14 @@ export function LiveStatusLine() {
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
   const interactionPending = useChatFacts((f) => f.interactionPending);
   const runningTurnId = useChatFacts((f) => f.runningTurnId);
+  const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));
+  const { dispatch } = useShell();
+  if (firstSendPending && confirmationUnknown) return (
+    <div className="-mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+      <span role="status">Message delivery not confirmed.</span>
+      <Button variant="outline" size="sm" onClick={() => dispatch({ type: 'RETRY_FIRST_SEND' })}>Retry delivery</Button>
+    </div>
+  );
   // A new chat's first send owns the line until its turn streams, so Enter is answered at once.
   const status = liveStatus ?? (firstSendPending ? 'Starting chat…' : null);
   // While a prompt is pending the card below is the status; a second line would repeat it.

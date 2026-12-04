@@ -472,6 +472,22 @@ and `68ef50ff` (local-only evidence), not a result file to resume appending.
   tests must isolate persisted config/task storage and inherited `XDG_STATE_HOME`.
   macOS fixtures also exposed `/tmp` canonicalization, Linux-only XDG paths,
   `/dev/full` assumptions, Yoga headless startup and wrapped terminal text.
+- **Static guards are not the complete quality lane:** `pnpm test` and
+  `check-baselines.mjs` passed before #596, but neither runs
+  `check-complexity.mjs`; CI then found three introduced or expanded file-size
+  violations. Baseline validation checks the reasons for exceptions, not whether
+  source files obey the budgets. Read the current `quality` job in
+  `.github/workflows/ci.yml` and run its architecture checks as well as the
+  static tests. Compare failures with the immediate base before calling them
+  pre-existing; adding to an existing violation still needs judgement.
+- **Large image SSE stalls (#596):** the four-image flow timed out waiting for
+  its reply with “Connection interrupted” visible, although the reply appeared
+  later. At 4x browser CPU throttling, re-scanning the accumulated partial frame
+  on every chunk reproduced the stall and stream reset; incremental line
+  assembly removed it without extending the assertion deadline. Distinguish
+  resets during transfer from expected aborts during explicit refresh/teardown.
+  Also wait for the edited turn and reply before capturing a reload transcript:
+  zero images can mean an empty reconnecting view, not successful image removal.
 - **Shared build-output race:** `pnpm test:provider-black-box` rebuilds the CLI
   before testing. Do not run that command concurrently with integration/e2e
   readers in the same worktree: the build moves `dist` aside, so readers can

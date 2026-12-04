@@ -11,7 +11,7 @@
 import { term2Client, Term2ApiError } from '../api/term2';
 import { isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';
 import { present, type PresentConnection, type PresentInteractions } from './present';
-import { decodeSseText } from './sse';
+import { SseDecoder } from './sse';
 import type { InteractionProjection, Term2ConnectionStatus, Term2SessionView } from './types';
 
 const MAX_RECONNECT_DELAY = 10_000;
@@ -276,14 +276,12 @@ export class Term2SessionStore {
         const reader = response.data.body?.getReader();
         if (!reader) throw new Error('The session stream has no body.');
         const decoder = new TextDecoder();
-        let carry = '';
+        const sseDecoder = new SseDecoder();
         try {
           for (;;) {
             const { value, done } = await reader.read();
             if (done || signal.aborted) break;
-            const decoded = decodeSseText(decoder.decode(value, { stream: true }), carry);
-            carry = decoded.carry;
-            for (const sse of decoded.frames) {
+            for (const sse of sseDecoder.read(decoder.decode(value, { stream: true }))) {
               if (sse.event === 'session.resync_required') throw new Error('Session observation interrupted.');
               try {
                 this.apply(parseFrame(sse.data, this.sessionId));

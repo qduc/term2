@@ -104,6 +104,15 @@ render inside the turn timeline after the row they followed (`WireNoticeDelivery
 pre-turn deliveries (`drain` / `reopened`) render before the turn that received them, and undelivered notices
 render at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
 available, its result in expandable details; the notices survive reload independently of the task panel.
+
+`TranscriptTurns` mounts only the latest 16 current-context turns on open. The rest of the transcript
+is already in the browser view: **Show earlier turns** mounts it without another request, keeping the
+previous first visible turn in place and moving focus to it. Browser find covers mounted turns only
+until earlier turns are shown. The range grows as new turns arrive instead of unmounting what the
+reader could already see, and survives an in-place refresh. Switching chats or reloading the page
+resets the range. This is independent of
+**Show earlier context**, which reveals previous rollover segments as read-only history.
+
 After a rollover the snapshot carries only undelivered notices, so a predecessor's never reach the end.
 When a completed turn leaves an owned background task running, its text is shown as a progress update:
 Copy stays available on hover or keyboard focus, but there is no Retry or usage footer. The task's recorded

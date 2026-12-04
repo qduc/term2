@@ -5,9 +5,12 @@ import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } fr
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
-type ScrollRefs = {
+export type TranscriptPosition = {
   scrollRef: RefObject<HTMLDivElement | null>;
   lastScrollTopRef: RefObject<number>;
+};
+
+type ScrollRefs = TranscriptPosition & {
   readerScrollsRef: RefObject<number>;
 };
 
@@ -41,6 +44,27 @@ export function useTranscriptScroll() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [dispatch]);
   return { scrollRef, lastScrollTopRef, readerScrollsRef, onScroll, noteUserScroll, scrollToLatest };
+}
+
+/** Keep the same turn in view when older history is inserted above it. */
+export function usePrependTranscript({ scrollRef, lastScrollTopRef }: TranscriptPosition) {
+  const { dispatch } = useShell();
+  const pending = useRef<{ anchor: HTMLElement; top: number } | null>(null);
+  useIsomorphicLayoutEffect(() => {
+    const el = scrollRef.current;
+    const saved = pending.current;
+    pending.current = null;
+    if (!el || !saved || !el.contains(saved.anchor)) return;
+    el.scrollTop += saved.anchor.getBoundingClientRect().top - saved.top;
+    lastScrollTopRef.current = el.scrollTop;
+    // The reveal button is gone; resume keyboard navigation at the old boundary.
+    saved.anchor.focus({ preventScroll: true });
+  });
+  return (firstTurnId: string) => {
+    const anchor = scrollRef.current?.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(firstTurnId)}"]`);
+    if (anchor) pending.current = { anchor, top: anchor.getBoundingClientRect().top };
+    dispatch({ type: 'SCROLLED', pinned: false });
+  };
 }
 
 /** Reserve room for exchanges that start in the open chat, not for history loaded when opening it. */

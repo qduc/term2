@@ -588,6 +588,7 @@ test('removing the open chat’s folder leaves the chat', async ({ page, launch 
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expectNoRunningTurn(page);
   const list = page.getByRole('region', { name: 'Chats and folders' });
+  await list.getByRole('button', { name: 'Folders', exact: true }).click();
   await list.getByRole('button', { name: new RegExp(`^Folder options for .*${app.workspaceName}`) }).click();
   await page.getByRole('menuitem', { name: /Remove folder/ }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove folder' }).click();

@@ -7,9 +7,9 @@ import { chatActivityAt, compareChats } from '../../lib/term2/chat-order';
 import type { SessionListItem, WorkspaceAlias } from '../../lib/term2/types';
 import { Term2SavedFolderMenu, type SavedFolderChange } from './Term2SavedFolderMenu';
 
-const RECENT_COUNT = 5;
 const COLLAPSED_KEY = 'term2:sidebar:collapsedFolders';
 const SEEN_KEY = 'term2:sidebar:seenSequence';
+const VIEWS = ['Recent', 'Folders'] as const;
 
 /**
  * Blue breathing = working, amber = waiting for approval, green = finished since you last looked. Everything else
@@ -93,6 +93,7 @@ function ChatRow({
 }) {
   const { session, title, folderName } = entry;
   const when = relativeTime(chatActivityAt(session));
+  const showFolder = meta === 'folder' && Boolean(folderName);
   return (
     <li>
       <button
@@ -109,13 +110,12 @@ function ChatRow({
         )}
         onClick={() => onSelect(session.id)}
       >
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className="min-w-0 flex-1">
+          <span className={cn('block truncate', meta === 'folder' && !active && 'text-foreground/85')}>{title}</span>
+          {showFolder && <span className="block truncate text-xs font-normal text-muted-foreground">{folderName}</span>}
+        </span>
         <StatusDot status={session.status} unread={entry.unread} />
-        {meta === 'folder' && folderName ? (
-          <span className="max-w-[6rem] shrink-0 truncate rounded bg-black/[0.05] px-1.5 py-px text-xs font-normal text-muted-foreground dark:bg-white/[0.07]">
-            {folderName}
-          </span>
-        ) : (
+        {!showFolder && (
           <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
             {shortTime(chatActivityAt(session))}
           </span>
@@ -126,9 +126,8 @@ function ChatRow({
 }
 
 /**
- * Sidebar chat navigation: a short "Recent" list across all folders, then every
- * saved folder as a collapsible group of its chats. Searching flattens both into
- * one result list.
+ * Sidebar chat navigation: one list at a time, either chats by last human activity or chats grouped by folder.
+ * Search matches the same loaded chats across all folders, regardless of the selected view.
  */
 export function Term2SessionList({
   sessions,
@@ -163,6 +162,7 @@ export function Term2SessionList({
   onNextPage?: () => void;
 }) {
   const [query, setQuery] = useState('');
+  const [view, setView] = useState<(typeof VIEWS)[number]>('Recent');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   useEffect(() => setCollapsed(readCollapsed()), []);
 
@@ -260,7 +260,6 @@ export function Term2SessionList({
         (entry) => entry.title.toLowerCase().includes(needle) || entry.folderName.toLowerCase().includes(needle),
       )
     : [];
-  const recent = entries.slice(0, RECENT_COUNT);
 
   return (
     <section aria-label="Chats and folders" className="flex min-h-0 flex-1 flex-col">
@@ -278,7 +277,45 @@ export function Term2SessionList({
         </label>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-1 scrollbar-thin">
+      <div className="mx-1 mb-2 flex shrink-0 items-center justify-between border-b border-border">
+        <div role="group" aria-label="Chat list view" className="flex items-center gap-1">
+          {VIEWS.map((mode) => (
+            <Button
+              key={mode}
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-pressed={view === mode}
+              onClick={() => {
+                setView(mode);
+                setQuery('');
+              }}
+              className={cn(
+                'relative rounded-b-none text-muted-foreground',
+                view === mode &&
+                  'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-current',
+              )}
+            >
+              {mode}
+            </Button>
+          ))}
+        </div>
+        {onAddFolder && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Add a folder"
+            title="Add a folder"
+            onClick={onAddFolder}
+            className="text-muted-foreground"
+          >
+            <Plus />
+          </Button>
+        )}
+      </div>
+
+      <div key={needle ? 'search' : view} className="min-h-0 flex-1 overflow-y-auto px-1 scrollbar-thin">
         {needle ? (
           <>
             <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Results</h2>
@@ -298,41 +335,26 @@ export function Term2SessionList({
               </ul>
             )}
           </>
+        ) : view === 'Recent' ? (
+          <>
+            {entries.length === 0 ? (
+              <p className="px-2.5 py-1 text-sm text-muted-foreground">No chats yet.</p>
+            ) : (
+              <ul className="space-y-px">
+                {entries.map((entry) => (
+                  <ChatRow
+                    key={entry.session.id}
+                    entry={entry}
+                    active={selected === entry.session.id}
+                    meta="folder"
+                    onSelect={onSelect}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
         ) : (
           <>
-            {recent.length > 0 && (
-              <div className="mb-4">
-                <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Recent</h2>
-                <ul className="space-y-px">
-                  {recent.map((entry) => (
-                    <ChatRow
-                      key={entry.session.id}
-                      entry={entry}
-                      active={selected === entry.session.id}
-                      meta="folder"
-                      onSelect={onSelect}
-                    />
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between pb-1 pl-2.5 pr-1">
-              <h2 className="text-xs font-medium text-muted-foreground">Folders</h2>
-              {onAddFolder && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Add a folder"
-                  title="Add a folder"
-                  onClick={onAddFolder}
-                  className="text-muted-foreground"
-                >
-                  <Plus />
-                </Button>
-              )}
-            </div>
             {folders.length === 0 && (
               <p className="px-2.5 py-1 text-sm text-muted-foreground">
                 {onAddFolder ? 'Add a folder to start chatting.' : 'No folders yet.'}
@@ -421,16 +443,16 @@ export function Term2SessionList({
                 );
               })}
             </ul>
-            {onNextPage && nextCursor && (
-              <button
-                type="button"
-                className="mt-2 w-full rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.05]"
-                onClick={onNextPage}
-              >
-                Load older chats
-              </button>
-            )}
           </>
+        )}
+        {!needle && onNextPage && nextCursor && (
+          <button
+            type="button"
+            className="mt-2 w-full rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.05]"
+            onClick={onNextPage}
+          >
+            Load older chats
+          </button>
         )}
       </div>
     </section>

@@ -163,6 +163,10 @@ test('two individually valid 5 MiB images reach the model', async ({ page, launc
 
 test('four maximum-size images reach the model', async ({ page, launch }) => {
   test.setTimeout(120_000);
+  // Exercise large SSE frames on a slower browser too: re-scanning the partial
+  // image payload per chunk used to stall reads until the server disconnected.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const app = await launch({
     scripts: {
       'four images': [{ text: 'four images received' }],
@@ -394,5 +398,14 @@ test('image removal in a message edit is staged until Send and survives reload',
   await expectNoRunningTurn(page);
   await expect(turns(page).first().getByRole('img', { name: 'Attached image' })).toHaveCount(0);
   expect(JSON.stringify(app.model.turn('caption')[2])).not.toContain(png.toString('base64'));
-  await expectSameTranscriptAfterReload(page, await transcript(page));
+  // The edit response refreshes the stream and temporarily clears the snapshot. A zero image
+  // count also matches that empty view, so capture the actual completed, image-free turn instead.
+  let before: string[] = [];
+  await expect
+    .poll(async () => {
+      before = await transcript(page);
+      return before.length === 1 && before[0]!.includes('image answer') && !before[0]!.includes('Attached image');
+    })
+    .toBe(true);
+  await expectSameTranscriptAfterReload(page, before);
 });

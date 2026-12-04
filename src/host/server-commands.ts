@@ -1,9 +1,17 @@
-/** Translate pinned HTTP command IDs to stable native invocation keys. Session remains the only
+/** Admit keyed HTTP commands and configuration changes through stable native invocation keys.
+ * Owns configuration negotiation/validation and native receipt presentation. Session remains the only
  * acceptance/receipt authority; this adapter never retries effects, caches outcomes or allocates IDs.
  */
 import type { WireCommand, WireCommandReceipt, WireCommandResult } from '../protocol/wire.js';
-import type { CommandBody, ServerResult, ServerSessionRequest } from './server-contracts.js';
+import type {
+  CommandBody,
+  ServerHostDependencies,
+  ServerResult,
+  ServerSessionRequest,
+  SessionUpdateBody,
+} from './server-contracts.js';
 import { commandFailure, publicError, unavailable } from './server-errors.js';
+import { AGENT_WIRE_V2_RUNTIME_AVAILABLE, encodeAgentConfigureResultV2 } from './server-wire-v2.js';
 
 type ServerWireCommandParity = 'supported' | 'partial' | 'deferred' | 'by-design';
 
@@ -131,7 +139,7 @@ export function projectServerRewind(result: WireCommandResult): ServerResult {
   return { status: result.kind === 'command_pending' ? 202 : 200, body: safeNativeCommandResult(result) };
 }
 /** Retain structural receipt evidence while applying the established safe diagnostic redaction. */
-export function safeNativeCommandResult(result: WireCommandResult): WireCommandResult {
+function safeNativeCommandResult(result: WireCommandResult): WireCommandResult {
   if (!('receipt' in result))
     return result.ok ? result : { ...result, message: 'Native command did not complete successfully.' };
   const { receipt } = result;
@@ -186,4 +194,183 @@ function projectNegativeReceipt(receipt: WireCommandReceipt): ServerResult {
     default:
       return unavailable('negative durable command outcome');
   }
+}
+
+export async function configureSession(
+  input: ServerSessionRequest,
+  dependencies: ServerHostDependencies,
+): Promise<ServerResult> {
+  const { connection, body, principal } = input;
+  const format = input.url.searchParams.get('format');
+  if (format !== null && format !== 'direct' && format !== 'agent-wire-v2')
+    return invalid('session config format is invalid');
+  const rawFormat = input.request.headers['x-term2-event-format'];
+  if (rawFormat !== undefined && typeof rawFormat !== 'string')
+    return invalid('session config format header is invalid');
+  if (rawFormat !== undefined && rawFormat !== 'agent-wire-v2')
+    return invalid('session config format header is invalid');
+  if (rawFormat === 'agent-wire-v2' && format !== 'agent-wire-v2')
+    return publicError(400, 'protocol_conflict', 'session config negotiation does not match');
+  if (requiresSessionUpdateKeys(body))
+    return publicError(
+      400,
+      'protocol_upgrade_required',
+      'Upgrade the browser and BFF together and use format=agent-wire-v2 with clientRequestId and the original expectedRevision for every config mutation; do not auto-key, rebase or retry the old patch',
+      false,
+      { requiredFormat: 'agent-wire-v2', requiredFields: ['clientRequestId', 'expectedRevision'] },
+    );
+  if (!isSessionUpdateBody(body)) return invalid('session config is invalid');
+  const v2 = format === 'agent-wire-v2';
+  const presentation = dependencies.presentation;
+  if (!presentation?.configuration)
+    return publicError(503, 'settings_unavailable', 'direct session config projection unavailable', true);
+  if (Object.keys(body).length === 0) {
+    // App observes installed settings and native commandRevision together. Do not
+    // combine this attachment's old snapshot selection with a later revision query.
+    return {
+      status: 200,
+      body: await presentation.configuration(principal, connection.snapshot),
+      ...(v2 ? { headers: { 'x-term2-config-format': 'agent-wire-v2' } } : {}),
+    };
+  }
+  if (v2 && !AGENT_WIRE_V2_RUNTIME_AVAILABLE)
+    return publicError(
+      503,
+      'agent_wire_v2_unavailable',
+      'agent-wire-v2 configure requires the shared v2 artifact and combined consumer migration',
+      true,
+      {
+        reloadRequired: true,
+        requiredFormat: 'agent-wire-v2',
+        requiredDependencies: ['shared-wire-v2-artifact', 'browser-v2-migration'],
+      },
+    );
+  if (!presentation.prepareConfiguration)
+    return publicError(503, 'session_config_unavailable', 'session configuration preparation unavailable', true);
+  let command: ReturnType<NonNullable<typeof presentation.prepareConfiguration>>;
+  try {
+    command = presentation.prepareConfiguration(principal, connection.snapshot, body);
+  } catch (error) {
+    // Validation failures are safe400s; ownership/authority failures retain their
+    // existing host error mapping instead of being mislabeled as invalid input.
+    if (error instanceof Error && (error.name === 'ZodError' || ('code' in error && error.code === 'invalid_command')))
+      return invalid('session config is invalid');
+    throw error;
+  }
+  if (
+    command.type !== 'configure' ||
+    command.commandId !== body.clientRequestId ||
+    command.expectedRevision !== body.expectedRevision ||
+    command.admission !== 'idle'
+  )
+    return unavailable('stable prepared configuration command');
+  // The pinned success projection cannot represent native pending/replayed or
+  // original accepted output. Direct opts into receipts; v2 wraps the same native
+  // result in the explicit versioned envelope. Canonical remains closed.
+  if (format !== 'direct' && format !== 'agent-wire-v2')
+    return publicError(
+      503,
+      'session_config_unavailable',
+      'canonical configuration mutation receipt contract unavailable',
+      true,
+    );
+  const result =
+    body.approvalMode !== undefined && presentation.withApprovalMode
+      ? await presentation.withApprovalMode(principal, connection.snapshot, body.approvalMode, () =>
+          connection.send(command),
+        )
+      : await connection.send(command);
+  if (format === 'agent-wire-v2') {
+    // Native non-receipt results are still versioned results; pre-dispatch validation/
+    // authorization failures use the normal safe HTTP error path.
+    const projected = projectServerNativeCommand(result);
+    return {
+      status: projected.status,
+      headers: { 'x-term2-config-format': 'agent-wire-v2' },
+      body: encodeAgentConfigureResultV2(connection.sessionId, safeNativeCommandResult(result)),
+    };
+  }
+  return projectServerNativeCommand(result);
+}
+
+/** Recognizes a selection patch missing admission identity; never supplies keys or accepts it for dispatch. */
+function requiresSessionUpdateKeys(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const value = body as Record<string, unknown>;
+  const keys = Object.keys(value);
+  return (
+    keys.every((key) =>
+      [
+        'clientRequestId',
+        'expectedRevision',
+        'admission',
+        'modelSelection',
+        'reasoningEffort',
+        'mode',
+        'approvalMode',
+      ].includes(key),
+    ) &&
+    keys.some((key) => ['modelSelection', 'reasoningEffort', 'mode', 'approvalMode'].includes(key)) &&
+    (!Object.prototype.hasOwnProperty.call(value, 'clientRequestId') ||
+      !Object.prototype.hasOwnProperty.call(value, 'expectedRevision'))
+  );
+}
+
+function isSessionUpdateBody(body: unknown): body is SessionUpdateBody {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const value = body as Record<string, unknown>;
+  if (Object.keys(value).length === 0) return true; // Explicit read-only discovery.
+  if (
+    Object.keys(value).some(
+      (key) =>
+        ![
+          'clientRequestId',
+          'expectedRevision',
+          'admission',
+          'modelSelection',
+          'reasoningEffort',
+          'mode',
+          'approvalMode',
+        ].includes(key),
+    ) ||
+    typeof value.clientRequestId !== 'string' ||
+    value.clientRequestId.length === 0 ||
+    typeof value.expectedRevision !== 'string' ||
+    value.expectedRevision.length === 0 ||
+    (value.admission !== undefined && value.admission !== 'idle') ||
+    (value.modelSelection === undefined &&
+      value.reasoningEffort === undefined &&
+      value.mode === undefined &&
+      value.approvalMode === undefined)
+  )
+    return false;
+  if (value.modelSelection !== undefined) {
+    const selection = value.modelSelection;
+    if (!selection || typeof selection !== 'object' || Array.isArray(selection)) return false;
+    const pair = selection as Record<string, unknown>;
+    if (
+      Object.keys(pair).length !== 2 ||
+      !['model', 'provider'].every(
+        (key) => typeof pair[key] === 'string' && pair[key].length > 0 && pair[key].length <= 512,
+      )
+    )
+      return false;
+  }
+  if (
+    value.reasoningEffort !== undefined &&
+    (typeof value.reasoningEffort !== 'string' ||
+      !['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(value.reasoningEffort))
+  )
+    return false;
+  if (
+    value.approvalMode !== undefined &&
+    (typeof value.approvalMode !== 'string' || !['off', 'auto', 'unattended', 'always'].includes(value.approvalMode))
+  )
+    return false;
+  return (
+    value.mode === undefined || (typeof value.mode === 'string' && ['standard', 'bare', 'lite'].includes(value.mode))
+  );
+}
+function invalid(message: string): ServerResult {
+  return publicError(400, 'validation_error', message);
 }

@@ -184,6 +184,11 @@ coverage. It is never added to a native aggregate or presented as a complete bil
 
 ## Interactions and configuration
 
+`host/server-session.ts` dispatches session routes; `host/server-commands.ts`
+owns keyed command/configuration admission and native receipt presentation.
+Configuration negotiation and its private ingress guards live with that adapter,
+so discovery, prepared mutation identity and receipt handling stay together.
+
 Native interaction IDs may contain colons, e.g. `turn-7:question:1`. Projection,
 BFF requests, native routes and browser response validation accept
 `[A-Za-z0-9_:-]{1,256}` for these IDs. Session IDs retain their narrower validation.

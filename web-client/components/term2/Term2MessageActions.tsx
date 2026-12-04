@@ -51,6 +51,8 @@ export function Term2UserMessage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const images = content?.filter((part) => part && typeof part === 'object' && 'type' in part && part.type === 'image') ?? [];
+  const hasImages = images.length > 0;
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -72,7 +74,7 @@ export function Term2UserMessage({
   };
   const send = async () => {
     const next = draft.trim();
-    if (!next || busy) return;
+    if (!next || busy || hasImages) return;
     setBusy(true);
     setError(null);
     const failure = await onResend(turnId, next);
@@ -84,12 +86,14 @@ export function Term2UserMessage({
   if (editing) {
     return (
       <div className="ml-auto w-full max-w-[85%] rounded-3xl bg-zinc-100 px-4 py-3 dark:bg-white/[0.07]">
+        {hasImages && <div className="mb-2"><Term2UserContent text="" content={images} /></div>}
         <textarea
           ref={textareaRef}
           value={draft}
           aria-label="Edit message"
           rows={1}
           disabled={busy}
+          readOnly={hasImages}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
@@ -103,7 +107,7 @@ export function Term2UserMessage({
           className="block w-full resize-none bg-transparent text-[15px] leading-6 outline-none"
         />
         <p className="mt-2 text-xs text-muted-foreground">
-          Replaces this message and its reply{laterTurnsNote(laterTurns)}. File changes the agent made stay as they are.
+          {hasImages ? 'Messages with images can’t be edited yet.' : <>Replaces this message and its reply{laterTurnsNote(laterTurns)}. File changes the agent made stay as they are.</>}
         </p>
         {error && (
           <p role="alert" className="mt-1 text-xs text-destructive">
@@ -114,7 +118,7 @@ export function Term2UserMessage({
           <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={cancel}>
             Cancel
           </Button>
-          <Button type="button" size="sm" disabled={busy || disabled || !draft.trim()} onClick={() => void send()}>
+          <Button type="button" size="sm" disabled={busy || disabled || hasImages || !draft.trim()} onClick={() => void send()}>
             {busy && <Loader2 className="animate-spin" />}
             Send
           </Button>
@@ -149,7 +153,7 @@ export function Term2UserMessage({
           size="icon-xs"
           className="text-muted-foreground"
           onClick={() => {
-            setDraft(text);
+            setDraft(content?.length ? content.map((part) => part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string' ? part.text : '').join('') : text);
             setError(null);
             setEditing(true);
           }}

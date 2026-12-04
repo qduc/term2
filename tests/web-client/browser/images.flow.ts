@@ -137,3 +137,40 @@ test('a rejected send keeps the image for retry', async ({ page, launch }) => {
   await expect(page.getByText('retried', { exact: true })).toBeVisible();
   expect(JSON.stringify(app.model.turn('retry'))).toContain(png.toString('base64'));
 });
+
+test('editing an earlier image message keeps the image visible and explains the limitation', async ({
+  page,
+  launch,
+}) => {
+  const app = await launch({ scripts: { original: [{ text: 'original reply' }], later: [{ text: 'later reply' }] } });
+  await openDraftChat(page, app);
+  const preview = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 90;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#0f766e';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1]!;
+  });
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'edit.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
+  await expect(page.getByRole('button', { name: 'Remove edit.png' })).toBeVisible();
+  await send(page, 'original');
+  await expect(page.getByText('original reply', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  await send(page, 'later');
+  await expect(page.getByText('later reply', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const before = await transcript(page);
+  await turns(page).first().getByRole('button', { name: 'Edit message' }).click();
+  await expect(turns(page).first().getByRole('img', { name: 'Attached image' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Edit message' })).toHaveValue('original');
+  await expect(page.getByText('Messages with images can’t be edited yet.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(await transcript(page)).toEqual(before);
+  await expectSameTranscriptAfterReload(page, before);
+  expect(app.model.unscripted()).toEqual([]);
+});

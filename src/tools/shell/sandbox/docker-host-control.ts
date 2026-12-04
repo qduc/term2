@@ -12,7 +12,7 @@ export interface DockerHostControl {
 export const DOCKER_BINARIES = new Set(['docker', 'docker-compose']);
 
 // Programs that run another program, so the Docker invocation is one token later.
-export const COMMAND_WRAPPERS = new Set([
+const COMMAND_WRAPPERS = new Set([
   'env',
   'sudo',
   'doas',
@@ -31,8 +31,8 @@ export const COMMAND_WRAPPERS = new Set([
 // Shell punctuation that returns the scanner to command position: control
 // operators, grouping, and redirection.
 const OPERATOR_CHARS = ';|&()<>{}';
-export const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-export const WRAPPER_OPTION = /^-|^\d+(?:\.\d+)?[smhd]?$/;
+const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const WRAPPER_OPTION = /^-|^\d+(?:\.\d+)?[smhd]?$/;
 
 export interface ShellToken {
   value: string;

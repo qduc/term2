@@ -3,13 +3,7 @@ import {
   dockerRuleGrantId,
   type DockerRuleGrantId,
 } from '../../shared/contracts/docker-rule-grant.js';
-import {
-  COMMAND_WRAPPERS,
-  DOCKER_BINARIES,
-  ENV_ASSIGNMENT,
-  WRAPPER_OPTION,
-  tokenizeShellCommand,
-} from './sandbox/docker-host-control.js';
+import { DOCKER_BINARIES, tokenizeShellCommand } from './sandbox/docker-host-control.js';
 
 /**
  * A remembered Docker permission names a docker subcommand (`docker exec`), not a whole command line and not
@@ -58,59 +52,72 @@ const PLAIN_WORD = /^[a-z][a-z0-9-]*$/;
 
 // A flag that points the CLI at another daemon, config or TLS identity. Docker accepts these after the subcommand too.
 const REDIRECTING_FLAG = /^(?:-H|--host|--context|--config|--tls)/;
-const mentionsIn = (word: string): number => word.match(/docker/gi)?.length ?? 0;
+
+// Everything in a granted command inherits the Docker socket, so a command is only remembered when each of its
+// other programs is one that cannot run code or reach the socket. Anything else makes the command unrememberable.
+const INERT_UTILITIES = new Set(['grep', 'head', 'tail', 'wc', 'uniq', 'cut', 'tr', 'jq', 'cat', 'echo', 'column']);
 
 /**
- * The direct docker invocations in a command, or `undefined` when any of them is not rememberable. A call is
- * rememberable only when the word is exactly `docker` or `docker-compose` (no path, no case variant), with no
- * wrapper or environment assignment before it, a plain subcommand, and no flag that redirects the CLI. Every word
- * that mentions docker anywhere else (`bash -c 'docker …'`, `eval`, `d=docker`, `DOCKER_HOST=…`, `./docker`,
- * `Docker`) is counted against the words the scanner accounted for, so a hidden call makes the command unrememberable.
+ * True when the text can build or run a command the word scanner would not see: substitution, variables, escapes,
+ * globs, braces, here-documents or an unclosed quote anywhere outside single quotes. Single-quoted text is literal.
+ */
+function hasUnsafeSyntax(command: string): boolean {
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index]!;
+    if (quote === "'") {
+      if (char === "'") quote = undefined;
+      continue;
+    }
+    if (char === '$' || char === '`' || char === '\\') return true;
+    if (quote === '"') {
+      if (char === '"') quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"') quote = char;
+    else if ('*?[]{}~!'.includes(char)) return true;
+    else if ((char === '<' || char === '>') && '(<'.includes(command[index + 1] ?? '')) return true;
+  }
+  return quote !== undefined;
+}
+
+/**
+ * The direct docker invocations in a command, or `undefined` when the command is not rememberable. Every program in
+ * a rememberable command is either a docker call or an inert utility, written as a plain word. A docker call is a
+ * word that is exactly `docker` or `docker-compose` (no path or case variant), with a plain subcommand and no flag
+ * that redirects the CLI. Wrappers, environment assignments, redirections, control keywords, interpreters and
+ * every other program make the command unrememberable.
  */
 function invocations(command: string): string[] | undefined {
+  if (hasUnsafeSyntax(command)) return undefined;
   const rules: string[] = [];
-  let ok = true;
-  let mentions = 0;
-  let accounted = 0;
   let atCommandPosition = true;
-  let preamble = false;
   let call: string[] | undefined;
-  const finish = () => {
-    if (!call) return;
+  const finish = (): boolean => {
+    if (!call) return true;
     const [binary, ...args] = call;
+    call = undefined;
     const rule = args.some((arg) => REDIRECTING_FLAG.test(arg)) ? undefined : ruleFor(binary!, args);
     if (rule) rules.push(rule);
-    else ok = false;
-    call = undefined;
+    return rule !== undefined;
   };
 
   for (const { value, isOperator } of tokenizeShellCommand(command)) {
     if (isOperator) {
-      finish();
+      if (!finish()) return undefined;
       atCommandPosition = true;
-      preamble = false;
       continue;
     }
-    const count = mentionsIn(value);
-    mentions += count;
     if (call) {
       call.push(value);
-      accounted += count;
       continue;
     }
     if (!atCommandPosition) continue;
-    if (ENV_ASSIGNMENT.test(value) || COMMAND_WRAPPERS.has(value) || (preamble && WRAPPER_OPTION.test(value))) {
-      preamble = true;
-      continue;
-    }
     atCommandPosition = false;
-    if (DOCKER_BINARIES.has(value) && !preamble) {
-      call = [value];
-      accounted += count;
-    } else if (count > 0 && DOCKER_BINARIES.has(value.split('/').pop() ?? '')) ok = false;
+    if (DOCKER_BINARIES.has(value)) call = [value];
+    else if (!INERT_UTILITIES.has(value)) return undefined;
   }
-  finish();
-  return ok && mentions === accounted ? rules : undefined;
+  return finish() ? rules : undefined;
 }
 
 function ruleFor(binary: string, words: string[]): string | undefined {

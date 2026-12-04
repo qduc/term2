@@ -60,6 +60,7 @@ export const WEB_SETTINGS: Readonly<Record<string, WebSettingRule>> = {
   'sandbox.readPolicy': CONFIRM,
   'sandbox.allowNetworking': CONFIRM,
   'sandbox.dockerHostControlProjects': { revokeOnly: true },
+  'sandbox.dockerHostControlRules': { revokeOnly: true },
   'tools.shell.enabled': {},
   'tools.fileRead.enabled': {},
   'tools.fileWrite.enabled': {},

@@ -6,6 +6,8 @@ import {
   isReadFileSessionApproveAnswer,
   supportsFolderSessionRead,
 } from '../../tools/conversation.js';
+import { dockerRulesForGrant } from '../../tools/shell/docker-command-rules.js';
+import { parseDockerRuleGrant } from '../../shared/contracts/docker-rule-grant.js';
 import { getActiveWorkspaceRoot } from '../../tools/workspace/active-workspace-root.js';
 import { isDockerHostControlShellApproval } from './shell-sandbox-approval.js';
 import { resolveSessionReadFolder } from './session-read-grant-target.js';
@@ -86,9 +88,21 @@ export function applyApprovalGrant(deps: ApprovalGrantExecutorDeps, input: Appro
   }
   if (isApproved && dockerDecision && isDockerRequest && typeof parsedArguments?.command === 'string') {
     const cwd = typeof parsedArguments.cwd === 'string' ? parsedArguments.cwd : getActiveWorkspaceRoot();
-    const scope =
-      input.answer === 'docker-allow-once' ? 'once' : input.answer === 'docker-allow-session' ? 'session' : 'project';
-    if (deps.sessionAccess) deps.sessionAccess.grantDocker(parsedArguments.command, cwd, scope);
+    const ruleGrant = parseDockerRuleGrant(input.answer ?? '');
+    const scope = ruleGrant
+      ? 'once'
+      : input.answer === 'docker-allow-once'
+      ? 'once'
+      : input.answer === 'docker-allow-session'
+      ? 'session'
+      : 'project';
+    if (ruleGrant && deps.sessionAccess) {
+      // The user chose which subcommands to remember; this call itself is allowed once either way. A grant
+      // naming a subcommand the command does not call is not one this request offered, so it only allows once.
+      const rules = dockerRulesForGrant(parsedArguments.command, ruleGrant.rules);
+      if (rules) deps.sessionAccess.grantDockerRules(rules, cwd, ruleGrant.scope);
+      deps.sessionAccess.grantDocker(parsedArguments.command, cwd, 'once');
+    } else if (deps.sessionAccess) deps.sessionAccess.grantDocker(parsedArguments.command, cwd, scope);
     else {
       deps.nestedCompatibility?.docker.grant({
         command: parsedArguments.command,

@@ -1,3 +1,4 @@
+import { getActiveWorkspaceRoot } from '../../tools/workspace/active-workspace-root.js';
 import type { SessionAccessState } from '../session/session-access-state.js';
 import type { NestedToolCompatibilityState } from '../session/nested-tool-compatibility-state.js';
 
@@ -23,4 +24,26 @@ export function isDockerHostControlShellApproval(
       nestedCompatibility?.docker.requiresApproval(sessionId, command) ??
       false)
   );
+}
+
+/**
+ * Where a call stands on Docker host control: `none` when it needs none, `granted` when a grant the session or
+ * project already holds covers it (the whole directory, or remembered docker subcommands), `ask` otherwise. The
+ * call's own one-time grant is consumed at execution and never covers a later call.
+ */
+export function dockerHostControlState(
+  toolName: string | undefined,
+  args: unknown,
+  sessionId: string | undefined,
+  sessionAccess?: SessionAccessState,
+): 'none' | 'granted' | 'ask' {
+  if (!isDockerHostControlShellApproval(toolName, args, sessionId, sessionAccess)) return 'none';
+  if (!sessionAccess) return 'ask';
+  const fields = args as { command: string; cwd?: unknown };
+  const cwd = typeof fields.cwd === 'string' ? fields.cwd : getActiveWorkspaceRoot();
+  return sessionAccess.hasDockerProject(cwd) ||
+    sessionAccess.hasDockerSessionGrant(cwd) ||
+    sessionAccess.hasDockerRules(fields.command, cwd)
+    ? 'granted'
+    : 'ask';
 }

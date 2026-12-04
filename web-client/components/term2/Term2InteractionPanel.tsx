@@ -4,6 +4,7 @@ import { ChevronRight, MessageCircleQuestion, ShieldAlert, TriangleAlert } from 
 import type { InteractionResolveRequest, PendingInteraction, Term2SubagentIdentity } from '../../lib/term2/types';
 import { describeCommand } from './Term2CommandCard';
 import { ToolInputPreview } from './Term2ToolContent';
+import { Term2RememberFooter } from './Term2RememberFooter';
 
 const VARIANT_TITLE: Partial<Record<PendingInteraction['variant'], string>> = {
   folder_read: 'Allow reading this folder?',
@@ -333,6 +334,15 @@ export function Term2InteractionPanel({
           </div>
         </div>
       )}
+      {!askUser && interaction.choices.some((choice) => choice.id === 'remember') ? (
+        <Term2RememberFooter
+          choices={interaction.choices}
+          disabled={disabled || busy}
+          rejectionReason={rejectionReason}
+          onRejectionReason={setRejectionReason}
+          onSubmit={(value, approvalAnswer) => void submit(value, approvalAnswer)}
+        />
+      ) : (
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-black/[0.06] bg-zinc-50/70 px-4 py-3 dark:border-white/[0.06] dark:bg-white/[0.02]">
         {interaction.kind === 'tool_approval' && (
           <input
@@ -412,6 +422,7 @@ export function Term2InteractionPanel({
           </div>
         )}
       </div>
+      )}
     </section>
   );
 }

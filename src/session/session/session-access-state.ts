@@ -4,6 +4,7 @@ import { getActiveWorkspaceRoot } from '../../tools/workspace/active-workspace-r
 import path from 'node:path';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import { requestsDockerHostControl } from '../../tools/shell/sandbox/docker-host-control.js';
+import { dockerRulesCover } from '../../tools/shell/docker-command-rules.js';
 import type { FileReadAccessPort, FileEditAccessPort, ShellAccessPort } from '../../tools/access-port.js';
 
 export type DockerHostControlGrant = 'once' | 'session' | 'project';
@@ -16,6 +17,8 @@ export class SessionAccessState implements FileReadAccessPort, FileEditAccessPor
   readonly #createdFiles = new Set<string>();
   readonly #dockerOnce = new Set<string>();
   readonly #dockerRoots = new Set<string>();
+  /** `rule @ root`, the same shape the project setting stores. */
+  readonly #dockerRules = new Set<string>();
   readonly #dockerDenials = new Set<string>();
 
   constructor(
@@ -78,7 +81,32 @@ export class SessionAccessState implements FileReadAccessPort, FileEditAccessPor
   }
 
   hasDockerGrant(command: string, cwd: string): boolean {
-    return this.hasDockerProject(cwd) || this.#dockerRoots.has(realRoot(cwd)) || this.#dockerOnce.delete(command);
+    return (
+      this.hasDockerProject(cwd) ||
+      this.#dockerRoots.has(realRoot(cwd)) ||
+      this.hasDockerRules(command, cwd) ||
+      this.#dockerOnce.delete(command)
+    );
+  }
+
+  /** Remember Docker subcommands for this session or this project; a later command needs all of its calls covered. */
+  grantDockerRules(rules: readonly string[], cwd: string, scope: 'session' | 'project'): void {
+    const root = realRoot(cwd);
+    const entries = rules.map((rule) => `${rule} @ ${root}`);
+    if (scope === 'session') for (const entry of entries) this.#dockerRules.add(entry);
+    else {
+      const stored = this.settings.get('sandbox.dockerHostControlRules') ?? [];
+      const next = [...stored, ...entries.filter((entry) => !stored.includes(entry))];
+      if (next.length !== stored.length) this.settings.set('sandbox.dockerHostControlRules', next);
+    }
+  }
+
+  hasDockerRules(command: string, cwd: string): boolean {
+    const suffix = ` @ ${realRoot(cwd)}`;
+    const remembered = new Set<string>();
+    for (const entry of [...this.#dockerRules, ...(this.settings.get('sandbox.dockerHostControlRules') ?? [])])
+      if (entry.endsWith(suffix)) remembered.add(entry.slice(0, -suffix.length));
+    return remembered.size > 0 && dockerRulesCover(command, remembered);
   }
 
   hasDockerSessionGrant(cwd: string): boolean {
@@ -105,6 +133,7 @@ export class SessionAccessState implements FileReadAccessPort, FileEditAccessPor
     this.#createdFiles.clear();
     this.#dockerOnce.clear();
     this.#dockerRoots.clear();
+    this.#dockerRules.clear();
     this.#dockerDenials.clear();
   }
 

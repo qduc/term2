@@ -9,10 +9,10 @@ export interface DockerHostControl {
   cleanup(): void;
 }
 
-const DOCKER_BINARIES = new Set(['docker', 'docker-compose']);
+export const DOCKER_BINARIES = new Set(['docker', 'docker-compose']);
 
 // Programs that run another program, so the Docker invocation is one token later.
-const COMMAND_WRAPPERS = new Set([
+export const COMMAND_WRAPPERS = new Set([
   'env',
   'sudo',
   'doas',
@@ -31,10 +31,10 @@ const COMMAND_WRAPPERS = new Set([
 // Shell punctuation that returns the scanner to command position: control
 // operators, grouping, and redirection.
 const OPERATOR_CHARS = ';|&()<>{}';
-const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const WRAPPER_OPTION = /^-|^\d+(?:\.\d+)?[smhd]?$/;
+export const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+export const WRAPPER_OPTION = /^-|^\d+(?:\.\d+)?[smhd]?$/;
 
-interface ShellToken {
+export interface ShellToken {
   value: string;
   isOperator: boolean;
 }
@@ -44,7 +44,7 @@ interface ShellToken {
  * `git commit -m "fix(docker): update"` would look like a Docker invocation
  * after a subshell, and a false positive refuses the command outright.
  */
-function tokenizeShellCommand(command: string): ShellToken[] {
+export function tokenizeShellCommand(command: string): ShellToken[] {
   const tokens: ShellToken[] = [];
   let word = '';
   let quote: "'" | '"' | undefined;

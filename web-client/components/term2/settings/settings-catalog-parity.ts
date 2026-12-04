@@ -79,6 +79,16 @@ export const PERMISSION_ITEMS: SettingItem[] = [
     keywords: ['docker', 'container', 'grant', 'revoke'],
     description: 'Folders you allowed to control Docker on this computer. Remove one to take its access away.',
   },
+  {
+    id: 'sandbox.dockerHostControlRules',
+    section: 'safety',
+    groupId: 'sandbox',
+    source: 'server',
+    kind: 'revoke-list',
+    label: 'Docker commands',
+    keywords: ['docker', 'command', 'subcommand', 'exec', 'grant', 'revoke'],
+    description: 'Docker commands you allowed for a project, such as docker exec. Remove one to ask again.',
+  },
 ];
 
 /** Conversation → Context. */
@@ -341,6 +351,7 @@ export const PARITY_DEFAULTS: Record<string, unknown> = {
   'sandbox.allowNetworking': true,
   'shell.unattendedEscapeReview': false,
   'sandbox.dockerHostControlProjects': [],
+  'sandbox.dockerHostControlRules': [],
   'agent.contextCompaction.mode': 'auto',
   'agent.sessionRollover.enabled': true,
   'agent.sessionRollover.autoBrief': true,

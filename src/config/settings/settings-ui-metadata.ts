@@ -78,6 +78,7 @@ const SETTING_LABELS: Record<string, string> = {
   [SETTING_KEYS.SANDBOX_READ_POLICY]: 'Sandbox read policy',
   [SETTING_KEYS.SANDBOX_ALLOW_READ_EXTRA]: 'Sandbox extra read paths',
   [SETTING_KEYS.SANDBOX_DOCKER_HOST_CONTROL_PROJECTS]: 'Docker access grants',
+  [SETTING_KEYS.SANDBOX_DOCKER_HOST_CONTROL_RULES]: 'Docker command grants',
   [SETTING_KEYS.SANDBOX_ALLOW_NETWORKING]: 'Sandbox networking',
   [SETTING_KEYS.AGENT_AUTO_APPROVE_REASONING_EFFORT]: 'Approval review effort',
   [SETTING_KEYS.AGENT_DECISION_MODEL]: 'Fast approval model',
@@ -310,6 +311,8 @@ const FALLBACK_SETTING_DESCRIPTIONS: Record<string, string> = {
   [SETTING_KEYS.SANDBOX_ALLOW_READ_EXTRA]: 'Additional paths allowed for sandbox file reads (comma-separated)',
   [SETTING_KEYS.SANDBOX_DOCKER_HOST_CONTROL_PROJECTS]:
     'Projects you allowed to control Docker on the host; remove a path to revoke its access (JSON array)',
+  [SETTING_KEYS.SANDBOX_DOCKER_HOST_CONTROL_RULES]:
+    'Docker subcommands you allowed for a project, as `docker exec @ /path`; remove an entry to ask again (JSON array)',
   [SETTING_KEYS.SANDBOX_ALLOW_NETWORKING]: 'Offer approval for new sandbox network destinations (true|false)',
   [SETTING_KEYS.MEMORY_ENABLED]: 'Enable persistent memory across sessions (true|false)',
   [SETTING_KEYS.MEMORY_DIRECTORY]: 'Directory where memory files are stored (path)',

@@ -1,4 +1,5 @@
 import type { CommandMessage } from './types.js';
+import { isDockerRuleGrant, type DockerRuleGrantId } from '../shared/contracts/docker-rule-grant.js';
 import type { NormalizedUsage } from '../shared/utils/ai/token-usage.js';
 import type { ModelRequestCost } from '../shared/cost/model-cost.js';
 import type { Item } from '../shared/contracts/conversation-items.js';
@@ -27,7 +28,12 @@ export interface LLMAdvisory {
 export type DeniedReadApproveAnswer = 'allow-once' | 'allow-remember' | 'unsandboxed-once';
 export type EditSessionApproveAnswer = 'allow-edit-file-session' | 'allow-edit-folder-session';
 export type PostExecuteDecision = 'approve' | 'reject' | DeniedReadApproveAnswer;
-export type DockerHostControlApproveAnswer = 'docker-allow-once' | 'docker-allow-session' | 'docker-allow-project';
+export type DockerHostControlApproveAnswer =
+  | 'docker-allow-once'
+  | 'docker-allow-session'
+  | 'docker-allow-project'
+  | DockerRuleGrantId;
+/** The fixed answers; a Docker rule grant (`docker-rule-session:docker exec`) is also one, per command. */
 export const DOCKER_HOST_CONTROL_APPROVE_ANSWERS: ReadonlySet<DockerHostControlApproveAnswer> = new Set([
   'docker-allow-once',
   'docker-allow-session',
@@ -35,7 +41,8 @@ export const DOCKER_HOST_CONTROL_APPROVE_ANSWERS: ReadonlySet<DockerHostControlA
 ]);
 export function isDockerHostControlApproveAnswer(answer: string | undefined): answer is DockerHostControlApproveAnswer {
   return (
-    typeof answer === 'string' && DOCKER_HOST_CONTROL_APPROVE_ANSWERS.has(answer as DockerHostControlApproveAnswer)
+    typeof answer === 'string' &&
+    (DOCKER_HOST_CONTROL_APPROVE_ANSWERS.has(answer as DockerHostControlApproveAnswer) || isDockerRuleGrant(answer))
   );
 }
 export const READ_FILE_SESSION_APPROVE_ANSWER = 'allow-folder-session';

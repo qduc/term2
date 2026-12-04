@@ -15,6 +15,14 @@ The sandbox runtime gives an exact `allowRead` path precedence over `denyRead`. 
 
 One-shot and session approvals belong to a conversation session identity. A generic approval (`y`) is rejected for Docker host control; the dedicated Docker approval options issue the required grant. Persistent project grants are listed in `/settings` under **Safety** as `sandbox.dockerHostControlProjects`; remove a project path there to revoke it.
 
+### Remembering docker subcommands (web)
+
+When a command's docker calls read cleanly as `docker <subcommand>` (`docker exec`, `docker compose up`, `docker container rm`), the web approval card lists each subcommand as a checkbox, with a **This session / This project** toggle. **Allow & remember** allows this call and remembers the ticked subcommands; **Allow once** remembers nothing. A later command runs without asking only when every docker call in it is remembered, whatever its arguments. The session scope lives with the conversation; the project scope is `sandbox.dockerHostControlRules` (`docker exec @ /abs/project`), listed under **Safety** as **Docker commands**, where an entry can be removed.
+
+A remembered subcommand is narrower than the whole-directory grants above, which still serve the TUI. The card offers no whole-directory option. Nothing is offered to remember (only Allow once and the whole-directory grants) when the command has a global flag before the subcommand (`docker -H … ps`), a docker call the scanner cannot place (`bash -c 'docker …'`, `$(…)` in the subcommand position), or more than four distinct subcommands. Subcommands that run arbitrary code in a container (`exec`, `run`, `build`, `create`, `start`, `attach`, `up`) carry a warning and start unticked, as every row does.
+
+The offered ids are `docker-rule-session:<subcommands>` and `docker-rule-project:<subcommands>` (comma-separated, one id per scope and non-empty subset) in the request's own grants, so the session accepts them like any other grant. The HTTP card lists subcommands as `rule:` choices and answers `remember` with the chosen id in `approvalAnswer`; the host checks the id against the grants the request offered.
+
 ## Tests
 
 The regular test suite includes a sandbox-runtime test using a temporary Unix socket and credential file. It proves that a socket below a credential-denied `.docker` directory fails without the explicit socket exception, succeeds with it, and still cannot read the sibling `config.json`. It does not require Docker Desktop or a live daemon.

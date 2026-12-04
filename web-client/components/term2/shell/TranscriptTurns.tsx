@@ -140,11 +140,14 @@ const TranscriptTurn = memo(function TranscriptTurn({
   const { commandDisabled, sendBlocked, suggestedModel, modelBlocked } = f;
   const { configBusy, retryDraft } = local;
 
+  const floatingReplyActions = turn.backgroundProgress || followedByBackgroundWakeup;
   const replyActions =
     turn.text && turn.status !== 'streaming' ? (
       <div
         className={
-          followedByBackgroundWakeup
+          turn.backgroundProgress
+            ? 'pointer-events-none absolute right-0 top-full z-10 mt-0.5 rounded-md bg-background opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)_and_(pointer:coarse)]:hidden'
+            : followedByBackgroundWakeup
             ? 'pointer-events-none absolute left-0 top-full z-10 -ml-1.5 mt-0.5 flex items-center gap-1 rounded-md bg-white/90 px-0.5 text-zinc-400 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 dark:bg-zinc-900/90'
             : '-ml-1.5 flex items-center gap-1 text-zinc-400 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
         }
@@ -160,7 +163,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
         >
           {copiedReply ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
-        {turn.userText ? (
+        {!turn.backgroundProgress && turn.userText ? (
           <Term2RetryReply
             turnId={turn.turnId}
             userText={turn.userText}
@@ -169,7 +172,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
             onResend={ops.retryReply}
           />
         ) : null}
-        {turn.usage?.totalTokens ? (
+        {!turn.backgroundProgress && turn.usage?.totalTokens ? (
           <span className="text-xs tabular-nums">{turn.usage.totalTokens.toLocaleString()} tokens</span>
         ) : null}
       </div>
@@ -300,7 +303,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
               </div>
             </div>
           )}
-          {!followedByBackgroundWakeup && replyActions}
+          {!floatingReplyActions && replyActions}
           {local.retryError !== null && (
             <p role="alert" className="text-xs text-destructive">
               {local.retryError}
@@ -329,7 +332,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
             </div>
           )}
         </div>
-        {followedByBackgroundWakeup && replyActions}
+        {floatingReplyActions && replyActions}
       </div>
     </article>
   );

@@ -969,7 +969,7 @@ test('mid-turn background finish folds into the previous tool group in concise m
         { call: { tool: 'read_file', args: { path: 'notes.txt' } }, hold: 'before-read' },
       ],
       'check files': [{ text: 'checked files', hold: 'bg-helper' }],
-      'background-wakeup': [{ text: reply }],
+      'background-wakeup': [{ text: reply, usage: { input: 110, output: 11 } }],
     },
   });
 
@@ -984,6 +984,8 @@ test('mid-turn background finish folds into the previous tool group in concise m
   const turn = turns(page).first();
   await expect(turn).toContainText(reply);
   await expectNoRunningTurn(page);
+  await expect(turn.getByRole('button', { name: 'Retry reply' })).toBeAttached();
+  await expect(turn.getByText(/\d tokens$/)).toBeAttached();
 
   // In concise mode, the mid-turn completion folds into the tool group rather than splitting it.
   const toolGroups = turn.getByRole('region', { name: 'Tool calls' });
@@ -1004,28 +1006,49 @@ test('mid-turn background finish folds into the previous tool group in concise m
   expect(app.model.unscripted()).toEqual([]);
 });
 
-test('wake-up turn from background finish leaves no empty line after the previous turn', async ({ page, launch }) => {
+test('a background pause keeps only hover/focus Copy, including after wake-up and reload', async ({ page, launch }) => {
   const prompt = 'start a background helper';
   const app = await launch({
     scripts: {
       [prompt]: [
         { call: { tool: 'run_subagent', args: { execution: 'background', role: 'explorer', task: 'look around' } } },
-        { text: 'Started it in the background.' },
+        { text: 'Started it in the background.', usage: { input: 400, output: 20 } },
       ],
       'look around': [{ text: 'looked around', hold: 'bg-wake' }],
-      'background-wakeup': [{ text: 'The background helper finished.' }],
+      'background-wakeup': [{ text: 'The background helper finished.', usage: { input: 110, output: 11 } }],
     },
   });
 
   await openDraftChat(page, app);
   await send(page, prompt);
   await app.model.held('bg-wake');
-  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  const progress = turns(page).first();
+  const copy = progress.getByRole('button', { name: 'Copy reply' });
+  const copyActions = copy.locator('..');
+  const expectNoReplyFooter = async () => {
+    await expect(progress.getByRole('button', { name: 'Retry reply' })).toHaveCount(0);
+    await expect(progress.getByText(/\d tokens$/)).toHaveCount(0);
+  };
+  await expect(copy).toBeAttached();
+  await expectNoRunningTurn(page);
+  await expectNoReplyFooter();
+  await expect(copyActions).toHaveCSS('opacity', '0');
+  await progress.getByText('Started it in the background.').hover();
+  await expect(copyActions).toHaveCSS('opacity', '1');
+  await page.mouse.move(0, 0);
+  await expect(copyActions).toHaveCSS('opacity', '0');
+  await copy.focus();
+  await expect(copyActions).toHaveCSS('opacity', '1');
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  await expectNoReplyFooter();
 
   app.model.release('bg-wake');
   await expect(turns(page)).toHaveCount(2);
-  await expect(turns(page).nth(1)).toContainText('The background helper finished.');
+  const final = turns(page).nth(1);
+  await expect(final).toContainText('The background helper finished.');
   await expectNoRunningTurn(page);
+  await expect(final.getByText('121 tokens')).toBeAttached();
+  await expectNoReplyFooter();
 
   const firstReply = turns(page).nth(0).getByText('Started it in the background.');
   const wakeupCompletion = turns(page).nth(1).getByLabel('Background task completion').locator('summary');
@@ -1043,6 +1066,8 @@ test('wake-up turn from background finish leaves no empty line after the previou
   expect(gap).toBeGreaterThanOrEqual(12);
 
   await expectSameTranscriptAfterReload(page, await transcript(page));
+  await expectNoReplyFooter();
+  await expect(final.getByText('121 tokens')).toBeAttached();
   expect(app.model.unscripted()).toEqual([]);
 });
 
@@ -1125,7 +1150,8 @@ test('background wake-up does not scroll the previous exchange out of view or pu
   await expect(turns(page)).toHaveCount(4);
   await expect(turns(page).nth(3)).toContainText(wakeupReply);
   await expectNoRunningTurn(page);
-  expect(await shortTurnOffset()).toBe(offsetBeforeWakeup);
+  // Sub-pixel layout can move the rounded offset by 1px on CI fonts; a real scroll jump is far larger.
+  expect(Math.abs((await shortTurnOffset()) - offsetBeforeWakeup)).toBeLessThanOrEqual(1);
   expect(Math.abs((await scrollState(page)).top - scrollTopBeforeShortWakeup)).toBeLessThanOrEqual(4);
 
   // 3. Reader scrolled up to earlier messages: a background wake-up must not pull them down.

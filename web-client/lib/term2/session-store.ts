@@ -8,6 +8,7 @@
  * folded, an unavailable replay, or HTTP 410 ends in "Reload required", with no automatic retry.
  * A terminal resync is not a publication: retry from the last folded cursor, never the advertised log head.
  */
+import { resolveImageRefs } from './image-refs';
 import { term2Client, Term2ApiError } from '../api/term2';
 import { isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';
 import { present, type PresentConnection, type PresentInteractions } from './present';
@@ -110,6 +111,7 @@ function parseFrame(data: string, sessionId: string): Frame {
     throw new FrameError('An accepted frame has no accepted seq.');
   if (frame.kind === 'snapshot' && frame.events.at(-1)?.type !== 'snapshot')
     throw new FrameError('A snapshot frame does not end in its snapshot.');
+  resolveImageRefs(frame, sessionId);
   return frame as Frame;
 }
 

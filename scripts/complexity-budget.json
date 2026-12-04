@@ -4,8 +4,8 @@
   "maxFolderFiles": 15,
   "folderCeilings": {
     "src/app": {
-      "files": 76,
-      "reason": "Direct CLI application composition root, command dispatch, and setup workflows; to be decomposed into domain submodules in Phase 3."
+      "files": 77,
+      "reason": "Direct CLI application composition root, command dispatch, and setup workflows; to be decomposed into domain submodules in Phase 3. One more file (77) for the web OAuth sign-in redirect-paste workflow added in #595; it belongs with the other login workflows and goes when they are grouped."
     },
     "src/clients/control": {
       "files": 16,
@@ -20,8 +20,8 @@
       "reason": "Interactive modal and settings menus share picker and option contracts. Includes use-menu-interaction.ts, added on main to register all twelve menu handlers in the render commit; duplicating that layout-effect contract risks reviving the input race. Keep it with its callers and lower this ceiling when a cohesive menu group moves together."
     },
     "src/host": {
-      "files": 29,
-      "reason": "Server gateway, socket dispatch, and transport endpoints; combines direct SSE host and control socket routes. session-acks.ts is the per-connection accepted/settled tracker (D018); both the in-process and daemon connections are fed through the same DirectEventQueue it lives on, so it sits beside that queue."
+      "files": 30,
+      "reason": "Server gateway, socket dispatch, and transport endpoints; combines direct SSE host and control socket routes. session-acks.ts is the per-connection accepted/settled tracker (D018); both the in-process and daemon connections are fed through the same DirectEventQueue it lives on, so it sits beside that queue. server-images.ts (30) is the browser-edge image externalization for the direct-wire-v2 stream (images=ref) and the session images route; it sits beside the other server-* modules it serves and is the one place that knows the ref format."
     },
     "src/model": {
       "files": 18,
@@ -50,7 +50,7 @@
   },
   "fileCeilings": {
     "src/host/daemon/daemon-unix.ts": {
-      "lines": 531,
+      "lines": 525,
       "reason": "One Unix server: accept, handshake, framing, backpressure and RPC dispatch per connection. Step 14f added 19 lines of the test-only jitter hook (unix-jitter.ts holds the mode itself): it has to sit on the one frame-write path, beside the backpressure check, and on the close and error-end paths, so delayed frames keep per-connection FIFO order and are flushed before the socket ends. Launch isolation injects an environment comparison and places its refusal before version negotiation so a conflict cannot trigger daemon replacement; the welcome serializes only the success bit. Proof construction and comparison live in the app. Removable if connection handshake/limits move out as their own module."
     },
     "src/clients/headless/direct.ts": {
@@ -107,7 +107,7 @@
     },
     "src/config/settings/settings-schema.ts": {
       "lines": 1458,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ten lines declare `agent.cachePreservingEffort` through the mandatory setting touchpoints (schema with description, key, typed field, default, runtime-modifiable list). Ten lines add the `unattended` approval mode value and declare `shell.unattendedEscapeReview` through the same mandatory touchpoints. Five lines move `shell.maxOutputChars` to `tools.maxOutputChars` with an exported minimum-1000 schema (reused by the legacy-value migration) and its model-facing description. Eleven lines narrow `shell.autoApproveMode` to the four-mode matrix and declare `shell.showReview` through the same mandatory setting touchpoints. The file is one schema of many small setting declarations; splitting it by settings group is the seam when it is next restructured. Thirty-four lines declare `externalAgents.antigravity` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/acp-external-agents.md §4.5) through the same mandatory touchpoints; its group schema is the seed of a per-group split. Three lines let a tier pool entry carry `reasoningEffort` (an `antigravity` entry routes subagent spawns to agy with its own thought level, §4.5 D4). Thirty-two lines declare `externalAgents.claude` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/claude-code-external-agent.md) through the same mandatory touchpoints, mirroring the antigravity group; the two groups together are the first per-group split."
+      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ten lines declare `agent.cachePreservingEffort` through the mandatory setting touchpoints (schema with description, key, typed field, default, runtime-modifiable list). Ten lines add the `unattended` approval mode value and declare `shell.unattendedEscapeReview` through the same mandatory touchpoints. Five lines move `shell.maxOutputChars` to `tools.maxOutputChars` with an exported minimum-1000 schema (reused by the legacy-value migration) and its model-facing description. Eleven lines narrow `shell.autoApproveMode` to the four-mode matrix and declare `shell.showReview` through the same mandatory setting touchpoints. The file is one schema of many small setting declarations; splitting it by settings group is the seam when it is next restructured. Thirty-four lines declare `externalAgents.antigravity` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/acp-external-agents.md \u00a74.5) through the same mandatory touchpoints; its group schema is the seed of a per-group split. Three lines let a tier pool entry carry `reasoningEffort` (an `antigravity` entry routes subagent spawns to agy with its own thought level, \u00a74.5 D4). Thirty-two lines declare `externalAgents.claude` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/claude-code-external-agent.md) through the same mandatory touchpoints, mirroring the antigravity group; the two groups together are the first per-group split."
     },
     "src/session/external/external-branch.ts": {
       "lines": 523,
@@ -122,7 +122,7 @@
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Lowered after removing `always`/sandbox coupling and startup demotion. The settings.json version work (#343) moved its file-format logic to src/config/settings/file/ (version and migrations, persisted-defaults rule) and replaced a duplicated loader return type; the 18 lines left are the service's own decisions: refusing to start on a newer file version, counting an older version as a startup rewrite, and naming the key each public mutator sets or resets so the writer can tell an explicit memory.directory from a dumped one. Splitting those out would separate each mutator from its own save call. D014 added 9 lines: the `startupWrites: false` option that gates the constructor's own startup writes (directory, quarantine, the three startup saves) and `persistsToFile()`, which reads the persistence decision this constructor makes; both belong to that decision, not to a second job. Step 14f added 67 lines: `reloadIfChangedOnDisk` and the file stamp it compares, so the daemon's long-lived owner re-reads a settings.json changed outside it at each launch, as each in-process run reads it at start. It rebuilds through this constructor, drops saved runtime overrides (the file now says something newer), keeps unsaved ones on top and re-applies the logger level they set; all of that needs the private load state, which a helper outside the class would have to expose. Retire with the planned settings-store split (jobNameExceptions entry for this file)."
     },
     "src/config/settings/settings-ui-metadata.ts": {
-      "lines": 554,
+      "lines": 515,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. One line labels `agent.cachePreservingEffort`. One line labels `shell.unattendedEscapeReview`. One line labels `shell.showReview`. Five lines label the `externalAgents.antigravity` settings. Five lines label the `externalAgents.claude` settings."
     },
     "src/session/agent-runtime/permission-boundary.ts": {
@@ -134,7 +134,7 @@
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
     "src/model/failure/retry-error-classification.ts": {
-      "lines": 550,
+      "lines": 546,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Eight lines since: UND_ERR_SOCKET joined UNDICI_RETRYABLE_CODES, which put the set on one entry per line, with a comment on why the code is the signal. One more entry in an existing table, not a second job."
     },
     "src/model/models/model-resolution.ts": {
@@ -250,7 +250,7 @@
       "reason": "The shell executor owns the sandbox lease and foreground-to-background handoff. Its network approval registration and cleanup follow those same execution boundaries. Destination decision handling lives in sandbox-network-approval.ts. Lower the ceiling when the shell execution pipeline can move as a whole. Forty lines are the foreground-only presentation shown to sessions without a background job registry (presentForegroundShell, its narrowed parameter schema and the description variant). They stay here because they are derived from the shell schema and description in this file and must not drift from the canonical schema that validates and authorizes calls; they can move out with the description text when the model-facing shell presentation is split from the executor. Thirty lines are the read-session guard: a read session always runs sandboxed, gets no Docker host control, and is refused with a session-wide, model-actionable error when the sandbox cannot run. They belong beside the sandbox decision they modify. One additional line replaces the silent fallback to the default sandbox with an explicit refusal error when an unsandboxed request lacks an approved escape grant. Fifty-nine lines split sandbox preparation by when it may run: admission keeps the read-only refusal and the lease-free availability check, and acquireAndWrapSandbox takes the process-wide lease, builds the sandbox config and wraps the command, inline for a foreground call and inside a background job's body after the Session's kickoff, so a queued job never holds the lease while a later call in the same model step waits for it (docs/plans/approvals-and-sandbox/concurrent-sandboxed-shell.md). The budgeted lease wait itself lives beside the lease queue as acquireSandboxLeaseWithinBudget in shell/sandbox/shell-sandbox-runner.ts; what stays here closes over the command's cwd, read overrides, Docker grant and execution logging. Eleven lines (Step 14a multi-workspace daemon safety) pass the per-workspace scratch temp dir and scoped SandboxLeaseRelease handle into wrap(), cleanupAfterCommand(), beginForegroundSandboxNetworkApproval(), and the pause controller so concurrent daemon sessions never share TMPDIR or cross-route network approval prompts. Lower the ceiling when sandbox preparation moves out together with the execution pipeline. One line is the background launch result's `next` hint telling the model that the job's exit wakes the session; it belongs beside the launch result it is part of and moves with the model-facing presentation."
     },
     "src/delegation/subagents/tool-policy.ts": {
-      "lines": 1435,
+      "lines": 1430,
       "reason": "Inherited child capability factory and policy wrappers, with validation evidence capture now owned by subagents/validation-evidence.ts. The remaining authority checks, scope enforcement, and provider-compatible wrappers still share one graph; this lower ceiling records that existing cohesive body without authorizing further growth. Fifteen lines since then wire two decisions that exist only where a child's tools are assembled: the read gate for the edit tools' nearest-line hint (the call into createHintReadAccess with the role's read scope) and the child's offered tool list handed to the schema diagnostic, net of the shorter web tool wiring. The worker shell review retains a bounded explanation for its existing non-interactive rejection and distinguishes disabled review from failures; move that review with its shell authority wrapper if the shared graph is split. One further line comes from handing a child the foreground-only shell presentation while approval and argument validation keep reading the canonical schema. Eight lines update child shell approval eligibility and bypass handling for the four-mode approval policy. Five lines hand a child's shell the session's read posture (readSession), kept separate from readOnly so plan-mode children in read & write sessions keep sandbox.enabled. Twelve lines move the scoped read-tool set into one #readTools helper so the reviewer (read tools plus run_explorer) and the general child path build the same scoped tools instead of two copies. Nine lines extract the worker shell and write wrappers' pre-execution checks into each wrapper's executeGate (unchanged checks, now callable without running the tool) so an Antigravity worker's approved request meets the same checks as the native worker's call (delegation/direct/external-subagent.ts); the checks stay beside the execute paths that still use them."
     },
     "src/delegation/run-code/run-code-agent-capability.ts": {
@@ -278,12 +278,12 @@
       "reason": "The browser HTTP facade retains other response families after the cohesive settings and session-configuration response family moved to term2-settings-responses.ts. Eight lines add readSessionFile() (delegating response parsing to lib/term2/file-links.ts). Retire this ceiling as further response families move and the facade falls under 500 lines."
     },
     "web-client/components/term2/settings/ProvidersSection.tsx": {
-      "lines": 977,
-      "reason": "Recorded when the gate first covered web-client (2026-11); the settings page was out of scope of the shell decomposition. Split per provider form when settings is next reworked."
+      "lines": 1199,
+      "reason": "Recorded when the gate first covered web-client (2026-11); the settings page was out of scope of the shell decomposition. Split per provider form when settings is next reworked. Grew to 1199 lines with the OAuth sign-in redirect-paste UI (#595); still one section, split per provider form when settings is next reworked."
     },
     "web-client/lib/term2/types.ts": {
-      "lines": 991,
-      "reason": "Type declarations only, one vocabulary shared by the facade, the store and the components; recorded when the gate first covered web-client (2026-11). Eleven lines add ServerTaskAction and ServerCapabilities to SettingsProjection, one line adds the rollover command outcome, one line adds optional kind to WorkspaceAlias, seven lines add SshHostAlias, one line adds the turn item for a runtime notice shown where it was said, and twelve lines add Term2CompletionNotice, the inline completion turn item, and completionNoticesBefore so React renders pre-placed background completions without reading raw snapshot deliveries."
+      "lines": 993,
+      "reason": "Type declarations only, one vocabulary shared by the facade, the store and the components; recorded when the gate first covered web-client (2026-11). Eleven lines add ServerTaskAction and ServerCapabilities to SettingsProjection, one line adds the rollover command outcome, one line adds optional kind to WorkspaceAlias, seven lines add SshHostAlias, one line adds the turn item for a runtime notice shown where it was said, and twelve lines add Term2CompletionNotice, the inline completion turn item, and completionNoticesBefore so React renders pre-placed background completions without reading raw snapshot deliveries. Two lines add the progress marker to that same turn contract; splitting it from the rest of the turn would scatter one view model. Revisit when the transcript view types have an independent consumer boundary."
     },
     "web-client/components/term2/settings/Term2SettingsPage.tsx": {
       "lines": 919,
@@ -302,8 +302,12 @@
       "reason": "Data: which settings appear where, with labels and keywords. One table reads better whole; recorded when the gate first covered web-client (2026-11). Eight lines import and spread LIMIT_ITEMS (runBudget.* and shell.backgroundTimeout) from settings-catalog-parity.ts."
     },
     "web-client/lib/term2/present.ts": {
-      "lines": 676,
-      "reason": "The single view-projection module allowed by web-fold-imports to read WireSnapshot types (was 497 lines). Fifteen lines project subscription quota (provider, subscription flag, and fiveHour/weekly windows) from the folded snapshot so Term2UsagePopover reads live SSE state instead of polling /quota. Fifty-eight lines (570) place runtime notices inside their turn after the row each followed (placeNotices, their splice beside reasoning blocks in presentTurn, and the turn memo comparing their index ids), the TUI's projection rule, so a retry or compaction line no longer renders after the whole transcript as if it were the latest event. One hundred six lines (676) move background completion notice placement out of TranscriptTurns.tsx into placeNotices/presentTurn so mid-turn injected deliveries (WireNoticeDelivery.after) render inline after the row they followed instead of hoisting above the turn. All three need WireSnapshot fields only this module may read; splitting snapshot projection into a second file would violate web-fold-imports. Remove the ceiling if turn presentation and session-fact projection are ever separated behind a sanctioned boundary."
+      "lines": 714,
+      "reason": "The single view-projection module allowed by web-fold-imports to read WireSnapshot types (was 497 lines). Fifteen lines project subscription quota (provider, subscription flag, and fiveHour/weekly windows) from the folded snapshot so Term2UsagePopover reads live SSE state instead of polling /quota. Fifty-eight lines (570) place runtime notices inside their turn after the row each followed (placeNotices, their splice beside reasoning blocks in presentTurn, and the turn memo comparing their index ids), the TUI's projection rule, so a retry or compaction line no longer renders after the whole transcript as if it were the latest event. One hundred six lines (676) move background completion notice placement out of TranscriptTurns.tsx into placeNotices/presentTurn so mid-turn injected deliveries (WireNoticeDelivery.after) render inline after the row they followed instead of hoisting above the turn. The progress marker here joins task ownership to completion deliveries so a temporarily finished reply stays a progress update after wake-up and reload, without teaching the component to read the wire or guess from adjacent messages. These projections need WireSnapshot fields only this module may read; remove the ceiling if turn presentation and session-fact projection are ever separated behind a sanctioned boundary."
+    },
+    "src/host/daemon/daemon-rpc.ts": {
+      "lines": 520,
+      "reason": "RPC method table and dispatch for the daemon; grew to 520 lines when #596 added the image-attachment methods beside the others. One job (the daemon RPC surface); split by method family if it grows again."
     }
   },
   "messagePath": {

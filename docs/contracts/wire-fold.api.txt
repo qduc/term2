@@ -175,6 +175,7 @@ WireConfigureRequest.readonly temperature?: number | undefined
 WireContent[type=image].readonly data: string
 WireContent[type=image].readonly detail?: string | undefined
 WireContent[type=image].readonly mediaType: string
+WireContent[type=image].readonly ref?: string | undefined
 WireContent[type=image].readonly type: "image"
 WireContent[type=text].readonly text: string
 WireContent[type=text].readonly type: "text"

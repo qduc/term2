@@ -105,6 +105,10 @@ pre-turn deliveries (`drain` / `reopened`) render before the turn that received 
 render at the end while no visible delivery turn exists. It shows the task's recorded outcome and, when
 available, its result in expandable details; the notices survive reload independently of the task panel.
 After a rollover the snapshot carries only undelivered notices, so a predecessor's never reach the end.
+When a completed turn leaves an owned background task running, its text is shown as a progress update:
+Copy stays available on hover or keyboard focus, but there is no Retry or usage footer. The task's recorded
+completion keeps that treatment after a later wake-up or reload. A completion delivered inside its own
+starting turn does not suppress that turn's footer.
 
 The session stream uses one incremental `sse.ts#SseDecoder` per HTTP response.
 It scans only newly received text and joins a data line when its newline arrives;
@@ -112,6 +116,14 @@ image-bearing frames must not repeatedly copy and scan the whole partial frame.
 Reconnect discards the incomplete decoder and resumes from the store's accepted
 cursor, never from a partial frame. The stateless `decodeSseText` compatibility
 entry remains for the small session-list stream.
+
+The session stream is opened with `images=ref`, so frames carry no image bytes.
+`lib/term2/image-refs.ts#resolveImageRefs` gives each referenced image its
+content-addressed URL as `src` while a frame is parsed; `ImagePreview` accepts
+only that exact route (or a `data:` image) and the browser caches it. Edit and
+Retry reads back just the images kept for the resend through `imageData`.
+`app/api/agent/sessions/[sessionId]/images/[ref]/route.ts` serves the bytes with
+immutable caching.
 
 Runtime notices (retry, compaction, history edits) render inside their turn, after the row each followed
 (`present.ts` `placeNotices`, the TUI's rule): a retry line stays where the retry happened instead of

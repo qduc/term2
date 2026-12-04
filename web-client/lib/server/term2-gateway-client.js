@@ -44,6 +44,7 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'session_task_control',
   'session_files',
   'session_file_read',
+  'session_image',
   'session_quota',
   'session_goal',
   'session_handoff',
@@ -686,7 +687,7 @@ export class Term2GatewayClient {
       assertOpaqueId(sessionId, 'session ID');
       if (
         typeof query !== 'string' ||
-        !/^(?:|\?after=\d{1,16}|\?format=agent-wire-v2(?:&after=\d{1,16})?|\?format=direct-wire-v2(?:&after=\d{1,16})?(?:&taskText=delta)?)$/u.test(query)
+        !/^(?:|\?after=\d{1,16}|\?format=agent-wire-v2(?:&after=\d{1,16})?|\?format=direct-wire-v2(?:&after=\d{1,16})?(?:&taskText=delta)?(?:&images=ref)?)$/u.test(query)
       )
         throw new Term2GatewayError('validation_error', 'Invalid gateway operation', {
           statusCode: 400,

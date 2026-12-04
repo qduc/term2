@@ -495,6 +495,8 @@ export interface Term2TurnView {
   items?: Term2TurnItem[];
   /** Durable background completion notices delivered before this turn started (`drain` / `reopened`). */
   completionNoticesBefore?: readonly Term2CompletionNotice[];
+  /** This completed turn left a background task running; its text is a progress update. */
+  backgroundProgress?: true;
   subagents?: Term2SubagentCard[];
   /** Transient turn-level note (retry/compaction); cleared on terminal events. */
   transientStatus?: string;

@@ -31,7 +31,7 @@ export function ChatHeaderRegion() {
       newChatLabel="New chat"
       onOpenHelp={() => dispatch({ type: 'DIALOG_OPENED', dialog: 'help' })}
       onOpenSettings={() => openSettings()}
-      showSettingsButton={localControlEnabled}
+      showSettingsButton={localControlEnabled && sidebarOpen === false}
       onToggleLeftSidebar={() => dispatch({ type: 'SIDEBAR_SET', open: !shell.store.get().panels.sidebar })}
       showLeftSidebarButton={sidebarOpen !== true}
       // Before the page measures the screen the sidebar shows on desktop only, so its button does too.

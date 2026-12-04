@@ -95,8 +95,11 @@ export const ComposerToolbar = memo(function ComposerToolbar({
           align="start"
           aria-label="Choose a skill"
           className="max-h-72 w-[min(22rem,calc(100vw-2rem))] gap-0 overflow-y-auto p-1 scrollbar-thin"
+          onEscapeKeyDown={() => {
+            skillPickedRef.current = true;
+          }}
           onCloseAutoFocus={(event) => {
-            // Picking a skill hands focus to the composer rather than back to the trigger.
+            // Selecting or pressing Escape returns to the composer without stealing focus from outside clicks.
             if (!skillPickedRef.current) return;
             skillPickedRef.current = false;
             event.preventDefault();

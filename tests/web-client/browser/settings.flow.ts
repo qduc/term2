@@ -13,6 +13,23 @@ const section = (page: Page, label: string) =>
     .getByRole('button', { name: new RegExp(`^${label}`) })
     .click();
 
+test('settings lives in the sidebar and remains reachable when the sidebar closes', async ({ page, launch }) => {
+  const app = await launch({ scripts: {} });
+  await page.goto(app.origin);
+  const sidebar = page.getByRole('complementary', { name: 'Chat history and folders' });
+  const settings = page.getByRole('button', { name: 'Open settings', exact: true });
+  await expect(sidebar.getByRole('button', { name: 'Open settings' })).toBeVisible();
+  await expect(settings).toHaveCount(1);
+  await settings.click();
+  await expect(page.getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
+  await page.goBack();
+  await sidebar.getByRole('button', { name: 'Close chat history' }).click();
+  await expect(page.locator('header').getByRole('button', { name: 'Open settings' })).toBeVisible();
+  await expect(settings).toHaveCount(1);
+  await settings.click();
+  await expect(page.getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
+});
+
 test('settings groups span catalog sources and keep consistent search labels', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
   await page.goto(`${app.origin}/?settings=advanced`);

@@ -12,7 +12,6 @@ export function PageEffects() {
   const interactionPending = useChatFacts((f) => f.interactionPending);
   const hasStreamingTurn = useChatFacts((f) => f.hasStreamingTurn);
   const hasLiveAnimation = useChatFacts((f) => f.hasLiveAnimation);
-  const sessionId = useChatFacts((f) => f.sessionId);
   const status = useSessionView((v) => v.status);
   const notificationsEnabled = useStoreSelector(shell.prefs, (p) => p.notificationsEnabled);
 
@@ -79,14 +78,18 @@ export function PageEffects() {
   useEffect(() => {
     if (settingsOpen) return;
     const onGlobalKey = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"]'))
+      ) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        if (sessionId) shell.composer.current?.togglePalette();
+        if (!event.repeat) shell.composer.current?.togglePalette();
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [sessionId, settingsOpen, shell]);
+  }, [settingsOpen, shell]);
 
   return null;
 }

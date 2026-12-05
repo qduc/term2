@@ -21,6 +21,7 @@ import { isHumanMessageFact } from './context.js';
 import { recoverDirectFinalWindow } from './final.js';
 import type { ConversationLog } from './log.js';
 import { pendingDirectNotifications } from './notices/notifications.js';
+import { replay } from './replay.js';
 import { initialDirectState, interruptedDirectState, reduceDirectFact, type DirectPublicState } from './state.js';
 
 type DirectDurableUpdate = Extract<DirectSessionUpdate, { readonly type: 'fact' }>;
@@ -112,8 +113,17 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     }
   }
   const resumedAtSeq = seq;
+  // Reuse replay's queue projection for the accepted reopen prefix so read-only attach
+  // agrees with ConversationJournal.recover() without refolding on every snapshot.
+  const reopenedQueue =
+    state.queue.active || (state.queue.pending.length > 0 && !state.queue.pause)
+      ? replay(acceptedFacts).queue
+      : undefined;
   let reopened = true;
-  const publicState = () => (reopened ? interruptedDirectState(state, 'reopen') : state);
+  const publicState = () =>
+    reopened && !fault
+      ? { ...interruptedDirectState(state, 'reopen'), ...(reopenedQueue ? { queue: reopenedQueue } : {}) }
+      : state;
 
   // Deferring delivery until append returns keeps callbacks outside the writer's
   // acceptance stack. Capture can still see the new state/cursor synchronously.

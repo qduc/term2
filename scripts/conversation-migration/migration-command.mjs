@@ -143,8 +143,8 @@ function inventory(source) {
 export async function runMigration(options, synthetic = {}) {
   const paths = preparePaths(options);
   const { importDirectSession } = await import('../../dist/src/session/import.js');
-  const { acquireDirectWriterLock } = await import('../../dist/src/session/writer-lock.js');
-  const { readDirectLogLineage } = await import('../../dist/src/session/rolling-log.js');
+  const { acquireDirectWriterLock } = await import('../../dist/src/session/log/writer-lock.js');
+  const { readDirectLogLineage } = await import('../../dist/src/session/log/rolling-log.js');
   const { readV3Conversation } = await import('./v3-input.mjs');
   const release = acquireDirectWriterLock(join(paths.privateDirectory, 'command-authority'));
   let scratch;

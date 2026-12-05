@@ -4,7 +4,7 @@ import { getProfileMetadata } from '../../dist/src/config/profiles/active-profil
 import { BARE_PROFILE_ID, profileIdFromLegacyMode } from '../../dist/src/config/profiles/legacy-adapter.js';
 import { isDroppedProfile } from '../../dist/src/app/dropped-profiles.js';
 import { itemToInput } from '../../dist/src/model/provider-items.js';
-import { validateFact } from '../../dist/src/session/log-facts.js';
+import { validateFact } from '../../dist/src/session/log/log-facts.js';
 import { replay } from '../../dist/src/session/replay.js';
 import { nativeIdForSource } from './source-identity.mjs';
 

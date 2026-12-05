@@ -36,7 +36,7 @@
       "reason": "Cross-client event envelopes, serialization codecs, and projection types; stable schemas shared by TUI, headless, and ACP. review-projection.ts is the one public shape of the session's approval review (its live event, the review on an opened request, the read-model list of requests under review), shared by projection, tasks and reducer; folding it into projection.ts or reducer.ts would push either over the line limit and split one contract across two files."
     },
     "src/session": {
-      "files": 54,
+      "files": 55,
       "reason": "Session lifecycle, queue and stream ownership plus the two application-context/pricing composition files and three existing host policy helpers moved from engine for #224. The engine is now only portable package contract surfaces; further Session root decomposition remains planned in #197 and Phase 3. effort-timeline.ts derives a turn's effort markers from the log, like a recorded notice; it is a distinct host policy, not part of an existing module."
     },
     "src/session/conversation": {

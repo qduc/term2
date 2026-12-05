@@ -18,10 +18,7 @@ import {
 
 const approvalChip = (page: Page) => page.getByRole('button', { name: /^Approval mode:/ });
 
-test('switching chats keeps the previous transcript visible until the selected stream loads', async ({
-  page,
-  launch,
-}) => {
+test('switching chats retains the previous transcript until load or error', async ({ page, launch }) => {
   const app = await launch({ scripts: { 'chat a': [{ text: 'reply a' }], 'chat b': [{ text: 'reply b' }] } });
   await openDraftChat(page, app);
   await send(page, 'chat a');
@@ -62,32 +59,18 @@ test('switching chats keeps the previous transcript visible until the selected s
   } finally {
     held.release();
   }
-});
-
-test('a failed chat load replaces the retained transcript with the error', async ({ page, launch }) => {
-  const app = await launch({ scripts: { 'chat a': [{ text: 'reply a' }], 'chat b': [{ text: 'reply b' }] } });
-  await openDraftChat(page, app);
-  await send(page, 'chat a');
-  await expect(page.getByText('reply a', { exact: true })).toBeVisible();
-  const chatA = new URL(page.url()).searchParams.get('agentSession')!;
-  await page
-    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
-    .first()
-    .click();
-  await send(page, 'chat b');
-  await expect(page.getByText('reply b', { exact: true })).toBeVisible();
-  await page.route(`**/api/agent/sessions/${chatA}/events*`, (route) =>
+  await page.route(`**/api/agent/sessions/${chatB}/events*`, (route) =>
     route.fulfill({
       status: 404,
       json: { error: { code: 'not_found', message: 'Chat unavailable', retryable: false } },
     }),
   );
   await page
-    .getByRole('button', { name: /^chat a,/ })
+    .getByRole('button', { name: /^chat b,/ })
     .first()
     .click();
   await expect(page.getByText('Chat unavailable')).toBeVisible();
-  await expect(page.getByText('reply b', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('reply a', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
 });
 

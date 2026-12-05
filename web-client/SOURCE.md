@@ -104,6 +104,11 @@ or Folders (the same loaded chats grouped by workspace, with folder collapse and
 older chats. Search temporarily replaces either list with matches across the loaded chats; clearing it restores
 the selected view. Switching views does not navigate the open conversation.
 
+While a selected chat's first snapshot loads, `OpenSession.previousView` retains the last loaded view for a
+frozen, inert transcript. Actions and session state still use the selected chat. A snapshot, terminal load
+error, or navigation to a draft removes the retained transcript from display; rapid switches retain the last
+loaded view until the latest selection is ready.
+
 The transcript renders recorded background completion notices in causal order: mid-turn injected deliveries
 render inside the turn timeline after the row they followed (`WireNoticeDelivery.after`, placed by `present.ts`),
 pre-turn deliveries (`drain` / `reopened`) render before the turn that received them, and undelivered notices

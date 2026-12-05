@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Archive, Gauge } from 'lucide-react';
+import { Archive } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
@@ -43,6 +43,20 @@ function liveWindows(quota: SessionQuota | null) {
   });
 }
 
+function UsageMetric({ label, value, ratio, warning }: { label: string; value: string; ratio: number | null; warning: boolean }) {
+  const fill = ratio === null ? 0 : Math.max(0, Math.min(1, ratio));
+  return (
+    <span className={cn('flex items-center gap-1 whitespace-nowrap', warning && 'text-amber-800 dark:text-amber-200')}>
+      <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 shrink-0 -rotate-90">
+        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
+        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2"
+          strokeDasharray={`${fill * 37.7} 37.7`} />
+      </svg>
+      <span>{label} {value}</span>
+    </span>
+  );
+}
+
 export function UsagePopover({
   view,
   config,
@@ -77,18 +91,13 @@ export function UsagePopover({
   const quota = view.session?.quota ?? null;
   const windows = liveWindows(quota);
   const subscription = quota?.subscription === true;
-  const tightest = windows.reduce<(typeof windows)[number] | null>(
-    (worst, window) => (!worst || window.usedPercent > worst.usedPercent ? window : worst),
-    null,
-  );
   const contextNearLimit = contextRatio !== null && contextRatio * 100 >= WARN_AT_PERCENT;
-  const planNearLimit = tightest !== null && tightest.usedPercent >= WARN_AT_PERCENT;
-  const warning = contextNearLimit || planNearLimit;
-  const label = contextNearLimit
-    ? `Context ${Math.round(contextRatio * 100)}%`
-    : planNearLimit
-      ? `${tightest.label} ${Math.round(tightest.usedPercent)}%`
-      : 'Usage';
+  const fiveHour = windows.find((window) => window.key === 'fiveHour');
+  const weekly = windows.find((window) => window.key === 'weekly');
+
+  const contextLabel = contextWindow && lastTurnInput > 0 ? `${formatCompact(lastTurnInput)} / ${formatCompact(contextWindow)}` : '—';
+  const fiveHourLabel = fiveHour ? `${Math.round(fiveHour.usedPercent)}%` : '—';
+  const weeklyLabel = weekly ? `${Math.round(weekly.usedPercent)}%` : '—';
 
   if (totalTokens === 0 && !hasCost && !contextWindow && windows.length === 0) return null;
 
@@ -99,15 +108,15 @@ export function UsagePopover({
           type="button"
           variant="ghost"
           size="xs"
-          aria-label={warning ? `${label} — session usage and context` : 'Usage — session usage and context'}
-          title="View token usage, context window, and cost"
-          className={cn(
-            'rounded-full tabular-nums',
-            warning ? 'text-amber-800 dark:text-amber-200' : 'text-muted-foreground',
-          )}
+          aria-label={`Usage and context details: Context ${contextLabel}, 5 hour ${fiveHourLabel}, 7 day ${weeklyLabel}`}
+          title="View context, plan limits, token usage, and cost"
+          className="h-auto rounded-full text-muted-foreground tabular-nums"
         >
-          <Gauge aria-hidden />
-          <span>{label}</span>
+          <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            <UsageMetric label="Context" value={contextLabel} ratio={contextRatio} warning={contextNearLimit} />
+            <UsageMetric label="5h" value={fiveHourLabel} ratio={fiveHour ? fiveHour.usedPercent / 100 : null} warning={!!fiveHour && fiveHour.usedPercent >= WARN_AT_PERCENT} />
+            <UsageMetric label="7d" value={weeklyLabel} ratio={weekly ? weekly.usedPercent / 100 : null} warning={!!weekly && weekly.usedPercent >= WARN_AT_PERCENT} />
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent side="top" align="end" aria-label="Usage and context details" className="block w-72 text-xs">

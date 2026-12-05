@@ -113,6 +113,7 @@ export class OpenSession {
   readonly view: ReadableStore<Term2SessionView>;
   readonly #chatTitled: (sessionId: string, firstLine: string) => void;
   #sessionId: string | null = null;
+  #previousView: Term2SessionView | null = null;
   #store: Term2SessionStore | null = null;
   #unsubscribe: (() => void) | null = null;
   #started = false;
@@ -144,6 +145,11 @@ export class OpenSession {
     return this.#sessionId;
   }
 
+  /** A frozen transcript to display while another chat loads; never used for actions. */
+  get previousView(): Term2SessionView | null {
+    return this.#previousView;
+  }
+
   #notify(): void {
     for (const listener of [...this.#listeners]) listener();
   }
@@ -156,6 +162,9 @@ export class OpenSession {
   /** Closes the previous chat's store and creates this one's; opens its stream if started. */
   open(sessionId: string | null): void {
     if (sessionId === this.#sessionId) return;
+    const current = this.#currentView();
+    if (!sessionId) this.#previousView = null;
+    else if (current.session) this.#previousView = current;
     this.#unsubscribe?.();
     this.#unsubscribe = null;
     if (this.#started) this.#store?.close();

@@ -27,6 +27,10 @@ export interface ShellEnv {
 // The context carries the runtime, which never changes, and the env: a provider re-render never re-renders a region.
 const RuntimeContext = createContext<ShellRuntime | null>(null);
 const EnvContext = createContext<ShellEnv | null>(null);
+const TranscriptViewContext = createContext<Term2SessionView | null>(null);
+
+/** Overrides only the transcript's view while a new chat is loading. */
+export const TranscriptViewProvider = TranscriptViewContext.Provider;
 
 export function Term2ShellProvider({
   initialSessionId,
@@ -73,7 +77,9 @@ export function useShellState<T>(selector: (state: ShellState) => T, isEqual?: (
 }
 
 export function useSessionView<T>(selector: (view: Term2SessionView) => T, isEqual?: (a: T, b: T) => boolean): T {
-  return useStoreSelector(useShell().session.view, selector, isEqual);
+  const override = useContext(TranscriptViewContext);
+  const current = useStoreSelector(useShell().session.view, selector, isEqual);
+  return override ? selector(override) : current;
 }
 
 export function useChatFacts<T>(selector: (facts: ChatFacts) => T, isEqual?: (a: T, b: T) => boolean): T {

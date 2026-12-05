@@ -21,6 +21,30 @@ import {
  * it; do not relax the comparison.
  */
 
+test('long user messages collapse on send and reload and can be expanded', async ({ page, launch }) => {
+  const prompt = Array.from({ length: 14 }, (_, index) => `Line ${index + 1}: message content`).join('\n');
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Long message received.' }] } });
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await expect(page.getByText('Long message received.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const bubble = turns(page).first();
+  const toggle = bubble.getByRole('button', { name: 'Show more' });
+  await expect(toggle).toBeVisible();
+  const text = bubble.getByText(prompt, { exact: true });
+  await expect(text.locator('..')).toHaveCSS('max-height', '144px');
+  await toggle.click();
+  await expect(bubble.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(text.locator('..')).toHaveCSS('max-height', 'none');
+  await bubble.getByRole('button', { name: 'Show less' }).click();
+  await bubble.getByRole('button', { name: 'Edit message' }).click();
+  await expect(bubble.getByRole('textbox', { name: 'Edit message' })).toHaveValue(prompt);
+  await bubble.getByRole('button', { name: 'Cancel' }).click();
+  await page.reload();
+  await expect(page.getByText('Long message received.', { exact: true })).toBeVisible();
+  await expect(turns(page).first().getByRole('button', { name: 'Show more' })).toBeVisible();
+});
+
 test('first send creates the chat, and its transcript survives a reload', async ({ page, launch }) => {
   const prompt = 'say the first flow reply';
   const reply = 'first flow reply from the model double';
@@ -444,9 +468,9 @@ test('per-reply token counts and the session total read the same before and afte
   // Each reply shows its turn's last reported usage; usage details hold the total of three requests.
   await expect(turns(page)).toHaveCount(2);
   for (const index of [0, 1]) await expect(turns(page).nth(index)).toContainText('1,234 tokens');
-  const chip = page.getByRole('button', { name: /session usage and context/i });
+  const chip = page.getByRole('button', { name: /^Usage and context details:/ });
   const expectSessionTotal = async () => {
-    await expect(chip).toHaveText('Usage');
+    await expect(chip).toContainText('Context');
     await chip.click();
     const details = page.getByRole('dialog', { name: 'Usage and context details' });
     await expect(details.getByText('Total tokens', { exact: true })).toBeVisible();

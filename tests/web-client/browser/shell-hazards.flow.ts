@@ -18,6 +18,62 @@ import {
 
 const approvalChip = (page: Page) => page.getByRole('button', { name: /^Approval mode:/ });
 
+test('switching chats retains the previous transcript until load or error', async ({ page, launch }) => {
+  const app = await launch({ scripts: { 'chat a': [{ text: 'reply a' }], 'chat b': [{ text: 'reply b' }] } });
+  await openDraftChat(page, app);
+  await send(page, 'chat a');
+  await expect(page.getByText('reply a', { exact: true })).toBeVisible();
+  const chatA = new URL(page.url()).searchParams.get('agentSession')!;
+  await page
+    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
+    .first()
+    .click();
+  await send(page, 'chat b');
+  await expect(page.getByText('reply b', { exact: true })).toBeVisible();
+  const chatB = new URL(page.url()).searchParams.get('agentSession')!;
+  const held = await hold(page, (url) => url.pathname === `/api/agent/sessions/${chatA}/events`);
+  try {
+    await page
+      .getByRole('button', { name: /^chat a,/ })
+      .first()
+      .click();
+    await held.arrived;
+    const previous = page.locator('[inert][aria-label="Previous conversation while the selected chat loads"]');
+    await expect(previous.getByText('reply b', { exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+    // A second switch must not let the late A stream replace B.
+    await page
+      .getByRole('button', { name: /^chat b,/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(new RegExp(`agentSession=${chatB}`));
+    await expect(page.getByText('reply b', { exact: true })).toBeVisible();
+    held.release();
+    await expect(page.getByText('reply a', { exact: true })).toHaveCount(0);
+    await page
+      .getByRole('button', { name: /^chat a,/ })
+      .first()
+      .click();
+    await expect(page.getByText('reply a', { exact: true })).toBeVisible();
+    await expect(page.getByText('reply b', { exact: true })).toHaveCount(0);
+  } finally {
+    held.release();
+  }
+  await page.route(`**/api/agent/sessions/${chatB}/events*`, (route) =>
+    route.fulfill({
+      status: 404,
+      json: { error: { code: 'not_found', message: 'Chat unavailable', retryable: false } },
+    }),
+  );
+  await page
+    .getByRole('button', { name: /^chat b,/ })
+    .first()
+    .click();
+  await expect(page.getByText('Chat unavailable')).toBeVisible();
+  await expect(page.getByText('reply a', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+});
+
 test('the composer regains focus after the first message starts a chat', async ({ page, launch }) => {
   const app = await launch({ scripts: { hello: [{ text: 'hello back' }] } });
   await openDraftChat(page, app);

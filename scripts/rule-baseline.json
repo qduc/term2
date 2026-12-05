@@ -484,14 +484,6 @@
       "reason": "Shared contract interface and schemas defining goal lifecycle and criteria."
     },
     {
-      "file": "app/generation-guard.ts",
-      "reason": "Application generation wrapper enforcing per-turn stream character caps and deadlines around resolved models."
-    },
-    {
-      "file": "session/agent-runtime/generation-guard.ts",
-      "reason": "Engine-level generation budget and runaway detector; scheduled to be cleaned up or merged in #197."
-    },
-    {
       "file": "protocol/json.ts",
       "reason": "Protocol JSON RPC message parsing and validation helpers."
     },

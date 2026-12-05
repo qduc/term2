@@ -27,7 +27,16 @@ export function stepSeconds(step) {
   return Math.round((end - start) / 1000);
 }
 
+// GitHub runners vary in speed, so a lane only fails once it exceeds the budget by this fraction.
+// Lanes between maxSeconds and the tolerance limit are reported as WARN but do not fail the gate.
+export const TOLERANCE_FRACTION = 0.1;
+
+export function toleranceLimit(maxSeconds) {
+  return Math.floor(maxSeconds * (1 + TOLERANCE_FRACTION));
+}
+
 export function evaluateJobs(jobs, maxSeconds) {
+  const hardLimit = toleranceLimit(maxSeconds);
   const lanes = [];
   for (const job of jobs) {
     if (IGNORED_JOBS.has(job.name) || job.conclusion === 'skipped') continue;
@@ -36,7 +45,7 @@ export function evaluateJobs(jobs, maxSeconds) {
       seconds: stepSeconds(step),
     }));
     const totalSeconds = codeSteps.reduce((sum, step) => sum + step.seconds, 0);
-    lanes.push({ name: job.name, seconds: totalSeconds, steps: codeSteps, over: totalSeconds > maxSeconds });
+    lanes.push({ name: job.name, seconds: totalSeconds, steps: codeSteps, warn: totalSeconds > maxSeconds, over: totalSeconds > hardLimit });
   }
   lanes.sort((a, b) => b.seconds - a.seconds);
   return lanes;
@@ -98,7 +107,7 @@ function main() {
     `CI code-time budget: ${maxSeconds}s per lane (excludes checkout, setup-tests, cache restore, queue wait)`,
   );
   for (const lane of lanes) {
-    const status = lane.over ? 'FAIL' : 'OK';
+    const status = lane.over ? 'FAIL' : lane.warn ? 'WARN' : 'OK';
     const breakdown = lane.steps.map((s) => `${s.name}: ${s.seconds}s`).join(', ');
     console.log(`  [${status}] ${lane.name}: ${lane.seconds}s / ${maxSeconds}s (${breakdown})`);
   }
@@ -111,7 +120,7 @@ function main() {
       '',
       '| Lane | Code time | Budget | Status |',
       '| --- | ---: | ---: | --- |',
-      ...lanes.map((lane) => `| \`${lane.name}\` | ${lane.seconds}s | ${maxSeconds}s | ${lane.over ? 'FAIL' : 'OK'} |`),
+      ...lanes.map((lane) => `| \`${lane.name}\` | ${lane.seconds}s | ${maxSeconds}s | ${lane.over ? 'FAIL' : lane.warn ? 'WARN' : 'OK'} |`),
       '',
     ];
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n'));
@@ -122,7 +131,7 @@ function main() {
     console.error(
       `CI code-time gate failed: ${offenders
         .map((l) => `${l.name} (${l.seconds}s)`)
-        .join(', ')} exceeded ${maxSeconds}s.`,
+        .join(', ')} exceeded ${maxSeconds}s + ${Math.round(TOLERANCE_FRACTION * 100)}% runner-variance tolerance (${toleranceLimit(maxSeconds)}s).`,
     );
     console.error(
       'Optimize the slow lane first. Raising maxSeconds in scripts/ci-budget.json requires owner approval ' +

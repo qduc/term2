@@ -1,6 +1,6 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { directLogPath, discoverDirectLogs, readLineage } from '../rolling-log.js';
+import { directLogPath, discoverDirectLogs, readLineage } from '../log/rolling-log.js';
 
 function sameWorkspacePath(left: string, right: string): boolean {
   const resolvedLeft = resolve(left);

@@ -1,14 +1,14 @@
 /** Pure direct-log projection: no writes, dispatch, provider calls or restored authority. */
 import type { TurnId } from '../engine/index.js';
 import type { Item } from '../model/index.js';
-import type { DirectTaskState } from './background-types.js';
-import type { DirectCommandReceipts } from './command-types.js';
+import type { DirectTaskState } from './background/background-types.js';
+import type { DirectCommandReceipts } from './commands/command-types.js';
 import type { DirectContextState } from './context.js';
-import type { DirectNotificationState } from './notifications.js';
+import type { DirectNotificationState } from './notices/notifications.js';
 import type { DirectQueueState } from './queue-types.js';
 import type { ReplayedConversation as NativeReplayedConversation } from './types.js';
 import type { DirectCompactionFact, DirectHistoryFact, Fact } from './facts.js';
-import { createReplayFold, type ReplayFold } from './replay-fold.js';
+import { createReplayFold, type ReplayFold } from './replay/replay-fold.js';
 
 export type ReplayOptions = {
   /** False for live history/root settlement; only explicit reopen recovers/pauses the queue. */

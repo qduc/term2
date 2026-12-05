@@ -1,5 +1,5 @@
 import type { DirectSessionState } from './facade-types.js';
-import type { DirectTaskStatus } from './background-types.js';
+import type { DirectTaskStatus } from './background/background-types.js';
 
 export function activeTaskStatus(status: DirectTaskStatus | 'awaiting_interaction'): boolean {
   return (

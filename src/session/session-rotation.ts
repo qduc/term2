@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { TurnId } from '../engine/index.js';
 import type { ContentPart } from '../model/index.js';
-import type { DirectCommandOutcome, DirectRolloverRequest } from './command-types.js';
+import type { DirectCommandOutcome, DirectRolloverRequest } from './commands/command-types.js';
 import {
   directConfigurationFactSchema,
   parseDirectConfigurationFact,

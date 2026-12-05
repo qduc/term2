@@ -6,7 +6,7 @@ import { startNestedTurn } from './harness.js';
 import type { TurnEvent, TurnHandle, TurnId, TurnResult } from '../engine/index.js';
 import type { ExecutionId, NestedRunRequest, NestedRunResult, ToolRegistry, Workspace } from '../tools/index.js';
 import type { Item } from '../model/index.js';
-import type { ModelRequestCost } from './recovery-budget.js';
+import type { ModelRequestCost } from './guards/recovery-budget.js';
 import type { DirectBranchFact, DirectTurnFact, DirectHistoryFact, Fact } from './facts.js';
 import type { DirectSubagentContext, DirectSubagentDriver } from './subagent.js';
 import { replay } from './replay.js';

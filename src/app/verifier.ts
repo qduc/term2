@@ -25,7 +25,7 @@ import type {
   ToolSpec,
 } from '../model/index.js';
 import type { Workspace } from '../tools/index.js';
-import type { DirectVerificationOperations } from '../session/goal-verification.js';
+import type { DirectVerificationOperations } from '../session/goals/goal-verification.js';
 import {
   assertDirectVerifierActive,
   assertDirectVerifierEnvironment,

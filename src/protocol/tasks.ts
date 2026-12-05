@@ -7,7 +7,7 @@ import type {
   DirectTaskInteraction,
   DirectTaskResult,
   DirectTaskState,
-} from '../session/background-types.js';
+} from '../session/background/background-types.js';
 import type { WireEvent, WireSnapshot, WireTask, WireTaskOwner, WireTaskResult, WireToolUseCount } from './wire.js';
 import { parseWireOrigin } from './parse.js';
 import { publicInteraction } from './public.js';

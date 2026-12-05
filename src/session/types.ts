@@ -4,7 +4,7 @@ import type { Term2ToolPorts } from './tool-context.js';
 import type { InteractionDecision, InteractionRequestId, TurnDeps, TurnEvent, TurnSpec } from '../engine/index.js';
 import type { DirectContextFactory } from './capabilities.js';
 import type { DirectContextState } from './context.js';
-import type { DirectBackgroundTasks } from './background.js';
+import type { DirectBackgroundTasks } from './background/background.js';
 import type {
   DirectQueueState,
   DirectQueueSubmission,
@@ -47,11 +47,11 @@ export type Conversation = {
   run(request: TurnRequest): Turn;
   /** Reserves mutation before awaiting the host's physical/completion barrier. */
   command(
-    request: import('./command-types.js').DirectCommandRequest,
+    request: import('./commands/command-types.js').DirectCommandRequest,
     settings: Omit<TurnRequest, 'input' | 'submission'>,
     settleForeground: () => Promise<void>,
   ): Promise<{
-    readonly result: import('./command-types.js').DirectCommandResult;
+    readonly result: import('./commands/command-types.js').DirectCommandResult;
     readonly started?: StartedConversationTurn;
   }>;
   /** Installed future-root settings; fallback is used before the first configure. */
@@ -61,16 +61,16 @@ export type Conversation = {
     clientRequestId: string,
     settings: Omit<TurnRequest, 'input' | 'submission'>,
   ): {
-    readonly result: import('./notifications.js').DirectNotificationDrainResult;
+    readonly result: import('./notices/notifications.js').DirectNotificationDrainResult;
     readonly started?: StartedConversationTurn;
   };
   configureTaskCheckIn(
     target: string,
-    policy: import('./background-check-ins.js').DirectBackgroundCheckInPolicy,
-  ): ReturnType<import('./background-check-ins.js').DirectBackgroundCheckIns['configure']>;
+    policy: import('./background/background-check-ins.js').DirectBackgroundCheckInPolicy,
+  ): ReturnType<import('./background/background-check-ins.js').DirectBackgroundCheckIns['configure']>;
   /** Current accepted root-history/configuration revision; no mutation or receipt allocation. */
   commandRevision(): string;
-  rewindTargets(): readonly import('./command-types.js').DirectRewindTarget[];
+  rewindTargets(): readonly import('./commands/command-types.js').DirectRewindTarget[];
   submit(
     request: DirectQueueSubmission,
     settings: Omit<TurnRequest, 'input' | 'submission'>,
@@ -99,11 +99,11 @@ export type Conversation = {
   /** Actual accepted request for this completed root, consumed before foreground queue dispatch. */
   rolloverAtBoundary(
     turnId: import('../engine/index.js').TurnId,
-  ): import('./command-types.js').DirectCommandRequest | undefined;
+  ): import('./commands/command-types.js').DirectCommandRequest | undefined;
   context(): DirectContextState;
   setGoal(
     expectedGeneration: number,
-    goal: import('./goal.js').DurableGoal | undefined,
+    goal: import('./goals/goal.js').DurableGoal | undefined,
     source?: 'user' | 'launcher',
   ): boolean;
   /** Cancels/drains any live turn before releasing the log writer. */
@@ -116,18 +116,18 @@ export type ConversationDeps = Omit<TurnDeps<Term2ToolAppContext>, 'toolContext'
     readonly context?: DirectContextFactory;
     /** Prepare without installation/publication; Session drains and owns acceptance. */
     readonly configure?: (
-      configuration: import('./command-types.js').DirectCommandConfiguration,
+      configuration: import('./commands/command-types.js').DirectCommandConfiguration,
       signal: AbortSignal,
     ) => Promise<import('./configuration.js').DirectPreparedConfiguration>;
     /** Prepare only under the command reservation; native owns rotation and admission. */
     readonly rollover?: import('./session-rotation.js').DirectRolloverPreparer;
     /** Store-owned physical boundary, never supplied by app as write authority. */
-    readonly rotationBoundary?: () => import('./rolling-log.js').DirectLogBoundary;
+    readonly rotationBoundary?: () => import('./log/rolling-log.js').DirectLogBoundary;
     readonly authorizeNested?: import('./branches.js').DirectNestedAuthorizer;
     /** Store-owned live publishers: they forward transients to the session's subscribers, never to the log. */
     readonly publishNotice?: (notice: import('./memory.js').DirectAutomaticMemoryNotice) => void;
     readonly publishBranch?: (event: import('./facade-types.js').DirectBranchTransient) => void;
-    readonly publishTask?: (event: import('./background-types.js').DirectBackgroundProgress) => void;
+    readonly publishTask?: (event: import('./background/background-types.js').DirectBackgroundProgress) => void;
     readonly publishReview?: (event: import('./approval/approval-arbiter.js').DirectApprovalReviewTransient) => void;
     /** App reviewer for open approvals; absent means every request opens at once. */
     readonly approvalReview?: import('./approval/approval-arbiter.js').ApprovalReviewPort;

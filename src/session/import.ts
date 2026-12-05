@@ -16,8 +16,8 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import type { Fact } from './facts.js';
 import { createLog, readFactLines } from './log.js';
-import { directLogNames, directLogPath, readDirectLogLineage } from './rolling-log.js';
-import { acquireDirectWriterLock } from './writer-lock.js';
+import { directLogNames, directLogPath, readDirectLogLineage } from './log/rolling-log.js';
+import { acquireDirectWriterLock } from './log/writer-lock.js';
 import { replay } from './replay.js';
 
 export type DirectImportOptions = {

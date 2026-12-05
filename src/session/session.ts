@@ -20,7 +20,7 @@ import type { Fact, FactLine } from './facts.js';
 import { isHumanMessageFact } from './context.js';
 import { recoverDirectFinalWindow } from './final.js';
 import type { ConversationLog } from './log.js';
-import { pendingDirectNotifications } from './notifications.js';
+import { pendingDirectNotifications } from './notices/notifications.js';
 import { initialDirectState, interruptedDirectState, reduceDirectFact, type DirectPublicState } from './state.js';
 
 type DirectDurableUpdate = Extract<DirectSessionUpdate, { readonly type: 'fact' }>;
@@ -314,8 +314,8 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     return result;
   }
   const executeCommand = (
-    request: import('./command-types.js').DirectCommandRequest,
-  ): Promise<import('./command-types.js').DirectCommandResult> => {
+    request: import('./commands/command-types.js').DirectCommandRequest,
+  ): Promise<import('./commands/command-types.js').DirectCommandResult> => {
     if (closing || fault)
       return Promise.resolve({ kind: 'not_admitting' as const, reason: fault?.message ?? 'Session is closed' });
     // Conversation acquires ownership synchronously, before this await. The

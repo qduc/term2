@@ -14,15 +14,15 @@ import {
   reduceDirectGoal,
   type DirectGoalFact,
   type DirectGoalState,
-} from './goal.js';
-import { type DirectGoalReminderFact } from './goal-stop.js';
+} from './goals/goal.js';
+import { type DirectGoalReminderFact } from './goals/goal-stop.js';
 import { DIRECT_MEMORY_GUIDANCE_MARKER } from './prompts/memory-prompt-marker.js';
 import {
   reduceDirectVerification,
   directVerificationLimitsSchema,
   type DirectVerificationFact,
   type DirectVerificationAttempt,
-} from './goal-verification.js';
+} from './goals/goal-verification.js';
 import {
   planDirectPersonalMemory,
   directPersonalMemoryItem,

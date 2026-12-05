@@ -4,8 +4,8 @@
  */
 import { isEffortUpdateItem } from '../model/effort-updates.js';
 import type { StreamedModelTurnInput } from '../model/streamed-model-turn.js';
-import { InputSurgeGuard } from '../session/input-surge-guard.js';
-import { getSerializedInputBytes, LargeUncachedInputGuard } from '../session/large-uncached-input-guard.js';
+import { InputSurgeGuard } from '../session/guards/input-surge-guard.js';
+import { getSerializedInputBytes, LargeUncachedInputGuard } from '../session/guards/large-uncached-input-guard.js';
 import { itemToInput } from '../model/provider-items.js';
 import type {
   DirectInputPreviewDecisions,

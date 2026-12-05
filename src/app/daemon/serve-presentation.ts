@@ -8,7 +8,7 @@ import type { Principal } from '../../host/in-process-direct-types.js';
 import type { ServerSessionPresentation } from '../../host/server-contracts.js';
 import type { WireSnapshot } from '../../protocol/wire.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
-import { createDurableGoal } from '../../session/goal.js';
+import { createDurableGoal } from '../../session/goals/goal.js';
 import type { DirectApplication } from '../application.js';
 import { prepareDirectSessionConfigurationCommand } from '../config-settings.js';
 import { readWorkspaceFile, scanDirectoryEntries } from '../file-service.js';

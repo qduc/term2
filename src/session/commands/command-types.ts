@@ -1,7 +1,7 @@
 /** Native command data/proposals. Session alone grants ownership and persists/applies them. */
-import type { ExecutionId, TurnId } from '../engine/index.js';
-import type { ContentPart, Item, ItemId, ModelRef, ReasoningEffort } from '../model/index.js';
-import type { DirectHistoryFact } from './facts.js';
+import type { ExecutionId, TurnId } from '../../engine/index.js';
+import type { ContentPart, Item, ItemId, ModelRef, ReasoningEffort } from '../../model/index.js';
+import type { DirectHistoryFact } from '../facts.js';
 
 /** Requested selection only. App resolves defaults/profiles before Session acceptance. */
 export type DirectCommandConfiguration = {

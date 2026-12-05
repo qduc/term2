@@ -3,7 +3,7 @@
  * host-owned detail types to term2's own, and checks that the fold's structural copies of term2 types have
  * not drifted from the originals.
  */
-import type { ModelRequestCost } from '../session/recovery-budget.js';
+import type { ModelRequestCost } from '../session/guards/recovery-budget.js';
 import type { DirectFinalWindow } from '../session/final.js';
 import type { ApprovalReviewResult } from '../shared/contracts/approval-review.js';
 import type { CodexWeeklyQuota } from '../model/index.js';

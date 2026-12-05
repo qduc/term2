@@ -1,6 +1,6 @@
 /** Pure command receipt decoding/projection. No writer, async lock, dispatch or replay execution. */
 import { z } from 'zod';
-import { directContentSchema } from './queue-decode.js';
+import { directContentSchema } from '../queue-decode.js';
 import type {
   DirectCommandFact,
   DirectCommandOutcome,

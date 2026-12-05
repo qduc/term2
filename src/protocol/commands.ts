@@ -1,6 +1,6 @@
 /** The only inbound wire-to-domain translation. No engine/bridge execution or second writer. */
 import { commandStatus, nativeCommandRequest, publicCommandResult } from './command-receipts.js';
-import type { DirectTaskControlResult } from '../session/background-types.js';
+import type { DirectTaskControlResult } from '../session/background/background-types.js';
 import type { DirectQueueMutation } from '../session/queue-types.js';
 import type { DirectSession, DirectSubmission } from '../session/facade-types.js';
 import type { BudgetDecision } from '../engine/types.js';

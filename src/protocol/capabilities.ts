@@ -2,7 +2,7 @@
  * These injected domain capabilities do not create another Session/store. The owning
  * Session integration supplies them; absence always returns unavailable, never success.
  */
-import type { DirectTaskControlResult } from '../session/background-types.js';
+import type { DirectTaskControlResult } from '../session/background/background-types.js';
 import type { WireNotice, WireContent } from './wire.js';
 
 export type DirectCommandCapabilities = {

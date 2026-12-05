@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { FactLine } from '../../src/session/facts.js';
-import { directWriterLockHeld } from '../../src/session/writer-lock.js';
+import { directWriterLockHeld } from '../../src/session/log/writer-lock.js';
 import { createIsolatedWorkspaceLease, exitInteractive, writePtyTextAndSubmit } from './provider-test-harness.js';
 
 // Seed genuine CLI-produced logs as historical dropped workflows, then reopen through the real CLI.

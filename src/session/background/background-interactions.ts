@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ExecutionId, InteractionDecision, InteractionRequestId } from '../tools/index.js';
-import type { AnswerProvenance, AnswerResult } from './types.js';
+import type { ExecutionId, InteractionDecision, InteractionRequestId } from '../../tools/index.js';
+import type { AnswerProvenance, AnswerResult } from '../types.js';
 import type {
   DirectBackgroundFact,
   DirectTaskId,
@@ -8,10 +8,10 @@ import type {
   DirectTaskInteractionResolution,
 } from './background-types.js';
 import { directTaskAbortError, directTaskError } from './background-types.js';
-import { grantOffered } from './conversation-turn.js';
-import { resolveApprovalDecision, REVIEW_STOPPED, type ApprovalReviews } from './approval/approval-arbiter.js';
-import type { ApprovalReviewResult } from '../shared/contracts/approval-review.js';
-import { UnattendedRefusals } from './approval/unattended-refusals.js';
+import { grantOffered } from '../conversation-turn.js';
+import { resolveApprovalDecision, REVIEW_STOPPED, type ApprovalReviews } from '../approval/approval-arbiter.js';
+import type { ApprovalReviewResult } from '../../shared/contracts/approval-review.js';
+import { UnattendedRefusals } from '../approval/unattended-refusals.js';
 
 type Pending = {
   readonly request: DirectTaskInteraction;

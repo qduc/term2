@@ -7,7 +7,7 @@ import { canonicalPath, expandHome, lexicalPath } from '../../src/tools/workspac
 import { SessionAccessState } from '../../src/session/session/session-access-state.ts';
 import { approvalRouteFor, decideApproval, describeApproval } from '../../src/session/approval/approval-route.ts';
 import { ApprovalReviews } from '../../src/session/approval/approval-arbiter.ts';
-import { DirectBackgroundInteractions } from '../../src/session/background-interactions.ts';
+import { DirectBackgroundInteractions } from '../../src/session/background/background-interactions.ts';
 
 // Contract (src/tools/workspace/path-identity.ts, SessionAccessState): a session grant is
 // stored and matched under one identity, so any spelling of a granted folder

@@ -27,9 +27,9 @@ import type { Workspace } from '../tools/index.js';
 import type { DirectBinding } from './facade-types.js';
 import { LOG_FORMAT_VERSION, type Fact, type FactLine, type SessionStartedFact } from './facts.js';
 import { readFactLines } from './log.js';
-import { DIRECT_LOCK_DIRECTORY, readDirectLogLineage } from './rolling-log.js';
+import { DIRECT_LOCK_DIRECTORY, readDirectLogLineage } from './log/rolling-log.js';
 import { latestDirectConfiguration } from './configuration.js';
-import { acquireDirectWriterLock } from './writer-lock.js';
+import { acquireDirectWriterLock } from './log/writer-lock.js';
 import { replay } from './replay.js';
 
 const DIRECT_ID = /^conv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

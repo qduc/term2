@@ -1,14 +1,14 @@
 /** Session-owned task data. No engine handles, promises or acceptance tokens are facts. */
-import type { InteractionRequest, TurnId } from '../engine/index.js';
-import type { ModelError, ModelRef } from '../model/index.js';
+import type { InteractionRequest, TurnId } from '../../engine/index.js';
+import type { ModelError, ModelRef } from '../../model/index.js';
 import type {
   ExecutionId,
   InteractionDecision,
   InteractionRequestId,
   ToolInteractionRequest,
   Workspace,
-} from '../tools/index.js';
-import type { DirectOrigin } from './facade-types.js';
+} from '../../tools/index.js';
+import type { DirectOrigin } from '../facade-types.js';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** Legacy src/tools/background-task-activity.ts BackgroundTaskObservation (the wire carries it as is). */
@@ -124,7 +124,7 @@ export type DirectBackgroundFact =
       readonly type: 'task_interaction_opened';
       readonly request: DirectTaskInteraction;
       /** The arbiter's review before the request opened; `approved` means a policy close follows at once. */
-      readonly review?: import('../shared/contracts/approval-review.js').ApprovalReviewResult;
+      readonly review?: import('../../shared/contracts/approval-review.js').ApprovalReviewResult;
     }
   | {
       readonly type: 'task_interaction_closed';

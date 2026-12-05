@@ -14,13 +14,13 @@ import type {
   InteractionRequest,
   InteractionRequestId,
 } from '../engine/index.js';
-import type { DirectBackgroundFact } from './background-types.js';
+import type { DirectBackgroundFact } from './background/background-types.js';
 import type { DirectQueueFact } from './queue-types.js';
 import type { DirectContextFact } from './context.js';
-import type { DirectNotificationFact } from './notifications.js';
-import type { DirectCommandFact } from './command-types.js';
+import type { DirectNotificationFact } from './notices/notifications.js';
+import type { DirectCommandFact } from './commands/command-types.js';
 import type { BudgetDecision } from '../engine/types.js';
-import type { ModelRequestCost, RunBudgetEvent, RunBudgetSnapshot } from './recovery-budget.js';
+import type { ModelRequestCost, RunBudgetEvent, RunBudgetSnapshot } from './guards/recovery-budget.js';
 import type { StopReason } from '../model/index.js';
 import type { ToolResult } from '../tools/index.js';
 import type { DirectBinding, DirectOrigin } from './facade-types.js';

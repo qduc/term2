@@ -11,12 +11,12 @@ import {
   type DirectQueueEnvironment,
   type DirectQueueSubmission,
 } from './queue.js';
-import { recoverDirectBackground, recoverDirectBackgroundNotices } from './background-replay.js';
+import { recoverDirectBackground, recoverDirectBackgroundNotices } from './background/background-replay.js';
 import { foldFact, type FoldState } from './fold-fact.js';
-import type { DirectTaskState } from './background-types.js';
-import { recoverDirectCommands } from './command-receipts.js';
-import type { DirectCommandReceipts } from './command-types.js';
-import type { DirectNotificationState } from './notifications.js';
+import type { DirectTaskState } from './background/background-types.js';
+import { recoverDirectCommands } from './commands/command-receipts.js';
+import type { DirectCommandReceipts } from './commands/command-types.js';
+import type { DirectNotificationState } from './notices/notifications.js';
 import type { bindDirectCapabilities } from './capabilities.js';
 import { replay } from './replay.js';
 

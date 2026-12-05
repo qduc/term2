@@ -9,13 +9,13 @@
  * were before the fact), then queue, then tasks. Queue records keep origin and content across stages, so a
  * caller that has already applied the queue step itself may pass `queueRecords` instead of a `queue` slice.
  */
-import type { DirectTaskState } from './background-types.js';
-import { reduceDirectBackground } from './background-replay.js';
-import { isDirectCommandFactType, reduceDirectCommandReceipts } from './command-receipts.js';
-import type { DirectCommandFact, DirectCommandReceipts } from './command-types.js';
+import type { DirectTaskState } from './background/background-types.js';
+import { reduceDirectBackground } from './background/background-replay.js';
+import { isDirectCommandFactType, reduceDirectCommandReceipts } from './commands/command-receipts.js';
+import type { DirectCommandFact, DirectCommandReceipts } from './commands/command-types.js';
 import { reduceDirectContext, type DirectContextState } from './context.js';
-import { isDirectNotificationFactType, reduceDirectNotifications } from './notifications.js';
-import type { DirectNotificationFact, DirectNotificationState } from './notifications.js';
+import { isDirectNotificationFactType, reduceDirectNotifications } from './notices/notifications.js';
+import type { DirectNotificationFact, DirectNotificationState } from './notices/notifications.js';
 import { reduceDirectQueue } from './queue-state.js';
 import type { DirectQueueRecord, DirectQueueState } from './queue-types.js';
 import { isDirectQueueFact, isDirectTaskFact, type Fact } from './facts.js';

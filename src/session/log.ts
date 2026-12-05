@@ -44,8 +44,8 @@ import {
 } from 'node:fs';
 import { basename, join } from 'node:path';
 
-import { LogPayloads } from './log-payloads.js';
-import { isKnownDirectFactType, validateFact } from './log-facts.js';
+import { LogPayloads } from './log/log-payloads.js';
+import { isKnownDirectFactType, validateFact } from './log/log-facts.js';
 import { LOG_FORMAT_VERSION, type Fact, type FactLine } from './facts.js';
 
 export interface ConversationLog {

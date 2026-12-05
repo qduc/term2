@@ -6,7 +6,7 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { z } from 'zod';
 import { latestDirectConfiguration } from '../configuration.js';
 import { isHumanMessageFact } from '../context.js';
-import type { DirectLogLineage } from '../rolling-log.js';
+import type { DirectLogLineage } from '../log/rolling-log.js';
 import { initialDirectState, reduceDirectFact } from '../state.js';
 import { canonicalTitleFromFacts, firstPromptFromFacts } from './list-preview.js';
 import { activeTaskStatus, dormantSessionStatus } from '../activity.js';

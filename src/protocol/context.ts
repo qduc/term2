@@ -1,6 +1,6 @@
 /** Public views of accepted context facts. Private memory snapshots are not transcript text. */
 import type { DirectContextFact } from '../session/context.js';
-import type { DirectGoalState } from '../session/goal.js';
+import type { DirectGoalState } from '../session/goals/goal.js';
 import type { WireEvent, WireGoal, WireSnapshot } from './wire.js';
 
 function publicGoal(goal: NonNullable<DirectGoalState['goal']>): WireGoal {

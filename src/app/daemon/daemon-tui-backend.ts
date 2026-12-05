@@ -14,7 +14,7 @@ import { getModelContextWindow } from '../../model/providers/model-catalog/catal
 import type { SessionLaunchResult } from '../../protocol/client-api/client-api-schema.js';
 import { displaySessionId } from '../../protocol/session-id.js';
 import type { WireCommand, WireSnapshot } from '../../protocol/wire.js';
-import type { DurableGoal } from '../../session/goal.js';
+import type { DurableGoal } from '../../session/goals/goal.js';
 import type { McpStatusView } from '../../tools/mcp/mcp-status.js';
 import type { McpServerSnapshot } from '../../tools/mcp/mcp-tool-source.js';
 import { LOCAL_PRINCIPAL } from '../application-workspaces.js';

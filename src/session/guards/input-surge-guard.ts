@@ -1,6 +1,6 @@
-import { toolOccurrenceKey } from './conversation/tool-occurrence.js';
-import { normalizeRunItem } from './conversation/run-item-normalizer.js';
-import type { ToolCall, ToolResult } from '../shared/contracts/conversation-items.js';
+import { toolOccurrenceKey } from '../conversation/tool-occurrence.js';
+import { normalizeRunItem } from '../conversation/run-item-normalizer.js';
+import type { ToolCall, ToolResult } from '../../shared/contracts/conversation-items.js';
 
 export interface InputSurgeStats {
   messageCount: number;

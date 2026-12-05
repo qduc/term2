@@ -4,10 +4,10 @@ import { bindTerm2ToolContext } from './tool-context.js';
 import { abortConversation } from './conversation-abort.js';
 import { ASK_USER_NO_ANSWER_RESULT, QuestionCancelNotice } from './conversation-question-cancel.js';
 import { ConversationBackground } from './conversation-background.js';
-import { ConversationCommands } from './conversation-commands.js';
+import { ConversationCommands } from './commands/conversation-commands.js';
 import { ConversationJournal, modelError, nextConversationTurnId } from './conversation-journal.js';
 import { failedTurn, ownConversationTurn, terminalFact, type OwnedConversationTurn } from './conversation-turn.js';
-import { prepareConversationNotice } from './conversation-notice.js';
+import { prepareConversationNotice } from './notices/conversation-notice.js';
 /**
  * The direct conversation owns the engine reader and the durable writer. An
  * engine envelope is accepted only after its fact has committed. Public events

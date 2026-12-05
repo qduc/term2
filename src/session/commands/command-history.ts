@@ -1,7 +1,7 @@
 /** Native transcript command planning, with no log, runtime, execution or physical undo. */
 import { createHash } from 'node:crypto';
-import type { Item, ItemId } from '../model/index.js';
-import { hasCompleteDirectToolPairs } from '../engine/recovery-history.js';
+import type { Item, ItemId } from '../../model/index.js';
+import { hasCompleteDirectToolPairs } from '../../engine/recovery-history.js';
 import type {
   DirectCommandOperation,
   DirectCommandSnapshot,

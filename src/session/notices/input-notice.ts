@@ -1,4 +1,4 @@
-import type { Item } from '../model/index.js';
+import type { Item } from '../../model/index.js';
 
 /** Prefix the first user message without changing its identity. */
 export function withNotice(input: readonly Item[], notice: string): readonly Item[] {

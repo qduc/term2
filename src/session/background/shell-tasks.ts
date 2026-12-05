@@ -1,8 +1,8 @@
-import type { ConversationDeps } from './types.js';
-import type { ShellTaskPort, ShellTaskState, ShellTaskStart } from '../tools/index.js';
+import type { ConversationDeps } from '../types.js';
+import type { ShellTaskPort, ShellTaskState, ShellTaskStart } from '../../tools/index.js';
 import type { DirectBackgroundTasks } from './background.js';
 import type { DirectTaskState } from './background-types.js';
-import type { DirectOrigin } from './facade-types.js';
+import type { DirectOrigin } from '../facade-types.js';
 
 /** Bind admitted physical shell executions to the Session's one task owner.
  * No process, controller or lifecycle state is retained by this adapter. */

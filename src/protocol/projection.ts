@@ -17,7 +17,7 @@ import { completedFinalText } from './fold/final-text.js';
 import { publicQueue, publicQueueChange } from './queue.js';
 import { taskFactEvents } from './tasks.js';
 import type { Fact } from '../session/facts.js';
-import { withNotice } from '../session/input-notice.js';
+import { withNotice } from '../session/notices/input-notice.js';
 import type { WireEvent, WireEventPayloads, WireEventType, WireSnapshot } from './wire.js';
 import {
   contentText,

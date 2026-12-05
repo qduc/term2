@@ -8,7 +8,7 @@ import {
   readDirectLogHeaderLine,
   readDirectLogLineage,
   type DirectLogLineage,
-} from './rolling-log.js';
+} from './log/rolling-log.js';
 import { initialDirectState, reduceDirectFact, type DirectPublicState } from './state.js';
 import { readFactLinesFrom } from './log.js';
 import type { Workspace } from '../tools/index.js';

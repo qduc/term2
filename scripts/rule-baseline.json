@@ -440,7 +440,7 @@
       "reason": "Protocol wire envelope types for command execution status notifications."
     },
     {
-      "file": "session/command-receipts.ts",
+      "file": "session/commands/command-receipts.ts",
       "reason": "Session log fact reducer tracking durable command execution receipts."
     },
     {

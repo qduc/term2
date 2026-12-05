@@ -1,8 +1,8 @@
 /** Active root reconstruction, including physical tool-occurrence identity and repair. */
-import type { ExecutionId, TurnId } from '../engine/index.js';
-import type { Item, ItemId } from '../model/index.js';
-import type { ToolResult } from '../tools/index.js';
-import type { Fact } from './facts.js';
+import type { ExecutionId, TurnId } from '../../engine/index.js';
+import type { Item, ItemId } from '../../model/index.js';
+import type { ToolResult } from '../../tools/index.js';
+import type { Fact } from '../facts.js';
 
 const OUTCOME_UNOBSERVED =
   "Outcome unobserved: the session restarted before this operation's result was recorded. " +

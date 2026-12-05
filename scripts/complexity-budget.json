@@ -36,7 +36,7 @@
       "reason": "Cross-client event envelopes, serialization codecs, and projection types; stable schemas shared by TUI, headless, and ACP. review-projection.ts is the one public shape of the session's approval review (its live event, the review on an opened request, the read-model list of requests under review), shared by projection, tasks and reducer; folding it into projection.ts or reducer.ts would push either over the line limit and split one contract across two files."
     },
     "src/session": {
-      "files": 87,
+      "files": 54,
       "reason": "Session lifecycle, queue and stream ownership plus the two application-context/pricing composition files and three existing host policy helpers moved from engine for #224. The engine is now only portable package contract surfaces; further Session root decomposition remains planned in #197 and Phase 3. effort-timeline.ts derives a turn's effort markers from the log, like a recorded notice; it is a distinct host policy, not part of an existing module."
     },
     "src/session/conversation": {
@@ -265,10 +265,6 @@
       "lines": 1155,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ratcheted down after the unknown-tool hint helpers moved to run-code-unknown-tool-hints.ts. Nine lines since then answer tools.describe('agent') with the agent capability reference inside the existing describe branch, so the run_code description can carry a pointer instead of the full agent API; they belong with that branch and move when describe handling does."
     },
-    "src/session/background.ts": {
-      "lines": 533,
-      "reason": "Session task lifecycle remains one coordinator; ACP answer provenance adds four signature lines to the existing answer forwarding method (497 to 501). Interaction validation and persistence already live in background-interactions.ts. Eleven lines forward the approval arbiter and take-over to that owner. Seven lines forward execution completions, expose the limit notice to the branch, and clear refusal state when the task owner settles its admitted entry. Moving that wiring would duplicate task lifetime checks or give a second module access to the private entry. Three lines let a continuation restart a task the log shows settled before a restart (an external agent's run keeps its own conversation), inside the entry creation that owns the settled check and the epoch. Remove the ceiling when the lifecycle yields a substantive extraction. Eleven lines add live steering: the entry's steer handler a running branch installs through its task context, and message() delivering a text without reply_to to it (delivery \"steered\") while no question is pending. The handler lives on the private entry beside the task's other live capabilities; a separate module would need that entry."
-    },
     "src/shared/utils/ai/token-usage.ts": {
       "lines": 521,
       "reason": "The shared usage boundary now preserves cache creation and one-hour counts and disambiguates raw inclusive input from canonical split counters before existing renderers consume them. Separating only the new counters would scatter that normalization contract. Retire this ceiling when the complete public usage normalizer and its compatibility entry points are consolidated."
@@ -312,6 +308,10 @@
     "src/host/daemon/daemon-rpc.ts": {
       "lines": 520,
       "reason": "RPC method table and dispatch for the daemon; grew to 520 lines when #596 added the image-attachment methods beside the others. One job (the daemon RPC surface); split by method family if it grows again."
+    },
+    "src/session/background/background.ts": {
+      "lines": 533,
+      "reason": "Session task lifecycle remains one coordinator; ACP answer provenance adds four signature lines to the existing answer forwarding method (497 to 501). Interaction validation and persistence already live in background-interactions.ts. Eleven lines forward the approval arbiter and take-over to that owner. Seven lines forward execution completions, expose the limit notice to the branch, and clear refusal state when the task owner settles its admitted entry. Moving that wiring would duplicate task lifetime checks or give a second module access to the private entry. Three lines let a continuation restart a task the log shows settled before a restart (an external agent's run keeps its own conversation), inside the entry creation that owns the settled check and the epoch. Remove the ceiling when the lifecycle yields a substantive extraction. Eleven lines add live steering: the entry's steer handler a running branch installs through its task context, and message() delivering a text without reply_to to it (delivery \"steered\") while no question is pending. The handler lives on the private entry beside the task's other live capabilities; a separate module would need that entry."
     }
   },
   "messagePath": {

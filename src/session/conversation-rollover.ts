@@ -4,7 +4,7 @@ import type { TurnId } from '../engine/index.js';
 import type { Item } from '../model/index.js';
 import type { Fact } from './facts.js';
 import type { TurnRequest, ConversationDeps, StartedConversationTurn } from './types.js';
-import type { DirectCommandRequest, DirectCommandOutcome, DirectCommandResult } from './command-types.js';
+import type { DirectCommandRequest, DirectCommandOutcome, DirectCommandResult } from './commands/command-types.js';
 import type { DirectPreparedConfiguration } from './configuration.js';
 import type { CommandAdmission, CommandOwner } from './conversation-command-admission.js';
 import type { ConversationJournal } from './conversation-journal.js';
@@ -12,7 +12,7 @@ import type { ConversationGeneration, PreparedConversationGeneration } from './c
 import { parseDirectSessionRotation } from './session-rotation.js';
 import { submitDirectQueue } from './queue.js';
 import { directPreviewConfiguration } from './preview.js';
-import { planDirectCommandFinish } from './command-receipts.js';
+import { planDirectCommandFinish } from './commands/command-receipts.js';
 
 export async function runConversationRollover(
   request: Omit<DirectCommandRequest, 'operation'> & {

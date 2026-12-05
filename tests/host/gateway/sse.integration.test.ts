@@ -10,7 +10,7 @@ import type { GatewayAssertionClaims } from '../../../src/host/server-contracts.
 import { ServerInteractions } from '../../../src/host/server-interactions.js';
 import { encodeAgentWireV2 } from '../../../src/host/server-wire-v2.js';
 import type { WireEvent } from '../../../src/protocol/wire.js';
-import type { DirectTaskId } from '../../../src/session/background-types.js';
+import type { DirectTaskId } from '../../../src/session/background/background-types.js';
 const browserModule = (name: string) =>
   import(new URL(`../../../web-client/lib/term2/${name}.ts`, import.meta.url).href);
 // agent-wire-v2 is still served (frozen) for the external consumer: frames are checked with the shared parser.
@@ -363,9 +363,9 @@ it('keeps a resumed live stream through a burst while the reader briefly stops r
 });
 
 it('carries native orchestrator question lifecycle through HTTP SSE and the pinned browser parser', async () => {
-  const { DirectTaskQuestions } = await import('../../../src/session/task-questions.js');
+  const { DirectTaskQuestions } = await import('../../../src/session/background/task-questions.js');
   const { taskFactEvents } = await import('../../../src/protocol/tasks.js');
-  const { directQuestionNotice } = await import('../../../src/session/notifications.js');
+  const { directQuestionNotice } = await import('../../../src/session/notices/notifications.js');
   const taskId = 'child' as DirectTaskId;
   const task = {
     id: taskId,

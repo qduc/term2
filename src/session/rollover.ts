@@ -7,7 +7,7 @@ import {
   SESSION_ROLLOVER_BRIEF_DESCRIPTION,
   SESSION_ROLLOVER_DESCRIPTION,
 } from '../tools/session-rollover/session-rollover-tool.js';
-import type { DirectRolloverRequest, DirectCommandRequest } from './command-types.js';
+import type { DirectRolloverRequest, DirectCommandRequest } from './commands/command-types.js';
 import type { Fact } from './facts.js';
 
 const requestSchema = z

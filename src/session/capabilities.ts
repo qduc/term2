@@ -11,14 +11,14 @@ import {
   type DirectContextState,
   type DirectContextFact,
 } from './context.js';
-import { createDirectGoalCheckTool } from './goal.js';
-import { createDirectGoalStopPolicy, type DirectGoalHistoryItem } from './goal-stop.js';
-import { createDirectGoalVerifier } from './goal-verification.js';
+import { createDirectGoalCheckTool } from './goals/goal.js';
+import { createDirectGoalStopPolicy, type DirectGoalHistoryItem } from './goals/goal-stop.js';
+import { createDirectGoalVerifier } from './goals/goal-verification.js';
 import type { DirectMemoryCapability, DirectAutomaticMemoryNotice } from './memory.js';
 import type { createDirectHooks, DirectHookAcceptedMetadata } from './hooks.js';
 import { createDirectRolloverTool, type DirectRolloverRequestOutcome } from './rollover.js';
 import { alignTurnEffort } from './effort-timeline.js';
-import type { DirectBackgroundTasks } from './background.js';
+import type { DirectBackgroundTasks } from './background/background.js';
 
 const GOAL_TOOLS: ReadonlySet<string> = new Set(['propose_goal', 'goal_check']);
 
@@ -32,8 +32,8 @@ export type DirectContextPort = {
   readonly tasks: DirectBackgroundTasks;
   configureTaskCheckIn(
     target: string,
-    policy: import('./background-check-ins.js').DirectBackgroundCheckInPolicy,
-  ): ReturnType<import('./background-check-ins.js').DirectBackgroundCheckIns['configure']>;
+    policy: import('./background/background-check-ins.js').DirectBackgroundCheckInPolicy,
+  ): ReturnType<import('./background/background-check-ins.js').DirectBackgroundCheckIns['configure']>;
 };
 export type DirectContextCapabilities = {
   readonly memory?: DirectMemoryCapability;
@@ -42,7 +42,7 @@ export type DirectContextCapabilities = {
   readonly verificationEnabled?: () => boolean;
   readonly unattended?: boolean;
   /** Effective source settings, re-read for each advisory tick. */
-  readonly backgroundCheckIns?: () => import('./background-check-ins.js').DirectBackgroundCheckInSettings;
+  readonly backgroundCheckIns?: () => import('./background/background-check-ins.js').DirectBackgroundCheckInSettings;
   /** Source assembly names before native slots; refreshed on configuration. */
   readonly nativeToolSlots?: {
     readonly beforeMemory: readonly string[];
@@ -75,7 +75,7 @@ export function bindDirectCapabilities(options: {
   readonly canRollover?: () => boolean;
   readonly requestRollover?: (
     turnId: TurnId,
-    request: import('./command-types.js').DirectRolloverRequest,
+    request: import('./commands/command-types.js').DirectRolloverRequest,
   ) => DirectRolloverRequestOutcome;
 }) {
   let capabilities = options.capabilities ?? {};

@@ -1,6 +1,6 @@
 /** Explicit public DTO construction. Never spread provider items, settings or engine handles. */
 import type { InteractionRequest } from '../engine/types.js';
-import type { DirectTaskInteraction } from '../session/background-types.js';
+import type { DirectTaskInteraction } from '../session/background/background-types.js';
 import type { Item } from '../model/index.js';
 import { isWireGrant, parseWireOrigin } from './parse.js';
 import { interactionQuestions } from './questions.js';

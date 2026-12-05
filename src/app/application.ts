@@ -16,7 +16,7 @@ import { DirectProtocolError } from '../protocol/errors.js';
 import type { DirectCommandCapabilities } from '../protocol/capabilities.js';
 import { forkDirectConversation } from '../session/fork.js';
 import { createDirectSessionStore, type DirectLocalStore } from '../session/store.js';
-import type { DurableGoal } from '../session/goal.js';
+import type { DurableGoal } from '../session/goals/goal.js';
 import type { DirectBinding, DirectSession, DirectSessionState } from '../session/facade-types.js';
 import { listDirectResumeSessions } from '../session/resume-list.js';
 import { nativeIndexer } from './native-catalogue.js';
@@ -30,7 +30,7 @@ import {
   type DirectSessionSettings,
 } from './application-runtime.js';
 import { LOCAL_PRINCIPAL, type DirectAuthority, type DirectAuthorityFactory } from './application-workspaces.js';
-import type { DirectCommandConfiguration } from '../session/command-types.js';
+import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
 import type { DirectApprovalMode, DirectConfigurationIntent } from './config-settings.js';
 import { createDirectInputPreview } from './input-preview.js';
 import { createDirectMcpRefresh } from './application-mcp.js';

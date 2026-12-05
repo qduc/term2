@@ -11,7 +11,7 @@
  * loosen a session another client holds.
  */
 import type { SessionLaunchParams } from '../../../protocol/client-api/client-api-schema.js';
-import type { DirectCommandConfiguration } from '../../../session/command-types.js';
+import type { DirectCommandConfiguration } from '../../../session/commands/command-types.js';
 import type { ISettingsService } from '../../../shared/service-interfaces.js';
 
 export type LaunchOverrides = Pick<

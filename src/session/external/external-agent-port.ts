@@ -4,7 +4,7 @@
  * the application wires the two. Nothing here names a wire protocol, a sandbox or a vendor.
  */
 import type { InteractionDecision } from '../../engine/index.js';
-import type { DirectTaskInteractionInput } from '../background-types.js';
+import type { DirectTaskInteractionInput } from '../background/background-types.js';
 
 export type ExternalToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'fetch' | 'other';
 

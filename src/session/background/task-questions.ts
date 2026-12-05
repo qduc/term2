@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SubagentMessageResult } from '../tools/index.js';
+import type { SubagentMessageResult } from '../../tools/index.js';
 import type { DirectBackgroundFact, DirectOrchestratorQuestion, DirectTaskId } from './background-types.js';
 import { directTaskAbortError } from './background-types.js';
 

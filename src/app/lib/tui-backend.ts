@@ -19,7 +19,7 @@ import type {
 } from '../../host/in-process-direct-types.js';
 import type { SettingsUpdateParamsV11 } from '../../protocol/client-api/client-api-schema.js';
 import type { WireSnapshot } from '../../protocol/wire.js';
-import type { DurableGoal } from '../../session/goal.js';
+import type { DurableGoal } from '../../session/goals/goal.js';
 import type { LoggingService } from '../../session/logging/logging-service.js';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import type { DirectApplication } from '../application.js';

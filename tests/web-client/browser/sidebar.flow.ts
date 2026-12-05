@@ -13,6 +13,46 @@ const png = Buffer.from(
   'base64',
 );
 
+test('both sidebars resize and remember their widths', async ({ page, launch }) => {
+  const app = await launch({ scripts: { 'resize panels': [{ text: 'Ready.' }] } });
+  await openDraftChat(page, app);
+  await send(page, 'resize panels');
+  await expect(page.getByText('Ready.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open right sidebar' }).click();
+
+  const left = page.getByRole('separator', { name: 'Resize chat history sidebar' });
+  const right = page.getByRole('separator', { name: 'Resize running tasks sidebar' });
+  const box = await left.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width / 2 + 80, box!.y + 100);
+  await page.mouse.up();
+  await expect(left).toHaveAttribute('aria-valuenow', '360');
+  await right.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(right).toHaveAttribute('aria-valuenow', '314');
+  const rightBox = await right.boundingBox();
+  expect(rightBox).not.toBeNull();
+  await page.mouse.move(rightBox!.x + rightBox!.width / 2, rightBox!.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(rightBox!.x + rightBox!.width / 2 - 40, rightBox!.y + 100);
+  await page.mouse.up();
+  await expect(right).toHaveAttribute('aria-valuenow', '354');
+
+  await page.reload();
+  await expect(left).toHaveAttribute('aria-valuenow', '360');
+  await page.getByRole('button', { name: 'Open right sidebar' }).click();
+  await expect(right).toHaveAttribute('aria-valuenow', '354');
+  await page.getByRole('button', { name: 'Close chat history' }).click();
+  await expect(page.getByRole('button', { name: 'Open chat history' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open chat history' }).click();
+  await expect(left).toHaveAttribute('aria-valuenow', '360');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(left).toBeHidden();
+  await expect(right).toBeHidden();
+});
+
 test('Recent, Folders and search each show an open chat only once', async ({ page, launch }) => {
   const app = await launch({
     folders: ['second-folder'],
@@ -55,12 +95,16 @@ test('Recent, Folders and search each show an open chat only once', async ({ pag
 
   await secondFolder.click();
   await expect(build).toHaveCount(0);
+  await list.getByRole('button', { name: 'Search chats' }).click();
   const search = list.getByRole('searchbox', { name: 'Search chats' });
+  await expect(search).toBeFocused();
   await search.fill('second-folder');
   await expect(build).toHaveAttribute('aria-current', 'page');
   await expect(build).toHaveCount(1);
   await expect(review).toHaveCount(0);
   await search.clear();
+  await list.getByRole('button', { name: 'Close chat search' }).click();
+  await expect(search).toHaveCount(0);
   await expect(secondFolder).toHaveAttribute('aria-expanded', 'false');
   await expect(build).toHaveCount(0);
   await recent.click();

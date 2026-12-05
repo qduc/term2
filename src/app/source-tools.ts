@@ -5,19 +5,16 @@ import { withTrimConfig } from '../shared/utils/output/output-trim.js';
 import { normalizeToolInput, runToolInputDiagnostics } from '../tools/tool-invoke.js';
 import { isCancellationError, isHarnessInvariantError } from '../shared/lib/harness-invariant-error.js';
 import { modelToolJsonSchema } from '../shared/lib/model-tool-json-schema.js';
-import type { ToolApprovalPolicyRegistry } from '../session/approval/tool-approval-policy-registry.js';
+import {
+  applyExecutionApprovalGrant,
+  buildQuestionInteractionRequest,
+  evaluateToolApproval,
+  type ToolApprovalDecisionOptions,
+} from '../session/approval/tool-approval-policy-registry.js';
 import { NestedApprovalOwner, type NestedApprovalSnapshot } from '../session/approval/nested-approval-owner.js';
-import { protectedWriteForFileTool } from '../tools/workspace/protected-write-paths.js';
 import { SANDBOX_NETWORK_INTERACT } from '../tools/shell/sandbox/sandbox-network-approval.js';
 import { APPROVED_SHELL_ESCAPE } from '../tools/system/shell.js';
-import { isDockerHostControlShellApproval } from '../session/approval/shell-sandbox-approval.js';
-import type { SessionAccessState } from '../session/session/session-access-state.js';
 import { DOCKER_HOST_CONTROL_APPROVE_ANSWERS, supportsFolderSessionRead } from '../tools/conversation.js';
-import { dockerRuleGrantsForInput } from '../tools/shell/docker-command-rules.js';
-import { applyApprovalGrant } from '../session/approval/approval-grant-executor.js';
-import { resolveSessionReadFolder } from '../session/approval/session-read-grant-target.js';
-import { shouldBypassToolApproval } from '../session/approval/shell-auto-approval-resolver.js';
-import type { ISettingsService } from '../shared/service-interfaces.js';
 import { ASK_USER_NO_ANSWER_RESULT } from '../shared/tools/agent/ask-user-constants.js';
 import { coerceToText, isSuccessOutput } from '../tools/format-helpers.js';
 import { getRunCodeExecutionResult } from '../tools/system/run-code/run-code.js';
@@ -29,7 +26,6 @@ import type {
   InteractionDecision,
   Tool,
   ToolContext,
-  ToolInteractionRequest,
   ToolRegistry,
   ToolResult,
 } from '../tools/index.js';
@@ -44,17 +40,10 @@ export function sourceToolContext(invocation: unknown): ToolContext {
   return context;
 }
 
-type SourceToolOptions = {
+type SourceToolOptions = ToolApprovalDecisionOptions & {
   readonly withWorkspace: <T>(operation: () => T) => T;
-  readonly policies: ToolApprovalPolicyRegistry;
-  readonly settings: ISettingsService;
   readonly trimConfig?: () => { maxCharacters: number; maxLines: number };
-  readonly sessionAccess: SessionAccessState;
-  readonly sessionId: string;
   readonly checkInterceptors?: (name: string, input: unknown) => Promise<string | null>;
-  readonly shellEscapeCwd?: () => string;
-  readonly sandboxedShellFastPath?: boolean;
-  readonly confirmSandboxedShell?: (command: string) => boolean;
   readonly withAnswer: <T>(answer: string, operation: () => Promise<T>) => Promise<T>;
   readonly offered?: readonly AnyToolDefinition[];
 };
@@ -121,127 +110,6 @@ const invalidInput = (input: unknown): string | undefined =>
 
 function invocationFor(context: ToolContext, sessionId: string): Invocation & { context: { sessionId: string } } {
   return { context: { sessionId }, signal: context.signal, [DIRECT_CONTEXT]: context };
-}
-
-function dockerApproval(name: string, input: unknown, options: SourceToolOptions): boolean {
-  return isDockerHostControlShellApproval(name, input, options.sessionId, options.sessionAccess);
-}
-
-function dockerApprovalRequired(
-  name: string,
-  input: unknown,
-  context: ToolContext,
-  options: SourceToolOptions,
-): boolean {
-  if (!dockerApproval(name, input, options)) return false;
-  const cwd = context.app.workspace.root;
-  const { command } = input as { command: string };
-  const access = options.sessionAccess;
-  return !access.hasDockerProject(cwd) && !access.hasDockerSessionGrant(cwd) && !access.hasDockerRules(command, cwd);
-}
-
-const shellEscapeCwds = new WeakMap<object, string>();
-
-function shellEscape(
-  toolName: string,
-  input: unknown,
-  options: SourceToolOptions,
-): input is { command: string; sandbox: 'unsandboxed'; background?: boolean } {
-  return (
-    options.shellEscapeCwd !== undefined &&
-    toolName === 'shell' &&
-    input !== null &&
-    typeof input === 'object' &&
-    'command' in input &&
-    typeof input.command === 'string' &&
-    'sandbox' in input &&
-    input.sandbox === 'unsandboxed'
-  );
-}
-
-async function approvalFor(
-  definition: AnyToolDefinition,
-  input: unknown,
-  context: ToolContext,
-  options: SourceToolOptions,
-): Promise<ApprovalRequirement> {
-  const policy = await options.policies.evaluate({
-    toolName: definition.name,
-    args: input,
-    context: invocationFor(context, options.sessionId),
-  });
-  if (policy.kind === 'error') return { kind: 'deny', reason: `Approval policy failed: ${policy.message}` };
-  if (policy.kind === 'unknown')
-    return { kind: 'deny', reason: `No approval policy registered for ${definition.name}` };
-  if (policy.kind === 'interceptor_denied')
-    return { kind: 'deny', reason: `Tool ${definition.name} was refused by an approval interceptor` };
-  // ask_user is a question, not consent to execute. Legacy asks it with the
-  // response's other approvals; execute() then reads that answer.
-  if (definition.name === 'ask_user') return { kind: 'question', request: questionRequest(definition, input) };
-  const dockerRequest = dockerApproval(definition.name, input, options);
-  const docker = dockerApprovalRequired(definition.name, input, context, options);
-  if (shellEscape(definition.name, input, options)) {
-    if (input.background || dockerRequest) {
-      return {
-        kind: 'deny',
-        reason: 'Outside-sandbox requests require a foreground shell without Docker host control.',
-      };
-    }
-    const cwd = options.shellEscapeCwd!();
-    shellEscapeCwds.set(input, cwd);
-    return {
-      kind: 'ask',
-      summary: 'Run shell command outside sandbox once',
-      detail: `Run outside sandbox once in ${cwd}: ${input.command}`,
-      risk: 'high',
-      grants: ['unsandboxed-once'],
-    };
-  }
-  // The sandbox runner fails closed when it cannot confine a default command.
-  if (options.shellEscapeCwd && options.sandboxedShellFastPath && definition.name === 'shell' && !docker) {
-    if (
-      input !== null &&
-      typeof input === 'object' &&
-      'command' in input &&
-      typeof input.command === 'string' &&
-      options.confirmSandboxedShell?.(input.command)
-    )
-      return { kind: 'ask', summary: 'Review sandboxed shell command', detail: input.command };
-    return { kind: 'none' };
-  }
-  // The floor holds in `always` too: the bypass below would skip the tool's own check (decision 3).
-  // Protected-write checks inspect the local filesystem and apply only to local workspaces (matching tool-surface.ts).
-  const protectedWrite = options.sessionAccess.isRemote ? undefined : protectedWriteForFileTool(definition.name, input);
-  if (
-    !protectedWrite &&
-    !docker &&
-    (policy.kind === 'auto_approve' ||
-      shouldBypassToolApproval(definition.name, options.settings.get('shell.autoApproveMode')))
-  ) {
-    // Legacy stages every call whose definition needs approval (with a policy registry, every valid call) even
-    // when policy approves it; the engine never groups a staged call, so a parallel-safe one leaves the batch.
-    const invocation = invocationFor(context, options.sessionId);
-    if (!(await definition.needsApproval(input, invocation))) return { kind: 'none' };
-    // Read as the engine reads it: only a literal true is parallel-safe, and a throw means serial.
-    const safe = definition.parallelSafe as boolean | ((p: unknown, c: unknown) => unknown) | undefined;
-    const parallel = await Promise.resolve()
-      .then(() => (typeof safe === 'function' ? safe(input, invocation) : safe))
-      .catch(() => false);
-    return parallel === true ? { kind: 'none' } : { kind: 'none', batched: true };
-  }
-  return {
-    kind: 'ask',
-    summary: docker
-      ? `${definition.name}: Docker host control (this call only)`
-      : `${definition.name} (this call only)`,
-    detail: JSON.stringify(input),
-    // The session grants legacy's prompt offers for this call (ApprovalPrompt's folder and Docker options).
-    ...(docker
-      ? { grants: [...DOCKER_HOST_CONTROL_APPROVE_ANSWERS, ...dockerRuleGrantsForInput(input)] }
-      : supportsFolderSessionRead(definition.name) && resolveSessionReadFolder(definition.name, input)
-      ? { grants: ['allow-folder-session'] }
-      : {}),
-  };
 }
 
 /** The session grants legacy's prompt offers for a script child's request (its answer strings). */
@@ -365,21 +233,10 @@ function providerOutput(result: unknown): ToolResult['providerOutput'] {
     : undefined;
 }
 
-function questionRequest(definition: AnyToolDefinition, input: unknown): ToolInteractionRequest {
-  return {
-    kind: 'question',
-    toolName: definition.name,
-    input,
-    summary: 'Answer the model’s questions',
-    detail: JSON.stringify(input),
-    presentation: { questions: (input as { questions: unknown }).questions },
-  };
-}
-
 async function questionAnswer(definition: AnyToolDefinition, input: unknown, context: ToolContext): Promise<string> {
   if (definition.name !== 'ask_user') return '';
   if (!context.interact) throw new Error('Direct question interaction capability is unavailable');
-  const decision = await context.interact(questionRequest(definition, input));
+  const decision = await context.interact(buildQuestionInteractionRequest(definition, input));
   return decision.kind === 'answer' ? decision.answer : ASK_USER_NO_ANSWER_RESULT;
 }
 
@@ -399,7 +256,7 @@ function adaptTool(definition: AnyToolDefinition, options: SourceToolOptions, ow
     approval: (input, context) =>
       invalidInput(input) !== undefined
         ? Promise.resolve({ kind: 'none' })
-        : approvalFor(definition, input, context, options),
+        : evaluateToolApproval(definition, input, context, invocationFor(context, options.sessionId), options),
     async execute(input, context) {
       context.signal.throwIfAborted();
       const diagnostic = invalidInput(input);
@@ -409,31 +266,9 @@ function adaptTool(definition: AnyToolDefinition, options: SourceToolOptions, ow
       if (rejection) return { output: rejection, isError: true };
       const answer = await questionAnswer(definition, input, context);
       context.signal.throwIfAborted();
-      // A chosen session grant is applied by legacy's own grant executor; a plain allow means one execution
-      // only, including the separate Docker capability.
-      const grant = context.approvalGrant;
-      let escapeCwd: string | undefined;
-      if (shellEscape(definition.name, input, options)) {
-        escapeCwd = shellEscapeCwds.get(input);
-        shellEscapeCwds.delete(input);
-        if (
-          grant !== 'unsandboxed-once' ||
-          escapeCwd === undefined ||
-          escapeCwd !== options.shellEscapeCwd?.() ||
-          dockerApproval(definition.name, input, options)
-        ) {
-          return {
-            output: 'An explicit outside-sandbox grant for the current working directory is required.',
-            isError: true,
-          };
-        }
-      } else if (grant) {
-        const access = { sessionId: options.sessionId, sessionAccess: options.sessionAccess };
-        applyApprovalGrant(access, { answer: grant, toolName: definition.name, rawArguments: input });
-      } else if (dockerApprovalRequired(definition.name, input, context, options)) {
-        const command = (input as { command: string }).command;
-        options.sessionAccess.grantDocker(command, context.app.workspace.root, 'once');
-      }
+      const grantResult = applyExecutionApprovalGrant(definition, input, context, options);
+      if (!grantResult.ok) return { output: grantResult.error, isError: true };
+      const escapeCwd = grantResult.escapeCwd;
       const callId = `direct:${randomUUID()}`;
       const invocation = {
         ...invocationFor(context, options.sessionId),

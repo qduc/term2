@@ -39,7 +39,7 @@ import { readDirectInputPreviewConfiguration } from './input-preview.js';
 import { createDirectSessionMemory, directMainMemoryEnabled } from './memory.js';
 import { contextMilestones, runPolicy } from './application-policy.js';
 import { createDirectVerificationOperations } from './verifier.js';
-import { withGenerationGuard } from './generation-guard.js';
+import { withGenerationGuard } from '../session/agent-runtime/generation-guard.js';
 import { createSessionSettings, inheritSessionSettings, type SettingRefusal } from './settings/settings.js';
 import { createNativeSessionBrowser } from './native-session-browser.js';
 import { nativeBrowserId } from './native-session-browser-store.js';

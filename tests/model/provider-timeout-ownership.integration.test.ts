@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import OpenAI from 'openai';
 import { expect, it } from 'vitest';
-import { withGenerationGuard } from '../../src/app/generation-guard.js';
+import { withGenerationGuard } from '../../src/session/agent-runtime/generation-guard.js';
 import type { ProfileSelection } from '../../src/app/tool-contract.js';
 import type { Model, ModelRef, ModelRequest } from '../../src/model/index.js';
 import { CodexResponsesTransport } from '../../src/model/providers/codex-responses-model.js';

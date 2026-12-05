@@ -247,8 +247,8 @@ importers:
         specifier: 0.3.0-alpha.4
         version: 0.3.0-alpha.4
       '@qduc/agent-wire':
-        specifier: 0.2.3
-        version: 0.2.3
+        specifier: 0.2.4
+        version: 0.2.4
       '@qduc/web-fetch':
         specifier: ^0.1.4
         version: 0.1.4(supports-color@7.2.0)
@@ -416,8 +416,8 @@ importers:
   web-client:
     dependencies:
       '@qduc/agent-wire':
-        specifier: 0.2.3
-        version: 0.2.3
+        specifier: 0.2.4
+        version: 0.2.4
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1192,8 +1192,8 @@ packages:
     resolution: {integrity: sha512-pvJ996MT6qFjtsQI/HTt3CqfBcKp2EhQUjKzdmnpUC86PdnmJc3mx05VkB1t2PzgvbokrUqy/cnNa0WyYs/BZg==}
     engines: {node: '>=24'}
 
-  '@qduc/agent-wire@0.2.3':
-    resolution: {integrity: sha512-hLzBWkwqr8pDa1KyUKvaWIH2+QnGCwPwMDac0bjt+nUgicw/B2sg4kRfArbpJCuURCnKqBtesPR/Ix72t8fN4A==}
+  '@qduc/agent-wire@0.2.4':
+    resolution: {integrity: sha512-Dz5hFBt+MeXnrdsmlxAR2EgPjAqUnfv5NKL2kh5ywa4a2GTVpPpbbW+/gUoMzz4vkfNMa/yCCCvhVVgeSbM/vw==}
     engines: {node: '>=20'}
 
   '@qduc/web-fetch@0.1.4':
@@ -5834,7 +5834,7 @@ snapshots:
 
   '@qduc/agent-core@0.3.0-alpha.4': {}
 
-  '@qduc/agent-wire@0.2.3': {}
+  '@qduc/agent-wire@0.2.4': {}
 
   '@qduc/web-fetch@0.1.4(supports-color@7.2.0)':
     dependencies:

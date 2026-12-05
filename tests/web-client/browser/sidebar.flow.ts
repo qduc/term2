@@ -55,12 +55,16 @@ test('Recent, Folders and search each show an open chat only once', async ({ pag
 
   await secondFolder.click();
   await expect(build).toHaveCount(0);
+  await list.getByRole('button', { name: 'Search chats' }).click();
   const search = list.getByRole('searchbox', { name: 'Search chats' });
+  await expect(search).toBeFocused();
   await search.fill('second-folder');
   await expect(build).toHaveAttribute('aria-current', 'page');
   await expect(build).toHaveCount(1);
   await expect(review).toHaveCount(0);
   await search.clear();
+  await list.getByRole('button', { name: 'Close chat search' }).click();
+  await expect(search).toHaveCount(0);
   await expect(secondFolder).toHaveAttribute('aria-expanded', 'false');
   await expect(build).toHaveCount(0);
   await recent.click();

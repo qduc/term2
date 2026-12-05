@@ -1,6 +1,6 @@
 'use client';
 
-import { PanelLeft, Settings, SquarePen } from 'lucide-react';
+import { PanelLeft, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { openSettings } from '../../../lib/term2/navigation';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
@@ -55,20 +55,6 @@ export function ChatSidebar() {
           <Wordmark />
         </button>
         <div className="flex items-center gap-0.5">
-          {selectedWorkspaceId && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`New chat in ${selectedWorkspaceInfo.displayName || 'this folder'}`}
-              title={`New chat in ${selectedWorkspaceInfo.displayName || 'this folder'}`}
-              disabled={startingChat}
-              onClick={() => void ops.createNewChat()}
-              className="text-muted-foreground"
-            >
-              <SquarePen strokeWidth={1.75} />
-            </Button>
-          )}
           <Button
             type="button"
             variant="ghost"
@@ -91,6 +77,8 @@ export function ChatSidebar() {
           sessions={chats.sessions}
           selected={sessionId}
           selectedWorkspaceId={selectedWorkspaceId}
+          selectedWorkspaceName={selectedWorkspaceInfo.displayName || 'this folder'}
+          startingChat={startingChat}
           workspaces={folders}
           workspaceMetadata={folderDetails}
           firstMessages={firstMessages}

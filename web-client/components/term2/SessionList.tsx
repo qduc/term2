@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Folder, Monitor, Plus, Search, Server } from 'lucide-react';
+import { ChevronRight, Folder, Monitor, Plus, Search, Server, SquarePen, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatActivityAt, compareChats } from '../../lib/term2/chat-order';
@@ -138,6 +138,8 @@ export function SessionList({
   onSavedFolderChanged,
   allowWrite = false,
   selectedWorkspaceId,
+  selectedWorkspaceName = 'this folder',
+  startingChat = false,
   workspaces,
   workspaceMetadata,
   firstMessages,
@@ -155,6 +157,8 @@ export function SessionList({
   /** Whether the server allows read & write; widening is disabled otherwise. */
   allowWrite?: boolean;
   selectedWorkspaceId: string | null;
+  selectedWorkspaceName?: string;
+  startingChat?: boolean;
   workspaces: WorkspaceAlias[];
   workspaceMetadata?: Record<string, { displayName: string; fullPath?: string }>;
   firstMessages?: Record<string, string>;
@@ -162,6 +166,7 @@ export function SessionList({
   onNextPage?: () => void;
 }) {
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<(typeof VIEWS)[number]>('Recent');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   useEffect(() => setCollapsed(readCollapsed()), []);
@@ -263,11 +268,42 @@ export function SessionList({
 
   return (
     <section aria-label="Chats and folders" className="flex min-h-0 flex-1 flex-col">
-      {sessions.length > 1 && (
+      <div className="mx-1 mb-2 flex items-center gap-1">
+        {selectedWorkspaceId && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="flex-1 justify-start"
+            disabled={startingChat}
+            aria-label={`New chat in ${selectedWorkspaceName}`}
+            onClick={() => onCreate(selectedWorkspaceId)}
+          >
+            <SquarePen strokeWidth={1.75} /> New chat
+          </Button>
+        )}
+        {sessions.length > 1 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={searchOpen ? 'Close chat search' : 'Search chats'}
+            aria-expanded={searchOpen}
+            onClick={() => {
+              setSearchOpen(!searchOpen);
+              setQuery('');
+            }}
+            className="ml-auto text-muted-foreground"
+          >
+            {searchOpen ? <X strokeWidth={1.75} /> : <Search strokeWidth={1.75} />}
+          </Button>
+        )}
+      </div>
+      {sessions.length > 1 && searchOpen && (
         <label className="mx-1 mb-2 flex items-center gap-2 rounded-md bg-black/[0.04] px-2.5 py-1.5 text-sm transition-colors focus-within:bg-background focus-within:ring-1 focus-within:ring-ring/40 dark:bg-white/[0.05]">
           <Search aria-hidden className="size-3.5 text-muted-foreground" />
           <input
             type="search"
+            autoFocus
             aria-label="Search chats"
             value={query}
             onChange={(event) => setQuery(event.target.value)}

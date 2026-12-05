@@ -2,7 +2,7 @@
 
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { closeSettings, navigateSettings } from '../../../lib/term2/navigation';
-import { Term2SettingsPage } from '../settings/Term2SettingsPage';
+import { SettingsPage } from '../settings/SettingsPage';
 import { useChatFacts, useShell, useShellEnv } from './ShellContext';
 
 /** The settings page, shown instead of the chat while `?settings=` is set. */
@@ -15,7 +15,7 @@ export function SettingsRegion() {
   const interactionPending = useChatFacts((f) => f.interactionPending);
   if (!settingsOpen || !settingsSection) return null;
   return (
-    <Term2SettingsPage
+    <SettingsPage
       section={settingsSection}
       provider={settingsProvider}
       onNavigate={navigateSettings}

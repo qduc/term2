@@ -17,7 +17,7 @@ These notes record evidence from the build branches before merge.
   - Six browser flows in `tests/web-client/browser/` (first send, tool call, failed turn, approval, reload
     mid-turn, steer), each comparing the transcript's accessibility tree before and after a reload. Run with
     `pnpm build && node scripts/build-web.mjs && pnpm test:web-browser`. They pass locally (about 14 s). The first
-    three went red on a seeded reload-only regression in `Term2TurnTimeline.tsx`; each of the last three went red
+    three went red on a seeded reload-only regression in `TurnTimeline.tsx`; each of the last three went red
     on its own seeded reload-only regression in `hydration.ts` (steered user item dropped, draft text dropped,
     pending interaction dropped).
   - The model double can hold a step (`hold` / `held()` / `release()`) so a flow acts while a turn runs, and it
@@ -187,7 +187,7 @@ These notes record evidence from the build branches before merge.
     fixes already held); it is red with an auto-open effect seeded back in.
   - `shell.machine-rules` gained: no action but the user's moves the tasks panel or the sidebar; a change of what
     the page shows leaves no rewind dialog or skills picker open. Three seeded regressions, each red.
-- **Phase 3 done.** `Term2SessionShell.tsx` has 16 effects (20 at `6fcad34`) and `useTerm2Session.ts` 2 (3): every
+- **Phase 3 done.** `SessionShell.tsx` has 16 effects (20 at `6fcad34`) and `useTerm2Session.ts` 2 (3): every
   effect that copied or reset state, or turned state into a command, is gone. Four new ones only report facts to
   the machine (`URL_CHANGED`, `READY_TO_SEND`, `BOUNDARY`, `LIVE_STATUS`). The browser suite is 18 flows, about
   45-55 s locally; the `web-browser` job's 120 s budget is still unproven on GitHub.
@@ -259,7 +259,7 @@ Each line is labelled **verified** (ran it or read the named symbol) or **inferr
 4. **Fix history agrees.** Of the 24 web fix commits, 5 carry a reload-versus-live sub-fix (3 reload-only, 2
    live-only), and #368, #418 and #420 each wrote the same rule twice with different code. 8 of 27 fixes
    (including three server-only ones) are "the TUI shows it, the gateway DTO drops it". 6 are effect races in
-   `Term2SessionShell.tsx` / `useTerm2Session.ts`. *Verified by reading each diff.*
+   `SessionShell.tsx` / `useTerm2Session.ts`. *Verified by reading each diff.*
 5. **CI does not look at the web client.** No explicit typecheck, no lint, no browser. It is compiled only as a
    side effect of `pnpm pack` in the `bench` lane; release smoke checks that the page and one API route answer.
    Seven `node:test` files under `web-client/` were run by nothing (all removed since). *Verified.*

@@ -446,7 +446,7 @@ export interface Term2SubagentToolUse {
   toolName: string;
   count: number;
 }
-export interface Term2SubagentCard {
+export interface SubagentCard {
   agentId: string;
   role: string;
   name?: string;
@@ -501,7 +501,7 @@ export interface Term2TurnView {
   completionNoticesBefore?: readonly Term2CompletionNotice[];
   /** This completed turn left a background task running; its text is a progress update. */
   backgroundProgress?: true;
-  subagents?: Term2SubagentCard[];
+  subagents?: SubagentCard[];
   /** Transient turn-level note (retry/compaction); cleared on terminal events. */
   transientStatus?: string;
   /** The session stopped on a runtime fault during this turn (no accepted terminal); `error` says which. */

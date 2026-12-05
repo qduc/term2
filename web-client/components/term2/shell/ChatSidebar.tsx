@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { openSettings } from '../../../lib/term2/navigation';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
-import { Term2SessionList } from '../Term2SessionList';
+import { SessionList } from '../SessionList';
 import { useAllowWrite, useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 import { Wordmark } from './Wordmark';
 
@@ -87,7 +87,7 @@ export function ChatSidebar() {
         {loadingSessions || loadingWorkspaces ? (
           <p className="mb-2 px-2.5 text-xs text-muted-foreground">Loading chats…</p>
         ) : (
-        <Term2SessionList
+        <SessionList
           sessions={chats.sessions}
           selected={sessionId}
           selectedWorkspaceId={selectedWorkspaceId}

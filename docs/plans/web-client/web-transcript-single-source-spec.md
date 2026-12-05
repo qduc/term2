@@ -151,7 +151,7 @@ and every descendant subagent call, and a receipt's `usage` is optional.
 
 Read from what is already there:
 
-- **Context-window fill** (`Term2UsagePopover.tsx`): `snapshot.lastUsage.inputTokens`.
+- **Context-window fill** (`UsagePopover.tsx`): `snapshot.lastUsage.inputTokens`.
 - **Session token total** (the composer chip): `snapshot.usage`.
 - **Subagent detail** for the running-tasks panel: `tasks[]` (role, name, input, status, `lastTool`,
   `toolCounts`, `progress` / `text`, `result.output`, `result.toolUseCounts`, `result.error`) and, after (a), the
@@ -231,7 +231,7 @@ wins. The reviewer confirmed rules 1 to 4, 6 and 7 match `contextTurns`.
    notice that carries each, or add one to the fold. Do not drop them silently.
 10. Per-reply token count from `turnUsage`; a turn with no entry shows nothing, not zero. Subagent activity is
     shown by the running-tasks panel from `tasks` and `branches`. The transcript shows no subagent card, which is
-    what happens today in practice: `Term2SessionShell.tsx` hides a card whenever a task descriptor exists for it.
+    what happens today in practice: `SessionShell.tsx` hides a card whenever a task descriptor exists for it.
 11. Session status: `awaiting_interaction` whenever an interaction is presented (the fold does not set it for
     task-owned interactions or budgets); otherwise `idle → connected` and the other native statuses by name.
     Connection phases come from the store.
@@ -251,9 +251,9 @@ exactly one turn object changes identity and `view.turns` is a new array of othe
 **Deleted when this lands:** `event-adapter.ts`, `native-state.ts`, the view half of `hydration.ts`
 (`viewFromHydration`, `contextTurns`), and the view fields `hydration`, `nativeBranch`, `rootEvidence`,
 `nativeState`, `nativeChanges`, `liveChanges`, `retiredTurns`. Components that read them move to view fields that
-`present` fills from the snapshot: `Term2TurnTimeline.tsx` and `Term2SessionShell.tsx` (message `content` for
-`Term2UserContent`), `Term2NativeEvidence.tsx`, `Term2QueueBar.tsx`, `Term2RunningTasksPanel.tsx`,
-`Term2UsagePopover.tsx`. `queue.ts` and `receipt-cost.ts` become functions of the snapshot.
+`present` fills from the snapshot: `TurnTimeline.tsx` and `SessionShell.tsx` (message `content` for
+`UserContent`), `NativeEvidence.tsx`, `QueueBar.tsx`, `RunningTasksPanel.tsx`,
+`UsagePopover.tsx`. `queue.ts` and `receipt-cost.ts` become functions of the snapshot.
 
 **Intended losses, to list in the change description:** the raw accepted-change log in the diagnostics panel (it
 becomes the frame ring from section 2.4); `retiredTurns` placeholders after `session_rotated` (the snapshot is
@@ -319,7 +319,7 @@ most 30 actions, no model or network, about 30 seconds per target. Register the 
 
 ## 5. Shell policy (phase 3)
 
-`Term2SessionShell.tsx` has 20 effects and `useTerm2Session.ts` 3. Of those, 8 only copy or reset state when
+`SessionShell.tsx` has 20 effects and `useTerm2Session.ts` 3. Of those, 8 only copy or reset state when
 other state changes (TSX 342, 404, 458, 465, 885, 1177, part of 492; hook 158), and 2 turn state into a command
 (TSX 1032 first send; hook 563 notice drain). Those ten are where the six effect-race fixes landed. The rest
 (fetch on mount, scroll, textarea height, visibility, keyboard, animation) are fine as effects and stay.

@@ -7,8 +7,8 @@ import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
 import type { Term2CompletionNotice, Term2TurnView } from '../../../lib/term2/types';
-import { Term2RetryReply, Term2UserMessage } from '../Term2MessageActions';
-import { CompletionNoticeCard, Term2TurnTimeline, turnEndsWithToolGroup, turnStartsWithToolGroup } from '../Term2TurnTimeline';
+import { RetryReply, UserMessage } from '../MessageActions';
+import { CompletionNoticeCard, TurnTimeline, turnEndsWithToolGroup, turnStartsWithToolGroup } from '../TurnTimeline';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { usePrependTranscript, type TranscriptPosition } from './TranscriptScroll';
 import { currentTag } from '../../../lib/term2/shell-machine';
@@ -259,7 +259,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           {copiedReply ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
         {!readOnly && !turn.backgroundProgress && turn.userText ? (
-          <Term2RetryReply
+          <RetryReply
             turnId={turn.turnId}
             userText={turn.userText}
             disabled={commandDisabled}
@@ -282,7 +282,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
     >
       {turn.rolloverBrief && turn.userText !== undefined && <RolloverBriefCard text={turn.userText} />}
       {turn.userText !== undefined && !turn.rolloverBrief && (
-        <Term2UserMessage
+        <UserMessage
           turnId={turn.turnId}
           text={turn.userText}
           content={turn.userContent}
@@ -298,7 +298,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           {!foldLeadingCompletions && leadingCompletions?.map((notice) => (
             <CompletionNoticeCard key={notice.id} notice={notice} />
           ))}
-          <Term2TurnTimeline
+          <TurnTimeline
             turn={turn}
             displayMode={displayMode}
             leadingCompletions={foldLeadingCompletions ? leadingCompletions : undefined}

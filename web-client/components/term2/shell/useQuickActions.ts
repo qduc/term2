@@ -4,7 +4,7 @@ import { Archive, CircleHelp, Folder, History, Plus, RotateCcw, Settings, Wand2 
 import { useMemo } from 'react';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
-import type { QuickActionItem } from '../Term2ComposerPopovers';
+import type { QuickActionItem } from '../ComposerPopovers';
 import { useChatFacts, useSessionView, useShell, useShellEnv } from './ShellContext';
 
 /** The slash / Cmd+K quick actions, filtered by what follows the slash. */

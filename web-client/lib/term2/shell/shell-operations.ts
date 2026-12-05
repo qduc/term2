@@ -6,9 +6,9 @@
  * No React here.
  */
 import { imageData } from '../image-refs';
-import type { ResendFromTurn } from '../../../components/term2/Term2MessageActions';
-import type { SelectedTerm2Workspace } from '../../../components/term2/Term2FolderSelector';
-import type { SavedFolderChange } from '../../../components/term2/Term2SavedFolderMenu';
+import type { ResendFromTurn } from '../../../components/term2/MessageActions';
+import type { SelectedTerm2Workspace } from '../../../components/term2/FolderSelector';
+import type { SavedFolderChange } from '../../../components/term2/SavedFolderMenu';
 import { term2Client } from '../../api/term2';
 import type { BrowserPrefs } from '../browser-prefs';
 import { fileToComposerImage } from '../composer-text';

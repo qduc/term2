@@ -1,7 +1,7 @@
 'use client';
 
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
-import { Term2RunningTasksPanel } from '../Term2RunningTasksPanel';
+import { RunningTasksPanel } from '../RunningTasksPanel';
 import { useShownTasks } from './RunningTasksContext';
 import { useChatFacts, useSessionView, useShell, useShellEnv } from './ShellContext';
 
@@ -27,7 +27,7 @@ export function TasksPanelRegion() {
         aria-label="Running tasks"
         className="fixed inset-y-0 right-0 z-[70] w-[19rem] max-w-[85vw] bg-[#f7f7f8] shadow-2xl dark:bg-zinc-950 md:relative md:z-auto md:shadow-none"
       >
-        <Term2RunningTasksPanel
+        <RunningTasksPanel
           view={view}
           shown={shown}
           allowedActions={allowedActions}

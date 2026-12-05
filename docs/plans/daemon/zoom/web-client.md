@@ -45,7 +45,7 @@ This design note specifies the sub-module seams inside `web-client/` to wire the
   - Instantiate `sessionListStream` in `createShellRuntime()`, call `sessionListStream.start()` alongside `session.start()` and `sessionListStream.stop()` alongside `session.stop()`.
   - Remove the old trigger-based `data.chats.refresh()` workarounds on open-session status changes (`shell-runtime.ts:83-92`), sidebar open (`shell-runtime.ts:105`), folder changes (`shell-operations.ts:188`), and handoff (`shell-operations.ts:401`).
   - Keep `reloadLists()` calling `data.chats.loadOrFail()` for manual retry / initial fallback while stream connects (preserving `loadingSessions` UX and avoiding breaking `shell-hazards.flow.ts:119-137`).
-- **`web-client/components/term2/Term2SessionList.tsx`:** Add `id` ascending tie-breaker to its sort comparator so sidebar row order matches canonical order.
+- **`web-client/components/term2/SessionList.tsx`:** Add `id` ascending tie-breaker to its sort comparator so sidebar row order matches canonical order.
 
 ---
 

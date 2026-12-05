@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../contexts/AuthContext';
-import { Term2SessionShell } from './term2/Term2SessionShell';
+import { SessionShell } from './term2/SessionShell';
 import { isTerm2UiEnabled, isTerm2LocalControlEnabled } from './term2/flags';
 
 export { isTerm2UiEnabled, isTerm2LocalControlEnabled };
@@ -74,7 +74,7 @@ export function Term2Entry({ homeFolder, allowWrite = false }: { homeFolder?: st
   // term2-only client: there is no legacy chat surface to fall back to.
   if (!requested)
     return (
-      <Term2SessionShell
+      <SessionShell
         initialSessionId={null}
         authUserId={user?.id ?? null}
         homeFolder={homeFolder}
@@ -84,7 +84,7 @@ export function Term2Entry({ homeFolder, allowWrite = false }: { homeFolder?: st
       />
     );
   return (
-    <Term2SessionShell
+    <SessionShell
       initialSessionId={sessionId}
       authUserId={user?.id ?? null}
       homeFolder={homeFolder}

@@ -20,8 +20,8 @@ Read this first; the rest assumes these answers.
    shown only when `sessionId` matches the open chat, so it survives leaving the chat and coming back. As per-chat
    intent it is cleared on leaving, like `retryError`. This is listed as a change in
    [section 7](#7-behaviour-changes); the brief names only two.
-3. **Three more components import the HTTP facade, and the brief names one.** Besides `Term2FolderSelector.tsx`:
-   `Term2SavedFolderMenu.tsx` (`changeWorkspaceAccess`, `removeWorkspace`) and `Term2SessionConfig.tsx`
+3. **Three more components import the HTTP facade, and the brief names one.** Besides `FolderSelector.tsx`:
+   `SavedFolderMenu.tsx` (`changeWorkspaceAccess`, `removeWorkspace`) and `SessionConfig.tsx`
    (`updateSessionConfig`, `readSessionConfig`, the diagnostics panel). Neither holds fetched data: the first makes
    two writes and reports the result through `onChanged`; the second owns one configure command and its receipt.
    All three stay as they are and are recorded as exceptions with reasons
@@ -78,13 +78,13 @@ Three rules, all extensions of part one's:
 | Settings page's projection (`projection`, `revisionRef`, `writeChain`, `onLoaded`) | **Yes**: it is `data.settings`. The copy and `onLoaded` are deleted | It is the same value the shell already holds; the two are kept equal by a callback, and they write with separate revisions |
 | Settings page's write queue and conflict rule | **Yes**: `data.writeSettings` | One revision needs one queue |
 | Settings page's row status, saved timers, confirm dialog, search text, `modelsChecked` | No, page state | They describe this page's rows, not the server |
-| Provider presets (settings page and `Term2ProviderSetup`) | **Yes**: `data.providerCatalog` | One value, two readers, fetched by one call |
+| Provider presets (settings page and `ProviderSetup`) | **Yes**: `data.providerCatalog` | One value, two readers, fetched by one call |
 | Provider, credential and sign-in writes (`ProvidersSection`, the page's credential rows) | **Yes**: `data.providers.*` | Each makes settings (and usually the model list) stale; the re-read belongs with the write, not at nine call sites |
-| Quota (`Term2UsagePopover`) | **Yes**: `data.quota`, keyed by chat | A fetched value with a key and a late-answer rule: what `Resource` is. When to re-read stays in the popover: it is a fact about what the popover has seen |
-| Rewind targets (`Term2RewindDialog`, and `resendFromTurn`) | **Yes**: `data.rewindTargets`, keyed by chat, always re-read | The dialog shows loading, error and a list. The operation reads through the same resource so there is one read path; it uses what its own request returned |
-| Folder browse (`Term2FolderSelector`) | **No** (confirmed) | `validateCandidate` returns a `candidateId`; `browseCandidate` and `selectCandidate` spend it, and a failed select re-validates. Each answer is only good for the next step of that one dialog: there is nothing to cache or share. Its result already reaches the data layer through `ops.folderSelected` |
-| Saved-folder writes (`Term2SavedFolderMenu`) | No | Two writes whose result goes to `ops.savedFolderChanged`, which already refreshes folders and chats |
-| Diagnostics configure (`Term2SessionConfig`) | No | It owns one command's original request and receipt for retry (`SOURCE.md`); the result reaches the machine as `CONFIG_LOADED` |
+| Quota (`UsagePopover`) | **Yes**: `data.quota`, keyed by chat | A fetched value with a key and a late-answer rule: what `Resource` is. When to re-read stays in the popover: it is a fact about what the popover has seen |
+| Rewind targets (`RewindContent`, and `resendFromTurn`) | **Yes**: `data.rewindTargets`, keyed by chat, always re-read | The dialog shows loading, error and a list. The operation reads through the same resource so there is one read path; it uses what its own request returned |
+| Folder browse (`FolderSelector`) | **No** (confirmed) | `validateCandidate` returns a `candidateId`; `browseCandidate` and `selectCandidate` spend it, and a failed select re-validates. Each answer is only good for the next step of that one dialog: there is nothing to cache or share. Its result already reaches the data layer through `ops.folderSelected` |
+| Saved-folder writes (`SavedFolderMenu`) | No | Two writes whose result goes to `ops.savedFolderChanged`, which already refreshes folders and chats |
+| Diagnostics configure (`SessionConfig`) | No | It owns one command's original request and receipt for retry (`SOURCE.md`); the result reaches the machine as `CONFIG_LOADED` |
 
 ### 3.2 TanStack Query, decided again
 
@@ -92,7 +92,7 @@ Part one said to reconsider if this step brought invalidation between resources 
 
 - **Polling: none.** No timer re-reads server data (`setInterval`/`setTimeout` under `components/term2`, `lib/term2`
   and `hooks` are UI timers, the stream's retry and the machine's `later`). Quota is re-read when a string changes
-  (`responses:model:open` in `Term2UsagePopover`), which is `refresh(key)` called from an effect.
+  (`responses:model:open` in `UsagePopover`), which is `refresh(key)` called from an effect.
 - **Invalidation: one edge.** A provider, credential or sign-in write is followed by a settings read and then a
   model-list read, awaited in that order before the row's notice shows (`run` and `onAdded` in
   `ProvidersSection.tsx`). The page's own credential rows re-read settings only. That is one function,
@@ -174,7 +174,7 @@ export interface ServerData {
 }
 ```
 
-- `settings` gets `describeError`: the page's wording, moved from `reload` in `Term2SettingsPage.tsx` (503 →
+- `settings` gets `describeError`: the page's wording, moved from `reload` in `SettingsPage.tsx` (503 →
   `'Local settings are not available in this deployment.'`, else the error's message, else `'Settings could not be
   loaded.'`). Nothing else reads `settings.error` today (checked by grep).
 - `quota.fetch = (key) => client.readSessionQuota(key!)`; `rewindTargets.fetch = async (key) => (await
@@ -214,7 +214,7 @@ come from `useStoreSelector(resource, (s) => s)`.
 All four leaves are only rendered under `Term2ShellProvider` (checked: `SettingsRegion`, `ShellDialogs`,
 `ComposerToolbar`).
 
-**`Term2UsagePopover.tsx`.** Props unchanged. `useSessionQuota` becomes:
+**`UsagePopover.tsx`.** Props unchanged. `useSessionQuota` becomes:
 
 ```ts
 const data = useServerData();
@@ -226,7 +226,7 @@ return useStoreSelector(data.quota, (s) => (s.key === sessionId ? s.data : null)
 
 A failed read keeps the previous value, as now; another chat's key empties it, as now.
 
-**`Term2RewindDialog.tsx`.** Props unchanged. `const opened = useLoadOnOpen(data.rewindTargets, sessionId)`.
+**`RewindContent.tsx`.** Props unchanged. `const opened = useLoadOnOpen(data.rewindTargets, sessionId)`.
 `targets = opened.status === 'ready' ? opened.data : []`; `loading = opened.status === 'loading'`. The first
 selection is derived, not set in a callback: `selectedId ?? defaultTargetId(targets, initialTurnId)` with today's
 expression. The local `error` state keeps only a failed rewind; shown is `error ?? (opened.status === 'failed' ?
@@ -236,7 +236,7 @@ opened.error || 'Could not load rewind points.' : null)`.
 becomes `targets = await data.rewindTargets.loadOrFail(sessionId)`. `loadOrFail` rejects with the original error,
 so the returned message is unchanged, and it resolves to what this request fetched even if another replaced it.
 
-**`Term2ProviderSetup.tsx`.** Props lose `onReload` and `onModelsChanged`. `const opened =
+**`ProviderSetup.tsx`.** Props lose `onReload` and `onModelsChanged`. `const opened =
 useLoadOnOpen(data.providerCatalog)`; `catalog = opened.status === 'ready' ? opened.data : null`; `catalogError =
 opened.status === 'failed'`; "Try again" calls `opened.reload()`. `catalog`, `catalogError`, `attempt` state and
 the effect go.
@@ -250,7 +250,7 @@ and `AddProvider` in place of the two callbacks.
 - `onAdded`: `const latest = data.settings.get().data; const added = latest?.settings.providers.find((p) =>
   !before.has(p.id)); onNavigate(added?.id ?? null);` (the write has already re-read).
 
-**`settings/Term2SettingsPage.tsx`.** Props lose `onLoaded` and `onModelsChanged`; the rest stay.
+**`settings/SettingsPage.tsx`.** Props lose `onLoaded` and `onModelsChanged`; the rest stay.
 
 ```ts
 const data = useServerData();
@@ -381,7 +381,7 @@ then too.
 | `local.get().configBusy` in `retryLastTurn` | `store.get().configApply !== null`, read on entry |
 | `setLocal({ retryDraft })` in `retryLastTurn` (both) | `dispatch(RETRY_DRAFT { tag, draft })` with `tag = currentTag(store.get())` read on entry |
 | `setLocal({ retryError: null })` in `resendFromTurn` | `dispatch(RETRY_ERROR { tag: currentTag(store.get()), error: null })` |
-| `onError` in `TranscriptTurns.tsx` writing `local` | New `ops.retryReply: ResendFromTurn`: reads the tag on entry, awaits `resendFromTurn`, on a message dispatches `RETRY_ERROR { tag, error: { turnId, message } }`, returns the message. `Term2RetryReply` loses its `onError` prop |
+| `onError` in `TranscriptTurns.tsx` writing `local` | New `ops.retryReply: ResendFromTurn`: reads the tag on entry, awaits `resendFromTurn`, on a message dispatches `RETRY_ERROR { tag, error: { turnId, message } }`, returns the message. `RetryReply` loses its `onError` prop |
 | The "Open a new draft with ..." button writing `local` | Its last line becomes `dispatch(RETRY_DRAFT { tag: currentTag(shell.store.get()), draft: null })` |
 | `setPageError(x)` in `shell-operations.ts` (7 sites) | `dispatch(PAGE_ERROR { message: x })`; the one before `NEW_DRAFT` is dropped |
 | `deps.local.set(pageError)` in `failDraftStart` | deleted; `DRAFT_START_FAILED` sets it |
@@ -444,21 +444,21 @@ from being set by hand. They stay as plain functions called from components and 
 | Readers of `shell.local` (`WelcomeChecklist`, `ChatColumn`, `ComposerToolbar`, `ChatNotices`, `TranscriptTurns`) | `useStoreSelector(shell.local, ...)` | `useShellState((s) => s.pageError)`, `(s) => s.configApply !== null`; `TranscriptTurns` selects `{ configBusy, retryError, retryDraft }` for its turn with `shallowEqual` and renders the offer on `retryDraft && turn.userText` |
 | `ChatColumn`'s `shell.local.get().pageError` in `onRetry` | | `shell.store.get().pageError` |
 | Chat history writes in `selectChat`, `savedFolderChanged`, `ShellFeeds` | called directly | the `navigate` command |
-| Settings page: `projection`, `loading`, `loadError`, `revisionRef` | `Term2SettingsPage` state | `data.settings` plus the page's `opening` |
-| Settings page: `writeChain`, conflict install | `Term2SettingsPage` | `data.writeSettings` (`settings-writer.ts`) |
-| Settings page: `presets`, `providerTypes` | `Term2SettingsPage` state | `data.providerCatalog` via `useLoadOnOpen` |
-| Settings page: `rowStatus`, `savedTimers`, `confirm`, `query`, `modelsChecked`, refs | `Term2SettingsPage` | unchanged |
+| Settings page: `projection`, `loading`, `loadError`, `revisionRef` | `SettingsPage` state | `data.settings` plus the page's `opening` |
+| Settings page: `writeChain`, conflict install | `SettingsPage` | `data.writeSettings` (`settings-writer.ts`) |
+| Settings page: `presets`, `providerTypes` | `SettingsPage` state | `data.providerCatalog` via `useLoadOnOpen` |
+| Settings page: `rowStatus`, `savedTimers`, `confirm`, `query`, `modelsChecked`, refs | `SettingsPage` | unchanged |
 | `onLoaded` (page → shell copy) | prop | deleted |
 | Provider/credential/sign-in writes and their two re-reads | `ProvidersSection`, the page | `data.providers.*`, `data.providersChanged` |
 | `ProvidersSection`: `busy`, `notice`, `editingConnection`, `signingIn`, form state | component | unchanged |
-| `Term2ProviderSetup`: `catalog`, `catalogError`, `attempt` | component state | `data.providerCatalog` via `useLoadOnOpen` |
-| `Term2ProviderSetup`: `path`, `provider`, `selectedModel` | component | unchanged |
-| `Term2UsagePopover`: `quota` | `useSessionQuota` state | `data.quota` |
-| `Term2UsagePopover`: `open`, the `responses` count and refresh string | component | unchanged |
-| `Term2RewindDialog`: `targets`, `loading`, load error | component state | `data.rewindTargets` via `useLoadOnOpen` |
-| `Term2RewindDialog`: `selectedId`, `busy`, rewind error | component | unchanged (`selectedId` null means "the default") |
+| `ProviderSetup`: `catalog`, `catalogError`, `attempt` | component state | `data.providerCatalog` via `useLoadOnOpen` |
+| `ProviderSetup`: `path`, `provider`, `selectedModel` | component | unchanged |
+| `UsagePopover`: `quota` | `useSessionQuota` state | `data.quota` |
+| `UsagePopover`: `open`, the `responses` count and refresh string | component | unchanged |
+| `RewindContent`: `targets`, `loading`, load error | component state | `data.rewindTargets` via `useLoadOnOpen` |
+| `RewindContent`: `selectedId`, `busy`, rewind error | component | unchanged (`selectedId` null means "the default") |
 | `resendFromTurn`'s target read | facade call in `shell-operations.ts` | `data.rewindTargets.loadOrFail` |
-| `Term2FolderSelector`, `Term2SavedFolderMenu`, `Term2SessionConfig` | own requests | unchanged, recorded exceptions |
+| `FolderSelector`, `SavedFolderMenu`, `SessionConfig` | own requests | unchanged, recorded exceptions |
 
 ## 7. Behaviour changes
 
@@ -556,7 +556,7 @@ Reminders, in the existing pattern. No change to `scripts/gates/architecture-rul
 
 ### 9.1 `web-shell-requests` covers every component
 
-In `scripts/gates/web-shell-rules.mjs`: `web-shell-effects` keeps its scan (`Term2SessionShell.tsx` and
+In `scripts/gates/web-shell-rules.mjs`: `web-shell-effects` keeps its scan (`SessionShell.tsx` and
 `components/term2/shell/`). `web-shell-requests` scans every `.ts`/`.tsx` under `web-client/components/` and
 `web-client/hooks/`. Violation line: `` `${file}:${line}: imports the HTTP facade ('${specifier}') into a
 component` ``. An entry in `webShellRequests` whose file no longer imports the facade is reported:
@@ -566,11 +566,11 @@ component` ``. An entry in `webShellRequests` whose file no longer imports the f
 
 ```json
 "webShellRequests": [
-  { "file": "web-client/components/term2/Term2FolderSelector.tsx",
+  { "file": "web-client/components/term2/FolderSelector.tsx",
     "reason": "Its validate, browse and select calls each spend a capability token the previous answer issued, inside one dialog: nothing to cache or share. Its result reaches the data layer through ops.folderSelected." },
-  { "file": "web-client/components/term2/Term2SavedFolderMenu.tsx",
+  { "file": "web-client/components/term2/SavedFolderMenu.tsx",
     "reason": "Two writes (change access, remove) with the menu's own busy and error line; the result goes to ops.savedFolderChanged, which refreshes folders and chats. Move them behind ServerData if a third caller appears." },
-  { "file": "web-client/components/term2/Term2SessionConfig.tsx",
+  { "file": "web-client/components/term2/SessionConfig.tsx",
     "reason": "The diagnostics panel owns one configure command's original request and receipt for retry (SOURCE.md); it holds no fetched data and reports discovery to the machine as CONFIG_LOADED." }
 ]
 ```
@@ -630,7 +630,7 @@ not, whose specifier resolves to `web-client/lib/term2/chat-navigation` from a f
 Two seeds added; the existing four web seeds stay.
 
 - "a leaf component imports the HTTP facade": append a `term2Client` import to
-  `web-client/components/term2/Term2QueueBar.tsx`, expect `\[web-shell-requests\]`.
+  `web-client/components/term2/QueueBar.tsx`, expect `\[web-shell-requests\]`.
 - "a component writes the chat into the address bar": append `import { openChat as seededOpen } from
   "../../../lib/term2/chat-navigation"; export const seededNav = seededOpen;` to
   `web-client/components/term2/shell/ChatSidebar.tsx`, expect `\[web-chat-navigation\]`.
@@ -643,11 +643,11 @@ Re-count after the build (the gate counts newlines). A ceiling equals the file's
 | --- | --- | --- | --- |
 | `web-client/lib/term2/shell-machine.ts` | 540 | about 450 | Remove the entry. If it is still over 500, set the count and say in the reason that the types already live in `shell-state.ts` |
 | `web-client/lib/term2/shell-state.ts` | new | about 260 | none |
-| `web-client/components/term2/settings/Term2SettingsPage.tsx` | 940 | about 880 | Lower. Reason: "Recorded when the gate first covered web-client (2026-11). It reads and writes through lib/term2/data/server-data.ts; what remains is one component rendering every section. Split per section when settings is next reworked." |
+| `web-client/components/term2/settings/SettingsPage.tsx` | 940 | about 880 | Lower. Reason: "Recorded when the gate first covered web-client (2026-11). It reads and writes through lib/term2/data/server-data.ts; what remains is one component rendering every section. Split per section when settings is next reworked." |
 | `web-client/components/term2/settings/ProvidersSection.tsx` | 986 | about 980 | Lower to the count; reason unchanged |
 | The other six | | unchanged | none |
 
-`Term2FolderSelector.tsx`'s reason stays true. No new file may exceed 500; `server-data.ts` is expected near 260
+`FolderSelector.tsx`'s reason stays true. No new file may exceed 500; `server-data.ts` is expected near 260
 and `shell-operations.ts` near 410.
 
 ## 10. Build order
@@ -662,15 +662,15 @@ tsc --noEmit`) and `pnpm verify:generated --target shell` and `--target data` ru
 2. **Machine state and rules.** Section 4.2 and 4.3 in `shell-state.ts`/`shell-machine.ts`; extend `shell.mjs`
    (section 8.1); show the four seeds red. Nothing dispatches the new actions yet, and `local` still exists.
 3. **Move `local` into the machine.** Section 4.4 and the reader rows of section 6; delete `ShellLocalState` and
-   `local`; `Term2RetryReply` loses `onError`. Flows A and B turn green; the 19 stay green.
+   `local`; `RetryReply` loses `onError`. Flows A and B turn green; the 19 stay green.
 4. **Navigation.** `chat-navigation.ts`; the runner's `navigate` case; `selectChat`, `savedFolderChanged`,
    `ShellFeeds`; baseline count 6. Add flow C.
 5. **Data primitives.** `describeError`; `settings-writer.ts`; the `ServerData` additions; `useLoadOnOpen.ts`;
    `useServerData`; both `web-data.mjs` properties with their seeds. `writeSettings` now queues, so the chat's two
    writes change here (change 8). No component uses the rest yet.
-6. **Leaves, smallest first, flows after each:** `Term2UsagePopover`; `Term2RewindDialog` with `resendFromTurn`;
-   `Term2ProviderSetup` with `ProvidersSection` and `ProviderDialog` (they share props, so they move together);
-   `Term2SettingsPage` with `SettingsRegion`. Add flow D. Run the probes.
+6. **Leaves, smallest first, flows after each:** `UsagePopover`; `RewindContent` with `resendFromTurn`;
+   `ProviderSetup` with `ProvidersSection` and `ProviderDialog` (they share props, so they move together);
+   `SettingsPage` with `SettingsRegion`. Add flow D. Run the probes.
 7. **Guards.** Section 9; `bash scripts/prove-checks.sh`; `node scripts/check-rules.mjs`,
    `node scripts/check-complexity.mjs`, `node scripts/check-baselines.mjs`, `pnpm check:no-unit-tests`.
 8. **Docs.** `SOURCE.md` (below); the header comment of `shell-machine.ts` (slices: add per-chat intent and the
@@ -680,7 +680,7 @@ tsc --noEmit`) and `pnpm verify:generated --target shell` and `--target data` ru
 
 `SOURCE.md` edits, in "Entry points and caller responsibilities": the `shell-runtime.ts` row (no `local`); the
 `server-data.ts` row (nine resources, the settings write queue, `providers`, `providersChanged`, `useLoadOnOpen`);
-the `Term2SettingsPage` row (it reads `data.settings` and no longer loads or reports its own projection; props
+the `SettingsPage` row (it reads `data.settings` and no longer loads or reports its own projection; props
 without `onLoaded`/`onModelsChanged`); the `shell-machine.ts#step` row (the four new state fields, the seven
 actions, `navigate`'s `history`); a new row for `lib/term2/chat-navigation.ts`; in "Facade and BFF boundaries", the
 `readSessionQuota` sentence keeps its meaning (the popover decides when; `data.quota` holds the value).
@@ -731,7 +731,7 @@ required; give them the diff, section 7 and the probe outputs.
 - Do not reset `pageError` on a chat change.
 - Do not use `ensure` for rewind targets, quota, presets or the settings page's read: each opening asks again.
 - Do not show held data before a screen's own request answers (section 3.4), unless the owner says so.
-- Do not move `Term2FolderSelector`, `Term2SavedFolderMenu` or `Term2SessionConfig` onto `ServerData`.
+- Do not move `FolderSelector`, `SavedFolderMenu` or `SessionConfig` onto `ServerData`.
 - Do not route settings navigation through the machine.
 - Do not pass `ServerData` or the facade through props; leaves call `useServerData()`.
 - Do not change a class name, label, title or `aria-` attribute, or the order of elements.
@@ -787,7 +787,7 @@ What the build did beyond or differently from the sections above, and what it fo
   behaviour change 5, and adding or removing an API key on a provider.
 - **Guards.** `web-shell-requests` now scans every component and hook, with three recorded exceptions.
   `web-chat-navigation` is new, and `webShellEffects` for `ShellFeeds.tsx` is 6. Ceilings: `shell-machine.ts`
-  removed (413 lines; types in `shell-state.ts`, 226 lines), `Term2SettingsPage.tsx` 918, `ProvidersSection.tsx`
+  removed (413 lines; types in `shell-state.ts`, 226 lines), `SettingsPage.tsx` 918, `ProvidersSection.tsx`
   977. Both new seeds in `prove-checks.sh` are caught. The two older seeds that report NOT CAUGHT (duplicate basename,
   folder fan-out) do so on `main` too.
 - **Independent verifier, round one (on `16999b8a`): rejected**, with one blocking defect, now fixed:

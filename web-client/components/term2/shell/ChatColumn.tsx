@@ -1,6 +1,6 @@
 'use client';
 
-import { Term2StatusBanner } from '../Term2StatusBanner';
+import { StatusBanner } from '../StatusBanner';
 import { ChatDock } from './ChatDock';
 import { ChatHeaderRegion } from './ChatHeaderRegion';
 import { RunningTasksIndicator } from './RunningTasksIndicator';
@@ -45,7 +45,7 @@ export function ChatColumn() {
           }`}
         >
           {(sessionId || pageError) && (
-            <Term2StatusBanner
+            <StatusBanner
               status={status}
               error={pageError ?? viewError}
               onRetry={() => {

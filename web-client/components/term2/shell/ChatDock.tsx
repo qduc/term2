@@ -2,7 +2,7 @@
 
 import { ArrowDown, CircleAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Term2QueueBar } from '../Term2QueueBar';
+import { QueueBar } from '../QueueBar';
 import { DraftIntro, StarterPrompts } from './ChatNotices';
 import { Composer } from './Composer';
 import { SavedEdit } from './SavedEdit';
@@ -80,5 +80,5 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
 function DockQueueBar() {
   const shell = useShell();
   const view = useSessionView((v) => v);
-  return <Term2QueueBar view={view} onManageQueue={shell.session.manageQueue} />;
+  return <QueueBar view={view} onManageQueue={shell.session.manageQueue} />;
 }

@@ -5,10 +5,10 @@ import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { Button } from '@/components/ui/button';
 import { shellSandboxMachineFact } from '../../../lib/term2/shell-sandbox-notice';
 import { currentTag } from '../../../lib/term2/shell-machine';
-import { Term2InteractionPanel } from '../Term2InteractionPanel';
-import { Term2UserBubble } from '../Term2MessageActions';
-import { Term2NativeEvidence } from '../Term2NativeEvidence';
-import { Term2SessionConfig } from '../Term2SessionConfig';
+import { InteractionPanel } from '../InteractionPanel';
+import { UserBubble } from '../MessageActions';
+import { NativeEvidence } from '../NativeEvidence';
+import { SessionConfig } from '../SessionConfig';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 
 /** A local receipt for Send, not a turn. The stream renders the actual message as soon as it arrives. */
@@ -21,7 +21,7 @@ export function FirstMessagePreview() {
     : undefined;
   return (
     <div className="flex flex-col items-end">
-      <Term2UserBubble text={message.text} content={content} />
+      <UserBubble text={message.text} content={content} />
     </div>
   );
 }
@@ -99,7 +99,7 @@ export function PendingInteraction() {
   if (pendingInteraction?.state === 'pending')
     return (
       <div id="term2-pending-interaction" className="scroll-mt-4">
-        <Term2InteractionPanel
+        <InteractionPanel
           key={`${pendingInteraction.interaction.interactionId}:${
             pendingInteraction.interaction.revision
           }:${pendingInteraction.interaction.askUser?.currentQuestionIndex ?? 0}`}
@@ -113,7 +113,7 @@ export function PendingInteraction() {
     );
   if (pendingInteraction?.state === 'recovered')
     return (
-      <Term2InteractionPanel
+      <InteractionPanel
         key={`${pendingInteraction.interaction.interactionId}:${pendingInteraction.interaction.revision}:recovered`}
         interaction={pendingInteraction.interaction}
         recovered
@@ -212,7 +212,7 @@ export function DiagnosticsDetails() {
       </summary>
       <div className="mt-2 space-y-2 text-zinc-600 dark:text-zinc-400">
         {localControlEnabled && (
-          <Term2SessionConfig
+          <SessionConfig
             key={sessionId}
             config={sessionConfig}
             onDiscovered={(config) =>
@@ -223,7 +223,7 @@ export function DiagnosticsDetails() {
             onCreateNewSession={() => void shell.ops.createNewChat()}
           />
         )}
-        <Term2NativeEvidence view={view} frames={shell.session.frames()} />
+        <NativeEvidence view={view} frames={shell.session.frames()} />
       </div>
     </details>
   );

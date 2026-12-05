@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
-import { Term2UserContent } from '../Term2UserContent';
+import { UserContent } from '../UserContent';
 import { useShell } from './ShellContext';
 
 /** No automatic replay on reload. Review the exact durable intent before continuing its original key. */
@@ -24,7 +24,7 @@ export function SavedEdit() {
             This replaces the message, its reply and later turns. File changes stay as they are.
           </DialogDescription>
         </DialogHeader>
-        <Term2UserContent text={edit.request.text} content={[
+        <UserContent text={edit.request.text} content={[
           { type: 'text', text: edit.request.text }, ...(edit.request.attachments ?? []),
         ]} />
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

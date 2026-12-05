@@ -4,7 +4,7 @@ import { ChevronDown, Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
-import { NoticeLine } from '../Term2TurnTimeline';
+import { NoticeLine } from '../TurnTimeline';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 
 const STARTER_PROMPTS = [

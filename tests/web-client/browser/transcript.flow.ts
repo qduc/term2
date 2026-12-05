@@ -1342,6 +1342,8 @@ test('background wake-up does not scroll the previous exchange out of view or pu
   const shortPrompt = 'start helper after short reply';
   const scrolledPrompt = 'start helper while reading above';
   const wakeupReply = 'Background helper finished.';
+  // Measure scroll position, not the entrance transform or paced text of the incoming turn.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const app = await launch({
     scripts: {
       [longPrompt]: [
@@ -1376,6 +1378,16 @@ test('background wake-up does not scroll the previous exchange out of view or pu
   await expect(turns(page).nth(0).getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
   await page.getByRole('button', { name: 'Jump to latest' }).click();
+  await expect
+    .poll(() =>
+      turns(page)
+        .nth(0)
+        .evaluate((el) => {
+          const scroller = el.closest('.overflow-y-auto')!;
+          return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+        }),
+    )
+    .toBeLessThanOrEqual(1);
   await expect(turns(page).nth(0).getByText('Paragraph 30:')).toBeInViewport();
 
   app.model.release('bg-long');

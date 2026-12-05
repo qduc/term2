@@ -5,6 +5,7 @@ import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } fr
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 const NEAR_BOTTOM_PX = 80;
+const READER_SCROLL_WINDOW_MS = 500;
 
 export type TranscriptPosition = {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -13,6 +14,7 @@ export type TranscriptPosition = {
 
 type ScrollRefs = TranscriptPosition & {
   holdReadingPositionRef: RefObject<boolean>;
+  userScrollAtRef: RefObject<number>;
 };
 
 function distanceFromBottom(el: HTMLDivElement) {
@@ -33,7 +35,7 @@ export function useTranscriptScroll() {
     if (!el || el.clientHeight === 0) return;
     const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
-    const movedByReader = performance.now() - userScrollAtRef.current < 500;
+    const movedByReader = performance.now() - userScrollAtRef.current < READER_SCROLL_WINDOW_MS;
     const distance = distanceFromBottom(el);
     if (movedByReader && el.scrollTop !== prevTop) {
       // Only reaching the actual bottom resumes following. The larger threshold is for the dock.
@@ -49,7 +51,7 @@ export function useTranscriptScroll() {
     dispatch({ type: 'SCROLLED', pinned: true });
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [dispatch]);
-  return { scrollRef, lastScrollTopRef, holdReadingPositionRef, onScroll, noteUserScroll, scrollToLatest };
+  return { scrollRef, lastScrollTopRef, holdReadingPositionRef, userScrollAtRef, onScroll, noteUserScroll, scrollToLatest };
 }
 
 /** Keep the same turn in view when older history is inserted above it. */
@@ -74,7 +76,7 @@ export function usePrependTranscript({ scrollRef, lastScrollTopRef }: Transcript
 }
 
 /** Position a new exchange once; only follow growth when the reader has chosen the bottom. */
-export function TranscriptPin({ scrollRef, lastScrollTopRef, holdReadingPositionRef }: ScrollRefs) {
+export function TranscriptPin({ scrollRef, lastScrollTopRef, holdReadingPositionRef, userScrollAtRef }: ScrollRefs) {
   const { dispatch, store } = useShell();
   const { settingsOpen } = useShellEnv();
   const pinned = useShellState((s) => s.pinned);
@@ -99,8 +101,18 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef, holdReadingPosition
       const used = spacer.getBoundingClientRect().top - anchor.getBoundingClientRect().top;
       height = Math.max(0, Math.round(available - used));
     }
-    if (spacer.style.height !== `${height}px`) spacer.style.height = `${height}px`;
-  }, []);
+    if (spacer.style.height === `${height}px`) return;
+    spacer.style.height = `${height}px`;
+    // A shrinking status row can clamp scrollTop before the spacer replaces its height.
+    // Recover the held offset after resizing the spacer, unless the reader is moving it.
+    if (
+      holdReadingPositionRef.current &&
+      performance.now() - userScrollAtRef.current >= READER_SCROLL_WINDOW_MS &&
+      el.scrollTop < lastScrollTopRef.current
+    ) {
+      el.scrollTop = lastScrollTopRef.current;
+    }
+  }, [holdReadingPositionRef, lastScrollTopRef, userScrollAtRef]);
 
   const syncAfterGrowth = useCallback((el: HTMLDivElement) => {
     if (holdReadingPositionRef.current) {

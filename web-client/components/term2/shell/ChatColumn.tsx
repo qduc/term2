@@ -22,7 +22,8 @@ export function ChatColumn() {
   const pageError = useShellState((s) => s.pageError);
   const status = useSessionView((v) => v.status);
   const viewError = useSessionView((v) => v.error);
-  const { scrollRef, lastScrollTopRef, holdReadingPositionRef, onScroll, noteUserScroll, scrollToLatest } = useTranscriptScroll();
+  const { scrollRef, lastScrollTopRef, holdReadingPositionRef, userScrollAtRef, onScroll, noteUserScroll, scrollToLatest } =
+    useTranscriptScroll();
 
   return (
     // Hidden, not unmounted, while settings is open so the chat keeps its draft and running stream.
@@ -86,7 +87,12 @@ export function ChatColumn() {
               <div data-transcript-spacer aria-hidden="true" />
             </div>
           </div>
-          <TranscriptPin scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} holdReadingPositionRef={holdReadingPositionRef} />
+          <TranscriptPin
+            scrollRef={scrollRef}
+            lastScrollTopRef={lastScrollTopRef}
+            holdReadingPositionRef={holdReadingPositionRef}
+            userScrollAtRef={userScrollAtRef}
+          />
           <ChatDock isEmptyDraft={isEmptyDraft} scrollToLatest={scrollToLatest} />
         </section>
       </div>

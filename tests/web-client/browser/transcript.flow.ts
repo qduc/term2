@@ -823,6 +823,10 @@ test('an exchange stays at the top as its reply outgrows the reserved space', as
       (el) => el.getBoundingClientRect().top - el.closest('.overflow-y-auto')!.getBoundingClientRect().top,
     );
   await expect(longTurn).toContainText('long');
+  // The article's entrance translates it by up to 6px without scrolling the viewport.
+  await longTurn.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+  });
   await expect.poll(longTurnOffset).toBeLessThan(50);
   const initialOffset = await longTurnOffset();
   expect(initialOffset).toBeGreaterThanOrEqual(0);

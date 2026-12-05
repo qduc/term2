@@ -1,27 +1,35 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 
 const MIN_WIDTH = 220;
 const MAX_WIDTH = 560;
 const clamp = (width: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, width));
+const widths = new Map<string, number>();
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
 
 /** Owns the saved width and accessible resize handle for a desktop sidebar. */
 export function useSidebarResize(side: 'left' | 'right', defaultWidth: number) {
   const key = `term2:sidebar:${side}:width`;
-  const [width, setWidth] = useState(defaultWidth);
-
-  useEffect(() => {
+  const readWidth = () => {
+    if (widths.has(key)) return widths.get(key)!;
     try {
       const saved = Number(localStorage.getItem(key));
-      if (saved > 0 && Number.isFinite(saved)) setWidth(clamp(saved));
+      if (saved > 0 && Number.isFinite(saved)) return clamp(saved);
     } catch { /* Storage may be unavailable. */ }
-  }, [key]);
+    return defaultWidth;
+  };
+  const width = useSyncExternalStore(subscribe, readWidth, () => defaultWidth);
 
   const update = (next: number) => {
     const value = clamp(next);
-    setWidth(value);
+    widths.set(key, value);
     try { localStorage.setItem(key, String(value)); } catch { /* Resizing still works without storage. */ }
+    listeners.forEach((listener) => listener());
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {

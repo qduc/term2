@@ -70,7 +70,7 @@ import { SkillsService } from '../tools/skills/skills-service.js';
 import { createSearchSkillsToolDefinition } from '../tools/skills/search-skills.js';
 import { createProposeGoalToolDefinition } from '../tools/agent/propose-goal.js';
 import { createGoalCheckToolDefinition } from '../tools/agent/goal-check.js';
-import { createDurableGoal } from '../session/conversation/durable-goal.js';
+import { createDurableGoal, type DurableGoal } from '../shared/contracts/durable-goal.js';
 import { createRunAgentWorkflowToolDefinition } from '../tools/run-agent-workflow.js';
 import { createWorktreeToolDefinitions } from '../tools/system/worktree.js';
 import { createRunCodeToolDefinition } from '../delegation/index.js';
@@ -85,12 +85,11 @@ export { getEnvInfo, getAgentsInstructions } from '../session/prompts/environmen
 import { MemoryCapabilityBuilder } from '../tools/memory/memory-capabilities.js';
 import type { ShellChildRegistry } from '../tools/shell/shell-child-registry.js';
 import { createSessionBrowserToolDefinitions } from '../tools/session-browser/session-browser-tools.js';
-import type { SessionBrowser } from '../session/conversation/session-browser.js';
+import type { SessionBrowser } from '../session/browser/session-browser.js';
 import type { SessionRolloverRequest, SessionRolloverRequestOutcome } from '../shared/contracts/session-rollover.js';
 import { ToolApprovalPolicyRegistry } from '../session/approval/tool-approval-policy-registry.js';
 import { createSessionRolloverToolDefinition } from '../tools/session-rollover/session-rollover-tool.js';
 import type { McpToolSource } from '../tools/mcp/mcp-tool-source.js';
-import type { DurableGoal } from '../session/logging/conversation-log-events.js';
 import { renderDurableGoalContext } from '../session/prompts/durable-goal-context.js';
 
 const BASE_PROMPT_PATH = path.join(import.meta.dirname, '../session/prompts');
@@ -443,17 +442,22 @@ export const getAgentDefinition = (
         settingsService,
         loggingService,
         getHistory:
-          hasCapability('sessions') && !executionContext?.isRemote()
+          hasCapability('sessions') && sessionBrowser && !executionContext?.isRemote()
             ? async () => {
-                const { SessionIndexService } = await import(
-                  '../session/conversation/session-index/session-index-service.js'
-                );
-                const index = new SessionIndexService();
-                try {
-                  return await index.list({ projectPath: executionContext?.getCwd() ?? process.cwd() });
-                } finally {
-                  await index.close();
-                }
+                const listed = (await sessionBrowser.list({ limit: 100 })) as {
+                  sessions?: Array<{ provider?: string; model?: string; updatedAt: string }>;
+                  scope?: string;
+                  total?: number;
+                  unavailable?: number;
+                };
+                return Array.isArray(listed?.sessions) && typeof listed.scope === 'string'
+                  ? {
+                      sessions: listed.sessions,
+                      scope: listed.scope,
+                      total: listed.total ?? listed.sessions.length,
+                      unavailable: listed.unavailable ?? 0,
+                    }
+                  : null;
               }
             : undefined,
       }),

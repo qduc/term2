@@ -374,9 +374,10 @@ export function createSourceToolRegistry(
   };
 }
 
-// Legacy's session browser runs over the native store; the app adapts only its storage (native-session-browser*.ts).
-export { SessionBrowser } from '../session/conversation/session-browser.js';
-export type { SessionBrowserContext, SessionBrowserStore } from '../session/conversation/session-browser.js';
-export { extractDisplayOutput, INTERRUPTED_SYSTEM_MESSAGE } from '../session/conversation/conversation-replay.js';
-export { RESTART_UNOBSERVED_TOOL_RESULT } from '../session/tool-execution-ledger.js';
-export type { RestoredState } from '../session/conversation/conversation-replay.js';
+// The canonical session browser runs over the native store; the app adapts only its storage (native-session-browser*.ts).
+export { SessionBrowser } from '../session/browser/session-browser.js';
+export type {
+  BrowsableConversation,
+  SessionBrowserContext,
+  SessionBrowserStore,
+} from '../session/browser/session-browser.js';

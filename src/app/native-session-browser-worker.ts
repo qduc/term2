@@ -27,7 +27,7 @@ function browserFor(request: NativeBrowserRequest): SessionBrowser {
   if (!held) {
     const store = nativeSessionBrowserStore(request.directory, request.scope);
     const context = { current: request.context };
-    held = { browser: new SessionBrowser(() => context.current, { backend: 'canonical', store }), context };
+    held = { browser: new SessionBrowser(() => context.current, { store }), context };
     browsers.set(key, held);
   }
   held.context.current = request.context;

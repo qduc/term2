@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { nativeCataloguePath, withNativeCatalogue } from '../../src/app/native-catalogue.js';
 import { nativeSessionBrowserStore } from '../../src/app/native-session-browser-store.js';
-import { SessionBrowser } from '../../src/session/conversation/session-browser.js';
+import { SessionBrowser } from '../../src/session/browser/session-browser.js';
 import type { Fact } from '../../src/session/facts.js';
 import type { TranscriptJson } from '../../src/session/facade-types.js';
-import { importDirectSession } from '../../src/session/import.js';
+import { importDirectSession } from '../helpers/native-session-fixture.js';
 
 const id = 'conv_0f2e6c8a-7a51-4c1e-9d3b-5e8f4a2b6c10';
 const bareId = id.slice('conv_'.length);
@@ -50,7 +50,7 @@ async function publish(facts: readonly Fact[], binding?: { client: string; id: s
   const log = join(directory, `${id}.jsonl`);
   const bytes = await readFile(log);
   const store = nativeSessionBrowserStore(directory, scope);
-  browser = new SessionBrowser(() => ({ projectPath: root! }), { backend: 'canonical', store });
+  browser = new SessionBrowser(() => ({ projectPath: root! }), { store });
   return { directory, scope, log, bytes, store };
 }
 
@@ -72,7 +72,6 @@ it('finds web-bound sessions from the local terminal without widening bound-clie
     [{ ...fixture.scope, root: join(root!, 'other') }, 0],
   ] as const) {
     const scoped = new SessionBrowser(() => ({ projectPath: scope.root }), {
-      backend: 'canonical',
       store: nativeSessionBrowserStore(fixture.directory, scope),
     });
     try {

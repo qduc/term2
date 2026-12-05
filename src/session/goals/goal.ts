@@ -1,11 +1,10 @@
 /** Root goal data and tools. Session supplies all state and accepts every write. */
 import { z } from 'zod';
 import { modelToolJsonSchema } from '../../shared/lib/model-tool-json-schema.js';
-import { createDurableGoal, MAX_GOAL_FIELD_LENGTH } from '../conversation/durable-goal.js';
+import { createDurableGoal, MAX_GOAL_FIELD_LENGTH, type DurableGoal } from '../../shared/contracts/durable-goal.js';
 import { GOAL_CHANGED_PROBLEM, GOAL_CHECK_DESCRIPTION } from '../../tools/agent/goal-check.js';
 import { goalCheckParameters } from '../../tools/agent/goal-check-contract.js';
 import { renderDurableGoalContext } from '../prompts/durable-goal-context.js';
-import type { DurableGoal } from '../logging/conversation-log-events.js';
 import type { Tool } from '../../tools/index.js';
 
 export { createDurableGoal, renderDurableGoalContext, MAX_GOAL_FIELD_LENGTH };

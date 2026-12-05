@@ -88,17 +88,3 @@ export function latestHumanInputAt(history: readonly unknown[]): string | undefi
   }
   return parseHumanReceipt(clock) === undefined ? undefined : clock;
 }
-
-/** Keep the timing on its user item so replay and rewind cannot orphan a notice. */
-export function conversationTimeGap(humanInputAt: string | undefined, history: readonly unknown[]): unknown {
-  if (!humanInputAt) return undefined;
-  const gap = { previousReceivedAt: latestHumanInputAt(history), receivedAt: humanInputAt };
-  return formatConversationTimeGap(gap) ? gap : undefined;
-}
-
-/** Render a gap stored on a delegation-runtime user item; never infer missing timing. */
-function formatConversationTimeGap(value: unknown): string | null {
-  if (!value || typeof value !== 'object') return null;
-  const gap = value as Record<string, unknown>;
-  return humanArrivalNotice(gap.previousReceivedAt, gap.receivedAt);
-}

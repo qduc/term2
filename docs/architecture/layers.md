@@ -16,8 +16,7 @@ the layers listed after its name, so dependencies always point down.
 
 The reachability check walks value imports from `src/app/cli.ts`.
 [`scripts/reachability-allowlist.json`](../../scripts/reachability-allowlist.json)
-records exceptions such as worker entry points and the offline v3 conversation
-migration.
+records exceptions such as worker entry points and the browser fold bundle.
 
 | Layer       | Job                                                           | May depend on                  |
 | ----------- | ------------------------------------------------------------- | ------------------------------ |
@@ -37,12 +36,7 @@ Both `config/` (pure schemas and profile definitions) and `shared/` (pure helper
 
 ### Known exceptions
 
-The scheduled architecture cleanup (#181) reduced allowlisted crossing edges from 116 down to 7, #197 removed two obsolete runtime edges, `1b618d5bc` removed the obsolete `Banner.tsx -> engine/agent-runtime/model-resolver.ts` edge, and #299 removed the three `clients/tui` edges (rows 3.1 and 3.2). The one remaining edge is
-[Phase 3 of the architecture cleanup plan](../plans/engineering/architecture-cleanup.md#phase-3-the-seven-real-design-problems-ports-when-touched)
-row 3.5, addressed pay-as-you-go when those components are next touched. Its reason, which names the
-Phase 3 row and what removes it, lives in `scripts/layer-allowlist.json` rather than here, so the reason sits
-next to the entry it justifies. `node scripts/gate-exceptions.mjs layer-direction` prints it.
-`check-layers.mjs` fails on any unlisted edge and prints listed edges that no longer exist.
+There are currently **zero** allowlisted layer-direction crossing edges (`scripts/layer-allowlist.json` is empty). The scheduled architecture cleanup (#181) reduced allowlisted crossing edges from 116 down to 7, #197 removed two obsolete runtime edges, `1b618d5bc` removed `Banner.tsx -> engine/agent-runtime/model-resolver.ts`, #299 removed the three `clients/tui` edges (rows 3.1 and 3.2), and moving the pure `run-item-normalizer.ts` and `tool-occurrence.ts` helpers to `shared/conversation/` removed the final Phase 3.5 edge. `check-layers.mjs` fails on any unlisted edge and prints listed edges that no longer exist.
 
 The portable harness owns turn mechanics and imports only its own contracts,
 Node builtins and optional schema dependencies. `src/engine` contains only its
@@ -245,8 +239,7 @@ those upper-layer owners.
 
 The CLI is `node dist/cli.js ["<prompt>"]` (the `term2` bin), with no fallback
 to the old engine. It stores native conversation logs in its own directory
-(`conversations-next`) and does not read old conversations; the offline
-`scripts/migrate-conversations.mjs` copies v3 conversations into native logs.
+(`conversations-next`) and does not read old v3 conversations.
 The CLI refuses the reserved legacy directory, including symlink aliases and
 not-yet-created stores. Filename checks alone cannot protect an empty legacy store;
 custom native stores elsewhere remain supported, even when named `conversations`.

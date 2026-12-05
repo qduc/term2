@@ -58,7 +58,7 @@ import type { ToolApprovalPolicyRegistry } from '../../session/approval/tool-app
 import { MemoryCapabilityBuilder } from '../../tools/memory/memory-capabilities.js';
 import type { NestedToolCompatibilityState } from '../../session/session/nested-tool-compatibility-state.js';
 import type { ShellSandboxRunner } from '../../tools/shell/sandbox/sandbox-policy.js';
-import type { SessionBrowser } from '../../session/conversation/session-browser.js';
+import type { SessionBrowser } from '../../session/browser/session-browser.js';
 import { createSessionBrowserToolDefinitions } from '../../tools/session-browser/session-browser-tools.js';
 
 const MODEL_FACING_EDITOR_TOOLS = new Set(['apply_patch', 'search_replace', 'create_file']);

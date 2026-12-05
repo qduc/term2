@@ -5,7 +5,7 @@ import type {
   ReasoningItem,
   ToolCall,
   ToolResult,
-} from '../../shared/contracts/conversation-items.js';
+} from '../contracts/conversation-items.js';
 import { toolOccurrenceMetadata } from './tool-occurrence.js';
 
 const clone = <T>(value: T): T => {
@@ -275,9 +275,4 @@ export function normalizeRunItem(item: unknown): Item[] {
   } else if (type === 'function_call' || type === 'apply_patch_call') pushToolCallItem(normalized, item);
   else if (toolResultItemTypes.has(type)) pushToolResultItem(normalized, item);
   return normalized;
-}
-
-export function normalizeRunItems(items: readonly unknown[] | undefined): Item[] {
-  if (!Array.isArray(items)) return [];
-  return items.flatMap(normalizeRunItem);
 }

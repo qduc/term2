@@ -9,8 +9,7 @@ import type { ISettingsService } from '../shared/service-interfaces.js';
 import { parseServeArgs, type ServeArgs } from '../host/gateway/serve-args.js';
 import { parseAcpArgs, type AcpArgs } from './serve-args.js';
 import { parseDaemonArgs, type DaemonCliArgs } from './daemon/daemon-args.js';
-import { createDurableGoal } from '../session/conversation/durable-goal.js';
-import type { DurableGoal } from '../session/logging/conversation-log-events.js';
+import { createDurableGoal, type DurableGoal } from '../shared/contracts/durable-goal.js';
 
 export type OutputOptions = { readonly json: boolean; readonly quiet: boolean; readonly showReasoning: boolean };
 /**

@@ -14,11 +14,11 @@ import {
   rmSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { Fact } from './facts.js';
-import { createLog, readFactLines } from './log.js';
-import { directLogNames, directLogPath, readDirectLogLineage } from './log/rolling-log.js';
-import { acquireDirectWriterLock } from './log/writer-lock.js';
-import { replay } from './replay.js';
+import type { Fact } from '../../src/session/facts.js';
+import { createLog, readFactLines } from '../../src/session/log.js';
+import { directLogNames, directLogPath, readDirectLogLineage } from '../../src/session/log/rolling-log.js';
+import { acquireDirectWriterLock } from '../../src/session/log/writer-lock.js';
+import { replay } from '../../src/session/replay.js';
 
 export type DirectImportOptions = {
   readonly directory: string;

@@ -90,6 +90,8 @@ export function SkillsPopover({
   onSelect: (skill: SkillSummary | null) => void;
 }) {
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const needle = query.trim().toLowerCase();
   const matches = skills.filter((skill) => skill.name.toLowerCase().includes(needle));
   const choose = (skill: SkillSummary) => onSelect(selectedSkill === skill.name ? null : skill);
@@ -103,6 +105,7 @@ export function SkillsPopover({
       </div>
       <div className="px-1.5 pb-1.5">
         <input
+          ref={searchRef}
           type="search"
           aria-label="Search skills"
           placeholder="Search skills by name…"
@@ -110,6 +113,11 @@ export function SkillsPopover({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' && !event.nativeEvent.isComposing && matches.length > 0) {
+              event.preventDefault();
+              resultsRef.current[0]?.focus();
+              return;
+            }
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (matches[0]) choose(matches[0]);
@@ -131,13 +139,25 @@ export function SkillsPopover({
       {skills.length > 0 && matches.length === 0 && (
         <p role="status" className="px-2.5 py-3 text-xs text-muted-foreground">No matching skills.</p>
       )}
-      {matches.map((skill) => {
+      {matches.map((skill, index) => {
         const active = selectedSkill === skill.name;
         return (
           <button
             key={skill.name}
+            ref={(element) => { resultsRef.current[index] = element; }}
             type="button"
             onClick={() => choose(skill)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'ArrowDown' && index < matches.length - 1) {
+                event.preventDefault();
+                resultsRef.current[index + 1]?.focus();
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (index === 0) searchRef.current?.focus();
+                else resultsRef.current[index - 1]?.focus();
+              }
+            }}
             className={`flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:bg-accent ${
               active
                 ? 'bg-accent text-accent-foreground'

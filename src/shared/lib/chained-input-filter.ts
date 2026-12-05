@@ -1,4 +1,4 @@
-import { normalizeRunItem } from '../../session/conversation/run-item-normalizer.js';
+import { normalizeRunItem } from '../conversation/run-item-normalizer.js';
 
 export const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;

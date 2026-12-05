@@ -4,24 +4,95 @@
  */
 import type { CommandMessage } from '../tools/types.js';
 import type { ModelRequestCost } from '../shared/cost/model-cost.js';
+import type { NormalizedUsage } from '../shared/utils/ai/token-usage.js';
+import type { RunTerminationCause } from '../shared/contracts/run-termination.js';
+import type { RunBudgetEvent } from '../session/guards/recovery-budget.js';
 import { getModelPricing } from '../model/cost/pricing.js';
-import type {
-  CommandMessageEvent,
-  CostUpdateEvent,
-  FinalResponseEvent,
-  ReasoningDeltaEvent,
-  RetryEvent,
-  RunBudgetEventNotice,
-  TextDeltaEvent,
-  ToolCallStreamingDeltaEvent,
-  ToolDispatchedEvent,
-  ToolStartedEvent,
-  UsageUpdateEvent,
-} from '../session/conversation/conversation-events.js';
 import type { WireBudgetEvidence, WireEvent, WireFinalWindow, WireUsage } from './wire.js';
 
+export interface CommandMessageEvent {
+  type: 'command_message';
+  message: CommandMessage;
+}
+
+export interface CostUpdateEvent {
+  type: 'cost_update';
+  record: ModelRequestCost;
+}
+
+export interface FinalResponseEvent {
+  type: 'final';
+  finalText: string;
+  reasoningText?: string;
+  commandMessages?: CommandMessageEvent['message'][];
+  usage?: NormalizedUsage;
+  costRecords?: ModelRequestCost[];
+  turnItems?: unknown[];
+  terminalCause?: RunTerminationCause;
+}
+
+export interface ReasoningDeltaEvent {
+  type: 'reasoning_delta';
+  delta: string;
+  fullText?: string;
+}
+
+export interface RetryEvent {
+  type: 'retry';
+  toolName: string;
+  attempt: number;
+  maxRetries: number;
+  errorMessage: string;
+  retryType?:
+    | 'hallucination'
+    | 'parsing_error'
+    | 'behavior'
+    | 'flex_service_tier'
+    | 'upstream'
+    | 'conversation_state'
+    | 'connection_interrupted';
+  errorKind?: 'network' | 'provider' | 'rate_limit' | 'authentication' | 'cancelled' | 'unknown';
+  delayMs?: number;
+  retryAfterMs?: number;
+}
+
+export interface RunBudgetEventNotice {
+  type: 'run_budget';
+  evidence: RunBudgetEvent;
+}
+
+export interface TextDeltaEvent {
+  type: 'text_delta';
+  delta: string;
+  fullText?: string;
+}
+
+export interface ToolCallStreamingDeltaEvent {
+  type: 'tool_call_streaming_delta';
+  toolName?: string;
+  argumentCharCount: number;
+}
+
+export interface ToolDispatchedEvent {
+  type: 'tool_dispatched';
+  toolCallId: string;
+  toolName: string;
+}
+
+export interface ToolStartedEvent {
+  type: 'tool_started';
+  toolCallId: string;
+  toolName: string;
+  arguments: unknown;
+}
+
+export interface UsageUpdateEvent {
+  type: 'usage_update';
+  usage: NormalizedUsage;
+}
+
 // Retained presentation helpers cross the source boundary here, never in clients.
-export { formatGoalClosedByCheck } from '../session/conversation/durable-goal.js';
+export { formatGoalClosedByCheck } from '../shared/contracts/durable-goal.js';
 /** Legacy's one-line tool label (the task panel's newest-call row). */
 export { formatToolCommand } from '../tools/conversation-utils.js';
 

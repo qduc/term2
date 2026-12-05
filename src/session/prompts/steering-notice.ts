@@ -23,11 +23,6 @@ const LEGACY_STEERING_NOTICE = `[Steering message: the user sent this while you 
 - If it changes what you should be doing, change direction now and drop the superseded plan.
 - If it does not bear on the work in progress, treat it as the next task rather than an interruption: acknowledge it, finish what you are doing, and handle it after.]`;
 
-/** Compose the model-facing text of a steering message. */
-export function withSteeringNotice(text: string): string {
-  return `${STEERING_NOTICE}\n\n${text}`;
-}
-
 /** Recover the user's own words from a steering message, if it is one. */
 export function stripSteeringNotice(text: string): string {
   const notice = [STEERING_NOTICE, PREVIOUS_STEERING_NOTICE, LEGACY_STEERING_NOTICE].find((prefix) =>

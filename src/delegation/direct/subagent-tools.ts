@@ -34,7 +34,7 @@ import type {
   Workspace,
 } from '../../tools/index.js';
 import type { ISettingsService, ILoggingService, ISessionContextService } from '../../shared/service-interfaces.js';
-import type { SessionBrowser } from '../../session/conversation/session-browser.js';
+import type { SessionBrowser } from '../../session/browser/session-browser.js';
 import type { ConfigureTaskCheckInParams } from '../../tools/agent/configure-task-check-in.js';
 import {
   createDirectDelegationCallbacks,

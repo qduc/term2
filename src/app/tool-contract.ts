@@ -42,7 +42,7 @@ export type ToolSurfaceOptions = {
   readonly sessionBrowser?: boolean;
   /** The client's browser behind legacy's session_list/search/read script tools; local only. */
   readonly sessionBrowserSource?: Pick<
-    import('../session/conversation/session-browser.js').SessionBrowser,
+    import('../session/browser/session-browser.js').SessionBrowser,
     'list' | 'search' | 'read'
   >;
   /** Already-authorized workspace. Defaults only to the existing local CLI cwd.

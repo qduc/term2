@@ -19,6 +19,7 @@ import {
   type IsolatedWorkspaceLease,
   type PtyChildDriver,
 } from './provider-test-harness.js';
+import { importDirectSession } from '../../tests/helpers/native-session-fixture.js';
 
 const MODEL = 'gpt-5.6-luna';
 const FIRST_RESPONSE_ID = 'resp-first';
@@ -598,50 +599,58 @@ async function createWorkspace(
     },
     prepare: async (root, paths) => {
       if (mode === 'session-search') {
-        await mkdir(paths.conversationsDir, { recursive: true });
-        // The store gets this log through the offline migration, which needs a v3 log with a
-        // UUID id and the session's configuration.
-        const legacyDir = join(root, 'legacy-conversations');
-        await mkdir(legacyDir, { recursive: true });
-        const events = [
-          {
-            type: 'session_init',
-            id: SESSION_SEARCH_FIXTURE_ID,
-            createdAt: '2026-10-04T00:00:00.000Z',
-            projectPath: root,
-            provider: providerCase.provider,
-            model: MODEL,
-            activeProfileId: 'builtin:bare',
-          },
-          { type: 'user_message', message: { id: 'u', sender: 'user', text: 'prior diagnostic' } },
-          {
-            type: 'command_message',
-            message: {
-              id: 'c',
-              sender: 'command',
-              command: 'diagnostic',
-              status: 'completed',
-              output: 'No healthy model in agent.balancedModel pool. '.repeat(1600),
+        const at = '2026-10-04T00:00:00.000Z';
+        const storedId = `conv_${SESSION_SEARCH_FIXTURE_ID}`;
+        importDirectSession({
+          directory: paths.conversationsDir,
+          id: storedId,
+          entries: [
+            {
+              at,
+              fact: {
+                type: 'session_started',
+                id: storedId,
+                workspace: root,
+                workspaceIdentity: { target: 'local', root, access: 'read_write' },
+                model: { provider: providerCase.provider, model: MODEL },
+                profile: { id: 'builtin:bare', version: '2.0.0', digest: 'fixture-profile' },
+                appVersion: 'fixture',
+              },
             },
-          },
-        ];
-        await writeFile(
-          join(legacyDir, `${SESSION_SEARCH_FIXTURE_ID}.jsonl`),
-          events
-            .map((event, seq) => JSON.stringify({ v: 3, seq: seq + 1, ts: '2026-10-04T00:00:00.000Z', event }))
-            .join('\n') + '\n',
-        );
-        const { stdout } = await promisify(execFile)(process.execPath, [
-          join(process.cwd(), 'scripts/migrate-conversations.mjs'),
-          '--source-copy',
-          legacyDir,
-          '--destination',
-          paths.conversationsDir,
-          '--provenance',
-          join(root, 'migration-private', 'map.json'),
-        ]).catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }));
-        expect(JSON.parse(stdout).codes).toEqual({ MIGRATED: 1 });
-        // The native disposable catalogue must rebuild from the migrated log.
+            {
+              at,
+              fact: {
+                type: 'transcript_message',
+                message: {
+                  id: 'u',
+                  role: 'user',
+                  content: [{ type: 'text', text: 'prior diagnostic' }],
+                },
+              },
+            },
+            {
+              at,
+              fact: {
+                type: 'transcript_message',
+                message: {
+                  id: 'c',
+                  role: 'system',
+                  content: [{ type: 'text', text: 'diagnostic' }],
+                  presentation: {
+                    sourceMessage: {
+                      id: 'c',
+                      sender: 'command',
+                      command: 'diagnostic',
+                      status: 'completed',
+                      output: 'No healthy model in agent.balancedModel pool. '.repeat(1600),
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        });
+        // The native disposable catalogue must rebuild from the native log.
         await writeFile(`${paths.conversationsDir}.catalogue.sqlite`, 'unavailable fixture catalogue');
       }
       await mkdir(paths.logDir, { recursive: true });

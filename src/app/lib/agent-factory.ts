@@ -35,11 +35,11 @@ import type { BackgroundShellRegistryPort } from '../../tools/shell/background-s
 import type { BackgroundShellOutputBundle } from '../../tools/shell/background-shell-watches.js';
 import type { BackgroundShellExecutionResult } from '../../tools/system/shell.js';
 import type { ShellChildRegistry } from '../../tools/shell/shell-child-registry.js';
-import type { SessionBrowser } from '../../session/conversation/session-browser.js';
+import type { SessionBrowser } from '../../session/browser/session-browser.js';
 import type { SessionRolloverRequest, SessionRolloverRequestOutcome } from '../../shared/contracts/session-rollover.js';
 import { UPSTREAM_APPLY_PATCH_GRAMMAR, freeformApplyPatchArguments } from '../../shared/utils/upstream-apply-patch.js';
 import type { McpToolSource } from '../../tools/mcp/mcp-tool-source.js';
-import type { DurableGoal } from '../../session/logging/conversation-log-events.js';
+import type { DurableGoal } from '../../shared/contracts/durable-goal.js';
 import { ModelSelectionSchema, type ModelSelection } from '../../config/settings/model-selection.js';
 import type { AgentSpec } from '../../session/agent-runtime/types.js';
 import type { NestedSubagentResult, SubagentRunHandle } from '../../tools/subagents/types.js';

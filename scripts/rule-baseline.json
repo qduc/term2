@@ -16,10 +16,6 @@
       "reason": "Pre-rewrite constant or variable \"legacyModeAdapter\" in config/profiles/legacy-adapter.ts; scheduled for complete removal alongside legacy runtime in #197."
     },
     {
-      "export": "config/settings/session-runtime-settings.ts parseRuntimeMutation",
-      "reason": "Pre-existing unused export \"parseRuntimeMutation\" in config/settings/session-runtime-settings.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
       "export": "config/tool-toggles.ts buildToggleConflictNotice",
       "reason": "Pre-existing unused export \"buildToggleConflictNotice\" in config/tool-toggles.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
     },
@@ -120,60 +116,8 @@
       "reason": "Pre-existing unused export \"generateCatalogSource\" in model/providers/model-catalog/generate-catalog.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
     },
     {
-      "export": "session/adopted/conversation-log.ts validateSessionFact",
-      "reason": "Internal session helper function \"validateSessionFact\" in session/adopted/conversation-log.ts used within its file; export keyword retained pending Phase 3 module cleanup."
-    },
-    {
-      "export": "session/adopted/interaction-protocol.ts projectPendingInteraction",
-      "reason": "Pre-existing unused export \"projectPendingInteraction\" in session/adopted/interaction-protocol.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
       "export": "session/approval/tool-approval-policy-registry.ts toolApprovalPolicyRegistry",
       "reason": "Pre-existing unused export \"toolApprovalPolicyRegistry\" in session/approval/tool-approval-policy-registry.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-decoder.ts decodeSavedMessage",
-      "reason": "Pre-existing unused export \"decodeSavedMessage\" in session/conversation/conversation-decoder.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts auditConversation",
-      "reason": "Pre-existing unused export \"auditConversation\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts collectOrphanedDeltaSidecars",
-      "reason": "Pre-existing unused export \"collectOrphanedDeltaSidecars\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts forkConversation",
-      "reason": "Pre-existing unused export \"forkConversation\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts loadConversationForProject",
-      "reason": "Pre-existing unused export \"loadConversationForProject\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts loadLastConversation",
-      "reason": "Pre-existing unused export \"loadLastConversation\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts saveLastConversation",
-      "reason": "Pre-existing unused export \"saveLastConversation\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts setConversationsDirForTest",
-      "reason": "Pre-existing unused export \"setConversationsDirForTest\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/conversation-persistence.ts setPidAlivenessCheckForTest",
-      "reason": "Pre-existing unused export \"setPidAlivenessCheckForTest\" in session/conversation/conversation-persistence.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/session-audit.ts formatSessionAudit",
-      "reason": "Pre-existing unused export \"formatSessionAudit\" in session/conversation/session-audit.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/conversation/session-index/session-index-schema.ts SCHEMA_VERSION",
-      "reason": "Internal session constant or variable \"SCHEMA_VERSION\" in session/conversation/session-index/session-index-schema.ts used within its file; export keyword retained pending Phase 3 module cleanup."
     },
     {
       "export": "session/final.ts captureDirectFinalWindow",
@@ -182,14 +126,6 @@
     {
       "export": "session/hooks/hook-module-loader.ts NativeHookModuleLoader",
       "reason": "Pre-existing unused export \"NativeHookModuleLoader\" in session/hooks/hook-module-loader.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/import.ts importDirectSession",
-      "reason": "Pre-existing unused export \"importDirectSession\" in session/import.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
-      "export": "session/logging/conversation-log-events.ts SIDECAR_EVENT_TYPES",
-      "reason": "Pre-existing unused export \"SIDECAR_EVENT_TYPES\" in session/logging/conversation-log-events.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
     },
     {
       "export": "session/logging/logging-service.ts localLogDateKey",
@@ -320,10 +256,6 @@
     {
       "path": "model/providers/provider-service.ts",
       "reason": "Provider registry and factory dispatcher for LLM backends; to be renamed to provider-registry.ts in Phase 3."
-    },
-    {
-      "path": "session/conversation/session-index/session-index-service.ts",
-      "reason": "Session conversation index reader and cache for browsing history; to be renamed to session-index-cache.ts in Phase 3."
     },
     {
       "path": "session/hooks/hook-service.ts",
@@ -476,14 +408,6 @@
       "reason": "Control socket protocol bridge for Discord notification routing across process boundaries."
     },
     {
-      "file": "session/conversation/durable-goal.ts",
-      "reason": "Conversation state projection extracting persistent goal directives across resumes."
-    },
-    {
-      "file": "shared/contracts/durable-goal.ts",
-      "reason": "Shared contract interface and schemas defining goal lifecycle and criteria."
-    },
-    {
       "file": "protocol/json.ts",
       "reason": "Protocol JSON RPC message parsing and validation helpers."
     },
@@ -610,14 +534,6 @@
     {
       "file": "model/providers/web-search/registry.ts",
       "reason": "Web search provider registry tracking available search engines and API backends."
-    },
-    {
-      "file": "session/conversation/resume-list.ts",
-      "reason": "Conversation store indexer listing available session snapshots for resumption."
-    },
-    {
-      "file": "session/resume-list.ts",
-      "reason": "Direct session discovery utility formatting resume candidates for CLI selection."
     },
     {
       "file": "app/serve-args.ts",

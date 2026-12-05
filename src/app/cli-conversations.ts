@@ -6,7 +6,7 @@ import { readDirectListDetails } from '../session/listing/index.js';
 import { withNativeCatalogue, type NativeCatalogueEntry } from './native-catalogue.js';
 import { resolveDirectRemoteConnection } from './remote/remote-config.js';
 import type { SessionOptions } from './cli-args.js';
-import { formatResumeList } from '../session/conversation/resume-list.js';
+import { formatResumeList } from '../session/resume-list.js';
 import { displaySessionId, storedSessionId } from '../protocol/session-id.js';
 
 const NATIVE_ID = /^conv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

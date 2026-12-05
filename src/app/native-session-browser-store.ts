@@ -12,28 +12,49 @@ import {
   type NativeCatalogueEntry,
   type NativeCatalogueScope,
 } from './native-catalogue.js';
-import {
-  extractDisplayOutput,
-  INTERRUPTED_SYSTEM_MESSAGE,
-  RESTART_UNOBSERVED_TOOL_RESULT,
-  type RestoredState,
-  type SessionBrowserStore,
-} from './source-tools.js';
+import { formatPatchOutputItems, coerceToText } from '../tools/format-helpers.js';
+import type { BrowsableConversation, SessionBrowserStore } from './source-tools.js';
 
+const INTERRUPTED_SYSTEM_MESSAGE = 'Previous turn was interrupted — send a message to continue.';
+const RESTART_UNOBSERVED_TOOL_RESULT =
+  "Outcome unobserved: the session restarted before this operation's result was recorded. " +
+  'Its effect may or may not have occurred. Verify the current state before any retry, and ' +
+  'do not re-run non-idempotent operations blindly.';
 const NATIVE_PREFIX = 'conv_';
 const bare = (id: string) => (id.startsWith(NATIVE_PREFIX) ? id.slice(NATIVE_PREFIX.length) : id);
 const version = (entry: NativeCatalogueEntry) => `${entry.updated}:${entry.displayed ?? ''}:${entry.messages}`;
 
-type Converted = { readonly version: string; readonly parts: readonly RestoredState[] | null };
+type Converted = { readonly version: string; readonly parts: readonly BrowsableConversation[] | null };
 
-/** The legacy command row text: the first of these arguments, else the tool name (conversation-replay.ts). */
+function extractDisplayOutput(parsed: Record<string, unknown>): string {
+  if (typeof parsed.error === 'string' && parsed.error) return parsed.error;
+  if (typeof parsed.message === 'string' && parsed.message) return parsed.message;
+  if (Array.isArray(parsed.output) && parsed.output.length > 0) {
+    const joined = formatPatchOutputItems(parsed.output);
+    if (joined) return joined;
+  }
+  const type = parsed.type;
+  if ((type === 'text' || type === 'output_text') && typeof parsed.text === 'string' && parsed.text) {
+    return parsed.text;
+  }
+  if (Array.isArray(parsed.content) && parsed.content.length > 0) {
+    const joined = coerceToText(parsed.content);
+    if (joined) return joined;
+  }
+  const summaryKeys = ['success', 'type', 'path', 'count', 'status'];
+  const summary = summaryKeys.filter((k) => k in parsed).map((k) => `${k}=${String(parsed[k])}`);
+  if (summary.length > 0) return summary.join(', ');
+  return JSON.stringify(parsed, null, 2);
+}
+
+/** The command row text: the first of these arguments, else the tool name. */
 function commandText(toolName: string, input: unknown): string {
   let args: unknown = input;
   if (typeof args === 'string') {
     try {
       args = JSON.parse(args);
     } catch {
-      // Legacy keeps a string that is not JSON as it is.
+      // Keep a string that is not JSON as it is.
     }
   }
   const fields = typeof args === 'object' && args !== null ? (args as Record<string, string>) : undefined;
@@ -45,7 +66,7 @@ function commandText(toolName: string, input: unknown): string {
   return command || toolName;
 }
 
-/** The legacy command row output: JSON outputs show their display text (conversation-replay.ts). */
+/** The command row output: JSON outputs show their display text. */
 function outputText(output: string): string {
   let parsed: unknown = output;
   try {
@@ -134,7 +155,7 @@ function savedMessages(state: DirectPublicState, reasoning: ReadonlyMap<string, 
  * A lineage as legacy would have saved it: one conversation per rollover part, each later part naming the one it
  * rolled over from. A part is named by the log it was written to, the id a rollover briefing gives its predecessor.
  */
-function convert(directory: string, entry: NativeCatalogueEntry): readonly RestoredState[] | null {
+function convert(directory: string, entry: NativeCatalogueEntry): readonly BrowsableConversation[] | null {
   try {
     const { metadata, parts, reasoning } = replayNativeLineage(directory, entry.id);
     const ids = parts.map((part) => bare(part.sessionId));
@@ -149,7 +170,7 @@ function convert(directory: string, entry: NativeCatalogueEntry): readonly Resto
         provider: model.provider,
         ...(index > 0 ? { rolloverFrom: ids[index - 1]! } : {}),
         messages: savedMessages(part.state, reasoning),
-      } as unknown as RestoredState;
+      } as unknown as BrowsableConversation;
     });
   } catch {
     return null;
@@ -193,7 +214,7 @@ export function nativeSessionBrowserStore(directory: string, scope: NativeCatalo
   };
   return {
     browse(_projectPath, _sshHost, idPrefix) {
-      const conversations: RestoredState[] = [];
+      const conversations: BrowsableConversation[] = [];
       const sourceVersions = new Map<string, string>();
       let unavailable = 0;
       for (const entry of entries()) {

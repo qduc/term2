@@ -11,7 +11,7 @@ import { parseModelProviderArg } from '../../shared/utils/ai/model-provider-arg.
  * transient state a cursor covers.
  */
 import { randomUUID } from 'node:crypto';
-import { createDurableGoal, formatGoalStatus } from '../../session/conversation/durable-goal.js';
+import { createDurableGoal, formatGoalStatus } from '../../shared/contracts/durable-goal.js';
 import { composeHandoffMessage } from '../../shared/handoff/handoff-flow-reducer.js';
 import { formatMcpStatus } from '../../tools/mcp/mcp-status.js';
 import { injectSkillIntoTurn } from '../../shared/types/user-turn.js';

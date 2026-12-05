@@ -15,6 +15,7 @@ import {
   type PtyChildDriver,
 } from './provider-test-harness.js';
 import { assertFailedRun, FAILURE_EXPECTATIONS } from './provider-session-resilience-failure-expectations.js';
+import { importDirectSession } from '../../tests/helpers/native-session-fixture.js';
 
 /**
  * Executed capabilities owned by this file. Gate C should combine this typed
@@ -316,95 +317,110 @@ async function enableTransientRetries(settingsDir: string): Promise<void> {
   await writeFile(settingsPath, JSON.stringify(settings), 'utf8');
 }
 
-async function writeCorruptCodexResume(
+function seedNativeCodexResume(
   conversationsDir: string,
   id: string,
   projectPath: string,
   model = 'fixture-codex-ws',
-): Promise<void> {
-  await mkdir(conversationsDir, { recursive: true });
+): void {
   const ts = '2026-08-12T17:00:18.000Z';
-  const envelopes = [
-    {
-      v: 3,
-      seq: 1,
-      ts,
-      event: {
-        type: 'session_init',
-        id,
-        createdAt: ts,
-        projectPath,
-        model,
-        provider: 'codex',
-        // The offline migration requires the session's profile.
-        activeProfileId: 'builtin:bare',
-      },
-    },
-    {
-      v: 3,
-      seq: 2,
-      ts,
-      event: {
-        type: 'user_message',
-        message: { id: 'u1', sender: 'user', text: 'inspect the repo' },
-      },
-    },
-    {
-      v: 3,
-      seq: 3,
-      ts,
-      event: {
-        type: 'assistant_turn',
-        turn: {
-          items: [
-            { type: 'reasoning', text: 'I will inspect it.' },
-            { type: 'assistant_text', text: 'I will inspect it.' },
-            {
-              type: 'tool_call',
-              callId: ORPHAN_RESUME_CALL_ID,
-              toolName: 'shell',
-              arguments: '{"command":"pwd"}',
-            },
-            {
-              type: 'tool_result',
-              callId: ORPHAN_RESUME_CALL_ID,
-              toolName: 'shell',
-              status: 'completed',
-              output: '/workspace',
-            },
-          ],
-        },
-        state: {
-          previousResponseId: STALE_WARMUP_RESPONSE_ID,
-          model,
-          provider: 'codex',
+  const storedId = `conv_${id}`;
+  const turnId = 'turn-seed-1' as any;
+  importDirectSession({
+    directory: conversationsDir,
+    id: storedId,
+    entries: [
+      {
+        at: ts,
+        fact: {
+          type: 'session_started',
+          id: storedId,
+          workspace: projectPath,
+          workspaceIdentity: { target: 'local', root: projectPath, access: 'read_write' },
+          model: { provider: 'codex', model },
+          profile: { id: 'builtin:bare', version: '2.0.0', digest: 'fixture-profile' },
+          appVersion: 'fixture',
         },
       },
-    },
-  ];
-  await writeFile(
-    join(conversationsDir, `${id}.jsonl`),
-    envelopes.map((envelope) => JSON.stringify(envelope)).join('\n') + '\n',
-  );
-  await writeFile(
-    join(conversationsDir, 'last.json'),
-    JSON.stringify({ entries: [{ id, updatedAt: ts, projectPath }] }),
-    'utf8',
-  );
-}
-
-async function migrateLegacyConversations(workspace: IsolatedWorkspaceLease, sourceCopy: string): Promise<void> {
-  await mkdir(workspace.paths.conversationsDir, { recursive: true });
-  const { stdout } = await promisify(execFile)(process.execPath, [
-    join(process.cwd(), 'scripts/migrate-conversations.mjs'),
-    '--source-copy',
-    sourceCopy,
-    '--destination',
-    workspace.paths.conversationsDir,
-    '--provenance',
-    join(workspace.root, 'migration-private', 'map.json'),
-  ]).catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }));
-  expect(JSON.parse(stdout).codes).toEqual({ MIGRATED: 1 });
+      {
+        at: ts,
+        fact: {
+          type: 'turn_started',
+          turnId,
+          input: [{ type: 'user_message', id: 'u1' as any, content: [{ type: 'text', text: 'inspect the repo' }] }],
+        },
+      },
+      {
+        at: ts,
+        fact: {
+          type: 'item',
+          turnId,
+          item: { type: 'reasoning', id: 'r1' as any, summary: 'I will inspect it.' },
+        },
+      },
+      {
+        at: ts,
+        fact: {
+          type: 'item',
+          turnId,
+          item: {
+            type: 'assistant_message',
+            id: 'a1' as any,
+            content: [{ type: 'text', text: 'I will inspect it.' }],
+          },
+        },
+      },
+      {
+        at: ts,
+        fact: {
+          type: 'item',
+          turnId,
+          executionId: 'exec-seed-1' as any,
+          item: {
+            type: 'tool_call',
+            id: 'tc1' as any,
+            callId: ORPHAN_RESUME_CALL_ID,
+            toolName: 'shell',
+            input: { command: 'pwd' },
+          },
+        },
+      },
+      {
+        at: ts,
+        fact: {
+          type: 'item',
+          turnId,
+          executionId: 'exec-seed-1' as any,
+          item: {
+            type: 'tool_result',
+            id: 'tr1' as any,
+            callId: ORPHAN_RESUME_CALL_ID,
+            toolName: 'shell',
+            output: '/workspace',
+            isError: false,
+          },
+        },
+      },
+      {
+        at: ts,
+        fact: {
+          type: 'model_response_completed',
+          turnId,
+          modelStep: 0,
+          stopReason: 'end_turn',
+          continuation: { previousResponseId: STALE_WARMUP_RESPONSE_ID },
+        },
+      },
+      {
+        at: ts,
+        fact: {
+          type: 'turn_ended',
+          turnId,
+          outcome: 'completed',
+        },
+      },
+    ],
+  });
 }
 
 async function writeFixtureCodexAuth(paths: IsolatedWorkspacePaths): Promise<void> {
@@ -1664,10 +1680,7 @@ export function registerResilienceScenarios(group: 'transport' | 'continuity'): 
           activeWorkspaces.push(workspace);
           await enableTransientRetries(workspace.paths.logDir);
           const conversationId = '3281ca05-cc92-4a25-b686-5c4e969fc17c';
-          // Seed the store from a legacy log through the offline migration.
-          const legacyDir = join(workspace.root, 'legacy-conversations');
-          await writeCorruptCodexResume(legacyDir, conversationId, process.cwd(), model);
-          await migrateLegacyConversations(workspace, legacyDir);
+          seedNativeCodexResume(workspace.paths.conversationsDir, conversationId, process.cwd(), model);
           const storedId = `conv_${conversationId}`;
 
           const child = await startInteractive(workspace, route, ['--resume', conversationId]);

@@ -1,5 +1,4 @@
-import type { DurableGoal } from '../logging/conversation-log-events.js';
-import { MAX_GOAL_FIELD_LENGTH } from '../conversation/durable-goal.js';
+import { MAX_GOAL_FIELD_LENGTH, type DurableGoal } from '../../shared/contracts/durable-goal.js';
 import { TOOL_NAME_GOAL_CHECK } from '../../tools/tool-names.js';
 
 /** A deterministic, bounded suffix for the current event-backed session goal. */

@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { createListModelsToolDefinition, modelDiscoveryResultSchema } from '../../../src/tools/agent/list-models.js';
 import { clearModelMemoryCacheForTest } from '../../../src/model/model-service.js';
 import { SettingsService } from '../../../src/app/settings/settings-service.js';
-import { SessionIndexService } from '../../../src/session/conversation/session-index/session-index-service.js';
-import { createConversationLogWriter } from '../../helpers/conversation-log-writer.js';
+import { nativeSessionBrowserStore } from '../../../src/app/native-session-browser-store.js';
+import { SessionBrowser } from '../../../src/session/browser/session-browser.js';
+import { importDirectSession } from '../../helpers/native-session-fixture.js';
 import { registerProvider, unregisterProvider } from '../../../src/model/providers/index.js';
 import type { ILoggingService } from '../../../src/shared/service-interfaces.js';
 
@@ -117,29 +118,51 @@ it('discovers registry IDs, sorts real saved session associations, and never exp
         return [{ id: 'frequent' }, { id: 'recent' }, { id: 'unused' }];
       },
     });
-  vi.useFakeTimers({ toFake: ['Date'] });
+  const conversationsDir = join(dir, 'conversations');
   for (const [id, model, createdAt, projectPath] of [
-    ['old-one', 'frequent', '2026-01-01T00:00:00Z', dir],
-    ['old-two', 'frequent', '2026-01-02T00:00:00Z', dir],
-    ['new-one', 'recent', '2026-03-01T00:00:00Z', dir],
-    ['other-project', 'unused', '2026-04-01T00:00:00Z', '/outside-discovery-fixture'],
+    ['conv_00000001-0000-4000-8000-000000000001', 'frequent', '2026-01-01T00:00:00.000Z', dir],
+    ['conv_00000002-0000-4000-8000-000000000002', 'frequent', '2026-01-02T00:00:00.000Z', dir],
+    ['conv_00000003-0000-4000-8000-000000000003', 'recent', '2026-03-01T00:00:00.000Z', dir],
+    ['conv_00000004-0000-4000-8000-000000000004', 'unused', '2026-04-01T00:00:00.000Z', '/outside-discovery-fixture'],
   ]) {
-    vi.setSystemTime(new Date(createdAt!));
-    const writer = createConversationLogWriter({ sessionId: id!, dir, logger });
-    writer.init({ id: id!, model, provider: ids[0], createdAt: new Date(createdAt!).toISOString(), projectPath });
-    writer.append({
-      type: 'user_message',
-      message: { id: `${id}-u`, sender: 'user', text: 'private-conversation-content' },
+    importDirectSession({
+      directory: conversationsDir,
+      id: id!,
+      entries: [
+        {
+          at: createdAt!,
+          fact: {
+            type: 'session_started',
+            id: id!,
+            workspace: projectPath!,
+            workspaceIdentity: { target: 'local', root: projectPath!, access: 'read_write' },
+            model: { provider: ids[0]!, model: model! },
+            profile: { id: 'builtin:bare', version: '2.0.0', digest: 'fixture-profile' },
+            appVersion: 'discovery-fixture',
+          },
+        },
+        {
+          at: createdAt!,
+          fact: {
+            type: 'transcript_message',
+            message: {
+              id: `${id}-u`,
+              role: 'user',
+              content: [{ type: 'text', text: 'private-conversation-content' }],
+            },
+          },
+        },
+      ],
     });
-    await writer.close();
   }
-  vi.useRealTimers();
-  const index = new SessionIndexService({ backend: 'direct', dbPath: join(dir, 'index.db'), conversationsDir: dir });
+  const browser = new SessionBrowser(() => ({ projectPath: dir }), {
+    store: nativeSessionBrowserStore(conversationsDir, { target: 'local', root: dir }),
+  });
   try {
     const tool = createListModelsToolDefinition({
       settingsService: settings,
       loggingService: logger,
-      getHistory: () => index.list({ projectPath: dir }),
+      getHistory: async () => browser.list({ limit: 100 }) as any,
       catalogDeps: { cacheDir: dir },
     });
     const usage = modelDiscoveryResultSchema.parse(await tool.execute({ provider: ids[0], sort: 'usage' }));
@@ -173,7 +196,7 @@ it('discovers registry IDs, sorts real saved session associations, and never exp
     expect(noHistory.models[0].sessionCount).toBeNull();
     expect(JSON.stringify(noHistory)).not.toContain('secret-history-path');
   } finally {
-    await index.close();
+    await browser.close();
   }
 });
 

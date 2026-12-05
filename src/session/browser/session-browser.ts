@@ -1,19 +1,4 @@
 import {
-  browseConversationsForProject,
-  getConversationSourceVersionReadOnly,
-  getConversationsDirectoryVersionReadOnly,
-  getConversationsDir,
-  isConversationLocked,
-  loadConversationForProjectReadOnly,
-  loadConversationUnscopedForIndex,
-  resolveConversationReference,
-  uniqueConversationShortRefs,
-  type BrowseConversationsForProjectResult,
-  type ConversationLockDiagnostic,
-  type LoadConversationForProjectResult,
-  type RestoredState,
-} from './conversation-persistence.js';
-import {
   boundedJsonFailure,
   fitSerializedEnvelope,
   fitsSerializedText,
@@ -21,9 +6,6 @@ import {
 } from '../../shared/utils/output/bounded-json.js';
 import { matchCenteredSnippet } from '../../shared/utils/output/text-snippet.js';
 import { createHash } from 'node:crypto';
-import { SessionIndexService } from './session-index/session-index-service.js';
-import { SessionIndexWorkerClient } from './session-index/session-index-worker-client.js';
-import type { CanonicalBrowseRequest } from './session-index/session-index-worker.js';
 import { SNIPPET_CHARS, scoreText, termsFor } from './session-search-helpers.js';
 import type {
   Kind,
@@ -38,6 +20,23 @@ export type {
   SessionSearchInput,
   SessionReadInput,
 } from '../../tools/session-browser/session-browser-port.js';
+import {
+  projectConversation as project,
+  resolveConversationReference,
+  uniqueConversationShortRefs,
+  type BrowsableConversation,
+  type ProjectedMessage,
+  type SessionBrowserStore,
+} from './session-browser-store.js';
+export type {
+  BrowsableConversation,
+  BrowsableMessage,
+  BrowseConversationsForProjectResult,
+  ConversationLockDiagnostic,
+  LoadConversationForProjectResult,
+  ProjectedMessage,
+  SessionBrowserStore,
+} from './session-browser-store.js';
 export { MAX_SESSION_BROWSER_CHARS } from '../../tools/session-browser/limits.js';
 const DEFAULT_INDEX_CHARS = 12_000;
 const DEFAULT_READ_CHARS = 12_000;
@@ -46,7 +45,6 @@ const DEFAULT_READ_LIMIT = 20;
 const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 export type SessionBrowserContext = { projectPath: string; sshHost?: string; currentSessionId?: string };
-export type ProjectedMessage = { index: number; kind: Kind; text: string; toolName?: string };
 // A record as one read sees it: `fullTextChars` is set only when `itemMaxChars`
 // cut `text` to a preview prefix.
 type ViewRecord = ProjectedMessage & { fullTextChars?: number };
@@ -87,38 +85,15 @@ type ReadSnapshot = {
   contextKey: string;
   directoryVersion: string;
   sourceVersion: string;
-  conversation: RestoredState | ReadSnapshotSession;
+  conversation: BrowsableConversation | ReadSnapshotSession;
   projection: { records: ProjectedMessage[]; skipped: number };
   shortRef: string;
   revision: string;
   previousDependency?: { sessionId: string; sourceVersion: string };
 };
 
-/** The conversation store the canonical backend reads; defaults to the legacy conversations directory. */
-export interface SessionBrowserStore {
-  browse(projectPath: string, sshHost?: string, idPrefix?: string): BrowseConversationsForProjectResult;
-  sourceVersion(id: string): string | null;
-  directoryVersion(): string | null;
-  loadForProject(id: string, projectPath: string, sshHost?: string): LoadConversationForProjectResult;
-  loadUnscoped(id: string): LoadConversationForProjectResult;
-  lock(id: string): ConversationLockDiagnostic | null;
-}
-
-const legacyStore: SessionBrowserStore = {
-  browse: browseConversationsForProject,
-  sourceVersion: (id) => getConversationSourceVersionReadOnly(id),
-  directoryVersion: getConversationsDirectoryVersionReadOnly,
-  loadForProject: loadConversationForProjectReadOnly,
-  loadUnscoped: (id) => loadConversationUnscopedForIndex(id),
-  lock: isConversationLocked,
-};
-
 export interface SessionBrowserOptions {
-  backend?: 'canonical' | 'indexed';
-  /** Canonical backend only. */
-  store?: SessionBrowserStore;
-  indexService?: SessionIndexService;
-  /** Separate opaque handles for the canonical fallback worker. */
+  store: SessionBrowserStore;
   cursorPrefix?: 'c' | 'f';
 }
 
@@ -127,52 +102,17 @@ export class SessionBrowser implements SessionBrowserPort {
   readonly #cursorHandles = new Map<string, string>();
   #readSnapshot: ReadSnapshot | null = null;
   #nextCursorId = 1;
-  readonly #backend: 'canonical' | 'indexed';
-  readonly #indexService?: SessionIndexService;
-  #lazyIndexService: SessionIndexService | null = null;
-  #canonicalWorker: SessionIndexWorkerClient | null = null;
   readonly #cursorPrefix: 'c' | 'f';
   readonly #store: SessionBrowserStore;
 
-  constructor(private readonly getContext: () => SessionBrowserContext, options?: SessionBrowserOptions) {
-    this.#backend =
-      options?.backend ?? (process.env['TERM2_SESSION_BROWSER_BACKEND'] === 'canonical' ? 'canonical' : 'indexed');
-    this.#indexService = options?.indexService;
-    this.#cursorPrefix = options?.cursorPrefix ?? 'c';
-    this.#store = options?.store ?? legacyStore;
+  constructor(private readonly getContext: () => SessionBrowserContext, options: SessionBrowserOptions) {
+    this.#cursorPrefix = options.cursorPrefix ?? 'c';
+    this.#store = options.store;
   }
 
-  async close(): Promise<void> {
-    if (this.#canonicalWorker) {
-      await this.#canonicalWorker.close();
-      this.#canonicalWorker = null;
-    }
-    if (this.#indexService) {
-      await this.#indexService.close();
-    }
-    if (this.#lazyIndexService) {
-      await this.#lazyIndexService.close();
-      this.#lazyIndexService = null;
-    }
-  }
-
-  #getIndexService(): SessionIndexService {
-    if (this.#indexService) return this.#indexService;
-    if (!this.#lazyIndexService) {
-      this.#lazyIndexService = new SessionIndexService();
-    }
-    return this.#lazyIndexService;
-  }
-
-  async #browseCanonicalInWorker(request: CanonicalBrowseRequest): Promise<unknown> {
-    this.#canonicalWorker ??= new SessionIndexWorkerClient();
-    return this.#canonicalWorker.browseCanonical(getConversationsDir(), this.getContext(), request);
-  }
+  async close(): Promise<void> {}
 
   list(input: SessionListInput): unknown | Promise<unknown> {
-    if (this.#backend === 'indexed') {
-      return this.#listIndexed(input);
-    }
     return this.#listCanonical(input);
   }
 
@@ -228,27 +168,7 @@ export class SessionBrowser implements SessionBrowserPort {
     return this.#pageListResult(browsed.scope, candidates, candidates.length, unavailable, input.limit, input.maxChars);
   }
 
-  async #listIndexed(input: SessionListInput): Promise<unknown> {
-    const service = this.#getIndexService();
-    const context = this.getContext();
-    const indexed = await service.list(context);
-    if (indexed !== null) {
-      return this.#pageListResult(
-        indexed.scope,
-        indexed.sessions,
-        indexed.total,
-        indexed.unavailable,
-        input.limit,
-        input.maxChars,
-      );
-    }
-    return this.#browseCanonicalInWorker({ operation: 'list', input });
-  }
-
   search(input: SessionSearchInput): unknown | Promise<unknown> {
-    if (this.#backend === 'indexed') {
-      return this.#searchIndexed(input);
-    }
     return this.#searchCanonical(input);
   }
 
@@ -299,24 +219,6 @@ export class SessionBrowser implements SessionBrowserPort {
       input.limit,
       input.maxChars,
     );
-  }
-
-  async #searchIndexed(input: SessionSearchInput): Promise<unknown> {
-    const service = this.#getIndexService();
-    const context = this.getContext();
-    const indexed = await service.search(input.query, context);
-    if (indexed !== null) {
-      return this.#pageSearchResult(
-        indexed.matches,
-        indexed.scope,
-        indexed.unavailable,
-        indexed.skippedMessageCount,
-        input.kinds,
-        input.limit,
-        input.maxChars,
-      );
-    }
-    return this.#browseCanonicalInWorker({ operation: 'search', input });
   }
 
   #pageSearchResult(
@@ -374,9 +276,6 @@ export class SessionBrowser implements SessionBrowserPort {
   }
 
   read(input: SessionReadInput): unknown | Promise<unknown> {
-    if (this.#backend === 'indexed') {
-      return this.#readIndexed(input);
-    }
     return this.#readCanonical(input);
   }
 
@@ -387,7 +286,7 @@ export class SessionBrowser implements SessionBrowserPort {
     if (anchorError !== null) return anchorError;
     const context = this.getContext();
     const cached = input.cursor ? this.#snapshotForContinuation(input.cursor, input.id, context) : null;
-    let conversation: RestoredState | ReadSnapshotSession;
+    let conversation: BrowsableConversation | ReadSnapshotSession;
     let projection: { records: ProjectedMessage[]; skipped: number };
     let resolvedId: string;
     let shortRef: string;
@@ -430,7 +329,7 @@ export class SessionBrowser implements SessionBrowserPort {
       const indexedConversation = browsed.conversations.find((candidate) => candidate.id === resolvedId);
       const indexedSourceVersion = browsed.sourceVersions.get(resolvedId);
       let sourceVersion: string | undefined;
-      let canonicalConversation: RestoredState;
+      let canonicalConversation: BrowsableConversation;
       if (
         indexedConversation &&
         indexedSourceVersion &&
@@ -486,135 +385,10 @@ export class SessionBrowser implements SessionBrowserPort {
     return this.#pageReadResult(input, context, conversation, projection, shortRef, resolvedId, currentRevision);
   }
 
-  async #readIndexed(input: SessionReadInput): Promise<unknown> {
-    // Explicit references need only their filename-prefix collision bucket,
-    // not a refresh of the whole project-wide search index. Keep canonical
-    // replay off the main thread and its cursor state in the same worker.
-    if ((!input.cursor && input.id !== 'previous') || input.cursor?.startsWith('f')) {
-      return this.#browseCanonicalInWorker({ operation: 'read', input });
-    }
-    const budget = input.maxChars ?? DEFAULT_READ_CHARS;
-    if (!SAFE_SESSION_ID.test(input.id)) return boundedError('not_found', 'Session was not found.', budget);
-    const anchorError = readAnchorError(input, budget);
-    if (anchorError !== null) return anchorError;
-    const context = this.getContext();
-    const cached = input.cursor ? this.#snapshotForContinuation(input.cursor, input.id, context) : null;
-    if (cached) {
-      return this.#pageReadResult(
-        input,
-        context,
-        cached.conversation,
-        cached.projection,
-        cached.shortRef,
-        cached.conversation.id,
-        cached.revision,
-      );
-    }
-
-    const service = this.#getIndexService();
-    const resolution = await service.resolveReference(input.id, context);
-    if (!resolution) {
-      return this.#browseCanonicalInWorker({ operation: 'read', input });
-    }
-
-    if (resolution.kind === 'ambiguous') {
-      return (
-        fitted(
-          {
-            error: {
-              code: 'ambiguous_reference',
-              message: 'Session reference is ambiguous; use a longer prefix or an exact ID.',
-              candidates: resolution.candidates,
-            },
-          },
-          budget,
-        ) ??
-        boundedError(
-          'ambiguous_reference',
-          `Session reference is ambiguous. Candidates: ${resolution.candidates
-            .map((candidate) => candidate.shortRef)
-            .join(', ')}.`,
-          budget,
-        )
-      );
-    }
-
-    if (resolution.kind === 'not_found') {
-      return boundedError('not_found', resolution.message, budget);
-    }
-
-    const resolvedId = resolution.id;
-    const sessionResult = await service.readSession(resolvedId, context);
-    if (!sessionResult) {
-      return this.#browseCanonicalInWorker({ operation: 'read', input });
-    }
-
-    if (sessionResult.kind === 'not_found') {
-      return boundedError('not_found', `Session was not found in scope ${context.projectPath}.`, budget);
-    }
-
-    if (sessionResult.kind === 'project_mismatch') {
-      return boundedError(
-        'not_found',
-        `Session exists but belongs to project ${
-          sessionResult.projectPath ?? 'undefined'
-        }, which does not match the current scope (${context.projectPath}); it cannot be read from the current scope.`,
-        budget,
-      );
-    }
-
-    if (sessionResult.kind === 'unavailable') {
-      return boundedError('session_unavailable', 'Session transcript is unavailable.', budget);
-    }
-
-    const sessionData = sessionResult.session;
-    const conversation: ReadSnapshotSession = {
-      id: sessionData.id,
-      createdAt: sessionData.createdAt,
-      updatedAt: sessionData.updatedAt,
-      model: sessionData.model ?? undefined,
-      provider: sessionData.provider ?? undefined,
-      rolloverFrom: sessionData.predecessorId ?? undefined,
-    };
-
-    const projection = {
-      records: sessionData.records,
-      skipped: sessionData.skippedCount,
-    };
-
-    const shortRef = resolution.shortRef ?? conversation.id;
-    const currentRevision = sessionData.projectionRevision;
-
-    const dirVersion = getConversationsDirectoryVersionReadOnly();
-    const sourceVersion = sessionData.sourceVersion;
-    if (sourceVersion && dirVersion) {
-      const previousDependency =
-        input.id === 'previous' && context.currentSessionId
-          ? getConversationSourceVersionReadOnly(context.currentSessionId) ?? undefined
-          : undefined;
-      this.#readSnapshot = {
-        contextKey: contextKey(context),
-        directoryVersion: dirVersion,
-        sourceVersion,
-        conversation,
-        projection,
-        shortRef,
-        revision: currentRevision,
-        ...(context.currentSessionId && previousDependency
-          ? { previousDependency: { sessionId: context.currentSessionId, sourceVersion: previousDependency } }
-          : {}),
-      };
-    } else {
-      this.#readSnapshot = null;
-    }
-
-    return this.#pageReadResult(input, context, conversation, projection, shortRef, resolvedId, currentRevision);
-  }
-
   #pageReadResult(
     input: SessionReadInput,
     context: SessionBrowserContext,
-    conversation: RestoredState | ReadSnapshotSession,
+    conversation: BrowsableConversation | ReadSnapshotSession,
     projection: { records: ProjectedMessage[]; skipped: number },
     shortRef: string,
     resolvedId: string,
@@ -816,13 +590,13 @@ const CURRENT_OUT_OF_SCOPE_MESSAGE =
  * sibling rather than anything this session continues; the recency fallback
  * for "previous" skips those.
  */
-function isRunningElsewhere(sessionId: string, store: SessionBrowserStore = legacyStore): boolean {
+function isRunningElsewhere(sessionId: string, store: SessionBrowserStore): boolean {
   return store.lock(sessionId)?.status === 'held';
 }
 
 function resolveSessionReference(
   reference: string,
-  conversations: readonly RestoredState[],
+  conversations: readonly BrowsableConversation[],
   store: SessionBrowserStore,
   currentSessionId?: string,
 ): SessionReferenceResolution {
@@ -855,58 +629,7 @@ function resolveSessionReference(
   return resolveConversationReference(reference, conversations);
 }
 
-function project(conversation: RestoredState) {
-  const records: ProjectedMessage[] = [];
-  let skipped = 0;
-  for (let index = 0; index < conversation.messages.length; index++) {
-    const message = conversation.messages[index]!;
-    switch (message.sender) {
-      case 'user':
-        if (typeof message.text !== 'string') return null;
-        records.push({ index, kind: 'user', text: message.text });
-        break;
-      case 'bot':
-        if (typeof message.text !== 'string') return null;
-        records.push({ index, kind: 'assistant', text: message.text });
-        break;
-      case 'reasoning':
-        if (typeof message.text !== 'string') return null;
-        records.push({ index, kind: 'reasoning', text: message.text });
-        break;
-      case 'system':
-        if (typeof message.text !== 'string') return null;
-        records.push({ index, kind: 'system', text: message.text });
-        break;
-      case 'command':
-        if (typeof message.command !== 'string' || (message.output !== undefined && typeof message.output !== 'string'))
-          return null;
-        records.push({
-          index,
-          kind: 'tool',
-          ...(message.toolName ? { toolName: message.toolName } : {}),
-          text: message.output ? `${message.command}\n${message.output}` : message.command,
-        });
-        break;
-      case 'subagent':
-        if (
-          typeof message.task !== 'string' ||
-          (message.finalText !== undefined && typeof message.finalText !== 'string')
-        )
-          return null;
-        records.push({
-          index,
-          kind: 'subagent',
-          text: message.finalText !== undefined ? `${message.task}\n${message.finalText}` : message.task,
-        });
-        break;
-      default:
-        skipped++;
-    }
-  }
-  return { records, skipped };
-}
-
-function updatedAt(conversation: RestoredState | ReadSnapshotSession) {
+function updatedAt(conversation: BrowsableConversation | ReadSnapshotSession) {
   return conversation.updatedAt ?? conversation.createdAt;
 }
 function contextKey(context: SessionBrowserContext) {
@@ -1005,7 +728,7 @@ function largestChunk(record: ProjectedMessage, offset: number, fits: (text: str
   }
   return best;
 }
-function isBrowsableSession(conversation: RestoredState) {
+function isBrowsableSession(conversation: BrowsableConversation) {
   return (
     SAFE_SESSION_ID.test(conversation.id) &&
     isUtcTimestamp(conversation.createdAt) &&
@@ -1027,7 +750,7 @@ function validCursorPosition(cursor: CursorState, records: ProjectedMessage[]) {
   );
 }
 
-function revision(conversation: RestoredState, projection: NonNullable<ReturnType<typeof project>>) {
+function revision(conversation: BrowsableConversation, projection: NonNullable<ReturnType<typeof project>>) {
   return createHash('sha256')
     .update(
       JSON.stringify({

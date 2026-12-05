@@ -20,7 +20,7 @@ do not use this option.
 
 This is an **implementation target, not activated or verified support**. M6's
 combined migration gates remain closed. This checkout pins the
-exact `@qduc/agent-wire` 0.2.3 npm release (root and `web-client/package.json`);
+exact `@qduc/agent-wire` 0.2.4 npm release (root and `web-client/package.json`);
 named v2 imports still require coordinated pin and lockfile updates from the packaging owner. There is no automatic downgrade
 or fallback to the old runtime. No external ChatForge uptake is established.
 

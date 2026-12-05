@@ -4,6 +4,7 @@ import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { RunningTasksPanel } from '../RunningTasksPanel';
 import { useShownTasks } from './RunningTasksContext';
 import { useChatFacts, useSessionView, useShell, useShellEnv } from './ShellContext';
+import { useSidebarResize } from './SidebarResize';
 
 /** The running tasks panel and its small-screen scrim; only the user opens or closes it. */
 export function TasksPanelRegion() {
@@ -13,6 +14,7 @@ export function TasksPanelRegion() {
   const shown = useShownTasks();
   const view = useSessionView((v) => v);
   const allowedActions = useStoreSelector(shell.data.settings, (s) => s.data?.capabilities?.taskActions);
+  const resize = useSidebarResize('right', 304);
   if (!visible || settingsOpen) return null;
   const close = () => shell.dispatch({ type: 'TASKS_PANEL_CLOSED' });
   return (
@@ -24,9 +26,11 @@ export function TasksPanelRegion() {
         onClick={close}
       />
       <aside
+        style={resize.style}
         aria-label="Running tasks"
-        className="fixed inset-y-0 right-0 z-[70] w-[19rem] max-w-[85vw] bg-[#f7f7f8] shadow-2xl dark:bg-zinc-950 md:relative md:z-auto md:shadow-none"
+        className="fixed inset-y-0 right-0 z-[70] w-[var(--sidebar-width)] max-w-[85vw] shrink-0 bg-[#f7f7f8] shadow-2xl dark:bg-zinc-950 md:relative md:z-auto md:shadow-none"
       >
+        {resize.handle}
         <RunningTasksPanel
           view={view}
           shown={shown}

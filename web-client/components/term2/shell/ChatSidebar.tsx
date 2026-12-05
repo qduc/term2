@@ -8,6 +8,7 @@ import { shallowEqual } from '../../../lib/term2/store';
 import { SessionList } from '../SessionList';
 import { useAllowWrite, useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 import { Wordmark } from './Wordmark';
+import { useSidebarResize } from './SidebarResize';
 
 /** The chat history and saved folders. */
 export function ChatSidebar() {
@@ -26,23 +27,26 @@ export function ChatSidebar() {
   const loadingWorkspaces = useStoreSelector(shell.data.folders, (s) => s.loading && !s.loaded);
   const folderDetails = useStoreSelector(shell.data.folderDetails, (s) => s);
   const allowWrite = useAllowWrite();
+  const resize = useSidebarResize('left', 280);
 
   return (
     <aside
+      style={resize.style}
       aria-label="Chat history and folders"
       inert={sidebarOpen !== true ? true : undefined}
       aria-hidden={sidebarOpen !== true ? 'true' : undefined}
       className={`${
         settingsOpen ? 'hidden! ' : ''
-      }fixed inset-y-0 left-0 z-[70] flex w-[17.5rem] flex-col bg-[#f7f7f8] shadow-2xl transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-zinc-950 md:relative md:z-auto md:shadow-none ${
+      }fixed inset-y-0 left-0 z-[70] flex w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col bg-[#f7f7f8] shadow-2xl transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-zinc-950 md:relative md:z-auto md:shadow-none ${
         sidebarOpen === true
           ? 'translate-x-0'
           : sidebarOpen === false
-            ? '-translate-x-full invisible pointer-events-none md:-ml-[17.5rem]'
+            ? '-translate-x-full invisible pointer-events-none md:ml-[calc(-1*var(--sidebar-width))]'
             : // Not measured yet (server render and first paint): open on desktop, closed on small screens.
               '-translate-x-full invisible pointer-events-none md:pointer-events-auto md:visible md:translate-x-0'
       }`}
     >
+      {resize.handle}
       <div className="flex h-12 shrink-0 items-center justify-between pl-4 pr-2">
         <button
           type="button"

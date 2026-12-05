@@ -7,7 +7,7 @@ import { ClientApiRpcError } from '../../../host/daemon/daemon-errors.js';
 import type { SessionLaunchParams } from '../../../protocol/client-api/client-api-schema.js';
 import type { DirectConnection, DirectReplayConnection } from '../../../host/in-process-direct-types.js';
 import { LOCAL_PRINCIPAL } from '../../application-workspaces.js';
-import type { DirectLaunchRequest } from '../../launch-types.js';
+import type { DirectLaunchRequest } from '../../launch/launch-types.js';
 import { launchOverrides, launchPostureOverrides } from './launch-overrides.js';
 
 export type InteractiveRequest = Extract<DirectLaunchRequest, { readonly kind: 'interactive' }>;

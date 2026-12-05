@@ -3,7 +3,7 @@ import * as oauthAccounts from '../model/providers/oauth-session-account.js';
 import { LocalExecutionContext } from './tool-contract.js';
 import { installationVersion } from '../model/providers/fetch/logging-middleware.js';
 import { getProfileMetadata } from '../config/profiles/active-profile.js';
-import { SettingsService } from './settings-service.js';
+import { SettingsService } from './settings/settings-service.js';
 import type { ModelRef } from '../model/index.js';
 import { createProviderRegistry } from '../model/provider.js';
 import type { DirectBackgroundTasks } from '../session/background/background.js';
@@ -40,10 +40,10 @@ import { createDirectSessionMemory, directMainMemoryEnabled } from './memory.js'
 import { contextMilestones, runPolicy } from './application-policy.js';
 import { createDirectVerificationOperations } from './verifier.js';
 import { withGenerationGuard } from '../session/agent-runtime/generation-guard.js';
-import { createSessionSettings, inheritSessionSettings, type SettingRefusal } from './settings.js';
+import { createSessionSettings, inheritSessionSettings, type SettingRefusal } from './settings/settings.js';
 import { createNativeSessionBrowser } from './native-session-browser.js';
 import { nativeBrowserId } from './native-session-browser-store.js';
-import { createLaunchConfigurationScope } from './launch-configuration.js';
+import { createLaunchConfigurationScope } from './launch/launch-configuration.js';
 import type { AgentSurface, ProfileSelection, ToolSurfaceOptions } from './tool-contract.js';
 
 /**

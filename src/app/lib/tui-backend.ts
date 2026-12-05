@@ -23,7 +23,7 @@ import type { DurableGoal } from '../../session/goals/goal.js';
 import type { LoggingService } from '../../session/logging/logging-service.js';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import type { DirectApplication } from '../application.js';
-import type { DirectMcp } from '../mcp.js';
+import type { DirectMcp } from '../mcp/mcp.js';
 import type { McpStatusView } from '../../tools/mcp/mcp-status.js';
 
 type SettingsChangeV11 = SettingsUpdateParamsV11['changes'][number];

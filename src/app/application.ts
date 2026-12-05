@@ -9,7 +9,7 @@ import { BARE_PROFILE_ID } from '../config/profiles/legacy-adapter.js';
 import { isDroppedProfile } from './dropped-profiles.js';
 import { getModelContextWindow } from '../model/providers/model-catalog/catalog.js';
 import { SkillsService, type SkillInfo } from '../tools/skills/skills-service.js';
-import { SettingsService, type DurableWriteResult } from './settings-service.js';
+import { SettingsService, type DurableWriteResult } from './settings/settings-service.js';
 import { createDirectInProcessHost } from '../host/in-process-direct.js';
 import type { DirectHost, Principal } from '../host/in-process-direct-types.js';
 import { DirectProtocolError } from '../protocol/errors.js';
@@ -34,7 +34,7 @@ import type { DirectCommandConfiguration } from '../session/commands/command-typ
 import type { DirectApprovalMode, DirectConfigurationIntent } from './config-settings.js';
 import { createDirectInputPreview } from './input-preview.js';
 import { createDirectMcpRefresh } from './application-mcp.js';
-import type { DirectMcp } from './mcp.js';
+import type { DirectMcp } from './mcp/mcp.js';
 import { unreadableLog } from '../session/log.js';
 
 export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {

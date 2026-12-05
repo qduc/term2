@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ExecutionContext } from '../tools/execution-context.js';
 import type { InteractionDecision, InteractionRequest } from '../engine/index.js';
 import type { Item, ReasoningEffort, ToolSpec, ModelAffinity } from '../model/index.js';
-import type { DirectRemoteWorkspace } from './remote.js';
+import type { DirectRemoteWorkspace } from './remote/remote.js';
 import type { LoggingService } from '../session/logging/logging-service.js';
 import type { ProviderRegistryDeps } from '../model/provider.js';
 import type { ToolRegistry, Workspace } from '../tools/index.js';

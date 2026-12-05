@@ -6,8 +6,8 @@
  * session's tools is wired on the daemon side (`DaemonControlLeases.outbound`).
  */
 import type { UnixRpcClient } from '../../../host/daemon/unix-rpc-client.js';
-import type { DirectControlBridge, DirectControlHold } from '../../launch-control.js';
-import type { DirectControlSocketRequest } from '../../launch-types.js';
+import type { DirectControlBridge, DirectControlHold } from '../../launch/launch-control.js';
+import type { DirectControlSocketRequest } from '../../launch/launch-types.js';
 
 /** Carries a lease held for `/restart` into the replacement process. Read once, then removed. */
 const CONTROL_HANDOFF_ENV = 'TERM2_CONTROL_HANDOFF_LEASE';

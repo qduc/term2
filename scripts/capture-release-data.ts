@@ -419,8 +419,8 @@ async function main(): Promise<void> {
   process.env.XDG_DATA_HOME = dirs.data;
 
   // settings.json: saved through the product's own persistence path, never written by hand.
-  const { SettingsService } = await importDist<typeof import('../src/app/settings-service.js')>(
-    'src/app/settings-service.js',
+  const { SettingsService } = await importDist<typeof import('../src/app/settings/settings-service.js')>(
+    'src/app/settings/settings-service.js',
   );
   const settings = new SettingsService({ settingsDir, disableLogging: true, disableFilePersistence: false });
   for (const [key, value] of SNAPSHOT_SETTINGS) {

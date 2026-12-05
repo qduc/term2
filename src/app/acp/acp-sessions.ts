@@ -9,7 +9,7 @@ import type { WireNativeCommandOutcome } from '../../protocol/wire.js';
 import { McpConnectionManager } from '../../tools/mcp/mcp-connection-manager.js';
 import type { ResolvedMcpServerConfig } from '../../tools/mcp/mcp-config.js';
 import { McpCallError, type McpToolSource } from '../../tools/mcp/mcp-tool-source.js';
-import { captureDirectMcpSource } from '../mcp-source.js';
+import { captureDirectMcpSource } from '../mcp/mcp-source.js';
 
 let acpSdk: typeof Acp | undefined;
 /**

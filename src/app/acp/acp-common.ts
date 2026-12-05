@@ -10,7 +10,7 @@ import type { ModelRef } from '../../model/index.js';
 import type { AcpApprovalMode, AcpIo } from '../../clients/acp/index.js';
 import type { WireConfigureRequest, WireModel } from '../../protocol/wire.js';
 import type { DirectApprovalMode } from '../config-settings.js';
-import type { DirectLaunchRequest } from '../launch-types.js';
+import type { DirectLaunchRequest } from '../launch/launch-types.js';
 import type { DirectRuntimeOptions } from '../application-runtime.js';
 
 export type AcpRequest = Extract<DirectLaunchRequest, { readonly kind: 'acp' }>;

@@ -6,7 +6,7 @@ import type { Workspace } from '../../tools/index.js';
 import type { McpServerSnapshot } from '../../tools/mcp/mcp-tool-source.js';
 import { createDirectMcpCredentialStore, createDirectMcpRefresh } from '../application-mcp.js';
 import type { DirectRuntimeOptions } from '../application-runtime.js';
-import { createDirectMcp, createDirectMcpOAuth } from '../mcp.js';
+import { createDirectMcp, createDirectMcpOAuth } from '../mcp/mcp.js';
 
 function serverStatus({ name, state, tools }: McpServerSnapshot) {
   return { name, state, toolCount: tools.length };

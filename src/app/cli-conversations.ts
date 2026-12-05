@@ -4,7 +4,7 @@ import path from 'node:path';
 import { readDirectSessionStart } from '../session/session-start.js';
 import { readDirectListDetails } from '../session/listing/index.js';
 import { withNativeCatalogue, type NativeCatalogueEntry } from './native-catalogue.js';
-import { resolveDirectRemoteConnection } from './remote-config.js';
+import { resolveDirectRemoteConnection } from './remote/remote-config.js';
 import type { SessionOptions } from './cli-args.js';
 import { formatResumeList } from '../session/conversation/resume-list.js';
 import { displaySessionId, storedSessionId } from '../protocol/session-id.js';

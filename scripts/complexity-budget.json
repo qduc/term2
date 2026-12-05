@@ -4,7 +4,7 @@
   "maxFolderFiles": 15,
   "folderCeilings": {
     "src/app": {
-      "files": 76,
+      "files": 41,
       "reason": "Direct CLI application composition root, command dispatch, and setup workflows; to be decomposed into domain submodules in Phase 3. One more file (77) for the web OAuth sign-in redirect-paste workflow added in #595; it belongs with the other login workflows and goes when they are grouped."
     },
     "src/clients/control": {
@@ -117,10 +117,6 @@
       "lines": 523,
       "reason": "The driver projects one external run into branch facts. Prompt sends, approval refusals, network-grant continuations and settlement share the newest prompt and run lifecycle state; grant decisions and parent search are already separate. Phase 5b adds the outbound redaction calls where the driver both dispatches and records each prompt, plus a rejecting steer handler during shutdown. Token recognition is shared with the adapters; extracting the remaining calls would separate the prompt records from the code that dispatches the same text. Lower the ceiling when event-to-step and call projection (onEvent) moves out."
     },
-    "src/app/settings-service.ts": {
-      "lines": 1253,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Lowered after removing `always`/sandbox coupling and startup demotion. The settings.json version work (#343) moved its file-format logic to src/config/settings/file/ (version and migrations, persisted-defaults rule) and replaced a duplicated loader return type; the 18 lines left are the service's own decisions: refusing to start on a newer file version, counting an older version as a startup rewrite, and naming the key each public mutator sets or resets so the writer can tell an explicit memory.directory from a dumped one. Splitting those out would separate each mutator from its own save call. D014 added 9 lines: the `startupWrites: false` option that gates the constructor's own startup writes (directory, quarantine, the three startup saves) and `persistsToFile()`, which reads the persistence decision this constructor makes; both belong to that decision, not to a second job. Step 14f added 67 lines: `reloadIfChangedOnDisk` and the file stamp it compares, so the daemon's long-lived owner re-reads a settings.json changed outside it at each launch, as each in-process run reads it at start. It rebuilds through this constructor, drops saved runtime overrides (the file now says something newer), keeps unsaved ones on top and re-applies the logger level they set; all of that needs the private load state, which a helper outside the class would have to expose. Retire with the planned settings-store split (jobNameExceptions entry for this file)."
-    },
     "src/config/settings/settings-ui-metadata.ts": {
       "lines": 518,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. One line labels `agent.cachePreservingEffort`. One line labels `shell.unattendedEscapeReview`. One line labels `shell.showReview`. Five lines label the `externalAgents.antigravity` settings. Five lines label the `externalAgents.claude` settings. Three lines name and describe sandbox.dockerHostControlRules beside sandbox.dockerHostControlProjects, which the same metadata table must list for every setting."
@@ -200,10 +196,6 @@
     "src/session/adopted/interaction-protocol.ts": {
       "lines": 657,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/app/settings-command.ts": {
-      "lines": 547,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Five lines list `shell.showReview` in the `/settings` summary beside `shell.autoApproveMode` and `sandbox.enabled`."
     },
     "src/tools/tool-invoke.ts": {
       "lines": 567,
@@ -308,6 +300,10 @@
     "src/session/background/background.ts": {
       "lines": 533,
       "reason": "Session task lifecycle remains one coordinator; ACP answer provenance adds four signature lines to the existing answer forwarding method (497 to 501). Interaction validation and persistence already live in background-interactions.ts. Eleven lines forward the approval arbiter and take-over to that owner. Seven lines forward execution completions, expose the limit notice to the branch, and clear refusal state when the task owner settles its admitted entry. Moving that wiring would duplicate task lifetime checks or give a second module access to the private entry. Three lines let a continuation restart a task the log shows settled before a restart (an external agent's run keeps its own conversation), inside the entry creation that owns the settled check and the epoch. Remove the ceiling when the lifecycle yields a substantive extraction. Eleven lines add live steering: the entry's steer handler a running branch installs through its task context, and message() delivering a text without reply_to to it (delivery \"steered\") while no question is pending. The handler lives on the private entry beside the task's other live capabilities; a separate module would need that entry."
+    },
+    "src/app/settings/settings-service.ts": {
+      "lines": 1253,
+      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Lowered after removing `always`/sandbox coupling and startup demotion. The settings.json version work (#343) moved its file-format logic to src/config/settings/file/ (version and migrations, persisted-defaults rule) and replaced a duplicated loader return type; the 18 lines left are the service's own decisions: refusing to start on a newer file version, counting an older version as a startup rewrite, and naming the key each public mutator sets or resets so the writer can tell an explicit memory.directory from a dumped one. Splitting those out would separate each mutator from its own save call. D014 added 9 lines: the `startupWrites: false` option that gates the constructor's own startup writes (directory, quarantine, the three startup saves) and `persistsToFile()`, which reads the persistence decision this constructor makes; both belong to that decision, not to a second job. Step 14f added 67 lines: `reloadIfChangedOnDisk` and the file stamp it compares, so the daemon's long-lived owner re-reads a settings.json changed outside it at each launch, as each in-process run reads it at start. It rebuilds through this constructor, drops saved runtime overrides (the file now says something newer), keeps unsaved ones on top and re-applies the logger level they set; all of that needs the private load state, which a helper outside the class would have to expose. Retire with the planned settings-store split (jobNameExceptions entry for this file)."
     }
   },
   "messagePath": {

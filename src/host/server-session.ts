@@ -1,5 +1,5 @@
 /** Session HTTP operations use only the attached direct connection and typed protocol commands. */
-import type { WireAdmission, WireCommand } from '../protocol/wire.js';
+import type { WireAdmission, WireCommand, WireGrant, WireInteraction } from '../protocol/wire.js';
 import { subscriptionQuotaView } from '../protocol/state.js';
 import type { ServerHostDependencies, ServerResult, ServerSessionRequest } from './server-contracts.js';
 import type { PrivateRoute } from './server-routes.js';
@@ -200,9 +200,9 @@ export async function handleSessionRoute(
       if (
         command.type === 'answer' &&
         command.decision.kind === 'grant' &&
-        !interaction.supportedGrants.includes(command.decision.grant)
+        !isOfferedApprovalGrant(interaction, command.decision.grant)
       )
-        return invalid('interaction grant is not supported');
+        return invalid(direct ? 'interaction grant is not supported' : 'interaction decision is invalid');
       const result = await connection.send(command);
       if (!result.ok) return commandFailure(result);
       if (result.kind !== 'accepted') return unavailable('interaction receipt');
@@ -405,6 +405,10 @@ async function resolveBudget(
     status: 202,
     body: { sessionId: connection.sessionId, turnId: budget.turnId, interactionId: budget.requestId, accepted: true },
   };
+}
+/** Single HTTP-side offered-grant check shared by card and direct interaction resolution. */
+function isOfferedApprovalGrant(interaction: WireInteraction, grant: WireGrant): boolean {
+  return interaction.kind === 'approval' && interaction.supportedGrants.includes(grant);
 }
 function invalid(message: string): ServerResult {
   return publicError(400, 'validation_error', message);

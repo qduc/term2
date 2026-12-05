@@ -13,6 +13,7 @@ import type {
 import type { PendingInteractionDto } from '@qduc/agent-wire';
 import type { InteractionResolveBody } from './server-contracts.js';
 import { ServerHttpError } from './server-errors.js';
+import { isWireGrant } from '../protocol/parse.js';
 import { sanitizeApprovalReviewText } from '../shared/contracts/approval-review.js';
 import { dockerRuleCaution, isDockerRuleGrant, parseDockerRuleGrant } from '../shared/contracts/docker-rule-grant.js';
 
@@ -149,7 +150,6 @@ export class ServerInteractions {
     const dto = this.project(sessionId, interaction);
     if (body.revision !== dto.revision)
       throw new ServerHttpError(409, 'stale_interaction', 'interaction revision is stale');
-    if (!dto.choices.some((choice) => choice.id === body.answer) || body.answer.startsWith(RULE_PREFIX)) invalid();
     if (
       body.rejectionReason !== undefined &&
       (dto.kind === 'ask_user' ||
@@ -158,19 +158,28 @@ export class ServerInteractions {
     )
       invalid();
     if (interaction.kind === 'approval') {
-      if (body.answer === 'approve') return { kind: 'decision', decision: { kind: 'allow' } };
-      if (body.answer === REMEMBER) {
-        const grant = interaction.supportedGrants.find((grant) => grant === body.approvalAnswer);
-        if (!grant || !isDockerRuleGrant(grant)) invalid();
-        return { kind: 'decision', decision: { kind: 'grant', grant } };
+      if (body.answer.startsWith(RULE_PREFIX)) invalid();
+      if (body.answer === 'approve') {
+        if (!dto.choices.some((choice) => choice.id === 'approve')) invalid();
+        return { kind: 'decision', decision: { kind: 'allow' } };
       }
-      const grant = interaction.supportedGrants.find((grant) => grant === body.answer);
-      if (grant) return { kind: 'decision', decision: { kind: 'grant', grant } };
-      return {
-        kind: 'decision',
-        decision: { kind: 'deny', ...(body.rejectionReason === undefined ? {} : { reason: body.rejectionReason }) },
-      };
+      if (body.answer === 'reject') {
+        return {
+          kind: 'decision',
+          decision: { kind: 'deny', ...(body.rejectionReason === undefined ? {} : { reason: body.rejectionReason }) },
+        };
+      }
+      if (body.answer === REMEMBER) {
+        if (!dto.choices.some((choice) => choice.id === REMEMBER)) invalid();
+        if (typeof body.approvalAnswer !== 'string' || !isDockerRuleGrant(body.approvalAnswer)) invalid();
+        return { kind: 'decision', decision: { kind: 'grant', grant: body.approvalAnswer } };
+      }
+      if (isWireGrant(body.answer) && !isDockerRuleGrant(body.answer)) {
+        return { kind: 'decision', decision: { kind: 'grant', grant: body.answer } };
+      }
+      invalid();
     }
+    if (!dto.choices.some((choice) => choice.id === body.answer)) invalid();
     if (body.answer === 'decline') return { kind: 'decision', decision: { kind: 'decline' } };
     if (body.answer === 'cancel')
       return { kind: 'decision', decision: { kind: 'answer', answer: CANCEL, stopAfterApprovalResolution: true } };

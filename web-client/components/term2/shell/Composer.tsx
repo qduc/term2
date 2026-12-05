@@ -7,7 +7,7 @@ import { filterFileMentions } from '../../../lib/term2/picker-filters';
 import type { Composer as ComposerState } from '../../../lib/term2/shell-machine';
 import { currentTag } from '../../../lib/term2/shell-machine';
 import type { WorkspaceFileEntry } from '../../../lib/term2/types';
-import { Term2PathPopover, Term2QuickPalette } from '../Term2ComposerPopovers';
+import { PathPopover, QuickPalette } from '../ComposerPopovers';
 import { ComposerAttachments } from './ComposerAttachments';
 import { ComposerToolbar } from './ComposerToolbar';
 import { useChatFacts, useShell, useShellState } from './ShellContext';
@@ -181,7 +181,7 @@ export const Composer = memo(function Composer() {
       }`}
     >
       {atMention && (
-        <Term2PathPopover
+        <PathPopover
           entries={matchingFiles}
           query={atMention.query}
           loading={files.loading}
@@ -190,7 +190,7 @@ export const Composer = memo(function Composer() {
         />
       )}
       {!atMention && showQuickPalette && (
-        <Term2QuickPalette
+        <QuickPalette
           actions={quickActions}
           activeIndex={Math.min(popoverIndex, Math.max(0, quickActions.length - 1))}
           query={slashQuery ?? ''}

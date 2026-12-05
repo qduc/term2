@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DirectGlobalConfiguration } from '../../src/app/host-config/host-config-settings.js';
+import { DirectGlobalConfiguration } from '../../src/app/host-config/settings-backends.js';
 import { listingText, listNativeConversations } from '../../src/app/cli-conversations.js';
 import type { SessionOptions } from '../../src/app/cli-args.js';
 import { terminalOutcome } from '../../src/clients/acp/turn-errors.js';

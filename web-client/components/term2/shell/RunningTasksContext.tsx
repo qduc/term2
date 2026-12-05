@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import { useRunningTasks } from '../Term2RunningTasksPanel';
+import { useRunningTasks } from '../RunningTasksPanel';
 import { useSessionView } from './ShellContext';
 
 type RunningTasks = ReturnType<typeof useRunningTasks>;

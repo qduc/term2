@@ -7,11 +7,11 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
-import { Term2ApprovalPicker } from '../Term2ApprovalPicker';
-import { Term2CommandMenu } from '../Term2CommandMenu';
-import { Term2SkillsPopover } from '../Term2ComposerPopovers';
-import { Term2ModelPicker } from '../Term2ModelPicker';
-import { Term2UsagePopover } from '../Term2UsagePopover';
+import { ApprovalPicker } from '../ApprovalPicker';
+import { CommandMenu } from '../CommandMenu';
+import { SkillsPopover } from '../ComposerPopovers';
+import { ModelPicker } from '../ModelPicker';
+import { UsagePopover } from '../UsagePopover';
 import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 
 /** Under the message box: skills and commands, the model and approval pickers, usage, and send/steer/stop. */
@@ -77,7 +77,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
       >
         <PopoverAnchor asChild>
           <div className="min-w-0">
-            <Term2CommandMenu
+            <CommandMenu
               composerDisabled={f.composerDisabled}
               commandsDisabled={f.commandDisabled}
               pending={f.commandPending}
@@ -106,7 +106,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             composerRef.current?.focus();
           }}
         >
-          <Term2SkillsPopover
+          <SkillsPopover
             skills={skills.data}
             loading={skills.loading}
             failed={skills.error !== null}
@@ -123,7 +123,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
 
       {pickerConfig && (
         <>
-          <Term2ModelPicker
+          <ModelPicker
             config={pickerConfig}
             models={models.data}
             loadingModels={models.loading}
@@ -140,7 +140,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             note={f.pickerNote}
             warning={f.pickerWarning}
           />
-          <Term2ApprovalPicker
+          <ApprovalPicker
             mode={pickerConfig.approvalMode ?? 'off'}
             disabled={f.pickerDisabled}
             busy={configBusy}
@@ -212,7 +212,7 @@ function UsageChip({ canCompact }: { canCompact: boolean }) {
   const config = useChatFacts((f) => f.sessionConfig);
   const models = useStoreSelector(shell.data.models, (s) => s.data);
   return (
-    <Term2UsagePopover
+    <UsagePopover
       view={view}
       config={config}
       models={models}

@@ -30,7 +30,7 @@ import type {
   DirectModelBackend,
   DirectOAuthBackend,
   DirectProviderBackend,
-} from './host-config/host-config-settings.js';
+} from './host-config/settings-backends.js';
 import { CREDENTIAL_SETTINGS } from './settings/credential-settings.js';
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));

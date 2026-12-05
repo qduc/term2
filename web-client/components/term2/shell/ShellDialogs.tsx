@@ -3,12 +3,12 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
-import { Term2FolderSelector } from '../Term2FolderSelector';
-import { Term2HelpDialog } from '../Term2HelpDialog';
-import { Term2ProviderSetup } from '../Term2ProviderSetup';
-import { Term2RewindDialog } from '../Term2RewindDialog';
-import { Term2SetupDialog } from '../Term2SetupDialog';
-import { Term2SshWorkspaceForm } from '../Term2SshWorkspaceForm';
+import { FolderSelector } from '../FolderSelector';
+import { HelpContent } from '../HelpContent';
+import { ProviderSetup } from '../ProviderSetup';
+import { RewindContent } from '../RewindContent';
+import { SetupDialog } from '../SetupDialog';
+import { SshWorkspaceForm } from '../SshWorkspaceForm';
 import { useAllowWrite, useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 
 const useCloseDialog = () => {
@@ -25,7 +25,7 @@ export function ProviderDialog() {
   const models = useStoreSelector(shell.data.models, (s) => s);
   if (!open || !settings) return null;
   return (
-    <Term2ProviderSetup
+    <ProviderSetup
       projection={settings}
       models={models.data}
       modelsLoading={models.loading}
@@ -47,7 +47,7 @@ export function FolderDialog() {
   const [tab, setTab] = useState<'local' | 'ssh'>('local');
   if (!open) return null;
   return (
-    <Term2SetupDialog title="Choose a folder" wide onClose={close}>
+    <SetupDialog title="Choose a folder" wide onClose={close}>
       <div className="mb-3 flex items-center gap-1 border-b border-border pb-2">
         <Button
           type="button"
@@ -70,7 +70,7 @@ export function FolderDialog() {
         </Button>
       </div>
       {tab === 'local' ? (
-        <Term2FolderSelector
+        <FolderSelector
           homeFolder={homeFolder}
           allowWrite={allowWrite}
           savedWorkspaces={folders}
@@ -83,7 +83,7 @@ export function FolderDialog() {
           onSavedFolderChanged={(change) => void shell.ops.savedFolderChanged(change)}
         />
       ) : (
-        <Term2SshWorkspaceForm
+        <SshWorkspaceForm
           allowWrite={allowWrite}
           hosts={sshHosts.data}
           loadingHosts={sshHosts.loading}
@@ -94,7 +94,7 @@ export function FolderDialog() {
           }}
         />
       )}
-    </Term2SetupDialog>
+    </SetupDialog>
   );
 }
 
@@ -104,9 +104,9 @@ export function HelpDialog() {
   const allowWrite = useAllowWrite();
   if (!open) return null;
   return (
-    <Term2SetupDialog title="Help & shortcuts" onClose={close}>
-      <Term2HelpDialog allowWrite={allowWrite} />
-    </Term2SetupDialog>
+    <SetupDialog title="Help & shortcuts" onClose={close}>
+      <HelpContent allowWrite={allowWrite} />
+    </SetupDialog>
   );
 }
 
@@ -117,8 +117,8 @@ export function RewindDialog() {
   const sessionId = useChatFacts((f) => f.sessionId);
   if (!open || !sessionId) return null;
   return (
-    <Term2SetupDialog title="Rewind conversation" onClose={close}>
-      <Term2RewindDialog sessionId={sessionId} onRewind={shell.ops.rewind} onClose={close} />
-    </Term2SetupDialog>
+    <SetupDialog title="Rewind conversation" onClose={close}>
+      <RewindContent sessionId={sessionId} onRewind={shell.ops.rewind} onClose={close} />
+    </SetupDialog>
   );
 }

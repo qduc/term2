@@ -58,7 +58,7 @@ This design note specifies the internal sub-module seams inside `src/host/`, `sr
 ### 3.1 `DirectSessionStore` & `DirectHost` Lifecycle Hooks
 - Extend `DirectSessionStore.list()` summary with optional `createdAt`, `latestSequence`, `status`, `binding`, and 120-char scrubbed `title` (eliminating 60-vs-120 char drift with `server-projection.ts`), backed by `withNativeCatalogue()`.
 - Add `onProjectionUpdate` on `DirectAttachmentOptions`, `onSessionLifecycle` on `DirectHostDeps`, and optional `sendCommand` on `DirectHost` (avoiding per-command queue allocation).
-- Reconcile D007 visibility in `src/app/host-config-access.ts`: unbound local sessions (`binding === undefined`) are visible to an HTTP `owner` principal iff an active workspace grant covers `started.root`.
+- Reconcile D007 visibility in `src/app/host-config/session-access.ts`: unbound local sessions (`binding === undefined`) are visible to an HTTP `owner` principal iff an active workspace grant covers `started.root`.
 
 ### 3.2 Moving `headlessPolicy` into `DirectSession` (D003)
 - Add `decideHeadless?` on `ApprovalReviewPort` (`src/session/approval/approval-arbiter.ts`), wired in `src/app/lib/approval-model.ts` using the session's `SessionApprovalPolicy` (`interactive` | `{ mode: 'headless', autoApprove }`).

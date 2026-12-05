@@ -553,7 +553,7 @@ reopened runtime's tools, sandbox and approvals use, and what the session's
 `toolPolicy.allowWrite` reports. New sessions get the current grant. After removal its sessions never open again, even if the root is
 selected again: the new grant has a new `workspaceId`. Logs stay on disk.
 The web folder picker offers both actions from each saved folder's menu
-(`Term2SavedFolderMenu`).
+(`SavedFolderMenu`).
 
 ## 9. Restart recovery: the per-session provider/model snapshot (F3, 2026-09-12)
 

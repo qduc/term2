@@ -29,9 +29,9 @@ Read this first; the rest of the design assumes these answers.
    3 `useRef`, 2 `useEffect`, 15 `useCallback`, 1 `useMemo`, 1 `useSyncExternalStore`.
 4. **The list of large web files is incomplete.** Extending the 500-line gate to `web-client/` meets nine files
    over the limit after this change, not three: `lib/api/term2.ts` 1,203, `settings/ProvidersSection.tsx` 986,
-   `lib/term2/types.ts` 958, `settings/Term2SettingsPage.tsx` 940, `Term2FolderSelector.tsx` 816,
-   `Term2ToolContent.tsx` 771, `settings/settings-catalog.ts` 575, `lib/term2/shell-machine.ts` 540,
-   `Term2ModelPicker.tsx` 509. Each gets a ceiling ([section 7.1](#71-file-size-covers-web-client)).
+   `lib/term2/types.ts` 958, `settings/SettingsPage.tsx` 940, `FolderSelector.tsx` 816,
+   `ToolContent.tsx` 771, `settings/settings-catalog.ts` 575, `lib/term2/shell-machine.ts` 540,
+   `ModelPicker.tsx` 509. Each gets a ceiling ([section 7.1](#71-file-size-covers-web-client)).
    `lib/server/term2-gateway-client.js` (792) is not seen: the gate counts `.ts`/`.tsx` only.
 5. **The new static rules cannot go in `scripts/gates/architecture-rules.mjs`.** Any change to that file asks for the
    owner's `architecture-change` label (`scripts/check-architecture-change.mjs`). They go in a new file,
@@ -45,7 +45,7 @@ Read this first; the rest of the design assumes these answers.
 ## 2. Target in one page
 
 ```
-Term2SessionShell.tsx (layout only)
+SessionShell.tsx (layout only)
 └─ Term2ShellProvider ── owns one ShellRuntime for the page's life (context value: stable objects, never state)
    ├─ ShellFeeds, PageEffects ── render nothing: props and derived facts → machine actions; title, shortcuts
    └─ regions ── each reads by selector, calls runtime.dispatch / runtime.ops
@@ -111,16 +111,16 @@ Deleted: `hooks/useTerm2Session.ts`. `canSubmitSessionMessage` moves to `shell/o
 | `PageEffects.tsx` | Nothing. Tab title and notifications, visibility dataset, animation heartbeat, Cmd/Ctrl+K | 110 |
 | `RunningTasksContext.tsx` | `RunningTasksProvider`, `useRunningTaskCounts`, `useShownTasks` (one `useRunningTasks` call) | 50 |
 | `Wordmark.tsx` | The `~ term2` mark | 15 |
-| `ChatSidebar.tsx` | `<aside>` with `Term2SessionList`; also exports `SidebarScrim` | 110 |
-| `SettingsRegion.tsx` | `Term2SettingsPage` when `?settings=` is set | 50 |
-| `ChatColumn.tsx` | The two wrapper `<div>`s, the `<section>`, `Term2StatusBanner`; owns `useTranscriptScroll` | 110 |
+| `ChatSidebar.tsx` | `<aside>` with `SessionList`; also exports `SidebarScrim` | 110 |
+| `SettingsRegion.tsx` | `SettingsPage` when `?settings=` is set | 50 |
+| `ChatColumn.tsx` | The two wrapper `<div>`s, the `<section>`, `StatusBanner`; owns `useTranscriptScroll` | 110 |
 | `ChatHeaderRegion.tsx` | `ChatHeader` with its props | 60 |
 | `TranscriptScroll.tsx` | `useTranscriptScroll()` and `TranscriptPin` (the two scroll effects) | 70 |
 | `WelcomeChecklist.tsx` | The onboarding checklist (no chat, no draft) | 190 |
 | `ChatNotices.tsx` | `GoalBanner`, `ModelBlockedCard`, `EmptyChatCard` | 150 |
 | `TranscriptTurns.tsx` | The turn loop and `TranscriptTurn` (`memo`) | 240 |
 | `TranscriptTail.tsx` | `LiveStatusLine`, `PendingInteraction`, `DiagnosticsDetails` | 110 |
-| `ChatDock.tsx` | Jump-to-latest button, `Term2QueueBar`, the notice banner, `Composer` | 100 |
+| `ChatDock.tsx` | Jump-to-latest button, `QueueBar`, the notice banner, `Composer` | 100 |
 | `Composer.tsx` | Drop target, popovers, textarea and its key handling | 330 |
 | `ComposerAttachments.tsx` | Armed-skill chip and image chips | 60 |
 | `ComposerToolbar.tsx` | Skills popover and command menu, `ComposerPickers`, usage, `ComposerSendButtons` | 220 |
@@ -128,10 +128,10 @@ Deleted: `hooks/useTerm2Session.ts`. `canSubmitSessionMessage` moves to `shell/o
 | `TasksPanelRegion.tsx` | The running-tasks `<aside>` and its mobile scrim | 50 |
 | `ShellDialogs.tsx` | `ProviderDialog`, `FolderDialog`, `HelpDialog`, `RewindDialog` | 120 |
 
-`Term2SessionShell.tsx` becomes about 70 lines:
+`SessionShell.tsx` becomes about 70 lines:
 
 ```tsx
-export function Term2SessionShell(props: Term2SessionShellProps) {   // props unchanged
+export function SessionShell(props: Term2SessionShellProps) {   // props unchanged
   const localControlEnabled = isTerm2LocalControlEnabled();
   const settingsSection = localControlEnabled ? parseSettingsSection(props.settingsSection ?? null) : null;
   const env = useMemo<ShellEnv>(() => ({ ... }), [...]);
@@ -351,7 +351,7 @@ There is no local rewind followed by a separate message submission.
 native text/image parts for Retry, not the text summary's synthetic `[image]`.
 An edit may retain a subset of the original images; removal is staged in the
 inline editor until Send, and Cancel leaves the sent message untouched. Empty
-text is valid only with a retained image. `Term2UserContent` renders a bounded
+text is valid only with a retained image. `UserContent` renders a bounded
 gallery above the caption. Its shared `ImagePreview` opens a contain-fit shadcn
 dialog, also used by composer thumbnails; thumbnail removal is a separate action.
 
@@ -422,7 +422,7 @@ export function createServerData(options: { localControlEnabled: boolean; client
 
 ```ts
 export type BrowserPrefsState = {
-  readonly displayMode: Term2DisplayMode;        // 'concise' until hydrated
+  readonly displayMode: DisplayMode;        // 'concise' until hydrated
   readonly notificationsEnabled: boolean;
   readonly showDiagnostics: boolean;
   readonly promptHistory: readonly string[];
@@ -430,7 +430,7 @@ export type BrowserPrefsState = {
 export interface BrowserPrefs extends ReadableStore<BrowserPrefsState> {
   /** Reads localStorage. Called once after mount, as today, so the server render and first client render agree. */
   hydrate(): void;
-  setDisplayMode(mode: Term2DisplayMode): void;
+  setDisplayMode(mode: DisplayMode): void;
   setNotifications(enabled: boolean): void;
   setDiagnostics(enabled: boolean): void;
   rememberPrompt(text: string): void;            // the `rememberPrompt` command's body
@@ -624,7 +624,7 @@ subscription would dispatch inside another dispatch's notification.
 "Machine" is `shell-machine.ts` state, unchanged. "Derived" means computed in `chat-facts.ts`. A region name is
 the component that owns the value.
 
-### 6.1 `Term2SessionShell.tsx`
+### 6.1 `SessionShell.tsx`
 
 **`useState` (25)**
 
@@ -784,19 +784,19 @@ Ceilings recorded in `scripts/complexity-budget.json` `fileCeilings`, at the lin
 | `web-client/lib/api/term2.ts` | 1203 | "The browser's one HTTP facade and its response validators; recorded when the gate first covered web-client (2026-11). Split validators from the client object when it is next reworked." |
 | `web-client/components/term2/settings/ProvidersSection.tsx` | 986 | "Recorded when the gate first covered web-client (2026-11); the settings page was out of scope of the shell decomposition. Split per provider form when settings is next reworked." |
 | `web-client/lib/term2/types.ts` | 958 | "Type declarations only, one vocabulary shared by the facade, the store and the components; recorded when the gate first covered web-client (2026-11)." |
-| `web-client/components/term2/settings/Term2SettingsPage.tsx` | 940 | "Recorded when the gate first covered web-client (2026-11). It keeps its own copy of the settings projection; moving it onto lib/term2/data/server-data.ts is the next step and should shrink it." |
-| `web-client/components/term2/Term2FolderSelector.tsx` | 816 | "Recorded when the gate first covered web-client (2026-11); one dialog with its own capability-token browse flow, out of scope of the shell decomposition." |
-| `web-client/components/term2/Term2ToolContent.tsx` | 771 | "Output parsers and previews for every tool row; the transcript flows compare what it renders. Recorded when the gate first covered web-client (2026-11); split parsers from previews in a change of its own." |
+| `web-client/components/term2/settings/SettingsPage.tsx` | 940 | "Recorded when the gate first covered web-client (2026-11). It keeps its own copy of the settings projection; moving it onto lib/term2/data/server-data.ts is the next step and should shrink it." |
+| `web-client/components/term2/FolderSelector.tsx` | 816 | "Recorded when the gate first covered web-client (2026-11); one dialog with its own capability-token browse flow, out of scope of the shell decomposition." |
+| `web-client/components/term2/ToolContent.tsx` | 771 | "Output parsers and previews for every tool row; the transcript flows compare what it renders. Recorded when the gate first covered web-client (2026-11); split parsers from previews in a change of its own." |
 | `web-client/components/term2/settings/settings-catalog.ts` | 575 | "Data: which settings appear where, with labels and keywords. One table reads better whole; recorded when the gate first covered web-client (2026-11)." |
 | `web-client/lib/term2/shell-machine.ts` | 540 | "One pure step() whose cases are the shell's rules, checked together by shell.machine-rules; splitting it by slice would hide the cross-slice resets. Recorded when the gate first covered web-client (2026-11)." |
-| `web-client/components/term2/Term2ModelPicker.tsx` | 509 | "Nine lines over; recorded when the gate first covered web-client (2026-11). Drop the ceiling when the picker is next touched." |
+| `web-client/components/term2/ModelPicker.tsx` | 509 | "Nine lines over; recorded when the gate first covered web-client (2026-11). Drop the ceiling when the picker is next touched." |
 
 The builder re-counts before committing (the gate counts newlines) and confirms no other file is over 500.
 
 ### 7.2 New rules: `scripts/gates/web-shell-rules.mjs`
 
 Exports `checkWebShell(repo, report, baseline)`, called from `scripts/check-rules.mjs` after `checkArchitecture`.
-Both rules scan `web-client/components/term2/Term2SessionShell.tsx` and every file under
+Both rules scan `web-client/components/term2/SessionShell.tsx` and every file under
 `web-client/components/term2/shell/`. Parse-only, like `architecture-rules.mjs`.
 
 **`web-shell-effects`.** For each call to `useEffect`, `useLayoutEffect` or `useInsertionEffect`, walk the
@@ -873,8 +873,8 @@ Also in this step:
   `shell/ChatSidebar.tsx` (expects `\[web-shell-requests\]`), and 520 lines appended to a new
   `web-client/components/term2/shell/seeded-big.tsx` (expects `\[file-size\]`).
 
-**Not guarded, on purpose:** leaf components outside `shell/` that fetch for themselves (`Term2RewindDialog`,
-`Term2UsagePopover`, `Term2ProviderSetup`, `Term2FolderSelector`, the settings page); that `lib/term2/` imports no
+**Not guarded, on purpose:** leaf components outside `shell/` that fetch for themselves (`RewindContent`,
+`UsagePopover`, `ProviderSetup`, `FolderSelector`, the settings page); that `lib/term2/` imports no
 React; that only `shell-commands.ts` switches on a command. The first is the next step's work; the other two fail
 the typecheck or `shell.mjs`'s `node` import as soon as they are broken in the obvious way.
 
@@ -937,7 +937,7 @@ change, and the skill says to pick the higher level when unsure.
 | Same DOM | **Temporary probe** (untracked, deleted before commit): a Playwright script using `tests/web-client/browser/launch.ts` that walks fixed states and saves `document.querySelector('main').outerHTML` with volatile values masked (session ids, timestamps, Radix `id`/`aria-controls`). States: welcome; folder dialog; draft; draft with `/` palette; draft with `@` popover; chat after one reply; tool row; failed turn; pending approval; streaming with the status line; skills popover; help dialog; rewind dialog; tasks panel; settings page; sidebar closed; 390 px wide. Run on `d6467f44` and on the branch; the files must be equal |
 | Same CSS | Compare the built stylesheets under `web-client/.next/static/` between the two builds (sorted rules if chunk order differs). Inferred: Tailwind scans the new folder without configuration, because `app/globals.css` imports `tailwindcss` with no `@source` list |
 | Same requests | **Temporary probe:** in the same script, record `method path` of every `/api/` request for one journey (open, pick folder, send, reply, open the `@` popover, open skills, switch chat, reload) on both revisions; the multisets must be equal |
-| Typing does not re-render the transcript | **Temporary probe:** a scratch patch adds `(window.__renders ??= {})[name] = (window.__renders[name] ?? 0) + 1` to the body of each region (on `d6467f44`: to `Term2SessionShell` and `Term2TurnTimeline`). Type 20 characters into a chat with three turns. Expected on the branch: `Composer` at least 20; `TranscriptTurns`, `TranscriptTurn`, `ChatSidebar`, `ChatHeaderRegion`, `WelcomeChecklist` 0; `EmptyChatCard` at most 1. On `d6467f44`: `Term2SessionShell` at least 20. Report both tables. The patch is not committed |
+| Typing does not re-render the transcript | **Temporary probe:** a scratch patch adds `(window.__renders ??= {})[name] = (window.__renders[name] ?? 0) + 1` to the body of each region (on `d6467f44`: to `SessionShell` and `TurnTimeline`). Type 20 characters into a chat with three turns. Expected on the branch: `Composer` at least 20; `TranscriptTurns`, `TranscriptTurn`, `ChatSidebar`, `ChatHeaderRegion`, `WelcomeChecklist` 0; `EmptyChatCard` at most 1. On `d6467f44`: `SessionShell` at least 20. Report both tables. The patch is not committed |
 | A stream frame re-renders one turn | Same probe during a streamed reply with three earlier turns: earlier `TranscriptTurn`s 0, `ChatSidebar` 0 |
 | Guards catch what they claim | `bash scripts/prove-checks.sh` shows the three new seeds `caught`; `node scripts/check-complexity.mjs`, `node scripts/check-rules.mjs`, `node scripts/check-baselines.mjs`, `pnpm check:no-unit-tests` pass |
 | CI budget | No flow is added; the `web-browser` lane's counted time is unchanged. `quality` gains the web walk (parse of about 60 more files) and one property |
@@ -971,13 +971,13 @@ on the branch so a red flow names its step; the PR is opened once, after step 10
    `WelcomeChecklist`, `ChatNotices`, `TranscriptTail`, `TranscriptTurns`, `TranscriptScroll` with `ChatColumn`,
    `ChatDock`, then `Composer` with its three helpers. Cut and paste the JSX; change only where a value comes
    from. Run the DOM probe after `TranscriptTurns` and after `Composer`.
-8. **Remove the whole-store reads** left in `Term2SessionShell.tsx`; it is now the layout in section 3.3. Run the
+8. **Remove the whole-store reads** left in `SessionShell.tsx`; it is now the layout in section 3.3. Run the
    render-count probe.
 9. **Guards.** Section 7, with the ceilings re-counted and `prove-checks.sh` run.
-10. **Docs.** `web-client/SOURCE.md`: replace the `Term2SessionShell` and `useTerm2Session` rows of "Entry points"
-    and the `UseTerm2SessionResult` paragraph with rows for `Term2SessionShell` (props unchanged),
+10. **Docs.** `web-client/SOURCE.md`: replace the `SessionShell` and `useTerm2Session` rows of "Entry points"
+    and the `UseTerm2SessionResult` paragraph with rows for `SessionShell` (props unchanged),
     `shell/ShellContext.tsx`, `lib/term2/shell/shell-runtime.ts`, `open-session.ts`, `data/server-data.ts`; fix the
-    line-7 provenance list. `shell-machine.ts` header: "Term2SessionShell holds the state" becomes
+    line-7 provenance list. `shell-machine.ts` header: "SessionShell holds the state" becomes
     "`shell/shell-runtime.ts` holds the state". Add the merge commit to this file's status line after merge. Other
     documents that name `useTerm2Session` (`docs/contracts/13-gateway-web-wire.md`,
     `web-client-composable-redesign.md`, the transcript plan) describe earlier states under `frontend/` paths;
@@ -987,20 +987,20 @@ Then the independent verifier, with the diff, the claims in section 9 and the pr
 
 ## 11. Scope
 
-- **In:** `Term2SessionShell.tsx`, `hooks/useTerm2Session.ts`, the new modules, the guards, `SOURCE.md`.
-- **Out, with a ceiling:** `Term2FolderSelector.tsx` (a self-contained dialog; its validate/browse/select calls
+- **In:** `SessionShell.tsx`, `hooks/useTerm2Session.ts`, the new modules, the guards, `SOURCE.md`.
+- **Out, with a ceiling:** `FolderSelector.tsx` (a self-contained dialog; its validate/browse/select calls
   carry one-use capability tokens, so they are not cacheable server data, and the shell work does not touch it);
-  `Term2ToolContent.tsx` (pure parsers and previews whose output the transcript flows compare; splitting it is a
-  separate risk with no link to the shell); `Term2ModelPicker.tsx`; the settings page and `ProvidersSection.tsx`.
+  `ToolContent.tsx` (pure parsers and previews whose output the transcript flows compare; splitting it is a
+  separate risk with no link to the shell); `ModelPicker.tsx`; the settings page and `ProvidersSection.tsx`.
 - **Out, named as the next step:** the settings page keeps its own copy of the settings projection and reports it
   through `onLoaded`. In this change `SettingsRegion` passes `onLoaded={shell.data.settings.set}`, which is today's
-  `onLoaded={setSettings}`. Moving the page, `Term2UsagePopover`'s quota, `Term2RewindDialog`'s targets and
-  `Term2ProviderSetup`'s presets onto `ServerData` comes after.
+  `onLoaded={setSettings}`. Moving the page, `UsagePopover`'s quota, `RewindContent`'s targets and
+  `ProviderSetup`'s presets onto `ServerData` comes after.
 - **Out:** moving `configBusy`, `retryError`, `retryDraft` and `pageError` into the machine. They belong there
   (they are per-chat intent and are not reset on a chat change today), but that changes `shell-machine.ts` and
   `shell.machine-rules`, and this change promises both untouched.
-- **Out:** the folder fan-out gate for `web-client/`, and child component props (`Term2SessionList`, `ChatHeader`,
-  `Term2ModelPicker`, ... keep their interfaces; regions adapt to them).
+- **Out:** the folder fan-out gate for `web-client/`, and child component props (`SessionList`, `ChatHeader`,
+  `ModelPicker`, ... keep their interfaces; regions adapt to them).
 
 ## 12. Risks
 

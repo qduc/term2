@@ -216,7 +216,7 @@ metric default is computed. Null/omitted fields, recorded zero, empty arrays and
 signed accounting values remain distinct. Details disclose the measured record
 and original outcome, including unknown/unpriced evidence.
 
-`Term2NativeEvidence` also displays actual progress/reasoning/compaction,
+`NativeEvidence` also displays actual progress/reasoning/compaction,
 queue/tasks and command/configuration evidence. Context estimates and request
 references are not billed usage. The shared/server/browser user-facing disclosure is:
 

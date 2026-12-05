@@ -14,7 +14,7 @@ import { ClientApiRpcError } from '../../../host/daemon/daemon-rpc.js';
 import type { SessionIndex, SessionIndexRecord } from '../../../host/daemon/session-index.js';
 import type { DaemonServeStartParams } from '../../../protocol/client-api/client-api-schema.js';
 import type { DirectLocalStore } from '../../../session/store.js';
-import { findMatchingLocalGrant, type bindDirectSessionAccess } from '../../host-config/host-config-access.js';
+import { findMatchingLocalGrant, type bindDirectSessionAccess } from '../../host-config/session-access.js';
 import type { DirectGlobalConfiguration, DirectWorkspaceAuthority } from '../../host-config/host-config.js';
 import type { DirectServeSessionPresentation } from '../serve-presentation.js';
 

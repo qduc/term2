@@ -2,7 +2,7 @@
  * Preferences kept in this browser: display mode, notifications, diagnostics and the prompt history. Read once after
  * mount (`hydrate`), so the server render and the first client render agree. No React here.
  */
-import type { Term2DisplayMode } from '../../components/term2/Term2TurnTimeline';
+import type { DisplayMode } from '../../components/term2/TurnTimeline';
 import { createStore, type ReadableStore } from './store';
 
 const PROMPT_HISTORY_KEY = 'term2.web.promptHistory';
@@ -11,7 +11,7 @@ const NOTIFICATIONS_KEY = 'term2.web.notifications';
 const DIAGNOSTICS_KEY = 'term2.web.diagnostics';
 
 export type BrowserPrefsState = {
-  readonly displayMode: Term2DisplayMode;
+  readonly displayMode: DisplayMode;
   readonly notificationsEnabled: boolean;
   readonly showDiagnostics: boolean;
   readonly promptHistory: readonly string[];
@@ -19,7 +19,7 @@ export type BrowserPrefsState = {
 
 export interface BrowserPrefs extends ReadableStore<BrowserPrefsState> {
   hydrate(): void;
-  setDisplayMode(mode: Term2DisplayMode): void;
+  setDisplayMode(mode: DisplayMode): void;
   setNotifications(enabled: boolean): void;
   setDiagnostics(enabled: boolean): void;
   rememberPrompt(text: string): void;

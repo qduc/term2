@@ -1,7 +1,7 @@
 // The web client's component rules (docs/plans/web-client/web-shell-decomposition.md, section 7.2, and
 // web-shell-decomposition-part2.md, section 9). Reminders for an accidental step, in the existing gate pattern.
 // Parse-only.
-//   web-shell-effects    in Term2SessionShell.tsx and components/term2/shell/: no useState/useReducer setter or
+//   web-shell-effects    in SessionShell.tsx and components/term2/shell/: no useState/useReducer setter or
 //                        `dispatch` call directly in an effect body (the hooks called bare or as React.useEffect /
 //                        React.useState) (per-file ceiling in rule-baseline.json webShellEffects; ShellFeeds.tsx
 //                        holds the feeds)
@@ -17,7 +17,7 @@ import { exceptionKeys } from './rules.mjs';
 const EFFECT_HOOKS = new Set(['useEffect', 'useLayoutEffect', 'useInsertionEffect']);
 
 function scannedFiles(repo) {
-  const files = [path.join(repo, 'web-client/components/term2/Term2SessionShell.tsx')];
+  const files = [path.join(repo, 'web-client/components/term2/SessionShell.tsx')];
   const dir = path.join(repo, 'web-client/components/term2/shell');
   const walk = (folder) => {
     if (!fs.existsSync(folder)) return;

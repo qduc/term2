@@ -5,7 +5,7 @@
  * Adapted for the slice: the model selector
  * (`./ui/ModelSelector`), its `./ui/TabbedSelect` type and the auth button
  * (`./auth/AuthButton`) are pruned. The slice never renders them —
- * `Term2SessionShell` passes `showModelSelector={false}` and there is no login
+ * `SessionShell` passes `showModelSelector={false}` and there is no login
  * flow to show — and they are the only paths that pulled ChatForge's product
  * surface (model catalog, comparison, auth modals) into this client. The
  * model-selector-only props are retained for call-site compatibility and
@@ -20,7 +20,7 @@ interface ChatHeaderProps {
   onNewChat?: () => void;
   /** Label for the new-chat button. */
   newChatLabel?: string;
-  /** Accepted for call-site compatibility; model selection lives in Term2ModelPicker. */
+  /** Accepted for call-site compatibility; model selection lives in ModelPicker. */
   model: string;
   /** Accepted for call-site compatibility. */
   onModelChange: (model: string) => void;

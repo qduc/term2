@@ -19,9 +19,9 @@ const STOP_TIMEOUT_MS = 10_000;
 /**
  * One model response: assistant text, one tool call, or an HTTP error from the provider. A step with
  * `hold` streams its first chunk (the text, or nothing for a call) and then waits until the flow calls
- * `release(hold)` before it finishes, so a flow can act while a turn is visibly running. A text step with
- * `holdBefore` sends nothing until the flow calls `release(holdBefore)`: the state the previous step left
- * (a settled tool call) stays on screen instead of possibly sharing one render with this step's first chunk.
+ * `release(hold)` before it finishes, so a flow can act while a turn is visibly running. A text step can
+ * send `afterHoldText` on release. With `holdBefore`, it sends nothing until the flow calls `release(holdBefore)`.
+ * The previous state (e.g. a settled tool call) then stays on screen instead of sharing a render with the first chunk.
  */
 /** Token counts a step reports in its final chunk, as an OpenAI-compatible provider does. */
 export type StepUsage = { readonly input: number; readonly output: number };
@@ -30,6 +30,7 @@ export type ModelStep =
       readonly text: string;
       readonly reasoning?: string;
       readonly hold?: string;
+      readonly afterHoldText?: string;
       readonly holdBefore?: string;
       readonly usage?: StepUsage;
     }
@@ -189,6 +190,10 @@ export async function startModelDouble(scripts: Record<string, readonly ModelSte
         held.reached();
         void held.openP.then(() => {
           if ('call' in step) res.write(`data: ${JSON.stringify({ id, choices: [{ delta }] })}\n\n`);
+          else if (step.afterHoldText) {
+            const tail = { id, choices: [{ delta: { content: step.afterHoldText } }] };
+            res.write(`data: ${JSON.stringify(tail)}\n\n`);
+          }
           res.end(finish);
         });
       };

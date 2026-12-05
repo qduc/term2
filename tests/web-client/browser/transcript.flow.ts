@@ -852,6 +852,34 @@ test('an exchange stays at the top as its reply outgrows the reserved space', as
   await expect.poll(distanceFromBottom, { timeout: 3000 }).toBe(40);
 });
 
+test('manually scrolling to the end follows new reply text', async ({ page, launch }) => {
+  const tail = '\n\nMore text sent after the reader reached the end.';
+  const app = await launch({ scripts: { long: [{ text: SCROLL_ROOM, hold: 'before-tail', afterHoldText: tail }] } });
+  await openDraftChat(page, app);
+  await send(page, 'long');
+  await app.model.held('before-tail');
+  const turn = turns(page).first();
+  await expect(turn).toContainText('Paragraph 30');
+  const position = () =>
+    turn.evaluate((el) => {
+      const scroller = el.closest('.overflow-y-auto')!;
+      return { top: scroller.scrollTop, gap: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight };
+    });
+  await expect.poll(async () => (await position()).gap).toBeGreaterThan(80);
+  const box = (await page.getByRole('log', { name: 'Conversation' }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+  await page.mouse.wheel(0, 100_000);
+  await expect.poll(async () => (await position()).gap).toBeLessThanOrEqual(1);
+  const before = await position();
+
+  app.model.release('before-tail');
+  await expect(turn).toContainText(tail.trim());
+  await expectNoRunningTurn(page);
+  const after = await position();
+  expect(after.top).toBeGreaterThan(before.top + 20);
+  expect(after.gap).toBeLessThanOrEqual(1);
+});
+
 test('reopening a thread lands at the end of its messages without the new-reply spacer', async ({ page, launch }) => {
   const first = 'write a long opening reply';
   const last = 'now give a short reply';

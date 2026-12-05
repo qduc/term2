@@ -30,9 +30,9 @@ import {
   DirectGlobalConfiguration,
   DirectWorkspaceAuthority,
   serverWorkspaceAdministration,
-} from '../../host-config.js';
-import type { LiveSessionPosture } from '../../host-config-access.js';
-import { prepareServeSshSurface } from '../../remote-context.js';
+} from '../../host-config/host-config.js';
+import type { LiveSessionPosture } from '../../host-config/host-config-access.js';
+import { prepareServeSshSurface } from '../../remote/remote-context.js';
 import { createServePresentation } from '../serve-presentation.js';
 import {
   acquireServeStateDirLock,

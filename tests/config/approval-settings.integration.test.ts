@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { createDirectConfigSettings, recordDirectConfigSettings } from '../../src/app/config-settings.js';
-import { SettingsService } from '../../src/app/settings-service.js';
+import { SettingsService } from '../../src/app/settings/settings-service.js';
 import { DEFAULT_SETTINGS } from '../../src/config/settings/settings-schema.js';
 
 const directories: string[] = [];

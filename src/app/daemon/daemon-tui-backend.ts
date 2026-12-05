@@ -18,7 +18,7 @@ import type { DurableGoal } from '../../session/goal.js';
 import type { McpStatusView } from '../../tools/mcp/mcp-status.js';
 import type { McpServerSnapshot } from '../../tools/mcp/mcp-tool-source.js';
 import { LOCAL_PRINCIPAL } from '../application-workspaces.js';
-import type { DirectControlBridge } from '../launch-control.js';
+import type { DirectControlBridge } from '../launch/launch-control.js';
 import { createDaemonControlBridge, type DaemonControlBridge } from './leases/control-bridge.js';
 import type { UnixRpcClient } from '../../host/daemon/unix-rpc-client.js';
 import type { TuiBackend, TuiSkillEntry } from '../lib/tui-backend.js';

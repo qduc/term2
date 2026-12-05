@@ -2,7 +2,7 @@
 import { stdin, stdout, stderr } from 'node:process';
 import { SessionContextService } from '../model/traffic-context.js';
 import { buildEnvOverrides } from '../config/settings/settings-env.js';
-import { createSettingsService, type SettingsService } from './settings.js';
+import { createSettingsService, type SettingsService } from './settings/settings.js';
 
 import type { ILoggingService } from '../shared/service-interfaces.js';
 import { getAllProviders, getProvider, getProviderIds } from '../model/providers/index.js';
@@ -30,8 +30,8 @@ import type {
   DirectModelBackend,
   DirectOAuthBackend,
   DirectProviderBackend,
-} from './host-config-settings.js';
-import { CREDENTIAL_SETTINGS } from './credential-settings.js';
+} from './host-config/host-config-settings.js';
+import { CREDENTIAL_SETTINGS } from './settings/credential-settings.js';
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 

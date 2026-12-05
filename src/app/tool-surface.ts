@@ -31,7 +31,7 @@ import { createDirectSubagentTools } from '../delegation/index.js';
 import { createDirectShellTools } from './shell-tools.js';
 import { createSourceToolRegistry, executeSourceChild, sourceToolSpec, sourceToolContext } from './source-tools.js';
 import type { AgentSurface, ProfileSelection, ToolSurfaceOptions } from './tool-contract.js';
-import { SSH_LOCAL_ONLY_TOOLS } from './remote-tools.js';
+import { SSH_LOCAL_ONLY_TOOLS } from './remote/remote-tools.js';
 import { renderDurableGoalContext } from '../session/goal.js';
 import type { DirectContextPort } from '../session/capabilities.js';
 import { scratchDirectoryHint } from '../shared/utils/shell/temp-dir.js';

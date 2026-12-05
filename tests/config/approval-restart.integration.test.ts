@@ -8,7 +8,7 @@ import { createRestartPlan } from '../../src/shared/utils/process-restart.js';
 import { createTestChildEnv } from '../helpers/terminal-e2e.js';
 
 const envModule = new URL('../../src/config/settings/settings-env.ts', import.meta.url).href;
-const serviceModule = new URL('../../src/app/settings-service.ts', import.meta.url).href;
+const serviceModule = new URL('../../src/app/settings/settings-service.ts', import.meta.url).href;
 const childScript = `
   import { buildEnvOverrides } from ${JSON.stringify(envModule)};
   import { SettingsService } from ${JSON.stringify(serviceModule)};

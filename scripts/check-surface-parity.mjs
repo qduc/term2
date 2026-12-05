@@ -4,7 +4,7 @@
 //   1. App wiring: capabilities enabled in launch-tui.tsx that launch-serve.ts sets to false/null/undefined.
 //   2. Protocol: SERVER_WIRE_COMMAND_PARITY (src/host/server-commands.ts) and WEB_WIRE_EVENT_PARITY
 //      (web-client/lib/term2/session-store.ts), which tsc checks for exhaustiveness against WireCommand and WireEvent.
-//   3. Settings: every browse-tab TUI setting in src/app/settings-completion-config.ts must appear in both
+//   3. Settings: every browse-tab TUI setting in src/app/settings/settings-completion-config.ts must appear in both
 //      WEB_SETTINGS (src/config/settings/web-settings-policy.ts) and web-client's settings catalog, unless recorded.
 //
 // Every gap must be recorded in scripts/surface-parity-exceptions.json with { status: "deferred" | "by-design", reason }.
@@ -146,21 +146,21 @@ function extractCreateDirectAppWiring(relPath) {
 
 const APP_CAPABILITY_KEYS = ['hooks', 'mcpCatalog'];
 const SURFACE_CAPABILITY_KEYS = ['interactive', 'sessionBrowser', 'mcp'];
-const tuiWiring = extractCreateDirectAppWiring('src/app/launch-tui.tsx');
-const serveWiring = extractCreateDirectAppWiring('src/app/launch-serve.ts');
+const tuiWiring = extractCreateDirectAppWiring('src/app/launch/launch-tui.tsx');
+const serveWiring = extractCreateDirectAppWiring('src/app/launch/launch-serve.ts');
 
 const appWiringGaps = new Map();
 const appWiringUniverse = new Set([...APP_CAPABILITY_KEYS, ...SURFACE_CAPABILITY_KEYS]);
 for (const key of APP_CAPABILITY_KEYS) {
   if (tuiWiring.topProps.get(key) === true && serveWiring.topProps.get(key) !== true) {
-    appWiringGaps.set(key, `enabled in src/app/launch-tui.tsx but disabled/null in src/app/launch-serve.ts`);
+    appWiringGaps.set(key, `enabled in src/app/launch/launch-tui.tsx but disabled/null in src/app/launch/launch-serve.ts`);
   }
 }
 for (const key of SURFACE_CAPABILITY_KEYS) {
   if (tuiWiring.surfaceProps.get(key) === true && serveWiring.surfaceProps.get(key) !== true) {
     appWiringGaps.set(
       key,
-      `surface.${key} is enabled in src/app/launch-tui.tsx but disabled/undefined in src/app/launch-serve.ts`,
+      `surface.${key} is enabled in src/app/launch/launch-tui.tsx but disabled/undefined in src/app/launch/launch-serve.ts`,
     );
   }
 }
@@ -255,7 +255,7 @@ function extractSettingKeyMap() {
 }
 
 function extractTuiCategorySettings(settingKeys) {
-  const sf = parse('src/app/settings-completion-config.ts');
+  const sf = parse('src/app/settings/settings-completion-config.ts');
   const result = new Set();
   const visit = (node) => {
     if (
@@ -281,7 +281,7 @@ function extractTuiCategorySettings(settingKeys) {
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  if (result.size < 40) parity('src/app/settings-completion-config.ts: could not read CATEGORY_KEYS');
+  if (result.size < 40) parity('src/app/settings/settings-completion-config.ts: could not read CATEGORY_KEYS');
   return result;
 }
 
@@ -392,7 +392,7 @@ for (const storedKey of [...tuiSettings].sort()) {
   if (!inPolicy && !inCatalog) {
     settingsGaps.set(
       storedKey,
-      `in TUI CATEGORY_KEYS (src/app/settings-completion-config.ts) but missing from WEB_SETTINGS and web-client settings catalog`,
+      `in TUI CATEGORY_KEYS (src/app/settings/settings-completion-config.ts) but missing from WEB_SETTINGS and web-client settings catalog`,
     );
   } else if (!inPolicy) {
     settingsGaps.set(storedKey, `missing from WEB_SETTINGS in src/config/settings/web-settings-policy.ts`);

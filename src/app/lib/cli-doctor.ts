@@ -3,7 +3,7 @@ import { buildEnvOverrides } from '../../config/settings/settings-env.js';
 import { diagnoseAntigravity } from '../../delegation/external/antigravity-doctor.js';
 import { diagnoseClaude } from '../../delegation/external/claude/index.js';
 import { UsageError } from '../cli-args.js';
-import { createSettingsService } from '../settings.js';
+import { createSettingsService } from '../settings/settings.js';
 
 /** `term2 doctor antigravity|claude [--no-live]`: one line per check; exit 1 when any check fails. */
 export async function runDoctorCommand(argv: readonly string[]): Promise<number> {

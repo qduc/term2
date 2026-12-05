@@ -25,7 +25,7 @@ import type { Principal } from '../../../host/in-process-direct-types.js';
 import type { DirectApplication } from '../../application.js';
 import { LOCAL_PRINCIPAL, requireLocalCaller } from '../../application-workspaces.js';
 import type { SessionIndex } from '../../../host/daemon/session-index.js';
-import { controlMetadataFor } from '../../launch-control.js';
+import { controlMetadataFor } from '../../launch/launch-control.js';
 
 /**
  * How long a socket paused for a TUI `/restart` waits for the replacement process.

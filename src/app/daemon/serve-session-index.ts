@@ -6,7 +6,7 @@ import type { DirectHostLifecycleEvent, Principal } from '../../host/in-process-
 import type { ServerWorkspaces } from '../../host/server-contracts.js';
 import { createSessionIndex, type SessionIndex, type SessionIndexRecord } from '../../host/daemon/session-index.js';
 import type { DirectApplication } from '../application.js';
-import { serverWorkspaceAdministration, type DirectWorkspaceAuthority } from '../host-config-workspace.js';
+import { serverWorkspaceAdministration, type DirectWorkspaceAuthority } from '../host-config/host-config-workspace.js';
 
 export type ServeSessionIndexBundle = {
   readonly index: SessionIndex;

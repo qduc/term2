@@ -33,7 +33,7 @@ import { DaemonUnixServer } from '../../host/daemon/daemon-unix.js';
 import { createDirectApplication } from '../application.js';
 import { createDaemonPublicHooks } from './public-hooks/daemon-public-hooks.js';
 import { LOCAL_PRINCIPAL, localGrant, requireLocalCaller } from '../application-workspaces.js';
-import { createDirectProductPorts, DirectGlobalConfiguration } from '../host-config.js';
+import { createDirectProductPorts, DirectGlobalConfiguration } from '../host-config/host-config.js';
 import { SessionContextService } from '../../model/traffic-context.js';
 import { buildEnvOverrides } from '../../config/settings/settings-env.js';
 import { createDaemonMcp } from './daemon-mcp.js';

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { DirectWorkspaceAuthority } from '../../../src/app/host-config-workspace.js';
+import { DirectWorkspaceAuthority } from '../../../src/app/host-config/host-config-workspace.js';
 import { createDirectServerHost, createServerAuthentication } from '../../../src/host/server.js';
 import { createGatewayAssertion } from '../../../src/host/server-assertion.js';
 import { MemoryReplayLedger } from '../../../src/host/server-replay-ledger.js';

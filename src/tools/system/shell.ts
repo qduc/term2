@@ -945,7 +945,6 @@ export function createShellToolDefinition(deps: {
       let sandboxLeaseRelease: SandboxLeaseRelease | undefined;
       let sandboxTmpDir: string | undefined;
       let dockerHostControl: DockerHostControl | undefined;
-      let backgroundCleanupDeferred = false;
       let transferred = false;
       let observedJobId: string | undefined;
       let monitorPattern: RegExp | undefined;
@@ -962,16 +961,36 @@ export function createShellToolDefinition(deps: {
       // store for a foreground lease job.
       let monitoredJobId: string | undefined;
       const ownsCorrelationId = !background;
-      let foregroundCorrelationRestored = false;
-      const restoreForegroundCorrelation = () => {
-        if (!ownsCorrelationId || foregroundCorrelationRestored) return;
-        foregroundCorrelationRestored = true;
-        if (previousCorrelationId) {
-          loggingService.setCorrelationId(previousCorrelationId);
-        } else {
-          loggingService.clearCorrelationId();
-        }
+      let foregroundUiTornDown = false;
+      const teardownForegroundUi = () => {
+        if (foregroundUiTornDown) return;
+        foregroundUiTornDown = true;
+        networkApproval?.dispose();
+        if (!ownsCorrelationId) return;
+        if (previousCorrelationId) loggingService.setCorrelationId(previousCorrelationId);
+        else loggingService.clearCorrelationId();
       };
+
+      // Command-owned resources have one idempotent finalizer. The invocation
+      // owns it until registry registration succeeds; after handoff, registry
+      // settlement owns it whether the command stays foreground or is adopted.
+      let resourceCleanupPromise: Promise<void> | undefined;
+      const releaseCommandResources = (): Promise<void> =>
+        (resourceCleanupPromise ??= (async () => {
+          const leaseRelease = sandboxLeaseRelease;
+          sandboxLeaseRelease = undefined;
+          const dockerControl = dockerHostControl;
+          dockerHostControl = undefined;
+          const shouldCleanupSandbox = sandboxed;
+          sandboxed = false;
+          try {
+            if (shouldCleanupSandbox) await shellSandboxRunner.cleanupAfterCommand?.(leaseRelease);
+          } finally {
+            leaseRelease?.();
+            dockerControl?.cleanup();
+          }
+        })());
+      let resourceCleanupOwner: 'invocation' | 'registry' = 'invocation';
 
       // The logger correlation ID is process-global. A foreground command owns
       // it for the duration of its await; a background job uses the explicit
@@ -1414,18 +1433,6 @@ export function createShellToolDefinition(deps: {
           };
         };
 
-        const cleanupAfterExecution = async () => {
-          networkApproval?.dispose();
-          try {
-            if (sandboxed) await shellSandboxRunner.cleanupAfterCommand?.(sandboxLeaseRelease);
-          } finally {
-            sandboxLeaseRelease?.();
-            sandboxLeaseRelease = undefined;
-            dockerHostControl?.cleanup();
-            restoreForegroundCorrelation();
-          }
-        };
-
         if (background) {
           try {
             const job = backgroundShellRegistry!.launch({
@@ -1450,13 +1457,13 @@ export function createShellToolDefinition(deps: {
                 // Flush matched-but-undelivered watch firings before the
                 // registry emits background_shell_completed (it awaits this
                 // callback first): no monitor firing may trail the terminal
-                // notification. Then release shell resources as before.
+                // notification. Then release shell resources.
                 if (monitoredJobId) backgroundShellWatches?.settleJob(monitoredJobId);
-                return cleanupAfterExecution();
+                return releaseCommandResources();
               },
               resultToStatus: (result) => result.status,
             });
-            backgroundCleanupDeferred = true;
+            resourceCleanupOwner = 'registry';
             if (check_in !== undefined && configureCheckIn) {
               configureCheckIn(
                 { kind: 'shell', id: job.id },
@@ -1523,21 +1530,18 @@ export function createShellToolDefinition(deps: {
             onStarted: (jobId) => {
               observedJobId = jobId;
             },
-            onSettled: cleanupAfterExecution,
+            onSettled: releaseCommandResources,
             resultToStatus: (result) => result.status,
             onAdopted: () => {
               transferred = true;
-              networkApproval?.dispose();
-              restoreForegroundCorrelation();
+              teardownForegroundUi();
             },
           });
-          // Cleanup is lease-owned now, whether it stays foreground or moves.
-          backgroundCleanupDeferred = true;
+          resourceCleanupOwner = 'registry';
           const result = await lease.foregroundResult;
           if ('jobId' in result) {
-            // The tool call returns now, but only the parent-turn ownership is
-            // released. Process cleanup remains deferred to lease settlement.
-            restoreForegroundCorrelation();
+            // Foreground UI teardown already ran on adoption; command resources
+            // stay owned by registry settlement until the adopted job exits.
             return JSON.stringify(result);
           }
           return foregroundOutput(result);
@@ -1545,17 +1549,8 @@ export function createShellToolDefinition(deps: {
 
         return foregroundOutput(await executePreparedCommand(toolSignal));
       } finally {
-        networkApproval?.dispose();
-        if (!backgroundCleanupDeferred) {
-          try {
-            if (sandboxed) await shellSandboxRunner.cleanupAfterCommand?.(sandboxLeaseRelease);
-          } finally {
-            sandboxLeaseRelease?.();
-            sandboxLeaseRelease = undefined;
-            dockerHostControl?.cleanup();
-            restoreForegroundCorrelation();
-          }
-        }
+        teardownForegroundUi();
+        if (resourceCleanupOwner === 'invocation') await releaseCommandResources();
       }
     },
     postExecutePause: postExecuteDeniedRead

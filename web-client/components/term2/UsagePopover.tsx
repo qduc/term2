@@ -43,17 +43,23 @@ function liveWindows(quota: SessionQuota | null) {
   });
 }
 
-function UsageMetric({ label, value, ratio, warning }: { label: string; value: string; ratio: number | null; warning: boolean }) {
-  const fill = ratio === null ? 0 : Math.max(0, Math.min(1, ratio));
+type GaugeMetric = { key: string; label: string; ratio: number };
+
+function percentLabel(metric: GaugeMetric): string {
+  return `${metric.label} ${Math.round(metric.ratio * 100)}%`;
+}
+
+function isWarning(metric: GaugeMetric): boolean {
+  return metric.ratio * 100 >= WARN_AT_PERCENT;
+}
+
+function UsageRing({ ratio }: { ratio: number }) {
+  const fill = Math.max(0, Math.min(1, ratio));
   return (
-    <span className={cn('flex items-center gap-1 whitespace-nowrap', warning && 'text-amber-800 dark:text-amber-200')}>
-      <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 shrink-0 -rotate-90">
-        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
-        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2"
-          strokeDasharray={`${fill * 37.7} 37.7`} />
-      </svg>
-      <span>{label} {value}</span>
-    </span>
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 shrink-0 -rotate-90">
+      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
+      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray={`${fill * 37.7} 37.7`} />
+    </svg>
   );
 }
 
@@ -95,9 +101,15 @@ export function UsagePopover({
   const fiveHour = windows.find((window) => window.key === 'fiveHour');
   const weekly = windows.find((window) => window.key === 'weekly');
 
-  const contextLabel = contextWindow && lastTurnInput > 0 ? `${formatCompact(lastTurnInput)} / ${formatCompact(contextWindow)}` : '—';
-  const fiveHourLabel = fiveHour ? `${Math.round(fiveHour.usedPercent)}%` : '—';
-  const weeklyLabel = weekly ? `${Math.round(weekly.usedPercent)}%` : '—';
+  // The trigger shows one gauge: whichever known metric is fullest, so a limit near its end is never hidden.
+  // The others slide out to its left on hover or keyboard focus.
+  const metrics: GaugeMetric[] = [
+    ...(contextRatio !== null ? [{ key: 'context', label: 'Context', ratio: contextRatio }] : []),
+    ...(fiveHour ? [{ key: 'fiveHour', label: '5h', ratio: fiveHour.usedPercent / 100 }] : []),
+    ...(weekly ? [{ key: 'weekly', label: '7d', ratio: weekly.usedPercent / 100 }] : []),  ];
+  const primary = metrics.reduce<GaugeMetric | null>((top, metric) => (top && top.ratio >= metric.ratio ? top : metric), null);
+  const others = metrics.filter((metric) => metric !== primary);
+  const triggerSummary = metrics.length > 0 ? metrics.map(percentLabel).join(', ') : `${formatCompact(totalTokens)} tokens`;
 
   if (totalTokens === 0 && !hasCost && !contextWindow && windows.length === 0) return null;
 
@@ -108,14 +120,33 @@ export function UsagePopover({
           type="button"
           variant="ghost"
           size="xs"
-          aria-label={`Usage and context details: Context ${contextLabel}, 5 hour ${fiveHourLabel}, 7 day ${weeklyLabel}`}
+          aria-label={`Usage and context details: ${triggerSummary}`}
           title="View context, plan limits, token usage, and cost"
-          className="h-auto rounded-full text-muted-foreground tabular-nums"
+          className="group/usage h-auto gap-0 rounded-full text-muted-foreground tabular-nums"
         >
-          <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-            <UsageMetric label="Context" value={contextLabel} ratio={contextRatio} warning={contextNearLimit} />
-            <UsageMetric label="5h" value={fiveHourLabel} ratio={fiveHour ? fiveHour.usedPercent / 100 : null} warning={!!fiveHour && fiveHour.usedPercent >= WARN_AT_PERCENT} />
-            <UsageMetric label="7d" value={weeklyLabel} ratio={weekly ? weekly.usedPercent / 100 : null} warning={!!weekly && weekly.usedPercent >= WARN_AT_PERCENT} />
+          {others.length > 0 && (
+            <span
+              aria-hidden="true"
+              className="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] group-hover/usage:grid-cols-[1fr] group-hover/usage:opacity-100 group-focus-visible/usage:grid-cols-[1fr] group-focus-visible/usage:opacity-100 motion-reduce:transition-none"
+            >
+              <span className="flex min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap pr-2.5">
+                {others.map((metric) => (
+                  <span key={metric.key} className={cn(isWarning(metric) && 'text-amber-800 dark:text-amber-200')}>
+                    {percentLabel(metric)}
+                  </span>
+                ))}
+              </span>
+            </span>
+          )}
+          <span className={cn('flex items-center gap-1 whitespace-nowrap', primary && isWarning(primary) && 'text-amber-800 dark:text-amber-200')}>
+            {primary ? (
+              <>
+                <UsageRing ratio={primary.ratio} />
+                {percentLabel(primary)}
+              </>
+            ) : (
+              `${formatCompact(totalTokens)} tokens`
+            )}
           </span>
         </Button>
       </PopoverTrigger>

@@ -11,7 +11,10 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DirectWorkspaceAuthority, serverWorkspaceAdministration } from '../../src/app/host-config-workspace.js';
+import {
+  DirectWorkspaceAuthority,
+  serverWorkspaceAdministration,
+} from '../../src/app/host-config/host-config-workspace.js';
 import { createDirectServerHost, createServerAuthentication } from '../../src/host/server.js';
 import { createGatewayAssertion } from '../../src/host/server-assertion.js';
 import { MemoryReplayLedger } from '../../src/host/server-replay-ledger.js';

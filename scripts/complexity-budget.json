@@ -4,7 +4,7 @@
   "maxFolderFiles": 15,
   "folderCeilings": {
     "src/app": {
-      "files": 77,
+      "files": 42,
       "reason": "Direct CLI application composition root, command dispatch, and setup workflows; to be decomposed into domain submodules in Phase 3. One more file (77) for the web OAuth sign-in redirect-paste workflow added in #595; it belongs with the other login workflows and goes when they are grouped."
     },
     "src/clients/control": {
@@ -121,10 +121,6 @@
       "lines": 547,
       "reason": "Adapts each source tool definition into an agent-core tool: input normalization, approval routing and the invocation context a tool runs with. Two lines forward the turn's interact handle to the shell under SANDBOX_NETWORK_INTERACT, beside the existing APPROVED_SHELL_ESCAPE entry, because this is the one place that builds a direct tool invocation. Moving only that spread would separate it from the sibling invocation keys. Retire this ceiling when invocation-context assembly is extracted from adaptTool as a whole. Four lines hold a file-tool write on the approval floor before the `always` bypass in approvalFor (headless-approval-redesign.md, decision 3): the bypass returns before any per-tool check, so the floor test must sit beside it. Eleven lines add the registry's nativeApproval: an external agent's projected call (approval-bridge.ts) must get exactly the decision this registry's approval makes for the same call, and only this module can tell an input that failed to parse (invalidInputs) from one that needs no approval; a separate module would have to re-export that private marker. Fourteen lines add the registry's nativeGate beside nativeApproval: an approved projected call from an external worker (approval-bridge.ts step 6) must meet the interceptors and the tool definition's own executeGate exactly as this registry's execute path would, and only this module holds the parsed input, the definition list and the invocation context those checks need. Thirteen lines add dockerApprovalRequired beside dockerApproval so approvalFor and execute honor existing session/project Docker grants without weakening the shellEscape denial, and skip local-filesystem protectedWriteForFileTool checks for remote SSH sessions. Retire with the invocation-context extraction above. Four lines add the Docker subcommand rules to the Docker approval: the grants a Docker request offers beside the fixed ones (docker-command-rules.ts) and remembered rules in dockerApprovalRequired's grant check, beside the session and project grants it already consults; retire with the invocation-context extraction above."
     },
-    "src/app/settings-service.ts": {
-      "lines": 1253,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Lowered after removing `always`/sandbox coupling and startup demotion. The settings.json version work (#343) moved its file-format logic to src/config/settings/file/ (version and migrations, persisted-defaults rule) and replaced a duplicated loader return type; the 18 lines left are the service's own decisions: refusing to start on a newer file version, counting an older version as a startup rewrite, and naming the key each public mutator sets or resets so the writer can tell an explicit memory.directory from a dumped one. Splitting those out would separate each mutator from its own save call. D014 added 9 lines: the `startupWrites: false` option that gates the constructor's own startup writes (directory, quarantine, the three startup saves) and `persistsToFile()`, which reads the persistence decision this constructor makes; both belong to that decision, not to a second job. Step 14f added 67 lines: `reloadIfChangedOnDisk` and the file stamp it compares, so the daemon's long-lived owner re-reads a settings.json changed outside it at each launch, as each in-process run reads it at start. It rebuilds through this constructor, drops saved runtime overrides (the file now says something newer), keeps unsaved ones on top and re-applies the logger level they set; all of that needs the private load state, which a helper outside the class would have to expose. Retire with the planned settings-store split (jobNameExceptions entry for this file)."
-    },
     "src/config/settings/settings-ui-metadata.ts": {
       "lines": 518,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. One line labels `agent.cachePreservingEffort`. One line labels `shell.unattendedEscapeReview`. One line labels `shell.showReview`. Five lines label the `externalAgents.antigravity` settings. Five lines label the `externalAgents.claude` settings. Three lines name and describe sandbox.dockerHostControlRules beside sandbox.dockerHostControlProjects, which the same metadata table must list for every setting."
@@ -204,10 +200,6 @@
     "src/session/adopted/interaction-protocol.ts": {
       "lines": 657,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/app/settings-command.ts": {
-      "lines": 547,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Five lines list `shell.showReview` in the `/settings` summary beside `shell.autoApproveMode` and `sandbox.enabled`."
     },
     "src/tools/tool-invoke.ts": {
       "lines": 567,
@@ -312,6 +304,10 @@
     "src/host/daemon/daemon-rpc.ts": {
       "lines": 520,
       "reason": "RPC method table and dispatch for the daemon; grew to 520 lines when #596 added the image-attachment methods beside the others. One job (the daemon RPC surface); split by method family if it grows again."
+    },
+    "src/app/settings/settings-service.ts": {
+      "lines": 1253,
+      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Lowered after removing `always`/sandbox coupling and startup demotion. The settings.json version work (#343) moved its file-format logic to src/config/settings/file/ (version and migrations, persisted-defaults rule) and replaced a duplicated loader return type; the 18 lines left are the service's own decisions: refusing to start on a newer file version, counting an older version as a startup rewrite, and naming the key each public mutator sets or resets so the writer can tell an explicit memory.directory from a dumped one. Splitting those out would separate each mutator from its own save call. D014 added 9 lines: the `startupWrites: false` option that gates the constructor's own startup writes (directory, quarantine, the three startup saves) and `persistsToFile()`, which reads the persistence decision this constructor makes; both belong to that decision, not to a second job. Step 14f added 67 lines: `reloadIfChangedOnDisk` and the file stamp it compares, so the daemon's long-lived owner re-reads a settings.json changed outside it at each launch, as each in-process run reads it at start. It rebuilds through this constructor, drops saved runtime overrides (the file now says something newer), keeps unsaved ones on top and re-applies the logger level they set; all of that needs the private load state, which a helper outside the class would have to expose. Retire with the planned settings-store split (jobNameExceptions entry for this file)."
     }
   },
   "messagePath": {

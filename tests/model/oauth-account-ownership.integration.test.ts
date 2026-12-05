@@ -16,7 +16,7 @@ import {
   removeGrokAccount,
 } from '../../src/model/providers/grok-auth.js';
 import { CodexTokenManager } from '../../src/model/providers/codex.provider.js';
-import { createDirectTuiMenus } from '../../src/app/launch-tui-menus.js';
+import { createDirectTuiMenus } from '../../src/app/launch/launch-tui-menus.js';
 import type { LoggingService } from '../../src/session/logging/logging-service.js';
 import { createMockSettingsService } from '../helpers/settings-service.mock.js';
 

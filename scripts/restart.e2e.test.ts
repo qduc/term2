@@ -284,7 +284,7 @@ it.each(['runner', 'missing-entry', 'cleanup', 'lock', 'writer-close', 'native-e
         );
         const cli = restartEntry(root);
         // The same faults at next's own seams: exit observer, session shutdown, writer lock.
-        const tui = join(root, 'direct-dist/src/app/launch-tui.js');
+        const tui = join(root, 'direct-dist/src/app/launch/launch-tui.js');
         const pending = await compiledIdentifier(tui, 'pending');
         await patchFixtureModule(
           cli,
@@ -314,7 +314,7 @@ it.each(['runner', 'missing-entry', 'cleanup', 'lock', 'writer-close', 'native-e
           );
         if (fault === 'native-exec')
           await patchFixtureModule(
-            join(root, 'direct-dist/src/app/launch-tui-restart.js'),
+            join(root, 'direct-dist/src/app/launch/launch-tui-restart.js'),
             'process.execve?.(process.execPath,',
             `process.execve?.(${JSON.stringify(join(root, 'missing-node'))},`,
           );

@@ -19,14 +19,14 @@ import {
 } from '../shared/utils/home-directory-start-guard.js';
 import type { AcpArgs } from './serve-args.js';
 import type { ServeArgs } from '../host/gateway/serve-args.js';
-import type { DirectLaunchBase } from './launch-types.js';
+import type { DirectLaunchBase } from './launch/launch-types.js';
 import type { DirectCommandConfiguration } from '../session/command-types.js';
 import type { InteractivePickerRequest } from '../model/models/model-resolution.js';
 import { HARNESS_IDLE_ENV } from '../shared/lib/harness-input-idle.js';
 import { exitAfterDrain, settledExitCode } from '../shared/lib/exit-after-drain.js';
 import { exitCodeForSignal, onStdioClosed } from '../shared/lib/exit-on-closed-pipe.js';
 import { isControlSocketName } from '../clients/control-socket/control-socket.js';
-import { createSettingsService, type SettingsService, type AppSettingsOptions } from './settings.js';
+import { createSettingsService, type SettingsService, type AppSettingsOptions } from './settings/settings.js';
 import { runSandboxNetworkCommand } from './lib/cli-sandbox-network.js';
 import { runLogin, runListModelsCommand } from './cli-account-commands.js';
 import { listingText, listNativeConversations, resolveNativeResume, ResumeRefusal } from './cli-conversations.js';
@@ -36,7 +36,7 @@ import {
   loadDirectHeadless,
   type DirectHeadlessRequest,
   type DirectLaunchRequest,
-} from './launch.js';
+} from './launch/launch.js';
 import type { HeadlessIo } from '../clients/headless/index.js';
 import {
   cliSettingsOverrides,
@@ -185,7 +185,7 @@ async function applyModelOverrides(
     return 'Error: --provider requires --model; provider-only selection is not supported.';
   }
 
-  const picker = pickerEligible ? await import('./model-picker-host.js') : undefined;
+  const picker = pickerEligible ? await import('./picker/model-picker-host.js') : undefined;
 
   // A bare -m opens the picker itself (old cli.tsx); Escape keeps the configured model.
   if (options.model === '') {

@@ -14,10 +14,10 @@ import {
   requireLocalCaller,
   type DirectAuthority,
 } from './application-workspaces.js';
-import { resolveDirectRemoteConnection } from './remote-config.js';
-import { loadDirectRemoteProjectContext } from './remote-context.js';
-import { openDirectRemoteWorkspace } from './remote.js';
-import type { DirectSshRequest } from './launch-types.js';
+import { resolveDirectRemoteConnection } from './remote/remote-config.js';
+import { loadDirectRemoteProjectContext } from './remote/remote-context.js';
+import { openDirectRemoteWorkspace } from './remote/remote.js';
+import type { DirectSshRequest } from './launch/launch-types.js';
 import type { ToolSurfaceOptions } from './tool-contract.js';
 
 export type DirectSessionTarget = {

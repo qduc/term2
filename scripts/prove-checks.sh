@@ -42,10 +42,10 @@ seed() { # name, file, appended content, expected pattern, command...
 
 seed "wire event built outside protocol/" src/clients/tui/draft.ts $'\nexport const seededWire = { sessionId: "s", seq: 1, turnId: null, type: "text_delta", payload: {} };\n' '\[one-projection\]' node scripts/check-rules.mjs
 seed "file named service" src/app/seeded-service.ts $'export const seeded = 1;\n' '\[names-are-jobs\]' node scripts/check-rules.mjs
-seed "new unused export" src/app/settings.ts $'\nexport function seededUnusedExport() { return 1; }\n' '\[unused-exports\]' node scripts/check-rules.mjs
-seed "leaf reducer imported outside foldFact" src/app/settings.ts $'\nimport { reduceDirectQueue } from "../session/queue-state.js";\nexport const seededFold = reduceDirectQueue;\n' '\[one-fold\]' node scripts/check-rules.mjs
-seed "leaf-reducer module namespace-imported outside foldFact" src/app/settings.ts $'\nimport * as q from "../session/queue-state.js";\nexport const seededFold = q;\n' '\[one-fold\]' node scripts/check-rules.mjs
-seed "leaf-reducer module dynamically imported outside foldFact" src/app/settings.ts $'\nexport const seededFold = import("../session/queue-state.js");\n' '\[one-fold\]' node scripts/check-rules.mjs
+seed "new unused export" src/app/settings/settings.ts $'\nexport function seededUnusedExport() { return 1; }\n' '\[unused-exports\]' node scripts/check-rules.mjs
+seed "leaf reducer imported outside foldFact" src/app/settings/settings.ts $'\nimport { reduceDirectQueue } from "../../session/queue-state.js";\nexport const seededFold = reduceDirectQueue;\n' '\[one-fold\]' node scripts/check-rules.mjs
+seed "leaf-reducer module namespace-imported outside foldFact" src/app/settings/settings.ts $'\nimport * as q from "../../session/queue-state.js";\nexport const seededFold = q;\n' '\[one-fold\]' node scripts/check-rules.mjs
+seed "leaf-reducer module dynamically imported outside foldFact" src/app/settings/settings.ts $'\nexport const seededFold = import("../../session/queue-state.js");\n' '\[one-fold\]' node scripts/check-rules.mjs
 seed "fold imports session code" src/protocol/fold/wire-fold.ts $'\nimport "../../session/state.js";\n' '\[fold-boundary\]' node scripts/check-rules.mjs
 seed "fold names an outside type inline" src/protocol/fold/wire-types.ts $'\nexport type SeededOutside = import("../../model/index.js").CodexWeeklyQuota;\n' '\[fold-boundary\]' node scripts/check-rules.mjs
 seed "fold imports a package" src/protocol/fold/reducer-notices.ts $'\nimport "node:fs";\n' '\[fold-boundary\]' node scripts/check-rules.mjs
@@ -65,8 +65,8 @@ seed "a shell component imports the HTTP facade" web-client/components/term2/she
 seed "a leaf component imports the HTTP facade" web-client/components/term2/Term2QueueBar.tsx $'\nimport { term2Client as seededClient } from "../../lib/api/term2";\nexport const seededRequest = seededClient;\n' '\[web-shell-requests\]' node scripts/check-rules.mjs
 seed "a component writes the chat into the address bar" web-client/components/term2/shell/ChatSidebar.tsx $'\nimport { openChat as seededOpen } from "../../../lib/term2/chat-navigation";\nexport const seededNav = seededOpen;\n' '\[web-chat-navigation\]' node scripts/check-rules.mjs
 seed "a web file outgrows the line limit" web-client/components/term2/shell/seeded-big.tsx "$(printf 'export const seeded = 1;\n%.0s' $(seq 1 520))" '\[file-size\]' node scripts/check-complexity.mjs
-seed "app/ reads a session log" src/app/settings.ts $'\nexport const seededReader = readFactLines;\n' '\[log-readers\]' node scripts/check-layers.mjs
-seed "engine imports app (layer direction)" src/engine/turn.ts $'\nimport "../app/settings.js";\n' '\[layer-direction\]' node scripts/check-layers.mjs
+seed "app/ reads a session log" src/app/settings/settings.ts $'\nexport const seededReader = readFactLines;\n' '\[log-readers\]' node scripts/check-layers.mjs
+seed "engine imports app (layer direction)" src/engine/turn.ts $'\nimport "../app/settings/settings.js";\n' '\[layer-direction\]' node scripts/check-layers.mjs
 seed "duplicate basename" src/app/turn.ts $'export const seededTurn = 1;\n' '\[duplicate-basenames\]' node scripts/check-rules.mjs
 seed "folder fan-out exceeds ceiling" src/config/settings/seeded-fanout.ts $'export const seeded = 1;\n' '\[folder-fanout\]' node scripts/check-complexity.mjs
 seed "file never reached from app/cli.ts" src/app/seeded-dead.ts $'export const dead = 1;\n' 'unreached from src/app/cli.ts: src/app/seeded-dead\.ts' node scripts/check-reachability.mjs
@@ -89,7 +89,7 @@ seed "unallowlisted root file" seeded-root-file.md $'seeded\n' '\[root-files\]' 
 seed "failure explains the rule" src/app/seeded-service.ts $'export const seeded = 1;\n' 'Why this rule exists: .*pattern a file is' node scripts/check-rules.mjs
 
 # Judgement route: deviations may be recorded, but only with a reason that holds.
-edge='engine/turn.ts -> app/settings.ts (engine -> app)'
+edge='engine/turn.ts -> app/settings/settings.ts (engine -> app)'
 backup scripts/layer-allowlist.json; json scripts/layer-allowlist.json "d.push('src/$edge')"
 expect_fail "allowlist grew by a bare entry" 'new bare entry' node scripts/check-baselines.mjs
 backup scripts/layer-allowlist.json; json scripts/layer-allowlist.json "d.push({edge:'$edge',reason:'needed'})"
@@ -114,7 +114,7 @@ backup scripts/rule-baseline.json; json scripts/rule-baseline.json "d.duplicateB
 expect_fail "duplicate basename with placeholder reason" 'too short|placeholder' node scripts/check-baselines.mjs
 
 backup src/engine/turn.ts scripts/layer-allowlist.json scripts/complexity-budget.json
-printf '\nimport "../app/settings.js";\n' >> src/engine/turn.ts
+printf '\nimport "../app/settings/settings.js";\n' >> src/engine/turn.ts
 json scripts/layer-allowlist.json "d.push({edge:'$edge',reason:'Seeded by prove-checks: the engine reads one setting here; a port would add more indirection than the edge costs.'})"
 json scripts/complexity-budget.json "d.maxLayerEdges+=1"
 expect_pass "reasoned layer edge is accepted and shown to the reviewer" 'Recorded deviations added in this change \(1\)' \

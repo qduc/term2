@@ -5,7 +5,7 @@ import { openInBrowser } from '../shared/lib/oauth-loopback.js';
 import { McpOAuthStore } from '../tools/mcp/mcp-oauth-store.js';
 import type { DirectCommandOutcome } from '../session/command-types.js';
 import type { DirectSession, DirectSessionState } from '../session/facade-types.js';
-import { createDirectMcp, createDirectMcpOAuth, type DirectMcp } from './mcp.js';
+import { createDirectMcp, createDirectMcpOAuth, type DirectMcp } from './mcp/mcp.js';
 import type { DirectSessionTarget } from './application-target.js';
 
 export function createDirectMcpCredentialStore(conversationsDir: string): McpOAuthStore {

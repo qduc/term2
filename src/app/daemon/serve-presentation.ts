@@ -17,7 +17,7 @@ import {
   type DirectGlobalConfiguration,
   type DirectWorkspaceAuthority,
 } from '../host-config/host-config.js';
-import { findMatchingLocalGrant } from '../host-config/host-config-access.js';
+import { findMatchingLocalGrant } from '../host-config/session-access.js';
 
 export type ServePresentationOptions = {
   readonly app: DirectApplication;

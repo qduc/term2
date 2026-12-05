@@ -18,7 +18,7 @@ export type {
   DirectHostConfigFailure,
   DirectHostConfigSurface,
 } from './host-config-error.js';
-export { DirectWorkspaceAuthority, serverWorkspaceAdministration } from './host-config-workspace.js';
+export { DirectWorkspaceAuthority, serverWorkspaceAdministration } from './workspace-authority.js';
 export type {
   CandidateBrowse,
   CandidateSelection,
@@ -28,15 +28,15 @@ export type {
   WorkspaceAuthorityResult,
   WorkspaceAccess,
   WorkspaceGrantChange,
-} from './host-config-workspace.js';
-export { DirectGlobalConfiguration } from './host-config-settings.js';
-export type { SettingsProjection } from './host-config-settings.js';
+} from './workspace-authority.js';
+export { DirectGlobalConfiguration } from './settings-backends.js';
+export type { SettingsProjection } from './settings-backends.js';
 import { createSettingsService } from '../settings/settings.js';
 import { loadSettingsFromFile } from '../../config/settings/file/settings-persistence.js';
 import { SettingsSchema } from '../../config/settings/settings-schema.js';
 import { resolveSettingsDirectory } from '../../config/settings/settings-path.js';
 import { createDirectAccountPorts } from '../cli-account-commands.js';
-import type { DirectSettingsBackend } from './host-config-settings.js';
+import type { DirectSettingsBackend } from './settings-backends.js';
 
 /** Compose global ports around one settings owner; never opens a Session or conversation log. */
 export function createDirectProductPorts(
@@ -86,5 +86,5 @@ export function createDirectProductPorts(
     ...createDirectAccountPorts(service),
   };
 }
-export { bindDirectSessionAccess, directServeToolPosture } from './host-config-access.js';
-export type { DirectBoundSessionStore } from './host-config-access.js';
+export { bindDirectSessionAccess, directServeToolPosture } from './session-access.js';
+export type { DirectBoundSessionStore } from './session-access.js';

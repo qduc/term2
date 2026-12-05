@@ -57,7 +57,7 @@ source agent settings preprocess schema, while the `--reasoning` flag
 (`cli.ts`) and the TUI's `/effort` command (`launch-tui-commands.ts`)
 check against `VALID_REASONING_EFFORTS`.
 
-`DirectGlobalConfiguration` in `host-config-settings.ts` implements the
+`DirectGlobalConfiguration` in `settings-backends.ts` implements the
 host's public `SettingsProjection` rather than maintaining another projection
 type. Reads redact values through `safeValue`; writes enforce the allowlist,
 revision, and persistence result before returning a new projection. The public
@@ -495,7 +495,7 @@ Client API error code.
 
 ## Serve workspace grants
 
-`DirectWorkspaceAuthority` (`host-config-workspace.ts`) owns the server's
+`DirectWorkspaceAuthority` (`workspace-authority.ts`) owns the server's
 workspace grants: `list`, candidate `validate`/`browse`/`select`, and the grant
 checks `resolveGrant`/`resolveWorkspace`/`resolveStoredRoot`. `removeGrant` and
 `changeGrantAccess` edit one dynamic grant of the calling owner, persist the

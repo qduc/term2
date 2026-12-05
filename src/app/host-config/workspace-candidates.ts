@@ -2,8 +2,8 @@ import { accessSync, constants, readdirSync, realpathSync, statSync } from 'node
 import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { DirectHostConfigError } from './host-config-error.js';
-import { contained, isOpaqueId, opaqueId } from './host-config-workspace-grants.js';
-import type { WorkspaceAccess } from './host-config-workspace-grants.js';
+import { contained, isOpaqueId, opaqueId } from './workspace-grants.js';
+import type { WorkspaceAccess } from './workspace-grants.js';
 
 export type WorkspaceCheck = {
   name: 'absolute' | 'exists' | 'directory' | 'readable' | 'canonical';

@@ -3,8 +3,8 @@ import { accessSync, constants } from 'node:fs';
 import type { Principal, WorkspaceGrant } from '../../host/index.js';
 import type { ServerWorkspaces } from '../../host/server-contracts.js';
 import type { Workspace } from '../../tools/index.js';
-import { DirectCandidateRegistry } from './host-config-candidates.js';
-import type { CandidateBrowse, CandidateValidation } from './host-config-candidates.js';
+import { DirectCandidateRegistry } from './workspace-candidates.js';
+import type { CandidateBrowse, CandidateValidation } from './workspace-candidates.js';
 import { DirectHostConfigError, requirePrincipal } from './host-config-error.js';
 import {
   canonicalizeUse,
@@ -14,14 +14,14 @@ import {
   requireCanonicalDirectory,
   requireStateDirectory,
   saveDynamicGrants,
-} from './host-config-workspace-grants.js';
-import type { GrantRecord, SshGrantTarget, WorkspaceAccess, WorkspaceKind } from './host-config-workspace-grants.js';
+} from './workspace-grants.js';
+import type { GrantRecord, SshGrantTarget, WorkspaceAccess, WorkspaceKind } from './workspace-grants.js';
 import { scanDirectoryEntries } from '../file-service.js';
 import { addServeSshWorkspace } from '../remote/remote-context.js';
 import { listConfiguredSSHHosts } from '../remote/remote-config.js';
 
-export type { WorkspaceAccess, WorkspaceKind, SshGrantTarget, GrantRecord } from './host-config-workspace-grants.js';
-export type { CandidateBrowse, CandidateValidation } from './host-config-candidates.js';
+export type { WorkspaceAccess, WorkspaceKind, SshGrantTarget, GrantRecord } from './workspace-grants.js';
+export type { CandidateBrowse, CandidateValidation } from './workspace-candidates.js';
 
 export type WorkspaceAlias = { workspaceId: string; label: string; access: WorkspaceAccess; kind?: WorkspaceKind };
 export type CandidateSelection = {

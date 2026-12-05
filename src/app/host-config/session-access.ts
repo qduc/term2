@@ -5,7 +5,7 @@ import type { Principal, WorkspaceGrant } from '../../host/index.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
 import type { Workspace } from '../../tools/index.js';
 import { DirectHostConfigError } from './host-config-error.js';
-import type { DirectWorkspaceAuthority } from './host-config-workspace.js';
+import type { DirectWorkspaceAuthority } from './workspace-authority.js';
 
 const DIRECT_ID = /^conv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Binding = { readonly client: string; readonly id: string };

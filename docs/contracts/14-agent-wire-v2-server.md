@@ -64,7 +64,7 @@ A persisted or in-memory dynamic grant is changed in place with
 `PUT /private/agent/v1/workspaces/:workspaceId/access` or removed with
 `DELETE /private/agent/v1/workspaces/:workspaceId`; the web folder picker's
 saved-folder menu calls them. After committing an edit,
-`serverWorkspaceAdministration` in [host-config-workspace.ts](../../src/app/host-config-workspace.ts)
+`serverWorkspaceAdministration` in [workspace-authority.ts](../../src/app/host-config/workspace-authority.ts)
 asks the host to close live sessions at that root. An uncommitted edit leaves
 the grant in place. [The saved-folder record](13-gateway-web-wire.md#saved-folder-edits-workspace-grants)
 explains the original status codes and recovery decisions.
@@ -73,7 +73,7 @@ Existing direct sessions record the grant's workspace ID in their
 `session_started` binding and its access in `workspaceIdentity`. After an
 access change, an older session reopens with the narrower of that access and
 the current grant (`bindDirectSessionAccess.resolveStoredRoot` in
-`host-config-access.ts`; the session store refuses anything wider than the
+`session-access.ts`; the session store refuses anything wider than the
 recorded access). A removal stops them for good: re-granting the same root issues a new ID that
 does not reauthorize them. Their logs remain on disk.
 

@@ -31,7 +31,7 @@ import {
   DirectWorkspaceAuthority,
   serverWorkspaceAdministration,
 } from '../../host-config/host-config.js';
-import type { LiveSessionPosture } from '../../host-config/host-config-access.js';
+import type { LiveSessionPosture } from '../../host-config/session-access.js';
 import { prepareServeSshSurface } from '../../remote/remote-context.js';
 import { createServePresentation } from '../serve-presentation.js';
 import {

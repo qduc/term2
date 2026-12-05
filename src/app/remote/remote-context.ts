@@ -3,11 +3,7 @@ import type { Principal } from '../../host/index.js';
 import type { Workspace } from '../../tools/index.js';
 import { quoteShellArg } from '../../tools/ssh-service.js';
 import { requirePrincipal } from '../host-config/host-config-error.js';
-import type {
-  DirectWorkspaceAuthority,
-  WorkspaceAccess,
-  WorkspaceAlias,
-} from '../host-config/host-config-workspace.js';
+import type { DirectWorkspaceAuthority, WorkspaceAccess, WorkspaceAlias } from '../host-config/workspace-authority.js';
 import { resolveDirectRemoteConnection } from './remote-config.js';
 import { openDirectRemoteWorkspace, type DirectRemoteWorkspace } from './remote.js';
 

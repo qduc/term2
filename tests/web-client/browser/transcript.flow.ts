@@ -796,14 +796,11 @@ async function scrollToTop(page: import('@playwright/test').Page): Promise<void>
   await expect.poll(async () => (await scrollState(page)).top).toBe(0);
 }
 
-test('short exchanges reserve space and long replies follow until the reader scrolls away', async ({
-  page,
-  launch,
-}) => {
+test('an exchange stays at the top as its reply outgrows the reserved space', async ({ page, launch }) => {
   const app = await launch({
     scripts: {
       short: [{ text: 'A short reply.' }],
-      long: [{ text: SCROLL_ROOM, hold: 'long-scroll' }],
+      long: [{ text: SCROLL_ROOM, holdBefore: 'before-long-scroll', hold: 'long-scroll' }],
     },
   });
   await openDraftChat(page, app);
@@ -820,23 +817,34 @@ test('short exchanges reserve space and long replies follow until the reader scr
   expect(firstOffset).toBeGreaterThanOrEqual(0);
   expect(firstOffset).toBeLessThan(50);
   await send(page, 'long');
+  const longTurn = turns(page).nth(1);
+  const longTurnOffset = () =>
+    longTurn.evaluate(
+      (el) => el.getBoundingClientRect().top - el.closest('.overflow-y-auto')!.getBoundingClientRect().top,
+    );
+  await expect(longTurn).toContainText('long');
+  await expect.poll(longTurnOffset).toBeLessThan(50);
+  const initialOffset = await longTurnOffset();
+  expect(initialOffset).toBeGreaterThanOrEqual(0);
+  app.model.release('before-long-scroll');
   await app.model.held('long-scroll');
-  await expect(turns(page).nth(1)).toContainText('Paragraph 30');
+  await expect(longTurn).toContainText('Paragraph 30');
   await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
-  const distanceFromBottom = () =>
-    turns(page)
-      .nth(1)
-      .evaluate((el) => {
-        const scroller = el.closest('.overflow-y-auto')!;
-        return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      });
-  await expect.poll(distanceFromBottom).toBeLessThan(80);
-  await scrollToTop(page);
+  const jump = page.getByRole('button', { name: 'Jump to latest' });
+  expect(Math.abs((await longTurnOffset()) - initialOffset)).toBeLessThanOrEqual(2);
+  await expect(jump).toBeVisible();
   app.model.release('long-scroll');
   await expectNoRunningTurn(page);
-  expect((await scrollState(page)).top).toBe(0);
-  await page.getByRole('button', { name: 'Jump to latest' }).click();
-  await expect.poll(distanceFromBottom).toBeLessThan(80);
+  expect(Math.abs((await longTurnOffset()) - initialOffset)).toBeLessThanOrEqual(2);
+  await jump.click();
+  await expect
+    .poll(() =>
+      longTurn.evaluate((el) => {
+        const scroller = el.closest('.overflow-y-auto')!;
+        return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      }),
+    )
+    .toBeLessThan(80);
 });
 
 test('reopening a thread lands at the end of its messages without the new-reply spacer', async ({ page, launch }) => {
@@ -1294,6 +1302,8 @@ test('background wake-up does not scroll the previous exchange out of view or pu
   await expect(turns(page).nth(0)).toContainText('Paragraph 30');
   await expect(turns(page).nth(0).getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expect.poll(async () => (await spacer.boundingBox())?.height ?? -1).toBe(0);
+  await page.getByRole('button', { name: 'Jump to latest' }).click();
+  await expect(turns(page).nth(0).getByText('Paragraph 30:')).toBeInViewport();
 
   app.model.release('bg-long');
   await expect(turns(page)).toHaveCount(2);

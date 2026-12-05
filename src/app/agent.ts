@@ -65,9 +65,7 @@ import fs from 'fs';
 import path from 'path';
 import type { ISettingsService, ILoggingService } from '../shared/service-interfaces.js';
 import { ExecutionContext } from '../tools/execution-context.js';
-import { buildPromptSpec } from '../session/prompts/prompt-constructor.js';
-import { ProfileResolutionError, resolveActiveProfile } from '../config/profiles/index.js';
-import { shouldPreferPatchEditingModel } from '../model/tool-selection-policy.js';
+import { resolveSessionToolPosture } from '../session/tool-posture.js';
 import { SkillsService } from '../tools/skills/skills-service.js';
 import { createSearchSkillsToolDefinition } from '../tools/skills/search-skills.js';
 import { createProposeGoalToolDefinition } from '../tools/agent/propose-goal.js';
@@ -85,7 +83,6 @@ import type { ListWorktreesSync } from '../tools/workspace/worktree-inventory.js
 import { getEnvInfo, getAgentsInstructions } from '../session/prompts/environment.js';
 export { getEnvInfo, getAgentsInstructions } from '../session/prompts/environment.js';
 import { MemoryCapabilityBuilder } from '../tools/memory/memory-capabilities.js';
-import { resolveDisabledCapabilities } from '../config/tool-toggles.js';
 import type { ShellChildRegistry } from '../tools/shell/shell-child-registry.js';
 import { createSessionBrowserToolDefinitions } from '../tools/session-browser/session-browser-tools.js';
 import type { SessionBrowser } from '../session/conversation/session-browser.js';
@@ -294,72 +291,42 @@ export const getAgentDefinition = (
 
   if (!resolvedModel) throw new Error('Model cannot be undefined or empty');
 
-  // Search exposure is uniform across models: only an explicit `on` withholds
-  // the dedicated search tools and routes search through the shell. `auto` is
-  // the schema default and behaves exactly like `off`.
-  // A withheld shell cannot carry search, so the dedicated search tools stay.
-  const searchViaShell = settingsService.get('app.searchViaShell') === 'on' && !shellWithheld;
-  // Code-context tools operate on the local filesystem only; disable them for
-  // remote (SSH) execution where the workspace lives on another host.
-  const codeContextEnabled = !(executionContext?.isRemote() ?? false);
-  const usesPatchEditingSurface = shouldPreferPatchEditingModel(resolvedModel);
-  // A read session's shell always runs sandboxed (tools/system/shell.ts).
-  const sandboxEnabled = readSession || settingsService.get('sandbox.enabled');
-  // Async delegation is an all-or-nothing parent capability: launch, status
-  // preflight, result retrieval, and the two non-blocking control tools share
-  // one registry path.
   const asyncSubagentEnabled =
     Boolean(runSubagentAsync) &&
     Boolean(getSubagentResult) &&
     Boolean(getSubagentStatus) &&
     Boolean(sendSubagentMessage) &&
     Boolean(cancelSubagentRun);
-  let profile: ReturnType<typeof resolveActiveProfile>;
-  try {
-    profile = resolveActiveProfile(settingsService, {
-      availableIntegrations: new Map([['builtin:integration/async-subagents', asyncSubagentEnabled]]),
-    });
-  } catch (error) {
-    // The resolver reports unavailable required integrations as a resolution
-    // error rather than returning them, so this remap is the enforcement point:
-    // preserve the agent's established prerequisite message while allowing
-    // other profile diagnostics to propagate.
-    const unavailableAsyncSubagents =
-      error instanceof ProfileResolutionError &&
-      error.diagnostics.some(
-        (diagnostic) =>
-          diagnostic.code === 'unavailable-integration' &&
-          diagnostic.message.includes('builtin:integration/async-subagents'),
-      );
-    if (!unavailableAsyncSubagents) throw error;
-    throw new Error(
-      'orchestratorMode requires runSubagentAsync, getSubagentResult, getSubagentStatus, sendSubagentMessage, and cancelSubagentRun: cannot build orchestrator agent without asynchronous delegation.',
-    );
-  }
-  const bareMode = profile.identity.id === 'builtin:bare';
-  const capabilities = profile.tools.capabilities;
-  // Per-group kill switches (tools.<group>.enabled): mask the resolved set so
-  // every registration below consults the effective capabilities, and a
-  // disabled group's capability-gated prompt fragments drop with it. Toggles
-  // never restrict subagents, which resolve their own capabilities.
-  const disabledCapabilities = resolveDisabledCapabilities(settingsService);
-  const effectiveCapabilities =
-    disabledCapabilities.size === 0
-      ? capabilities
-      : new Set([...capabilities].filter((capability) => !disabledCapabilities.has(capability)));
-  if (disabledCapabilities.size > 0) {
-    loggingService.debug('Tool capability toggles applied', { disabled: [...disabledCapabilities].sort() });
-  }
-  const hasCapability = (capability: string): boolean => effectiveCapabilities.has(capability);
-  const filesystemReadEnabled = hasCapability('filesystem-read-workspace') || hasCapability('filesystem-read-external');
-  const filesystemWriteEnabled = !readOnly && hasCapability('filesystem-write');
-  const backgroundTasksEnabled = hasCapability('background-tasks');
-  const isContextSourceEnabled = (source: string): boolean =>
-    profile.context.sources.some((item) => item.source === source && item.enabled);
-  const environmentEnabled = isContextSourceEnabled('environment');
-  const projectInstructionsEnabled = isContextSourceEnabled('project-instructions');
-  const skillsCatalogEnabled = isContextSourceEnabled('skills-catalog');
-  const memoryContextEnabled = isContextSourceEnabled('memory');
+  const {
+    profile,
+    bareMode,
+    hasCapability,
+    searchViaShell,
+    codeContextEnabled,
+    usesPatchEditingSurface,
+    filesystemReadEnabled,
+    filesystemWriteEnabled,
+    backgroundTasksEnabled,
+    environmentEnabled,
+    projectInstructionsEnabled,
+    skillsCatalogEnabled,
+    memoryContextEnabled,
+    discordSendEnabled,
+    globAvailable,
+    promptSpec,
+  } = resolveSessionToolPosture({
+    settingsService,
+    loggingService,
+    resolvedModel,
+    executionContext,
+    readOnly,
+    readSession,
+    shellWithheld,
+    asyncSubagentEnabled,
+    allowBackgroundShell,
+    hasBackgroundShellRegistry: Boolean(backgroundShellRegistry),
+    hasDiscordSend: Boolean(deps.discordSend),
+  });
   const memoryCapability: ReturnType<MemoryCapabilityBuilder['build']> =
     deps.includeMemory === false
       ? { access: 'none', tools: [], guidance: '', context: '' }
@@ -374,37 +341,13 @@ export const getAgentDefinition = (
             snapshotGlobalContext: deps.snapshotGlobalMemoryContext,
           },
         );
-  const discordSendEnabled =
-    Boolean(deps.discordSend) &&
-    !readOnly &&
-    hasCapability('discord-send') &&
-    !profile.enforcement.denials.has('discord-send') &&
-    !profile.enforcement.denials.has('filesystem-mutation');
   const webSearchEnabled = isWebSearchAvailable(settingsService);
-  const promptSpec = buildPromptSpec({
-    profile,
-    model: resolvedModel,
-    sandboxEnabled,
-    executionContext,
-    runCodeEnabled: hasCapability('shell'),
-    shellWithheld: hasCapability('shell') && shellWithheld,
-    workspaceWritable: !readOnly,
-    editorSurface: filesystemWriteEnabled ? (usesPatchEditingSurface ? 'patch' : 'editors') : 'none',
-    fileReadEnabled: filesystemReadEnabled,
-    backgroundShellEnabled: Boolean(
-      backgroundTasksEnabled && allowBackgroundShell && !shellWithheld && backgroundShellRegistry,
-    ),
-  });
   let prompt = promptSpec.basePromptContent;
   for (const inlineSection of promptSpec.inlineSections) {
     prompt = `${prompt}\n\n${inlineSection}`;
   }
 
   const cwd = executionContext?.getCwd() || process.cwd();
-  // grep/glob register whenever the surface can read and search has not been
-  // routed to the shell; the flag keeps the search-tool descriptions consistent
-  // so the model does not call a tool that is not on its allowlist.
-  const globAvailable = filesystemReadEnabled && !searchViaShell;
   const envInfo = environmentEnabled ? getEnvInfo(settingsService, executionContext, bareMode) : '';
   const skipAgentsMd = !projectInstructionsEnabled || (executionContext?.isRemote() ?? false);
   const agentsInstructions = projectInstructionsEnabled

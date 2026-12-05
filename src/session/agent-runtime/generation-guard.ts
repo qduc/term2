@@ -1,5 +1,8 @@
 import { AmbiguousModelOutcomeError } from '../../model/failure/retry-errors.js';
+import type { Model, ModelEvent, ModelRegistry, ModelRequest } from '../../model/index.js';
+import { withApplicationTimeout } from '../../model/providers/fetch/provider-dispatcher.js';
 import type { StreamedModelTurnOutput } from '../../model/streamed-model-turn.js';
+import type { ISettingsService } from '../../shared/service-interfaces.js';
 
 export type GenerationGuardCode =
   | 'text_characters'
@@ -77,7 +80,7 @@ export interface GenerationProgress {
 }
 
 /** Owns containment accounting for exactly one provider request. */
-export class GenerationGuard {
+class GenerationGuard {
   readonly #options: ResolvedGenerationGuardOptions;
   #textCharacters = 0;
   #reasoningCharacters = 0;
@@ -349,7 +352,7 @@ export interface ToolArgumentRunawaySignatureOptions {
  * provider request: an optional total wall-clock ceiling (opt-in) and a
  * provider-neutral inactivity window that re-arms on every streamed event.
  */
-export class GenerationStreamDeadlines {
+class GenerationStreamDeadlines {
   readonly #gate = new DeadlineGate();
   readonly #idleMs: number;
   readonly #abort: () => void;
@@ -420,5 +423,60 @@ function resolveGenerationGuardOptions(options?: GenerationGuardOptions): Resolv
     requestDeadlineMs: options?.requestDeadlineMs ?? DEFAULT_GENERATION_GUARD_OPTIONS.requestDeadlineMs,
     maxStreamIdleMs: options?.maxStreamIdleMs ?? DEFAULT_GENERATION_GUARD_OPTIONS.maxStreamIdleMs,
     toolArgumentRunawayMs: options?.toolArgumentRunawayMs ?? DEFAULT_GENERATION_GUARD_OPTIONS.toolArgumentRunawayMs,
+  };
+}
+
+/**
+ * Per-request generation limits wrapped around every model the application resolves:
+ * a stalled stream and oversized text end the turn as a failure, above the provider
+ * so a trip is not retried. Text passes `observeText` before it can be shown.
+ */
+export function withGenerationGuard(
+  models: ModelRegistry,
+  { settings }: { readonly settings: ISettingsService },
+): ModelRegistry {
+  const stream = async function* (
+    model: Model,
+    request: ModelRequest,
+    signal: AbortSignal,
+    onDispatched?: () => void,
+  ): AsyncIterable<ModelEvent> {
+    const maxCharacters = settings.get('agent.maxStreamOutputChars');
+    const guard = new GenerationGuard({
+      maxOutputCharacters: maxCharacters,
+      maxTextCharacters: maxCharacters,
+      maxReasoningCharacters: maxCharacters,
+      requestDeadlineMs: settings.get('agent.maxModelRequestDurationMs'),
+      maxStreamIdleMs: settings.get('agent.maxModelStreamIdleMs'),
+    });
+    const stop = new AbortController();
+    const deadlines = new GenerationStreamDeadlines(
+      { totalMs: guard.requestDeadlineMs, idleMs: guard.maxStreamIdleMs },
+      () => stop.abort(),
+      () => guard.progress,
+    );
+    const events = model.stream(request, AbortSignal.any([signal, stop.signal]), onDispatched)[Symbol.asyncIterator]();
+    const hasDeadline = guard.requestDeadlineMs > 0 || guard.maxStreamIdleMs > 0;
+    try {
+      for (;;) {
+        const next = await deadlines.wait(hasDeadline ? withApplicationTimeout(() => events.next()) : events.next());
+        if (next.done) return;
+        deadlines.recordActivity();
+        if (next.value.type === 'text_delta') guard.observeText(next.value.delta);
+        if (next.value.type === 'reasoning_delta') guard.observeReasoning(next.value.delta);
+        yield next.value;
+      }
+    } finally {
+      deadlines.dispose();
+      stop.abort();
+      void events.return?.()?.catch(() => undefined);
+    }
+  };
+  return {
+    list: () => models.list(),
+    resolve(ref) {
+      const model = models.resolve(ref);
+      return { ...model, stream: (request, signal, onDispatched) => stream(model, request, signal, onDispatched) };
+    },
   };
 }

@@ -2,9 +2,9 @@
 import { closeSync, lstatSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import type { FactLine, SessionStartedFact } from './facts.js';
-import { createLog, openLog, readFactLinesStamped, type FileConversationLog, type StampedLogRead } from './log.js';
-import { parseDirectSessionRotation, type DirectSessionRotationFact } from './session-rotation.js';
+import type { FactLine, SessionStartedFact } from '../facts.js';
+import { createLog, openLog, readFactLinesStamped, type FileConversationLog, type StampedLogRead } from '../log.js';
+import { parseDirectSessionRotation, type DirectSessionRotationFact } from '../session-rotation.js';
 
 const DIRECT_ID = /^conv_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Dedicated metadata directory; its prefix also passes the CLI's name-only preflight. */

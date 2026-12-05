@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import type { SessionStartedFact } from './facts.js';
-import { directLogPath, discoverDirectLogs, readDirectLogHeaderLine } from './rolling-log.js';
+import { directLogPath, discoverDirectLogs, readDirectLogHeaderLine } from './log/rolling-log.js';
 
 /**
  * The logical Session's start fact, from the first line of its root file: no body is parsed.

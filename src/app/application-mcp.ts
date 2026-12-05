@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { openInBrowser } from '../shared/lib/oauth-loopback.js';
 import { McpOAuthStore } from '../tools/mcp/mcp-oauth-store.js';
-import type { DirectCommandOutcome } from '../session/command-types.js';
+import type { DirectCommandOutcome } from '../session/commands/command-types.js';
 import type { DirectSession, DirectSessionState } from '../session/facade-types.js';
 import { createDirectMcp, createDirectMcpOAuth, type DirectMcp } from './mcp/mcp.js';
 import type { DirectSessionTarget } from './application-target.js';

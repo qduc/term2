@@ -6,7 +6,7 @@ import type {
   DirectCommandReceipt,
   DirectCommandRequest,
   DirectCommandResult,
-} from '../session/command-types.js';
+} from '../session/commands/command-types.js';
 import type { DirectSession } from '../session/facade-types.js';
 import type { ExecutionId } from '../tools/index.js';
 import type { WireCommand, WireCommandReceipt, WireCommandResult, WireEvent, WireSnapshot } from './wire.js';

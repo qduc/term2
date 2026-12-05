@@ -29,7 +29,7 @@ export type CommandAdmission = {
 };
 export type CommandOwner = {
   readonly commandId: string;
-  readonly kind: import('./command-types.js').DirectCommandOperation['kind'];
+  readonly kind: import('./commands/command-types.js').DirectCommandOperation['kind'];
   readonly abort: AbortController;
   done?: Promise<unknown>;
 };

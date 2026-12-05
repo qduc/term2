@@ -19,7 +19,7 @@ import { redactAgentTokens, redactTokensDeep } from '../../shared/lib/agent-toke
 import type { DirectBranchFact, DirectExternalSessionFact, DirectTurnFact, Fact } from '../facts.js';
 import type { DirectSubagentContext, DirectSubagentDriver } from '../subagent.js';
 import type { DirectNestedAuthority } from '../branches.js';
-import { directTaskError } from '../background-types.js';
+import { directTaskError } from '../background/background-types.js';
 import { replay } from '../replay.js';
 import type {
   ExternalAgentEvent,

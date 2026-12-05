@@ -7,7 +7,7 @@ import type { NestedRunResult } from '../../tools/index.js';
 import type { Item, ItemId, ModelError, StopReason } from '../../model/index.js';
 import type { TurnId } from '../../engine/index.js';
 import { computeModelCost, type ModelRequestCost } from '../../shared/cost/model-cost.js';
-import { directTaskError } from '../background-types.js';
+import { directTaskError } from '../background/background-types.js';
 import { backgroundInteractionError } from '../branches.js';
 import type { ExternalAgentEvent, ExternalAgentExit, ExternalStop } from './external-agent-port.js';
 

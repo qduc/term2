@@ -15,7 +15,7 @@ import { ModelFailure } from '../../src/model/failure.js';
 import { codexQuotaStatus } from '../../src/model/provider-quota.js';
 import { reduceWireEvent } from '../../src/protocol/reducer.js';
 import type { WireSnapshot } from '../../src/protocol/wire.js';
-import type { DirectTaskId } from '../../src/session/background-types.js';
+import type { DirectTaskId } from '../../src/session/background/background-types.js';
 import { openLog, readFactLines } from '../../src/session/log.js';
 import type { ApprovalReviewPort } from '../../src/session/approval/approval-arbiter.js';
 import { createDirectSessionStore } from '../../src/session/store.js';

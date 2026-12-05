@@ -23,13 +23,13 @@ import { DirectServerTransport } from '../../../src/host/server-transport.js';
 import { CLIENT_API_TASK_TEXT_DELTA, type UnixEventFrame } from '../../../src/protocol/client-api/client-api-schema.js';
 import { reduceWireEvent } from '../../../src/protocol/reducer.js';
 import type { WireEvent, WireSnapshot } from '../../../src/protocol/wire.js';
-import type { DirectTaskId } from '../../../src/session/background-types.js';
+import type { DirectTaskId } from '../../../src/session/background/background-types.js';
 import type { DirectSession, DirectSessionUpdate } from '../../../src/session/facade-types.js';
 import type { Fact } from '../../../src/session/facts.js';
 import type { ExecutionId } from '../../../src/tools/index.js';
 import { projectSnapshot } from '../../../src/clients/tui/projection.js';
 import { deriveSnapshotSummary } from '../../../src/host/server-projection.js';
-import { INTERRUPTED_BEFORE_START } from '../../../src/session/replay-active-turn.js';
+import { INTERRUPTED_BEFORE_START } from '../../../src/session/replay/replay-active-turn.js';
 import { initialDirectState, interruptedDirectState, reduceDirectFact } from '../../../src/session/state.js';
 // The browser's present(), loaded at the runtime boundary like the other web-client modules gateway tests read.
 const { present } = await import(new URL('../../../web-client/lib/term2/present.ts', import.meta.url).href);

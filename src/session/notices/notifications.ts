@@ -1,9 +1,9 @@
 /** Durable planning notices, delivered only by the Session's atomic silent admission. */
 import { z } from 'zod';
-import type { TurnId } from '../engine/index.js';
-import type { NestedRunResult } from '../tools/index.js';
-import type { DirectTaskId, DirectTaskState, DirectTaskResult } from './background-types.js';
-import type { DirectBackgroundCheckIn } from './background-check-ins.js';
+import type { TurnId } from '../../engine/index.js';
+import type { NestedRunResult } from '../../tools/index.js';
+import type { DirectTaskId, DirectTaskState, DirectTaskResult } from '../background/background-types.js';
+import type { DirectBackgroundCheckIn } from '../background/background-check-ins.js';
 import {
   formatDirectLegacyNotifications,
   type DirectLegacyNotification,
@@ -216,7 +216,7 @@ export function directTaskNotice(
 /** Correlation and instructions are Session planning input, never a user prompt. */
 export function directQuestionNotice(
   task: DirectTaskState,
-  question: import('./background-types.js').DirectOrchestratorQuestion,
+  question: import('../background/background-types.js').DirectOrchestratorQuestion,
 ): DirectBackgroundNotice {
   return legacyNotice(`question:${task.taskId}:${question.messageId}`, 'question', task.taskId, {
     kind: 'question',

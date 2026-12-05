@@ -1,17 +1,17 @@
 /** Serializes command admission, revision checks and accepted history mutation. */
-import type { TurnResult } from '../engine/index.js';
-import type { CommandAdmission, CommandOwner } from './conversation-command-admission.js';
-import { ConversationGeneration, type PreparedConversationGeneration } from './conversation-generation.js';
-import { ConversationJournal } from './conversation-journal.js';
-import { runConversationRollover } from './conversation-rollover.js';
+import type { TurnResult } from '../../engine/index.js';
+import type { CommandAdmission, CommandOwner } from '../conversation-command-admission.js';
+import { ConversationGeneration, type PreparedConversationGeneration } from '../conversation-generation.js';
+import { ConversationJournal } from '../conversation-journal.js';
+import { runConversationRollover } from '../conversation-rollover.js';
 import { listDirectRewindTargets, planDirectHistoryCommand } from './command-history.js';
 import { planDirectCommandFinish, planDirectCommandStart } from './command-receipts.js';
 import type { DirectCommandOutcome, DirectCommandResult } from './command-types.js';
-import type { DirectPreparedConfiguration } from './configuration.js';
-import { captureDirectCommandHistory } from './history-capture.js';
-import { directPreviewConfiguration } from './preview.js';
-import { directAcceptedRolloverAt, directRolloverAtBoundary } from './rollover.js';
-import type { Conversation, ConversationDeps, StartedConversationTurn } from './types.js';
+import type { DirectPreparedConfiguration } from '../configuration.js';
+import { captureDirectCommandHistory } from '../history-capture.js';
+import { directPreviewConfiguration } from '../preview.js';
+import { directAcceptedRolloverAt, directRolloverAtBoundary } from '../rollover.js';
+import type { Conversation, ConversationDeps, StartedConversationTurn } from '../types.js';
 
 export class ConversationCommands {
   owner: CommandOwner | null = null;

@@ -3,7 +3,7 @@
  * this fact), never a future item. Thus tool_finished remains crash-complete even
  * when the process dies before its provider item. Deltas/history edits stay literal.
  */
-import type { Fact, FactLine } from './facts.js';
+import type { Fact, FactLine } from '../facts.js';
 
 type Path = readonly (string | number)[];
 type Source = { readonly seq: number; readonly path: Path; readonly jsonPath?: Path; readonly jsonEscape?: true };

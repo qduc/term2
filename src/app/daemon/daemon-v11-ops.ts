@@ -28,8 +28,8 @@ import type {
   SettingsUpdateParamsV11,
 } from '../../protocol/client-api/client-api-schema.js';
 import { storedSessionId } from '../../protocol/session-id.js';
-import type { DirectCommandConfiguration } from '../../session/command-types.js';
-import { createDurableGoal } from '../../session/goal.js';
+import type { DirectCommandConfiguration } from '../../session/commands/command-types.js';
+import { createDurableGoal } from '../../session/goals/goal.js';
 import type { DirectApplication } from '../application.js';
 import { unreadableLog } from '../../session/log.js';
 import { localGrant, requireLocalCaller } from '../application-workspaces.js';

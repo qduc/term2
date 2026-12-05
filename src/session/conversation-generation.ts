@@ -1,4 +1,4 @@
-import { withNotice } from './input-notice.js';
+import { withNotice } from './notices/input-notice.js';
 import type { PreparedDirectRequest } from '../engine/recovery-continuity.js';
 import type { ModelRequest } from '../model/index.js';
 import type { bindDirectCapabilities } from './capabilities.js';

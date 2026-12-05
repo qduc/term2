@@ -1,7 +1,7 @@
 import type { InteractionDecision, InteractionRequest, InteractionRequestId } from '../../engine/index.js';
 import type { Item } from '../../model/index.js';
 import type { ApprovalReviewResult } from '../../shared/contracts/approval-review.js';
-import type { DirectTaskId, DirectTaskInteraction } from '../background-types.js';
+import type { DirectTaskId, DirectTaskInteraction } from '../background/background-types.js';
 import type { ApprovalRoute } from './approval-route.js';
 
 /**

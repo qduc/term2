@@ -3,9 +3,9 @@
  * narrative, tool counts and last tool, and a shell's recent output. Live-only, like legacy's registries: it is
  * fed by the branch facts and shell output the Session already sees, and a restarted Session starts it empty.
  */
-import type { Fact } from './facts.js';
+import type { Fact } from '../facts.js';
 import type { DirectTaskState } from './background-types.js';
-import type { DirectTaskActivityDetails } from './notice-format.js';
+import type { DirectTaskActivityDetails } from '../notices/notice-format.js';
 
 type Observation = { readonly kind: string; readonly at: number };
 type Track = {

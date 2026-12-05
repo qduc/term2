@@ -1,7 +1,7 @@
 /** Native command boundaries come from original admissions, never visible-message guesses. */
 import type { Item, ItemId } from '../model/index.js';
 import type { Fact } from './facts.js';
-import type { DirectCommandSnapshot } from './command-types.js';
+import type { DirectCommandSnapshot } from './commands/command-types.js';
 import { createDirectQueueState, directQueueSteeredInput } from './queue.js';
 import { foldFact } from './fold-fact.js';
 

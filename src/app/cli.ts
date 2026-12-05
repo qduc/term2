@@ -20,7 +20,7 @@ import {
 import type { AcpArgs } from './serve-args.js';
 import type { ServeArgs } from '../host/gateway/serve-args.js';
 import type { DirectLaunchBase } from './launch/launch-types.js';
-import type { DirectCommandConfiguration } from '../session/command-types.js';
+import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
 import type { InteractivePickerRequest } from '../model/models/model-resolution.js';
 import { HARNESS_IDLE_ENV } from '../shared/lib/harness-input-idle.js';
 import { exitAfterDrain, settledExitCode } from '../shared/lib/exit-after-drain.js';

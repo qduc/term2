@@ -1,22 +1,22 @@
-import { withNotice } from './input-notice.js';
-import { planDirectTiming } from './time-gap.js';
+import { withNotice } from '../notices/input-notice.js';
+import { planDirectTiming } from '../time-gap.js';
 /** Pure direct-log projection: no writes, dispatch, provider calls or restored authority. */
-import type { TurnId } from '../engine/index.js';
-import type { Item } from '../model/index.js';
-import type { DirectCommandReceipts } from './command-types.js';
-import { parseDirectConfigurationFact } from './configuration.js';
+import type { TurnId } from '../../engine/index.js';
+import type { Item } from '../../model/index.js';
+import type { DirectCommandReceipts } from '../commands/command-types.js';
+import { parseDirectConfigurationFact } from '../configuration.js';
 import {
   initialDirectContextState,
   isDirectContextFactType,
   parseDirectContextFact,
   startsDirectHumanWindow,
-} from './context.js';
-import { directPersonalMemoryItem, type DirectMemoryFact } from './memory.js';
-import type { DirectNotificationState } from './notifications.js';
-import { foldFact } from './fold-fact.js';
-import { isDirectQueueFactType } from './queue-decode.js';
-import { DirectQueueReplay } from './queue-replay.js';
-import type { Fact, TurnOutcomeName } from './facts.js';
+} from '../context.js';
+import { directPersonalMemoryItem, type DirectMemoryFact } from '../memory.js';
+import type { DirectNotificationState } from '../notices/notifications.js';
+import { foldFact } from '../fold-fact.js';
+import { isDirectQueueFactType } from '../queue-decode.js';
+import { DirectQueueReplay } from '../queue-replay.js';
+import type { Fact, TurnOutcomeName } from '../facts.js';
 import {
   appendReplayDelta,
   appendReplayItem,
@@ -31,7 +31,7 @@ import {
 } from './replay-active-turn.js';
 import { ReplayBackground } from './replay-background.js';
 import { ReplayRotation } from './replay-rotation.js';
-import type { ReplayOptions, ReplayedCompaction, ReplayedConversation } from './replay.js';
+import type { ReplayOptions, ReplayedCompaction, ReplayedConversation } from '../replay.js';
 
 type Slot = { item: Item | null };
 

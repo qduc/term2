@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { ModelRef, ReasoningEffort } from '../model/index.js';
 import type { DirectContextCapabilities } from './capabilities.js';
-import type { DirectAcceptedConfiguration } from './command-types.js';
+import type { DirectAcceptedConfiguration } from './commands/command-types.js';
 import type { ConversationDeps, TurnRequest } from './types.js';
 import type { Fact, SessionStartedFact } from './facts.js';
 

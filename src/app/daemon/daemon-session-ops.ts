@@ -13,7 +13,7 @@ import type { SessionIndex } from '../../host/daemon/session-index.js';
 import type { SkillSummary } from '../../host/server-contracts.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
 import { subscriptionQuotaView } from '../../protocol/state.js';
-import { createDurableGoal } from '../../session/goal.js';
+import { createDurableGoal } from '../../session/goals/goal.js';
 import { injectSkillIntoTurn } from '../../shared/types/user-turn.js';
 import type { DirectApplication } from '../application.js';
 import { requireLocalCaller } from '../application-workspaces.js';

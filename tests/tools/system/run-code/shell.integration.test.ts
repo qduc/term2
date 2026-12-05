@@ -13,8 +13,8 @@ import { createMockSettingsService } from '../../../helpers/settings-service.moc
 import { ExecutionContext } from '../../../../src/tools/execution-context.js';
 import { createDirectShellTools } from '../../../../src/app/shell-tools.js';
 import { createSourceToolRegistry, executeSourceChild } from '../../../../src/app/source-tools.js';
-import { DirectBackgroundTasks } from '../../../../src/session/background.js';
-import { directShellTasks } from '../../../../src/session/shell-tasks.js';
+import { DirectBackgroundTasks } from '../../../../src/session/background/background.js';
+import { directShellTasks } from '../../../../src/session/background/shell-tasks.js';
 import type { ConversationDeps } from '../../../../src/session/types.js';
 import type { InteractionDecision, ToolContext, ToolInteractionRequest } from '../../../../src/tools/index.js';
 import { ToolApprovalPolicyRegistry } from '../../../../src/session/approval/tool-approval-policy-registry.js';

@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ClientApiRpcError, type DaemonRpcConnectionContext } from '../../../host/daemon/daemon-rpc.js';
 import type { DirectConnection, DirectReplayConnection, Principal } from '../../../host/in-process-direct-types.js';
 import type { SessionLaunchParams } from '../../../protocol/client-api/client-api-schema.js';
-import type { DirectCommandConfiguration } from '../../../session/command-types.js';
+import type { DirectCommandConfiguration } from '../../../session/commands/command-types.js';
 import type { DirectApplication } from '../../application.js';
 import type { DirectApprovalMode } from '../../config-settings.js';
 import type { DaemonLaunchPolicies, DaemonLaunchValues } from './launch-policies.js';

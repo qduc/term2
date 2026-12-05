@@ -13,7 +13,7 @@ import {
 import { ModelSelectionSchema } from '../config/settings/model-selection.js';
 import { getProvider } from '../model/providers/index.js';
 import type { ISettingsService } from '../shared/service-interfaces.js';
-import type { DirectCommandConfiguration } from '../session/command-types.js';
+import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
 
 /** App preparation accepts selection intent. Native/protocol ingress must retain
  * both fields; effective accepted configuration remains source-resolved values. */

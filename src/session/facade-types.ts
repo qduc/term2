@@ -6,7 +6,11 @@ import type { InteractionDecision, InteractionRequest, InteractionRequestId, Tur
 import type { ContentPart, ModelError, ModelRef } from '../model/index.js';
 import type { ExecutionId, Workspace } from '../tools/index.js';
 import type { DirectContextState } from './context.js';
-import type { DirectTaskState, DirectBackgroundProgress, DirectTaskControlResult } from './background-types.js';
+import type {
+  DirectTaskState,
+  DirectBackgroundProgress,
+  DirectTaskControlResult,
+} from './background/background-types.js';
 import type { DirectQueueState, DirectQueueEdit, DirectQueueMutation, DirectQueueSubmission } from './queue-types.js';
 import type { AnswerResult, AnswerProvenance } from './types.js';
 import type { Fact, TurnOutcomeName } from './facts.js';
@@ -138,8 +142,8 @@ export type DirectSessionState = {
   readonly admissions: readonly DirectAdmission[];
   readonly codexQuota?: import('../model/index.js').CodexWeeklyQuota;
   readonly codexFiveHourQuota?: import('../model/index.js').CodexWeeklyQuota;
-  readonly commands: import('./command-types.js').DirectCommandReceipts;
-  readonly notifications: import('./notifications.js').DirectNotificationState;
+  readonly commands: import('./commands/command-types.js').DirectCommandReceipts;
+  readonly notifications: import('./notices/notifications.js').DirectNotificationState;
   readonly requestCosts: readonly import('./facts.js').DirectRequestCostFact[];
   readonly pendingBudgets: readonly Extract<Fact, { readonly type: 'budget_opened' }>[];
   readonly timeline: readonly DirectTimelineEntry[];
@@ -151,7 +155,7 @@ type DirectBranchArgumentOwner = {
   readonly kind: 'branch';
   readonly turnId: TurnId;
   readonly branchId: string;
-  readonly taskId: import('./background-types.js').DirectTaskId;
+  readonly taskId: import('./background/background-types.js').DirectTaskId;
   readonly parentTurnId: TurnId;
   readonly rootTurnId: TurnId;
 };
@@ -223,19 +227,19 @@ export interface DirectSession {
   commandRevision(): string;
   /** Stable invocation identity and durable outcome; admission is not completion. */
   command(
-    request: import('./command-types.js').DirectCommandRequest,
-  ): Promise<import('./command-types.js').DirectCommandResult>;
+    request: import('./commands/command-types.js').DirectCommandRequest,
+  ): Promise<import('./commands/command-types.js').DirectCommandResult>;
   /** Enable this runtime's automatic delivery after interactive launch admission. Idempotent. */
   enableBackgroundNotificationDelivery(): void;
   /** Drain one current notice batch into a real silent root turn; duplicate keys return the original admission. */
   drainBackgroundNotifications(
     clientRequestId: string,
-  ): Promise<import('./notifications.js').DirectNotificationDrainResult>;
+  ): Promise<import('./notices/notifications.js').DirectNotificationDrainResult>;
   configureTaskCheckIn(
     target: string,
-    policy: import('./background-check-ins.js').DirectBackgroundCheckInPolicy,
-  ): ReturnType<import('./background-check-ins.js').DirectBackgroundCheckIns['configure']>;
-  rewindTargets(): readonly import('./command-types.js').DirectRewindTarget[];
+    policy: import('./background/background-check-ins.js').DirectBackgroundCheckInPolicy,
+  ): ReturnType<import('./background/background-check-ins.js').DirectBackgroundCheckIns['configure']>;
+  rewindTargets(): readonly import('./commands/command-types.js').DirectRewindTarget[];
   submit(request: DirectSubmission): Promise<DirectAdmission>;
   submitWithDelivery(request: DirectQueueSubmission, expectedSteerTurnId?: TurnId): Promise<DirectAdmission>;
   editQueue(messageId: string, edit: DirectQueueEdit): Promise<DirectQueueMutation>;
@@ -250,7 +254,7 @@ export interface DirectSession {
   ): AnswerResult;
   setGoal(
     expectedGeneration: number,
-    goal: import('./goal.js').DurableGoal | undefined,
+    goal: import('./goals/goal.js').DurableGoal | undefined,
     source?: 'user' | 'launcher',
   ): boolean;
   answer(requestId: InteractionRequestId, decision: InteractionDecision, provenance?: AnswerProvenance): AnswerResult;

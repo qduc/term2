@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createCodenameRunId } from './codename-run-id.js';
-import type { ModelError } from '../model/index.js';
-import type { InteractionDecision, InteractionRequestId, SubagentMessageResult } from '../tools/index.js';
-import type { AnswerProvenance, AnswerResult } from './types.js';
+import type { ModelError } from '../../model/index.js';
+import type { InteractionDecision, InteractionRequestId, SubagentMessageResult } from '../../tools/index.js';
+import type { AnswerProvenance, AnswerResult } from '../types.js';
 import { DirectBackgroundInteractions } from './background-interactions.js';
 import { DirectTaskQuestions } from './task-questions.js';
 import { directTaskAbortError, directTaskError } from './background-types.js';
@@ -147,7 +147,7 @@ export class DirectBackgroundTasks {
   }
 
   /** Review task approvals before they open (src/session/approval/approval-arbiter.ts). */
-  useApprovalReviews(reviews: import('./approval/approval-arbiter.js').ApprovalReviews): void {
+  useApprovalReviews(reviews: import('../approval/approval-arbiter.js').ApprovalReviews): void {
     this.#interactions.useReviews(reviews);
   }
 

@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
-import { createDirectRollingLog, readDirectLogLineage } from '../src/session/rolling-log.js';
+import { createDirectRollingLog, readDirectLogLineage } from '../src/session/log/rolling-log.js';
 import { createDirectSessionStore, type DirectLocalStore } from '../src/session/store.js';
 import { listNativeConversations, resolveNativeResume } from '../src/app/cli-conversations.js';
 import { parseCommandLine } from '../src/app/cli-args.js';

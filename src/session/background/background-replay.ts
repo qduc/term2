@@ -1,6 +1,6 @@
-import type { InteractionRequestId } from '../tools/index.js';
+import type { InteractionRequestId } from '../../tools/index.js';
 import type { DirectBackgroundFact, DirectTaskId, DirectTaskState } from './background-types.js';
-import { directTaskNotice, type DirectNotificationFact } from './notifications.js';
+import { directTaskNotice, type DirectNotificationFact } from '../notices/notifications.js';
 
 /**
  * Pure projection of accepted task facts. Session can fold this alongside its

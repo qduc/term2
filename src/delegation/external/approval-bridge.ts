@@ -41,7 +41,7 @@
 import type { InteractionDecision } from '../../engine/index.js';
 import type { AutoApproveMode } from '../../session/approval/shell-auto-approval-resolver.js';
 import { shouldBypassToolApproval } from '../../session/approval/shell-auto-approval-resolver.js';
-import type { DirectTaskInteractionInput } from '../../session/background-types.js';
+import type { DirectTaskInteractionInput } from '../../session/background/background-types.js';
 import type {
   ExternalApproval,
   ExternalApprover,

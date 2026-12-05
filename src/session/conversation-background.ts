@@ -9,10 +9,10 @@ import type { CommandAdmission } from './conversation-command-admission.js';
 import { ConversationJournal } from './conversation-journal.js';
 import { ConversationGeneration } from './conversation-generation.js';
 import { requestCostFact } from './request-cost.js';
-import { DirectBackgroundTasks } from './background.js';
-import { directShellTasks } from './shell-tasks.js';
-import { DirectBackgroundCheckIns } from './background-check-ins.js';
-import { DirectTaskActivity } from './task-activity.js';
+import { DirectBackgroundTasks } from './background/background.js';
+import { directShellTasks } from './background/shell-tasks.js';
+import { DirectBackgroundCheckIns } from './background/background-check-ins.js';
+import { DirectTaskActivity } from './background/task-activity.js';
 import { DirectSubagents } from './subagent.js';
 import { createDirectBranchDriver, type DirectNestedAuthority } from './branches.js';
 import { createExternalBranchDriver } from './external/external-branch.js';
@@ -26,7 +26,7 @@ import {
   directQuestionNotice,
   directShellOutputNotice,
   pendingDirectNotifications,
-} from './notifications.js';
+} from './notices/notifications.js';
 
 export class ConversationBackground {
   readonly tasks: DirectBackgroundTasks;

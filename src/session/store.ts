@@ -16,10 +16,10 @@ import {
   directLogNames,
   readDirectLogLineage,
   type DirectLogLineage,
-} from './rolling-log.js';
+} from './log/rolling-log.js';
 import { replay } from './replay.js';
 import type { initialDirectState } from './state.js';
-import { acquireDirectWriterLock } from './writer-lock.js';
+import { acquireDirectWriterLock } from './log/writer-lock.js';
 import { latestDirectConfiguration, type DirectConfigurationState } from './configuration.js';
 import { createStoreListCache } from './listing/index.js';
 
@@ -221,7 +221,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
           const liveDeps = {
             ...ownedRuntime.deps,
             rotationBoundary: () => rollingLog.head(),
-            publishTask: (event: import('./background-types.js').DirectBackgroundProgress) => publish(event),
+            publishTask: (event: import('./background/background-types.js').DirectBackgroundProgress) => publish(event),
             publishBranch: (event: import('./facade-types.js').DirectBranchTransient) => publish(event),
             publishReview: (event: import('./approval/approval-arbiter.js').DirectApprovalReviewTransient) =>
               publish(event),

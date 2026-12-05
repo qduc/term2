@@ -4,7 +4,7 @@ import { getProfileMetadata } from '../config/profiles/active-profile.js';
 import type { ModelRef } from '../model/index.js';
 import { createProviderRegistry } from '../model/provider.js';
 import type { DirectContextCapabilities } from '../session/capabilities.js';
-import type { DirectAcceptedConfiguration } from '../session/command-types.js';
+import type { DirectAcceptedConfiguration } from '../session/commands/command-types.js';
 import type { DirectConversationRuntime, DirectRuntimeContext } from '../session/store.js';
 import { createToolSurface } from './tool-surface.js';
 import { withSessionScope, type SessionScope } from './application-models.js';

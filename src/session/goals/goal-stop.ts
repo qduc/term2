@@ -1,5 +1,5 @@
 /** Native goal-stop policy. It proposes continuation; it never drives the engine. */
-import type { Item } from '../model/index.js';
+import type { Item } from '../../model/index.js';
 import {
   directGoalCheckReceipt,
   parseDirectGoalCheck,

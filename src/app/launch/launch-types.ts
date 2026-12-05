@@ -1,8 +1,8 @@
 /** What `cli.ts` hands the direct application after parsing. No Session or engine authority crosses here. */
-import type { DirectCommandConfiguration } from '../../session/command-types.js';
+import type { DirectCommandConfiguration } from '../../session/commands/command-types.js';
 import type { AcpArgs } from '../serve-args.js';
 import type { ServeArgs } from '../../host/gateway/serve-args.js';
-import type { DurableGoal } from '../../session/goal.js';
+import type { DurableGoal } from '../../session/goals/goal.js';
 import type { HeadlessIo } from '../../clients/headless/index.js';
 import type { ProfileSelection } from '../tool-contract.js';
 

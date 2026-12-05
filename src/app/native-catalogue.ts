@@ -11,7 +11,7 @@ import {
 import { contentText, publicContent } from '../protocol/public.js';
 
 export { nativeCataloguePath, nativeSearchScope, replayNativeLineage };
-export { directWriterLockHeld } from '../session/writer-lock.js';
+export { directWriterLockHeld } from '../session/log/writer-lock.js';
 export type { NativeCatalogueEntry, NativeCatalogueScope, NativeIndexer };
 
 /** The user's message count holds only non-blank messages. */

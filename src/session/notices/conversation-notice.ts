@@ -1,12 +1,12 @@
-import type { TurnId } from '../engine/index.js';
-import type { Item } from '../model/index.js';
-import type { bindDirectCapabilities } from './capabilities.js';
-import type { TurnRequest } from './types.js';
-import type { Fact } from './facts.js';
-import { ConversationGeneration } from './conversation-generation.js';
+import type { TurnId } from '../../engine/index.js';
+import type { Item } from '../../model/index.js';
+import type { bindDirectCapabilities } from '../capabilities.js';
+import type { TurnRequest } from '../types.js';
+import type { Fact } from '../facts.js';
+import { ConversationGeneration } from '../conversation-generation.js';
 import { withNotice } from './input-notice.js';
-import type { ConversationJournal } from './conversation-journal.js';
-import { admitConversationTurn } from './conversation-turn.js';
+import type { ConversationJournal } from '../conversation-journal.js';
+import { admitConversationTurn } from '../conversation-turn.js';
 
 /** Admit the raw turn before consuming notices and prepare its model-only decoration. */
 export function prepareConversationNotice(

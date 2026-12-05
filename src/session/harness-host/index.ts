@@ -4,7 +4,7 @@
  * and which provider items are native compaction checkpoints. `harness.ts` applies it to every turn.
  */
 import type { Item, ProviderOpaqueItem, TurnDeps, TurnText } from '@qduc/agent-core';
-import { BACKGROUND_TASK_UPDATE_PREFIX } from '../notifications.js';
+import { BACKGROUND_TASK_UPDATE_PREFIX } from '../notices/notifications.js';
 import { term2CompactionPrompts } from './compaction-prompts.js';
 import { term2ContextEstimator } from './context-estimate.js';
 

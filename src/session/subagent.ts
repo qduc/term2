@@ -1,13 +1,13 @@
 import type { Workspace, NestedRunRequest, NestedRunResult } from '../tools/index.js';
-import { DirectBackgroundTasks } from './background.js';
-import type { DirectForegroundResult } from './background.js';
+import { DirectBackgroundTasks } from './background/background.js';
+import type { DirectForegroundResult } from './background/background.js';
 import type {
   DirectTaskContext,
   DirectTaskHandle,
   DirectTaskId,
   DirectTaskResult,
   DirectTaskStart,
-} from './background-types.js';
+} from './background/background-types.js';
 
 export type DirectSubagentStart = Omit<DirectTaskStart, 'kind' | 'label' | 'role' | 'model' | 'workspace'> & {
   readonly role: string;

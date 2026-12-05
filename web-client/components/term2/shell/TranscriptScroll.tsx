@@ -4,6 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+const NEAR_BOTTOM_PX = 80;
+const READER_SCROLL_WINDOW_MS = 500;
 
 export type TranscriptPosition = {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -11,19 +13,20 @@ export type TranscriptPosition = {
 };
 
 type ScrollRefs = TranscriptPosition & {
-  readerScrollsRef: RefObject<number>;
+  holdReadingPositionRef: RefObject<boolean>;
+  userScrollAtRef: RefObject<number>;
 };
 
-function isNearBottom(el: HTMLDivElement) {
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+function distanceFromBottom(el: HTMLDivElement) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
 export function useTranscriptScroll() {
-  const { dispatch, store } = useShell();
+  const { dispatch } = useShell();
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastScrollTopRef = useRef(0);
-  const readerScrollsRef = useRef(0);
-  const userScrollAtRef = useRef(0);
+  const holdReadingPositionRef = useRef(false);
+  const userScrollAtRef = useRef(-Infinity);
   const noteUserScroll = useCallback(() => {
     userScrollAtRef.current = performance.now();
   }, []);
@@ -32,18 +35,23 @@ export function useTranscriptScroll() {
     if (!el || el.clientHeight === 0) return;
     const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
-    if (isNearBottom(el)) {
-      dispatch({ type: 'SCROLLED', pinned: true });
-    } else if (!store.get().pinned || (el.scrollTop < prevTop && performance.now() - userScrollAtRef.current < 500)) {
-      if (el.scrollTop < prevTop) readerScrollsRef.current += 1;
-      dispatch({ type: 'SCROLLED', pinned: false });
+    const movedByReader = performance.now() - userScrollAtRef.current < READER_SCROLL_WINDOW_MS;
+    const distance = distanceFromBottom(el);
+    if (movedByReader && el.scrollTop !== prevTop) {
+      // Only reaching the actual bottom resumes following. The larger threshold is for the dock.
+      holdReadingPositionRef.current = distance > 1;
     }
-  }, [dispatch, store]);
+    const nearBottom = distance < NEAR_BOTTOM_PX;
+    if (holdReadingPositionRef.current || nearBottom) {
+      dispatch({ type: 'SCROLLED', pinned: nearBottom });
+    }
+  }, [dispatch]);
   const scrollToLatest = useCallback(() => {
+    holdReadingPositionRef.current = false;
     dispatch({ type: 'SCROLLED', pinned: true });
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [dispatch]);
-  return { scrollRef, lastScrollTopRef, readerScrollsRef, onScroll, noteUserScroll, scrollToLatest };
+  return { scrollRef, lastScrollTopRef, holdReadingPositionRef, userScrollAtRef, onScroll, noteUserScroll, scrollToLatest };
 }
 
 /** Keep the same turn in view when older history is inserted above it. */
@@ -67,8 +75,8 @@ export function usePrependTranscript({ scrollRef, lastScrollTopRef }: Transcript
   };
 }
 
-/** Reserve room for exchanges that start in the open chat, not for history loaded when opening it. */
-export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
+/** Position a new exchange once; only follow growth when the reader has chosen the bottom. */
+export function TranscriptPin({ scrollRef, lastScrollTopRef, holdReadingPositionRef, userScrollAtRef }: ScrollRefs) {
   const { dispatch, store } = useShell();
   const { settingsOpen } = useShellEnv();
   const pinned = useShellState((s) => s.pinned);
@@ -93,8 +101,27 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
       const used = spacer.getBoundingClientRect().top - anchor.getBoundingClientRect().top;
       height = Math.max(0, Math.round(available - used));
     }
-    if (spacer.style.height !== `${height}px`) spacer.style.height = `${height}px`;
-  }, []);
+    if (spacer.style.height === `${height}px`) return;
+    spacer.style.height = `${height}px`;
+    // A shrinking status row can clamp scrollTop before the spacer replaces its height.
+    // Recover the held offset after resizing the spacer, unless the reader is moving it.
+    if (
+      holdReadingPositionRef.current &&
+      performance.now() - userScrollAtRef.current >= READER_SCROLL_WINDOW_MS &&
+      el.scrollTop < lastScrollTopRef.current
+    ) {
+      el.scrollTop = lastScrollTopRef.current;
+    }
+  }, [holdReadingPositionRef, lastScrollTopRef, userScrollAtRef]);
+
+  const syncAfterGrowth = useCallback((el: HTMLDivElement) => {
+    if (holdReadingPositionRef.current) {
+      // The dock needs to know whether there is more below, without moving the reader there.
+      dispatch({ type: 'SCROLLED', pinned: distanceFromBottom(el) < NEAR_BOTTOM_PX });
+    } else if (store.get().pinned) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [dispatch, store, holdReadingPositionRef]);
 
   useIsomorphicLayoutEffect(() => {
     const el = scrollRef.current;
@@ -112,8 +139,13 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
       latest.userText !== undefined &&
       (latest.status === 'streaming' || latest.status === 'pending');
     // A background wake-up turn has no user message, so it neither starts nor clears an exchange's room.
-    if (newTurn) anchorTurnRef.current = turnId;
-    else if (turnChanged && (previous?.sessionId !== sessionId || latest?.userText !== undefined)) anchorTurnRef.current = null;
+    if (previous?.sessionId !== sessionId) holdReadingPositionRef.current = false;
+    if (newTurn) {
+      anchorTurnRef.current = turnId;
+      holdReadingPositionRef.current = true;
+    } else if (turnChanged && (previous?.sessionId !== sessionId || latest?.userText !== undefined)) {
+      anchorTurnRef.current = null;
+    }
     previousRef.current = { sessionId, turnId, hasSnapshot };
     const wasHidden = wasHiddenRef.current;
     wasHiddenRef.current = settingsOpen;
@@ -125,13 +157,12 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
       const article = el.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(latest.turnId)}"]`);
       if (article) {
         el.scrollTop += article.getBoundingClientRect().top - el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).paddingTop);
-        dispatch({ type: 'SCROLLED', pinned: true });
       }
-    } else if (pinned) {
-      el.scrollTop = el.scrollHeight;
     }
+    // Restore the saved offset on return from Settings before following again.
+    if (!wasHidden) syncAfterGrowth(el);
     lastScrollTopRef.current = el.scrollTop;
-  }, [dispatch, turns, pendingInteraction, liveStatus, pinned, sessionId, hasSnapshot, settingsOpen, scrollRef, lastScrollTopRef, updateSpace]);
+  }, [turns, pendingInteraction, liveStatus, pinned, sessionId, hasSnapshot, settingsOpen, scrollRef, lastScrollTopRef, holdReadingPositionRef, updateSpace, syncAfterGrowth]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -140,14 +171,12 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef }: ScrollRefs) {
     const observer = new ResizeObserver(() => {
       if (!el.clientHeight) return;
       updateSpace(el);
-      if (store.get().pinned) {
-        el.scrollTop = el.scrollHeight;
-        lastScrollTopRef.current = el.scrollTop;
-      }
+      syncAfterGrowth(el);
+      lastScrollTopRef.current = el.scrollTop;
     });
     observer.observe(content);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [scrollRef, store, updateSpace, lastScrollTopRef]);
+  }, [scrollRef, updateSpace, lastScrollTopRef, syncAfterGrowth]);
   return null;
 }

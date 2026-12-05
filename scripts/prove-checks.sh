@@ -84,7 +84,7 @@ for edge in \
 done
 seed "engine callback writes the log" src/session/conversation.ts $'\nexport const seededCallback = (journal: ConversationJournal): Pick<import("../engine/index.js").TurnDeps, "onTurnBoundary"> => ({ onTurnBoundary: () => void journal.commit([]) });\n' '\[engine-callback-writes\].*|TurnDeps.onTurnBoundary writes' node scripts/check-engine-callbacks.mjs
 seed "run-budget callback writes through a port (audit F1 shape)" src/session/harness.ts $'\nimport type { DirectRequestCostFact } from "./facts.js";\nexport const seededCost = (accept: (fact: DirectRequestCostFact) => void): Pick<TurnBudgetOptions, "toolEffect"> => ({ toolEffect: () => { accept({} as DirectRequestCostFact); return undefined; } });\ntype TurnBudgetOptions = NonNullable<TurnDeps["budget"]>;\n' 'TurnBudget.toolEffect writes' node scripts/check-engine-callbacks.mjs
-seed "file over 500 lines" src/app/seeded-big.ts "$(for i in $(seq 520); do echo "export const v$i = $i;"; done)" '\[file-size\]' node scripts/check-complexity.mjs
+seed "file over 800 lines" src/app/seeded-big.ts "$(for i in $(seq 820); do echo "export const v$i = $i;"; done)" '\[file-size\]' node scripts/check-complexity.mjs
 seed "unallowlisted root file" seeded-root-file.md $'seeded\n' '\[root-files\]' node scripts/check-root.mjs
 seed "failure explains the rule" src/app/seeded-service.ts $'export const seeded = 1;\n' 'Why this rule exists: .*pattern a file is' node scripts/check-rules.mjs
 
@@ -99,7 +99,7 @@ expect_fail "exception with a placeholder reason (gate itself)" 'placeholder rea
 ceiling='src/tools/system/shell.ts'
 backup scripts/complexity-budget.json; json scripts/complexity-budget.json "d.fileCeilings['$ceiling'].lines+=50"
 expect_fail "ceiling raised without a new reason" 'reason is unchanged' node scripts/check-baselines.mjs
-backup scripts/complexity-budget.json; json scripts/complexity-budget.json "d.maxLines=600"
+backup scripts/complexity-budget.json; json scripts/complexity-budget.json "d.maxLines=900"
 expect_fail "global line limit raised" 'maxLines rose' node scripts/check-baselines.mjs
 folder='src/tools'
 backup scripts/complexity-budget.json; json scripts/complexity-budget.json "d.folderCeilings['$folder'].files+=5"

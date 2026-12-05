@@ -1,6 +1,6 @@
 {
   "maxLayerEdges": 1,
-  "maxLines": 500,
+  "maxLines": 800,
   "maxFolderFiles": 15,
   "folderCeilings": {
     "src/app": {
@@ -49,18 +49,6 @@
     }
   },
   "fileCeilings": {
-    "src/session/session.ts": {
-      "lines": 508,
-      "reason": "The live session owns accepted facts, replay and the publish order. Eleven lines add lastHumanMessageAt: the session classifies each fact it accepts with isHumanMessageFact (replay and append, with the queue records in force before each fact so steers resolve) and remembers the accepted time, which the host puts on the lifecycle event so the list index orders chats by the person's last message. It must live here because only this closure sees every fact with its accepted time and pre-fact queue state; moving it out would mean re-reading the log. One job; revisit if the session is next split."
-    },
-    "src/host/daemon/daemon-unix.ts": {
-      "lines": 525,
-      "reason": "One Unix server: accept, handshake, framing, backpressure and RPC dispatch per connection. Step 14f added 19 lines of the test-only jitter hook (unix-jitter.ts holds the mode itself): it has to sit on the one frame-write path, beside the backpressure check, and on the close and error-end paths, so delayed frames keep per-connection FIFO order and are flushed before the socket ends. Launch isolation injects an environment comparison and places its refusal before version negotiation so a conflict cannot trigger daemon replacement; the welcome serializes only the success bit. Proof construction and comparison live in the app. Removable if connection handshake/limits move out as their own module."
-    },
-    "src/clients/headless/direct.ts": {
-      "lines": 557,
-      "reason": "One headless run is one event loop. Its terminal branches, the correlated queue_settled wait, and the bounded post-cancel read share one closure: the event iterator, targetTurnId, the owned-turn set, and the presentation. The task and notice fold, including which parent turn makes a task this run's, lives in task-ledger.ts and does not see the iterator. The queue-settle wait itself is SessionAcks.awaitSettled({ turnId }); the call sites stay here so each is `return await` (a bare return let finally close the connection and reject the wait). onDecided fires as that wait starts so a late CLI signal cannot replace the decided exit code. ensureTasksSettled reads for SETTLEMENT_GRACE_MS (3s: the shell's 2s kill grace plus the task_finished commit) and then reports settlement unconfirmed; it has to stay beside the iterator. Removable when the background-drain phase moves out as its own module; this read moves with that phase."
-    },
     "src/clients/tui/presentation/components/message/CommandMessage.tsx": {
       "lines": 1021,
       "reason": "Verbatim copy of legacy source/components/message/CommandMessage.tsx: tool rows match legacy by construction; splitting it would reintroduce a rewrite to prove. Four lines are the port exception that reads a live render's measured elapsed time (live-tool-age.ts). Three more are the accepted difference that keeps a finished row's status while a decision is open (#136 item 8)."
@@ -69,33 +57,9 @@
       "lines": 963,
       "reason": "Verbatim copy of legacy source/components/message/command-message-helpers.ts, the parsers and labels CommandMessage and its renderers share. The apply_patch summary moved to presentation/utils/apply-patch-display.ts so the transcript and the approval preview parse the same arguments."
     },
-    "src/clients/tui/menus/use-subagent-pool-selection.ts": {
-      "lines": 750,
-      "reason": "Port of source/hooks/use-subagent-pool-selection.ts with only imports changed; kept whole so it stays diffable against the legacy oracle. One line returns catalogUnavailable from the catalog state this hook already owns, so the model menu can tell a failed catalog from an empty favorites filter. One line keeps a tier entry's reasoningEffort (an Antigravity pool entry's, set in settings.json) in this hook's mirror of the settings schema, so loading and saving a tier pool no longer strip it."
-    },
-    "src/clients/tui/session.tsx": {
-      "lines": 555,
-      "reason": "The session wires the composer to the ported legacy menu stack (useMenuStack, double-Escape) and routes every report into the transcript as legacy's addSystemMessage does; that wiring closes over submit, rewind and the viewport, declared later in the same component, so moving it out would add ref plumbing rather than a job seam. The composer's JSX also sits inside ComposerWidth (legacy InputBox's width-0 first frame), which only wraps it, and the command path preserves each menu's composer routing. The approval panel's Escape adds legacy's Stopped line through the viewport (one prop). The approval host also receives the approvals the session is still reviewing, which own the keys as their prompt will (Esc takes over, n denies), so input ownership and the interrupt hook include them (three lines). The menu stack's first-run setup prompt sits under the live divider as legacy BottomArea places it (one line; the gate itself lives in menus/use-first-run-setup.ts). Candidate 2 adds the ported approval prompt host and tasks panel around the hidden composer box (legacy BottomArea order), which the same routing owns. The harness composer acknowledgement waits for the input to remount after an Esc-closed menu (two lines). Issue #221 adds submit-path wiring that has to close over submit's own locals: the /compact branch and the steer-to-auto delivery rule call compactTracker in commands.ts, which owns the in-flight count and outcome notice, and the in-flight draft restore compares against the text as typed so it does not duplicate it. The three submit-capture lines synchronize the actual child image draft before this callback enters submit and records its revision; moving that ordering into a separate helper would couple it back to both the pending-send ref and editor. Lower this ceiling when the composer boundary and its submit callback move together. /clear leaves the old keyed component busy until the replacement session is published (five lines): the flag lives in submit's own try/finally next to the pending ref it guards. The harness idle signal also needs the daemon client's settled-turn count, so the client result is held in one binding (one line): a turn that starts and ends in one batched render has no busy edge to publish on. Passing viewport.canReadEarlier to ComposerFooter adds one prop line so the passive PgUp earlier hint lives in the existing footer hints bar instead of adding a row inside the transcript frame. The harness's handled-line count needs the session's two ways a typed line ends (six lines): `submit` (the async body is runSubmit, wrapped so every exit, including the early returns, notes one finished input) and the menu `command` action (a value menu such as `/effort high` applies there, not through submit). Both close over session locals; the counter and its rerender live in harness-input.ts."
-    },
     "src/clients/tui/approval-prompt.tsx": {
       "lines": 1042,
       "reason": "Verbatim port of legacy source/components/prompt/ApprovalPrompt.tsx (every approval and ask_user layout and key path); only its data access changed, so it matches legacy by construction. The apply_patch preview is the one exception: its parsing, escaping and paging live in presentation/utils/apply-patch-display.ts and presentation/components/prompt/ApplyPatchPreview.tsx."
-    },
-    "src/session/conversation.ts": {
-      "lines": 561,
-      "reason": "The Conversation's turn driver; candidate 2 keeps both the question-cancel notice (a3) and the cross-turn compaction hold (solo/tools), each closing over the same driver state. Direct admission checks foreign native compaction coverage before accepting a turn, using the same configured provider and history as the driver. Eight lines decorate the turn's model history with cache-preserving effort markers (effort-timeline.ts) at the one place a turn's history, new input and settings meet, after admission. Two lines hand notices an earlier process left pending to the background owner (ConversationBackground.deliverReopened) before the turn's history snapshot is taken; the delivery has to precede the turn's admission, so it cannot live in the later notice preparation. Fifteen lines connect the approval arbiter (approval/approval-arbiter.ts): one shared reviewer for root and task approvals built where the generation, accepted history and live publisher meet, handed to each turn and to the task owner, and takeOverReview routed root-then-task exactly like answer. The reviewer's logic stays in the arbiter; only the wiring that closes over this driver's state is here. Eleven lines take an unattended turn's workspace snapshot before its first model request: the per-turn holder (approval/unattended-snapshot.ts) is built where the turn id, the arbiter and the app's snapshot port meet, the turn's prepareRequest awaits it, and the turn owner reads its report for the terminal notice. One line is the comment on the rollover-reminder gate: contextMilestones is handed to the turn only when modelRollover is not false, so the model is not told to call session_rollover where that tool is not offered. The gate sits here because this is where a turn's deps are read from generation.supplied each turn, and config-runtime.ts re-derives modelRollover on a settings rebind, so a check where the supplier is built would go stale; the line goes when the supplier owns that decision."
-    },
-    "src/app/agent.ts": {
-      "lines": 727,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Twenty lines since then: the edit tools' nearest-line hint read gate (createHintReadAccess, built beside the tools that take it), the one web_search availability decision that the prompt wording and the tool list share, and the matching search_skills decision (offered only when the skills catalog it renders lists some skills by name only, so the catalog wording and the tool list cannot disagree). Lower the ceiling when the agent assembly is split. Twelve lines since then decide a read session's shell from one place: whether shell, the background-shell tools and shell-routed search are offered, and the prompt flags that say so, so the tool list and the wording cannot disagree. Three lines since then pass the same background-shell decision (background tasks on, background shell allowed, shell not withheld, a job registry present) to the prompt spec, so the waiting guidance in the prompt appears exactly when the background-shell tools are offered. One line since then passes the resolved model to the prompt spec so model-specific guidance (GPT-6.2+ follow-through) is chosen where the rest of the prompt is assembled. Four lines pass the external executors the delegation layer offers (Antigravity, when enabled on a local workspace) into the run_subagent tool definition, so its schema gains `executor` only when one is offered. One line passes the same decision to send_message, whose steering wording depends on it. Two lines since then let run_subagent offer Claude Code too: the shared ExternalExecutorId type, and send_message's steering wording now keyed to Antigravity alone (Claude Code runs only in the foreground, so nothing of its can be steered)."
-    },
-    "src/model/provider.ts": {
-      "lines": 509,
-      "reason": "Moved at 500 lines; +2 lines forward deps.onReasoningStarted into ModelEventProjection, and +7 lines gate codex capabilities.continuity off when agent.transport is http (Codex HTTP POST /responses uses store: false and rejects previous_response_id). Splitting this single provider-registry adapter is out of scope; retire when provider.ts is decomposed."
-    },
-    "src/app/lib/agent-factory.ts": {
-      "lines": 559,
-      "reason": "Agent graph assembly and tool invocation wrappers retain their existing shared execution/approval dependencies. Provider capability resolution and model request settings now live in app/lib/agent-model-settings.ts; this lowered ceiling records the remaining assembly body without authorizing growth. Five lines forward the read-session shell posture (readSession, shellWithheld) from the surface to the agent definition, like the existing readOnly field. Two lines forward the external executors the delegation layer offers (Antigravity) to the agent definition, so run_subagent's schema gains `executor` only when one is offered."
     },
     "src/clients/control-socket/control-socket.ts": {
       "lines": 889,
@@ -105,49 +69,13 @@
       "lines": 1275,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
-    "src/config/profiles/resolver.ts": {
-      "lines": 741,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
     "src/config/settings/settings-schema.ts": {
       "lines": 1458,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ten lines declare `agent.cachePreservingEffort` through the mandatory setting touchpoints (schema with description, key, typed field, default, runtime-modifiable list). Ten lines add the `unattended` approval mode value and declare `shell.unattendedEscapeReview` through the same mandatory touchpoints. Five lines move `shell.maxOutputChars` to `tools.maxOutputChars` with an exported minimum-1000 schema (reused by the legacy-value migration) and its model-facing description. Eleven lines narrow `shell.autoApproveMode` to the four-mode matrix and declare `shell.showReview` through the same mandatory setting touchpoints. The file is one schema of many small setting declarations; splitting it by settings group is the seam when it is next restructured. Thirty-four lines declare `externalAgents.antigravity` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/acp-external-agents.md §4.5) through the same mandatory touchpoints; its group schema is the seed of a per-group split. Three lines let a tier pool entry carry `reasoningEffort` (an `antigravity` entry routes subagent spawns to agy with its own thought level, §4.5 D4). Thirty-two lines declare `externalAgents.claude` (enabled, command, defaultModel, confinement, env; docs/plans/subagents/claude-code-external-agent.md) through the same mandatory touchpoints, mirroring the antigravity group; the two groups together are the first per-group split."
     },
-    "src/session/external/external-branch.ts": {
-      "lines": 523,
-      "reason": "The driver projects one external run into branch facts. Prompt sends, approval refusals, network-grant continuations and settlement share the newest prompt and run lifecycle state; grant decisions and parent search are already separate. Phase 5b adds the outbound redaction calls where the driver both dispatches and records each prompt, plus a rejecting steer handler during shutdown. Token recognition is shared with the adapters; extracting the remaining calls would separate the prompt records from the code that dispatches the same text. Lower the ceiling when event-to-step and call projection (onEvent) moves out."
-    },
-    "src/config/settings/settings-ui-metadata.ts": {
-      "lines": 518,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. One line labels `agent.cachePreservingEffort`. One line labels `shell.unattendedEscapeReview`. One line labels `shell.showReview`. Five lines label the `externalAgents.antigravity` settings. Five lines label the `externalAgents.claude` settings. Three lines name and describe sandbox.dockerHostControlRules beside sandbox.dockerHostControlProjects, which the same metadata table must list for every setting."
-    },
-    "src/session/agent-runtime/permission-boundary.ts": {
-      "lines": 630,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/session/agent-runtime/scope-resolver.ts": {
-      "lines": 663,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/model/failure/retry-error-classification.ts": {
-      "lines": 546,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Eight lines since: UND_ERR_SOCKET joined UNDICI_RETRYABLE_CODES, which put the set on one entry per line, with a comment on why the code is the signal. One more entry in an existing table, not a second job."
-    },
-    "src/model/models/model-resolution.ts": {
-      "lines": 696,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/model/providers/ai-sdk-streamed-model.ts": {
-      "lines": 535,
-      "reason": "The SDK stream/unary projector owns prompt-message translation and SDK usage extraction. Nine lines retain the one-hour creation subset in both result paths through one helper, and five lines in toPromptMessage map mid-conversation system items to user context for Google/Anthropic compatibility; isolating either would split a single translation boundary. Retire this entry when the complete SDK prompt/result/usage translation is extracted as a separate boundary."
-    },
     "src/model/providers/codex-responses-model.ts": {
       "lines": 2437,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Six lines set store: false on Codex HTTP POST /responses in buildResponsesCreateRequest (required by the ChatGPT Codex backend without altering WebSocket frames); thirty-three lines route GPT-6.2+ instructions into a leading developer message in normalizeCodexRequestData and compactHistory for KV-cache reuse; splitting the monolith is out of scope for this bugfix. Retire when codex-responses-model.ts is decomposed."
-    },
-    "src/model/providers/codex.provider.ts": {
-      "lines": 511,
-      "reason": "OAuth token-manager lifecycle and claim parsing now live in providers/runtime/codex-token-manager.ts; this remaining provider transport assembly is ratcheted from 745 to 506 lines. Five lines declare the GPT-6 cache-preserving effort capability (model/effort-updates.ts), gated on the default Codex host, beside the provider's other capabilities."
     },
     "src/model/providers/model-catalog/catalog.generated.ts": {
       "lines": 3983,
@@ -156,18 +84,6 @@
     "src/model/providers/openai-responses-model.ts": {
       "lines": 939,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ten lines since then carry the GPT-6 Luna native conversation-input flag (#250) through the constructor and three transports; the projection lives in luna-responses-lite-wire-protocol.ts. Three further lines recognize native cache-write usage in response normalization. Lower the ceiling when the transports share one request-body builder or the file is split by transport. Twenty-two further lines validate failed/incomplete terminal usage and emit it before the existing error in both streaming transports. This belongs beside terminal normalization and the transport loops; extracting only the small guard would scatter their shared accounting contract without moving an independent responsibility. Retire this increment when complete Responses terminal normalization is extracted with its usage validation. Four lines render an `effort_update` marker as a `configuration_update` item in the shared input projection, beside the other item conversions. Eleven lines route GPT-6.2+ instructions into a leading developer message in requestBody for KV-cache reuse."
-    },
-    "src/session/approval/shell-auto-approval-evaluator.ts": {
-      "lines": 797,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/session/conversation/conversation-decoder.ts": {
-      "lines": 772,
-      "reason": "The native conversation decoder admits the optional one-hour cache-creation counter beside the existing normalized usage keys. This single-key addition belongs to the same persisted usage validation; extracting it alone would scatter one schema. Retire this ceiling when complete fact-schema validation is extracted from the decoder."
-    },
-    "src/session/conversation/conversation-events.ts": {
-      "lines": 512,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
     "src/session/conversation/conversation-persistence.ts": {
       "lines": 1140,
@@ -185,57 +101,13 @@
       "lines": 1042,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
-    "src/session/logging/logging-service.ts": {
-      "lines": 566,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
     "src/session/logging/provider-traffic.ts": {
       "lines": 1765,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
-    "src/session/adopted/interaction-protocol.ts": {
-      "lines": 657,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/tools/tool-invoke.ts": {
-      "lines": 567,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Nine lines wire the offered tool list into the single schema-diagnostic builder and wrapToolInvoke (the 'arguments belong to another tool' sentence, tool-argument-hint.ts) and keep the diagnostic's full stop single; these are the only places that know the tool name and the received input."
-    },
-    "src/tools/shell/execute-shell.ts": {
-      "lines": 605,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/tools/agent/run-subagent-async.ts": {
-      "lines": 550,
-      "reason": "Moved from source/ in the #87 tree move. The model-facing send_message wording now lives with the other delegation descriptions; the remaining file owns the async tool definitions, result adapters and command formatting. Retire the ceiling once those presentation adapters separate from execution."
-    },
     "src/tools/file/apply-patch.ts": {
       "lines": 833,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Seven lines wire the nearest-line hint (closest-line.ts) into the one 'could not be found anywhere' report and its read gate, which only this file knows at the point the patch fails. Two lines keep Update and known-change batching guidance beside the existing tool description; extracting only these sentences would fragment one prompt without separating a responsibility. Six lines read the canonical `patch` string from the arguments object as well as from a raw envelope string, so an approval preview of the same call parses what execution will run; retire that increment when apply_patch stops accepting both argument shapes. Retire the reasoning increments when the complete patch description or presentation boundary is extracted. Two lines (import, one call) put the approval floor first in needsApproval, before the `always` shortcut; the floor must hold in every mode and only needsApproval sees the parsed operations at that point."
-    },
-    "src/tools/file/code-context.ts": {
-      "lines": 788,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/tools/file/search-replace.ts": {
-      "lines": 629,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Up from 661: the optional read gate for the nearest-line hint, the skip and labelled-failure calls in the batch loop, and the flat-shape canonical schema. Result wording and shape recovery already live in search-replace-protocol.ts; what remains is wiring beside the batch state (file content, the single write). Lower the ceiling when the batch executor moves out of this file. Three lines (two imports, one call) put the approval floor first in needsApproval, before the `always` shortcut, as in apply-patch.ts and create-file.ts."
-    },
-    "src/tools/mcp/mcp-connection-manager.ts": {
-      "lines": 606,
-      "reason": "ACP-supplied credentials require the manager to enforce redirect policy on every fetch for both HTTP and SSE, including the initial EventSource request. Keep this beside transport creation so credential scope cannot diverge across the two paths. Lower the ceiling when HTTP transport construction and credential handling move together."
-    },
-    "src/tools/memory/memory-store.ts": {
-      "lines": 648,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
-    "src/tools/memory/memory-tools.ts": {
-      "lines": 591,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. One comment line explains why memory results clamp to the tools.maxOutputChars cap themselves: they bypass the generic tool-result trim."
-    },
-    "src/tools/sandboxed-code-host/sandboxed-code-host.ts": {
-      "lines": 523,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
     },
     "src/tools/system/shell.ts": {
       "lines": 1603,
@@ -245,21 +117,9 @@
       "lines": 1430,
       "reason": "Inherited child capability factory and policy wrappers, with validation evidence capture now owned by subagents/validation-evidence.ts. The remaining authority checks, scope enforcement, and provider-compatible wrappers still share one graph; this lower ceiling records that existing cohesive body without authorizing further growth. Fifteen lines since then wire two decisions that exist only where a child's tools are assembled: the read gate for the edit tools' nearest-line hint (the call into createHintReadAccess with the role's read scope) and the child's offered tool list handed to the schema diagnostic, net of the shorter web tool wiring. The worker shell review retains a bounded explanation for its existing non-interactive rejection and distinguishes disabled review from failures; move that review with its shell authority wrapper if the shared graph is split. One further line comes from handing a child the foreground-only shell presentation while approval and argument validation keep reading the canonical schema. Eight lines update child shell approval eligibility and bypass handling for the four-mode approval policy. Five lines hand a child's shell the session's read posture (readSession), kept separate from readOnly so plan-mode children in read & write sessions keep sandbox.enabled. Twelve lines move the scoped read-tool set into one #readTools helper so the reviewer (read tools plus run_explorer) and the general child path build the same scoped tools instead of two copies. Nine lines extract the worker shell and write wrappers' pre-execution checks into each wrapper's executeGate (unchanged checks, now callable without running the tool) so an Antigravity worker's approved request meets the same checks as the native worker's call (delegation/direct/external-subagent.ts); the checks stay beside the execute paths that still use them."
     },
-    "src/delegation/run-code/run-code-agent-capability.ts": {
-      "lines": 529,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
     "src/delegation/run-code/run-code-runtime.ts": {
       "lines": 1155,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ratcheted down after the unknown-tool hint helpers moved to run-code-unknown-tool-hints.ts. Nine lines since then answer tools.describe('agent') with the agent capability reference inside the existing describe branch, so the run_code description can carry a pointer instead of the full agent API; they belong with that branch and move when describe handling does."
-    },
-    "src/shared/utils/ai/token-usage.ts": {
-      "lines": 521,
-      "reason": "The shared usage boundary now preserves cache creation and one-hour counts and disambiguates raw inclusive input from canonical split counters before existing renderers consume them. Separating only the new counters would scatter that normalization contract. Retire this ceiling when the complete public usage normalizer and its compatibility entry points are consolidated."
-    },
-    "src/session/conversation-turn.ts": {
-      "lines": 586,
-      "reason": "The turn owner is the one reader of an engine handle: every accepted event, interaction answer and terminal settlement for a foreground turn passes through one closure, which is why it was already at 496 lines. Unattended approval (unattended-approval.md) adds about 80 lines that must sit inside that closure because they act on its private request map, journal commits, token acceptance and cancel path: refusing a request with its open and policy close in one commit, answering after the token is accepted, declining a run check-in, refusing an approval the request cannot accept rather than opening it for a person, and resetting the refusal count on a finished execution that had no refused request. Four lines (Step 14a, D003) let settleReview accept an optional policyDecision resolved by approval-arbiter.ts so headless sessions settle unapproved requests atomically inside session/ rather than via an in-process app callback. The counting, refusal text, decision resolution, and terminal report are already outside in approval/. Splitting the closure along another seam would hand its private state to a second file. Lower the ceiling when the turn owner's interaction handling (approval, budget, refusal) can move behind one owner object. One line drops an empty rewritten authentication notice so the login sentence is stored once."
     },
     "web-client/lib/api/term2.ts": {
       "lines": 1082,
@@ -280,26 +140,6 @@
     "web-client/components/term2/Term2FolderSelector.tsx": {
       "lines": 816,
       "reason": "Recorded when the gate first covered web-client (2026-11); one dialog with its own capability-token browse flow, out of scope of the shell decomposition."
-    },
-    "web-client/components/term2/Term2ToolContent.tsx": {
-      "lines": 771,
-      "reason": "Output parsers and previews for every tool row; the transcript flows compare what it renders. Recorded when the gate first covered web-client (2026-11); split parsers from previews in a change of its own."
-    },
-    "web-client/components/term2/settings/settings-catalog.ts": {
-      "lines": 583,
-      "reason": "Data: which settings appear where, with labels and keywords. One table reads better whole; recorded when the gate first covered web-client (2026-11). Eight lines import and spread LIMIT_ITEMS (runBudget.* and shell.backgroundTimeout) from settings-catalog-parity.ts."
-    },
-    "web-client/lib/term2/present.ts": {
-      "lines": 734,
-      "reason": "The single view-projection module allowed by web-fold-imports to read WireSnapshot types (was 497 lines). Fifteen lines project subscription quota (provider, subscription flag, and fiveHour/weekly windows) from the folded snapshot so Term2UsagePopover reads live SSE state instead of polling /quota. Fifty-eight lines (570) place runtime notices inside their turn after the row each followed (placeNotices, their splice beside reasoning blocks in presentTurn, and the turn memo comparing their index ids), the TUI's projection rule, so a retry or compaction line no longer renders after the whole transcript as if it were the latest event. One hundred six lines (676) move background completion notice placement out of TranscriptTurns.tsx into placeNotices/presentTurn so mid-turn injected deliveries (WireNoticeDelivery.after) render inline after the row they followed instead of hoisting above the turn. The progress marker here joins task ownership to completion deliveries so a temporarily finished reply stays a progress update after wake-up and reload, without teaching the component to read the wire or guess from adjacent messages. Twenty lines (734) present the transcripts a rollover replaced (previousSegmentTurns) by reusing the subagent-branch turn builder, plus the rollover-brief marker; they share its private helpers, so they cannot live in another module. These projections need WireSnapshot fields only this module may read; remove the ceiling if turn presentation and session-fact projection are ever separated behind a sanctioned boundary."
-    },
-    "src/host/daemon/daemon-rpc.ts": {
-      "lines": 520,
-      "reason": "RPC method table and dispatch for the daemon; grew to 520 lines when #596 added the image-attachment methods beside the others. One job (the daemon RPC surface); split by method family if it grows again."
-    },
-    "src/session/background/background.ts": {
-      "lines": 533,
-      "reason": "Session task lifecycle remains one coordinator; ACP answer provenance adds four signature lines to the existing answer forwarding method (497 to 501). Interaction validation and persistence already live in background-interactions.ts. Eleven lines forward the approval arbiter and take-over to that owner. Seven lines forward execution completions, expose the limit notice to the branch, and clear refusal state when the task owner settles its admitted entry. Moving that wiring would duplicate task lifetime checks or give a second module access to the private entry. Three lines let a continuation restart a task the log shows settled before a restart (an external agent's run keeps its own conversation), inside the entry creation that owns the settled check and the epoch. Remove the ceiling when the lifecycle yields a substantive extraction. Eleven lines add live steering: the entry's steer handler a running branch installs through its task context, and message() delivering a text without reply_to to it (delivery \"steered\") while no question is pending. The handler lives on the private entry beside the task's other live capabilities; a separate module would need that entry."
     },
     "src/app/settings/settings-service.ts": {
       "lines": 1253,

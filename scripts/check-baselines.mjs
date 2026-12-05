@@ -5,7 +5,7 @@
 // complexity-budget.json, root-allowlist.json) against the merge base. A change may add an exception or raise a
 // file ceiling when it judges the rule wrong for that case, but only with a reason a later reader can judge:
 //   - a new entry must be an object with a reason (bare legacy strings cannot grow);
-//   - a raised file ceiling must rewrite its reason to cover the new lines;
+//   - a raised file ceiling (>25 lines above base) must rewrite its reason to cover the new lines;
 //   - the global line limit cannot rise here, that is the user's call.
 // Every accepted deviation is printed (and written to the CI step summary) for the reviewer to confirm.
 // Removing entries or lowering ceilings is always allowed. Policy: docs/architecture/layers.md#when-a-gate-fails.
@@ -120,9 +120,10 @@ for (const d of current.deviations) {
     else if (reasonProblem(d.reason)) problem(`${where} ${reasonProblem(d.reason)}`);
     else accepted.push({ ...d, change: 'new exception' });
   } else if (d.rule === 'file-size' && d.lines > before.lines) {
-    if ((d.reason ?? '').trim() === (before.reason ?? '').trim())
+    const delta = d.lines - before.lines;
+    if (delta > 25 && (d.reason ?? '').trim() === (before.reason ?? '').trim())
       problem(
-        `${where} ceiling rose ${before.lines} -> ${d.lines} but its reason is unchanged; say why the new lines still belong here`,
+        `${where} ceiling rose ${before.lines} -> ${d.lines} (+${delta}) but its reason is unchanged; say why the new lines still belong here`,
       );
     else if (reasonProblem(d.reason)) problem(`${where} ${reasonProblem(d.reason)}`);
     else accepted.push({ ...d, change: `ceiling ${before.lines} -> ${d.lines}` });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,9 +80,20 @@ async function harness(
     shellTools.dispose();
     access.dispose();
   });
+  let correlationId: string | undefined;
+  const harnessLogger = {
+    ...logger,
+    setCorrelationId(id: string) {
+      correlationId = id;
+    },
+    getCorrelationId: () => correlationId,
+    clearCorrelationId() {
+      correlationId = undefined;
+    },
+  };
   const shell = createShellToolDefinition({
     settingsService: settings,
-    loggingService: logger,
+    loggingService: harnessLogger,
     executionContext,
     sessionAccess: access,
     backgroundShellRegistry: shellTools.registry,
@@ -193,7 +204,19 @@ async function harness(
       tasks.releaseParent('test-turn');
     }
   };
-  return { cwd, tools, registry, context, run, seen, decide, isPending: () => Boolean(pending), tasks, settings };
+  return {
+    cwd,
+    tools,
+    registry,
+    context,
+    run,
+    seen,
+    decide,
+    isPending: () => Boolean(pending),
+    tasks,
+    settings,
+    getCorrelationId: () => correlationId,
+  };
 }
 
 async function waitUntil(check: () => boolean | Promise<boolean>) {
@@ -489,24 +512,36 @@ describe('shell inside run_code through the wrapped tool graph', () => {
  * A runner whose lease is exclusive, like `AnthropicShellSandboxRunner`'s
  * process-wide queue, so tests can observe who holds it and when.
  */
-function exclusiveSandboxFixture() {
+function exclusiveSandboxFixture(options: { failWrap?: boolean } = {}) {
   let tail: Promise<void> = Promise.resolve();
   let waiting = 0;
-  const runner: ShellSandboxRunner & { waiting(): number } = {
+  let held = false;
+  let leaseSeq = 0;
+  const events: string[] = [];
+  const counts = { acquire: 0, wrap: 0, cleanupAfterCommand: 0, release: 0 };
+  const runner: ShellSandboxRunner & {
+    waiting(): number;
+    held(): boolean;
+    events: string[];
+    counts: typeof counts;
+  } = {
     waiting: () => waiting,
+    held: () => held,
+    events,
+    counts,
     availability: async () => ({ type: 'available' }),
     acquire: (signal) => {
       const previous = tail;
-      let release!: () => void;
+      let releaseTail!: () => void;
       tail = new Promise<void>((resolve) => {
-        release = resolve;
+        releaseTail = resolve;
       });
       waiting += 1;
       return new Promise<() => void>((resolve, reject) => {
         const abort = () => {
           waiting -= 1;
           // Keep the queue intact behind the earlier holder, as the real runner does.
-          void previous.then(release);
+          void previous.then(releaseTail);
           reject(signal?.reason);
         };
         if (signal?.aborted) return abort();
@@ -515,11 +550,30 @@ function exclusiveSandboxFixture() {
           signal?.removeEventListener('abort', abort);
           if (signal?.aborted) return;
           waiting -= 1;
+          const id = ++leaseSeq;
+          held = true;
+          counts.acquire += 1;
+          events.push(`acquire:${id}`);
+          const release = () => {
+            counts.release += 1;
+            events.push(`release:${id}`);
+            held = false;
+            releaseTail();
+          };
           resolve(release);
         });
       });
     },
-    wrap: async (command) => ({ command }),
+    wrap: async (command) => {
+      counts.wrap += 1;
+      events.push(`wrap:${leaseSeq}`);
+      if (options.failWrap) throw new Error('synthetic wrap failure');
+      return { command };
+    },
+    cleanupAfterCommand: async () => {
+      counts.cleanupAfterCommand += 1;
+      events.push(`cleanup:${leaseSeq}:${held ? 'held' : 'released'}`);
+    },
     annotateFailure: (_command, stderr) => stderr,
   };
   return runner;
@@ -653,15 +707,119 @@ describe('sandbox lease ordering', () => {
       context,
     );
     const { jobId } = JSON.parse(String(launch.output)) as { jobId: string };
+    expect(runner.counts).toEqual({ acquire: 1, wrap: 0, cleanupAfterCommand: 0, release: 0 });
     h.tasks.releaseParent('test-turn');
     // Stop the job only once its body is queued for the lease, not before kickoff.
     await waitUntil(() => runner.waiting() === 1);
     expect(h.tasks.requestStop(jobId).ok).toBe(true);
     await waitUntil(() => h.tasks.get(jobId)?.status === 'cancelled');
     expect(existsSync(target)).toBe(false);
+    expect(runner.held()).toBe(true);
+    expect(runner.counts).toEqual({ acquire: 1, wrap: 0, cleanupAfterCommand: 0, release: 0 });
+    expect(runner.events).toEqual(['acquire:1']);
 
     release();
     const after = await shell.execute(shell.parse({ command: 'printf queue-moved', timeout_ms: 3000 }), context);
     expect(after.output).toContain('queue-moved');
+    expect(runner.held()).toBe(false);
+    expect(runner.counts).toEqual({ acquire: 2, wrap: 1, cleanupAfterCommand: 1, release: 2 });
+    expect(runner.events).toEqual(['acquire:1', 'release:1', 'acquire:2', 'wrap:2', 'cleanup:2:held', 'release:2']);
+  });
+
+  it('releases sandbox resources exactly once in cleanup-before-release order on normal foreground exit', async () => {
+    const runner = exclusiveSandboxFixture();
+    const h = await harness({ sandboxRunner: runner });
+    const shell = h.registry.get('shell')!;
+    const context = h.context(new AbortController().signal);
+    const result = await shell.execute(shell.parse({ command: 'printf ok', timeout_ms: 3000 }), context);
+    expect(result.output).toContain('ok');
+    expect(result.output).toContain('exit 0');
+    expect(runner.held()).toBe(false);
+    expect(runner.counts).toEqual({ acquire: 1, wrap: 1, cleanupAfterCommand: 1, release: 1 });
+    expect(runner.events).toEqual(['acquire:1', 'wrap:1', 'cleanup:1:held', 'release:1']);
+    expect(h.getCorrelationId()).toBeUndefined();
+  });
+
+  it('releases sandbox resources exactly once when setup or registry handoff fails before execution', async () => {
+    const wrapFailRunner = exclusiveSandboxFixture({ failWrap: true });
+    const wrapFailHarness = await harness({ sandboxRunner: wrapFailRunner });
+    const wrapFailShell = wrapFailHarness.registry.get('shell')!;
+    const wrapFailResult = await wrapFailShell.execute(
+      wrapFailShell.parse({ command: 'printf never', timeout_ms: 3000 }),
+      wrapFailHarness.context(new AbortController().signal),
+    );
+    expect(wrapFailResult.output).toContain('Shell sandbox initialization failed');
+    expect(wrapFailRunner.held()).toBe(false);
+    expect(wrapFailRunner.counts).toEqual({ acquire: 1, wrap: 1, cleanupAfterCommand: 0, release: 1 });
+    expect(wrapFailRunner.events).toEqual(['acquire:1', 'wrap:1', 'release:1']);
+    expect(wrapFailHarness.getCorrelationId()).toBeUndefined();
+
+    const handoffFailRunner = exclusiveSandboxFixture();
+    const handoffFailHarness = await harness({ sandboxRunner: handoffFailRunner });
+    const handoffFailShell = handoffFailHarness.registry.get('shell')!;
+    await handoffFailHarness.tasks.close();
+    const handoffFailResult = await handoffFailShell.execute(
+      handoffFailShell.parse({ command: 'printf never', timeout_ms: 3000 }),
+      handoffFailHarness.context(new AbortController().signal),
+    );
+    expect(handoffFailResult.isError).toBe(true);
+    expect(handoffFailResult.output).toMatch(/admission is closed/i);
+    expect(handoffFailRunner.held()).toBe(false);
+    expect(handoffFailRunner.counts).toEqual({ acquire: 1, wrap: 1, cleanupAfterCommand: 1, release: 1 });
+    expect(handoffFailRunner.events).toEqual(['acquire:1', 'wrap:1', 'cleanup:1:held', 'release:1']);
+    expect(handoffFailHarness.getCorrelationId()).toBeUndefined();
+  });
+
+  it('keeps sandbox resources live across foreground adoption and parent cancellation until the job settles', async () => {
+    const runner = exclusiveSandboxFixture();
+    const h = await harness({ sandboxRunner: runner });
+    const shell = h.registry.get('shell')!;
+    const controller = new AbortController();
+    const started = join(h.cwd, 'adopted-started');
+    const proceed = join(h.cwd, 'adopted-proceed');
+    const done = join(h.cwd, 'adopted-done');
+    const command = `${process.execPath} -e ${quote(
+      `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(
+        started,
+      )}, 'yes'); const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(
+        proceed,
+      )})) { clearInterval(t); fs.writeFileSync(${JSON.stringify(done)}, 'yes'); } }, 10);`,
+    )}`;
+    const pending = shell.execute(shell.parse({ command, timeout_ms: 5000 }), h.context(controller.signal));
+    await waitUntil(() => existsSync(started));
+
+    expect(runner.held()).toBe(true);
+    expect(runner.counts).toEqual({ acquire: 1, wrap: 1, cleanupAfterCommand: 0, release: 0 });
+    expect(h.getCorrelationId()).toBeDefined();
+
+    const task = h.tasks.list().find((entry) => entry.kind === 'shell' && entry.mode === 'foreground');
+    expect(task).toBeDefined();
+    expect(h.tasks.moveToBackground(task!.taskId).ok).toBe(true);
+    const adopted = await pending;
+    expect(JSON.parse(String(adopted.output))).toEqual({ jobId: task!.taskId, status: 'running' });
+
+    // Adoption tears down foreground UI state without releasing command resources.
+    expect(h.getCorrelationId()).toBeUndefined();
+    expect(runner.held()).toBe(true);
+    expect(runner.counts).toEqual({ acquire: 1, wrap: 1, cleanupAfterCommand: 0, release: 0 });
+
+    // Parent cancellation must neither kill the adopted job nor release its resources early.
+    controller.abort();
+    expect(h.tasks.get(task!.taskId)?.status).toBe('running');
+    expect(runner.held()).toBe(true);
+    expect(runner.counts).toEqual({ acquire: 1, wrap: 1, cleanupAfterCommand: 0, release: 0 });
+
+    await writeFile(proceed, 'go');
+    await waitUntil(() => existsSync(done));
+    await waitUntil(() => h.tasks.get(task!.taskId)?.status === 'completed');
+    expect(runner.held()).toBe(false);
+    expect(runner.counts).toEqual({ acquire: 1, wrap: 1, cleanupAfterCommand: 1, release: 1 });
+    expect(runner.events).toEqual(['acquire:1', 'wrap:1', 'cleanup:1:held', 'release:1']);
+
+    const after = await shell.execute(
+      shell.parse({ command: 'printf after-adoption', timeout_ms: 3000 }),
+      h.context(new AbortController().signal),
+    );
+    expect(after.output).toContain('after-adoption');
   });
 });

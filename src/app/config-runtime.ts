@@ -20,7 +20,7 @@ import {
 } from './config-settings.js';
 import { readDirectInputPreviewConfiguration } from './input-preview.js';
 import { createDirectVerificationOperations } from './verifier.js';
-import { withGenerationGuard } from './generation-guard.js';
+import { withGenerationGuard } from '../session/agent-runtime/generation-guard.js';
 import type { AgentSurface, ProfileSelection, ToolSurfaceOptions } from './tool-contract.js';
 
 export type DirectConfiguredGeneration = {

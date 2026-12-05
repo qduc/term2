@@ -537,3 +537,151 @@ it('writer fault is a session interruption, never a turn result, while an accept
     ),
   ).not.toContain('final');
 });
+
+it('reopened unfinished turn shows interrupted queue outcome read-only and agrees after materialized recovery', async () => {
+  const next = gate();
+  let requests = 0;
+  const owner = await fixture(async function* () {
+    requests++;
+    await next.wait;
+    yield { type: 'done', stopReason: 'end_turn' };
+  });
+  cleanup.push(async () => next.release());
+  const initial = owner.live.snapshot;
+  const observer = client(owner.live, initial);
+  const firstTurnId = await submit(owner.live, 'Unfinished turn');
+  await observer.until((batch) => has(batch, 'turn_started'));
+  expect(
+    await owner.live.send({ type: 'submit', requestId: 'follow-up', text: 'Pending follow-up', delivery: 'follow_up' }),
+  ).toMatchObject({ ok: true, kind: 'admitted', admission: { kind: 'queued' } });
+  const beforeCrash = await observer.until((_, state) =>
+    state.queue.some((entry) => entry.clientRequestId === 'follow-up'),
+  );
+  const crashCut = await readFile(owner.logPath, 'utf8');
+  next.release();
+  await owner.host.dispose();
+  await writeFile(owner.logPath, crashCut);
+
+  const coldOwner = await owner.restart();
+  const connection = await coldOwner.host.connect(principal, owner.id);
+  const cold = connection.snapshot;
+  const coldReplay = (await reattach({ ...owner, host: coldOwner.host }, initial)).snapshot;
+  const readQueue = (snapshot: WireSnapshot) => ({
+    activeTurnId: snapshot.activeTurnId,
+    queueState: snapshot.queueState,
+    queuePauseReason: snapshot.queuePauseReason,
+    queue: snapshot.queue.map(({ clientRequestId, delivery }) => ({ clientRequestId, delivery })),
+    submissions: snapshot.submissions?.map(({ clientRequestId, stage, outcome, turnId }) => ({
+      clientRequestId,
+      stage,
+      outcome,
+      turnId,
+    })),
+  });
+  const expectedQueue = {
+    activeTurnId: null,
+    queueState: 'paused',
+    queuePauseReason: 'recovered_interrupted',
+    queue: [{ clientRequestId: 'follow-up', delivery: 'queued' }],
+    submissions: [
+      { clientRequestId: 'Unfinished turn', stage: 'finished', outcome: 'interrupted', turnId: firstTurnId },
+      { clientRequestId: 'follow-up', stage: 'queued', outcome: undefined, turnId: expect.any(String) },
+    ],
+  };
+  for (const snapshot of [cold, coldReplay]) {
+    expect(snapshot.status).toBe('interrupted');
+    expect(snapshot.reopenedInterruption).toEqual({ turnId: firstTurnId });
+    expect(snapshot.seq).toBe(beforeCrash.seq);
+    expect(readQueue(snapshot)).toEqual(expectedQueue);
+  }
+  expect(await readFile(owner.logPath, 'utf8')).toBe(crashCut);
+
+  const afterRecovery = client(connection, cold);
+  expect(
+    await connection.send({
+      type: 'configure',
+      commandId: 'materialize-recovery',
+      configuration: { temperature: 0.4 },
+    }),
+  ).toMatchObject({ ok: true, receipt: { outcome: { kind: 'configured' } } });
+  const recovered = await afterRecovery.until(keep);
+  expect(requests).toBe(1);
+  expect(readQueue(recovered)).toEqual(expectedQueue);
+  expect(recovered.seq).toBeGreaterThan(beforeCrash.seq!);
+  expect(readFactLines(owner.logPath).map(({ fact }) => fact.type)).toEqual(
+    expect.arrayContaining(['turn_ended', 'queue_settled']),
+  );
+  expect(readFactLines(owner.logPath).find(({ fact }) => fact.type === 'queue_settled')?.fact).toEqual({
+    type: 'queue_settled',
+    turnId: firstTurnId,
+    outcome: 'interrupted',
+  });
+
+  await coldOwner.host.dispose();
+  const reopened = (await (await owner.restart()).host.connect(principal, owner.id)).snapshot;
+  expect(readQueue(reopened)).toEqual(expectedQueue);
+});
+
+it.each(['completed', 'failed'] as const)(
+  'reopened log with written %s terminal before queue_settled preserves that outcome before and after recovery',
+  async (outcome) => {
+    let requests = 0;
+    const owner = await fixture(async function* () {
+      requests++;
+      if (outcome === 'failed') {
+        throw new ModelFailure({ kind: 'provider', message: 'Written failure', retryable: false });
+      }
+      yield {
+        type: 'item',
+        item: { type: 'assistant_message', id: 'done-msg' as ItemId, content: [{ type: 'text', text: 'Done reply' }] },
+      };
+      yield { type: 'done', stopReason: 'end_turn' };
+    });
+    const observer = client(owner.live, owner.live.snapshot);
+    const turnId = await submit(owner.live, `Written ${outcome}`);
+    await observer.until((batch, state) => keep(batch) && state.terminal?.turnId === turnId);
+    await owner.host.dispose();
+
+    const lines = (await readFile(owner.logPath, 'utf8')).trimEnd().split('\n');
+    expect(JSON.parse(lines.at(-1)!).fact.type).toBe('queue_settled');
+    const crashCut = `${lines.slice(0, -1).join('\n')}\n`;
+    await writeFile(owner.logPath, crashCut);
+    const cutSeq = readFactLines(owner.logPath).at(-1)!.seq;
+
+    const coldOwner = await owner.restart();
+    const connection = await coldOwner.host.connect(principal, owner.id);
+    const cold = connection.snapshot;
+    const expectedSubmission = {
+      clientRequestId: `Written ${outcome}`,
+      turnId,
+      stage: 'finished',
+      outcome,
+      finalText: outcome === 'completed' ? 'Done reply' : null,
+    };
+    expect(cold.activeTurnId).toBeNull();
+    expect(cold.seq).toBe(cutSeq);
+    expect(cold.queueState).toBe('idle');
+    expect(cold.queuePauseReason).toBeNull();
+    expect(cold.submissions).toEqual([expect.objectContaining(expectedSubmission)]);
+    expect(await readFile(owner.logPath, 'utf8')).toBe(crashCut);
+
+    const afterRecovery = client(connection, cold);
+    expect(
+      await connection.send({
+        type: 'configure',
+        commandId: 'materialize-terminal',
+        configuration: { temperature: 0.3 },
+      }),
+    ).toMatchObject({ ok: true, receipt: { outcome: { kind: 'configured' } } });
+    const recovered = await afterRecovery.until(keep);
+    expect(requests).toBe(1);
+    expect(recovered.activeTurnId).toBeNull();
+    expect(recovered.queueState).toBe('idle');
+    expect(recovered.submissions).toEqual([expect.objectContaining(expectedSubmission)]);
+    expect(readFactLines(owner.logPath).find(({ fact }) => fact.type === 'queue_settled')?.fact).toEqual({
+      type: 'queue_settled',
+      turnId,
+      outcome,
+    });
+  },
+);

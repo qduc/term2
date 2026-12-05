@@ -4,6 +4,7 @@ import type { DirectDisplayTool } from '../session/state.js';
 import { isSubscriptionProvider } from '../model/cost/subscription-providers.js';
 import { DIRECT_PROTOCOL_VERSION, type WireEvent, type WireSnapshot } from './wire.js';
 import { publicCommandReceipt } from './command-receipts.js';
+import { publicQueue } from './queue.js';
 import { withInterruptedTasks } from './tasks.js';
 import { contentText, publicContent, publicJson, publicToolContent } from './public.js';
 
@@ -130,6 +131,7 @@ export function snapshotDirectState(state: DirectSessionState, folded: WireSnaps
       : folded.pendingBudgets,
     reviewingApprovals: inactiveRuntime ? undefined : folded.reviewingApprovals,
     ...(inactiveRuntime ? { thinking: false, liveReasoning: undefined, retry: undefined } : {}),
+    ...publicQueue(state.queue, folded.turnResults),
     commands: state.commands.map(publicCommandReceipt),
     // Unlike usage, quota is a live observation captured by the running runtime, not replayed from the log.
     codexQuota: state.codexQuota,

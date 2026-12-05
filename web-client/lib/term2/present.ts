@@ -404,9 +404,9 @@ function sessionStatus(
   interaction: InteractionProjection,
 ): Term2ConnectionStatus {
   if (connection.phase === 'reload_required') return 'error';
+  if (connection.phase === 'closed') return 'closed';
   if (connection.phase === 'connecting' || !snapshot) return connection.phase === 'idle' ? 'idle' : 'connecting';
   if (connection.phase === 'reconnecting') return 'reconnecting';
-  if (connection.phase === 'closed') return 'closed';
   if (interaction) return 'awaiting_interaction';
   return snapshot.status === 'idle' ? 'connected' : snapshot.status;
 }

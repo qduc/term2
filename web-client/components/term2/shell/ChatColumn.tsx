@@ -5,7 +5,7 @@ import { ChatDock } from './ChatDock';
 import { ChatHeaderRegion } from './ChatHeaderRegion';
 import { RunningTasksIndicator } from './RunningTasksIndicator';
 import { EmptyChatCard, GoalBanner, ModelBlockedCard, SessionNotices } from './ChatNotices';
-import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+import { TranscriptViewProvider, useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { DiagnosticsDetails, FirstMessagePreview, LiveStatusLine, PendingInteraction } from './TranscriptTail';
 import { TranscriptPin, useTranscriptScroll } from './TranscriptScroll';
 import { TranscriptTurns } from './TranscriptTurns';
@@ -22,6 +22,10 @@ export function ChatColumn() {
   const pageError = useShellState((s) => s.pageError);
   const status = useSessionView((v) => v.status);
   const viewError = useSessionView((v) => v.error);
+  const hasSnapshot = useSessionView((v) => v.session !== undefined);
+  const reloadRequired = useSessionView((v) => v.reloadRequired);
+  const previousView = sessionId && !hasSnapshot && status !== 'closed' && !reloadRequired
+    ? shell.session.previousView : null;
   const { scrollRef, lastScrollTopRef, holdReadingPositionRef, userScrollAtRef, onScroll, noteUserScroll, scrollToLatest } =
     useTranscriptScroll();
 
@@ -76,8 +80,14 @@ export function ChatColumn() {
               <WelcomeChecklist />
               <GoalBanner />
               <ModelBlockedCard />
-              <EmptyChatCard />
-              <TranscriptTurns scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} />
+              {!previousView && (!sessionId || hasSnapshot) && <EmptyChatCard />}
+              {previousView ? (
+                <div inert aria-label="Previous conversation while the selected chat loads">
+                  <TranscriptViewProvider value={previousView}>
+                    <TranscriptTurns scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} />
+                  </TranscriptViewProvider>
+                </div>
+              ) : <TranscriptTurns scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} />}
               <FirstMessagePreview />
               <SessionNotices />
               <LiveStatusLine />

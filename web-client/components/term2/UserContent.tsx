@@ -1,10 +1,39 @@
 'use client';
 
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePreview } from './ImagePreview';
+
+function CollapsibleText({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => setLong(element.scrollHeight > 144);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [children]);
+
+  return (
+    <div>
+      <div ref={ref} className={expanded ? '' : 'max-h-36 overflow-hidden'}>{children}</div>
+      {long && (
+        <button type="button" className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-auto"
+          aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Render the native parts rather than the text-only protocol summary. */
 export function UserContent({ text, content }: { text: string; content?: readonly unknown[] }) {
-  if (!content?.length) return <p className="whitespace-pre-wrap break-words text-[15px] leading-6">{text}</p>;
+  if (!content?.length) return <CollapsibleText><p className="whitespace-pre-wrap break-words text-[15px] leading-6">{text}</p></CollapsibleText>;
 
   const parts = content.map((value) => value && typeof value === 'object' ? value as Record<string, unknown> : null);
   const images = parts.filter((part) => part?.type === 'image' && (typeof part.data === 'string' || typeof part.src === 'string') &&
@@ -20,7 +49,7 @@ export function UserContent({ text, content }: { text: string; content?: readonl
           ))}
         </div>
       )}
-      {parts.map((part, index) => {
+      <CollapsibleText>{parts.map((part, index) => {
         if (!part) return null;
         if (part.type === 'text' && typeof part.text === 'string') {
           return <p key={index} className="whitespace-pre-wrap break-words text-[15px] leading-6">{part.text}</p>;
@@ -30,7 +59,7 @@ export function UserContent({ text, content }: { text: string; content?: readonl
           return null;
         }
         return <p key={index} className="text-sm text-muted-foreground">[Attachment unavailable]</p>;
-      })}
+      })}</CollapsibleText>
     </div>
   );
 }

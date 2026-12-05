@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+const NEAR_BOTTOM_PX = 80;
 
 export type TranscriptPosition = {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -14,8 +15,8 @@ type ScrollRefs = TranscriptPosition & {
   holdReadingPositionRef: RefObject<boolean>;
 };
 
-function isNearBottom(el: HTMLDivElement) {
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+function distanceFromBottom(el: HTMLDivElement) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
 export function useTranscriptScroll() {
@@ -33,11 +34,14 @@ export function useTranscriptScroll() {
     const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
     const movedByReader = performance.now() - userScrollAtRef.current < 500;
-    if (isNearBottom(el)) {
-      if (el.scrollTop > prevTop && movedByReader) holdReadingPositionRef.current = false;
-      dispatch({ type: 'SCROLLED', pinned: true });
-    } else if (holdReadingPositionRef.current || (el.scrollTop < prevTop && movedByReader)) {
-      dispatch({ type: 'SCROLLED', pinned: false });
+    const distance = distanceFromBottom(el);
+    if (movedByReader && el.scrollTop !== prevTop) {
+      // Only reaching the actual bottom resumes following. The larger threshold is for the dock.
+      holdReadingPositionRef.current = distance > 1;
+    }
+    const nearBottom = distance < NEAR_BOTTOM_PX;
+    if (holdReadingPositionRef.current || nearBottom) {
+      dispatch({ type: 'SCROLLED', pinned: nearBottom });
     }
   }, [dispatch]);
   const scrollToLatest = useCallback(() => {
@@ -101,7 +105,7 @@ export function TranscriptPin({ scrollRef, lastScrollTopRef, holdReadingPosition
   const syncAfterGrowth = useCallback((el: HTMLDivElement) => {
     if (holdReadingPositionRef.current) {
       // The dock needs to know whether there is more below, without moving the reader there.
-      dispatch({ type: 'SCROLLED', pinned: isNearBottom(el) });
+      dispatch({ type: 'SCROLLED', pinned: distanceFromBottom(el) < NEAR_BOTTOM_PX });
     } else if (store.get().pinned) {
       el.scrollTop = el.scrollHeight;
     }

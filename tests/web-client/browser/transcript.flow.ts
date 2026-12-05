@@ -836,15 +836,20 @@ test('an exchange stays at the top as its reply outgrows the reserved space', as
   app.model.release('long-scroll');
   await expectNoRunningTurn(page);
   expect(Math.abs((await longTurnOffset()) - initialOffset)).toBeLessThanOrEqual(2);
+  const distanceFromBottom = () =>
+    longTurn.evaluate((el) => {
+      const scroller = el.closest('.overflow-y-auto')!;
+      return Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight);
+    });
   await jump.click();
-  await expect
-    .poll(() =>
-      longTurn.evaluate((el) => {
-        const scroller = el.closest('.overflow-y-auto')!;
-        return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      }),
-    )
-    .toBeLessThan(80);
+  await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
+
+  const box = (await page.getByRole('log', { name: 'Conversation' }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+  await page.mouse.wheel(0, -160);
+  await expect.poll(distanceFromBottom).toBe(160);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(distanceFromBottom, { timeout: 3000 }).toBe(40);
 });
 
 test('reopening a thread lands at the end of its messages without the new-reply spacer', async ({ page, launch }) => {

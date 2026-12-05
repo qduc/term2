@@ -40,12 +40,13 @@ test('the composer surfaces context fill at the warning threshold', async ({ pag
   await send(page, before);
   await expect(page.getByText('Below the threshold.', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
-  await expect(chip).toContainText('Context 79.0k / 100.0k');
+  await expect(chip).toContainText('Context 79%');
   await send(page, at);
   await expect(page.getByText('At the threshold.', { exact: true })).toBeVisible();
-  await expect(chip).toContainText('Context 80.0k / 100.0k');
-  await expect(chip).toContainText('5h —');
-  await expect(chip).toContainText('7d —');
+  await expect(chip).toContainText('Context 80%');
+  // Plan limits this provider does not report are left out rather than shown as a dash.
+  await expect(chip).not.toContainText('5h');
+  await expect(chip).not.toContainText('7d');
   await chip.click();
   const details = page.getByRole('dialog', { name: 'Usage and context details' });
   await expect(details.getByText('80.0k / 100.0k')).toBeVisible();

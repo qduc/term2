@@ -470,7 +470,8 @@ test('per-reply token counts and the session total read the same before and afte
   for (const index of [0, 1]) await expect(turns(page).nth(index)).toContainText('1,234 tokens');
   const chip = page.getByRole('button', { name: /^Usage and context details:/ });
   const expectSessionTotal = async () => {
-    await expect(chip).toContainText('Context');
+    // With no context window or plan limits known, the trigger falls back to the session's token total.
+    await expect(chip).toHaveText('3.7k tokens');
     await chip.click();
     const details = page.getByRole('dialog', { name: 'Usage and context details' });
     await expect(details.getByText('Total tokens', { exact: true })).toBeVisible();

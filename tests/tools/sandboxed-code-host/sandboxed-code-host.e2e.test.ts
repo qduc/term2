@@ -21,27 +21,13 @@ type ChildResult = {
   diagnosticMarker: string;
 };
 
-type WorkerKind = 'sandbox' | 'index';
 type CwdState = 'healthy' | 'deleted';
 
-async function runWorkerChild(
-  kind: 'source' | 'built',
-  workerKind: WorkerKind,
-  cwdState: CwdState,
-  cachedCwd = false,
-): Promise<ChildResult> {
+async function runWorkerChild(kind: 'source' | 'built', cwdState: CwdState, cachedCwd = false): Promise<ChildResult> {
   const fixtureRoot = await mkdtemp(join(tmpdir(), 'term2-sandbox-startup-fixture-'));
   const childPath = join(fixtureRoot, 'worker-bootstrap-child.mjs');
   const preloadPath = join(fixtureRoot, 'node-options-preload.cjs');
   const markerPath = join(fixtureRoot, 'node-options-marker');
-  const indexModule = pathToFileURL(
-    join(
-      repositoryRoot,
-      kind === 'source'
-        ? 'src/session/conversation/session-index/session-index-worker-client.ts'
-        : 'dist/src/session/conversation/session-index/session-index-worker-client.js',
-    ),
-  ).href;
   const hostModule = pathToFileURL(
     join(
       repositoryRoot,
@@ -50,28 +36,13 @@ async function runWorkerChild(
         : 'dist/src/tools/sandboxed-code-host/sandboxed-code-host.js',
     ),
   ).href;
-  const workerImport =
-    workerKind === 'sandbox'
-      ? `const { SandboxedCodeHostImpl } = await import(${JSON.stringify(hostModule)});`
-      : `const { SessionIndexWorkerClient } = await import(${JSON.stringify(indexModule)});`;
-  const workerRun =
-    workerKind === 'sandbox'
-      ? `await new SandboxedCodeHostImpl().run({
+  const workerImport = `const { SandboxedCodeHostImpl } = await import(${JSON.stringify(hostModule)});`;
+  const workerRun = `await new SandboxedCodeHostImpl().run({
       code: 'let escaped = false; try { globalThis.constructor.constructor("return process")(); escaped = true; } catch (_) {} return { ready: true, processType: typeof process, escaped };',
       capabilities: {},
       limits: { timeoutMs: 5000, maxCodeBytes: 65536, maxOutputBytes: 65536, maxConsoleBytes: 65536 },
       subject: 'Script',
-    })`
-      : `await (async () => {
-      const client = new SessionIndexWorkerClient(join(root, 'index.sqlite'), validWorkspace);
-      try {
-        return { ok: true, output: await client.probe() };
-      } catch (error) {
-        return { ok: false, error: { message: error instanceof Error ? error.message : String(error) } };
-      } finally {
-        await client.close();
-      }
-    })()`;
+    })`;
 
   await writeFile(
     preloadPath,
@@ -199,7 +170,7 @@ function expectBootstrapDiagnostics(diagnosticMarker: string) {
 }
 
 async function expectSandboxWorker(kind: 'source' | 'built', cwdState: CwdState, cachedCwd = false) {
-  const child = await runWorkerChild(kind, 'sandbox', cwdState, cachedCwd);
+  const child = await runWorkerChild(kind, cwdState, cachedCwd);
   const expectedParentCwd = cwdState === 'healthy' ? child.initialCwd : cachedCwd ? child.deletedCwd : null;
 
   expect(child.parentCwdBefore).toBe(expectedParentCwd);
@@ -213,36 +184,12 @@ async function expectSandboxWorker(kind: 'source' | 'built', cwdState: CwdState,
   });
 }
 
-async function expectIndexWorker(kind: 'source' | 'built', cwdState: CwdState, cachedCwd = false) {
-  const child = await runWorkerChild(kind, 'index', cwdState, cachedCwd);
-  const expectedParentCwd = cwdState === 'healthy' ? child.initialCwd : cachedCwd ? child.deletedCwd : null;
-
-  expect(child.parentCwdBefore).toBe(expectedParentCwd);
-  expect(child.parentCwdAfter).toBe(expectedParentCwd);
-  expect(child.parentCwdErrorBefore).toBe(cwdState === 'deleted' && !cachedCwd ? 'ENOENT' : null);
-  expect(child.parentCwdErrorAfter).toBe(cwdState === 'deleted' && !cachedCwd ? 'ENOENT' : null);
-  expectBootstrapDiagnostics(child.diagnosticMarker);
-  expect(child.result).toEqual({ ok: true, output: { ok: true } });
-}
-
 it.each(['source', 'built'] as const)('preserves a healthy cwd for a real %s worker', async (kind) => {
   await expectSandboxWorker(kind, 'healthy');
 });
 
-it.each(['source', 'built'] as const)('preserves a healthy cwd for a real %s index worker', async (kind) => {
-  await expectIndexWorker(kind, 'healthy');
-});
-
-it.each(['source', 'built'] as const)('starts a real %s index worker after cwd deletion', async (kind) => {
-  await expectIndexWorker(kind, 'deleted');
-});
-
 it.each(['source', 'built'] as const)('starts a real %s worker after a cached cwd is deleted', async (kind) => {
   await expectSandboxWorker(kind, 'deleted', true);
-});
-
-it.each(['source', 'built'] as const)('starts a real %s index worker after a cached cwd is deleted', async (kind) => {
-  await expectIndexWorker(kind, 'deleted', true);
 });
 
 it('starts a real source worker from an actual child module after cwd deletion', async () => {

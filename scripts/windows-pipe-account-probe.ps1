@@ -34,12 +34,21 @@ function Start-ProbeProcess($account, [string]$role, [string]$id) {
 }
 
 function Wait-ProbeExit($process, [string]$label) {
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
     if (-not $process.WaitForExit(15000)) {
-        throw "$label timed out"
+        $process.Kill($true)
+        $null = $process.WaitForExit(5000)
+        $out = if ($stdout.IsCompletedSuccessfully) { $stdout.Result } else { '<stdout still open>' }
+        $err = if ($stderr.IsCompletedSuccessfully) { $stderr.Result } else { '<stderr still open>' }
+        throw "$label timed out: $err $out"
     }
-    $out = $process.StandardOutput.ReadToEnd().Trim()
+    if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 5000)) {
+        throw "$label exited without closing its output streams"
+    }
+    $out = $stdout.GetAwaiter().GetResult().Trim()
     if ($process.ExitCode -ne 0) {
-        throw "$label exited $($process.ExitCode): $($process.StandardError.ReadToEnd()) $out"
+        throw "$label exited $($process.ExitCode): $($stderr.GetAwaiter().GetResult()) $out"
     }
     return $out
 }

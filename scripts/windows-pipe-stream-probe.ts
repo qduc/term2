@@ -129,9 +129,23 @@ try {
   handle = undefined; // The descriptor in Node's runtime now owns the Win32 handle.
   server = new Socket({ fd, readable: true, writable: true });
   fd = undefined; // Node now owns the file descriptor.
+  let stage = 'read';
+  if (role === '--server') {
+    setTimeout(() => {
+      console.error(`Pipe owner still running at ${stage}: ${process.getActiveResourcesInfo().join(', ')}`);
+    }, 8_000).unref();
+  }
   assert.equal(String((await once(server, 'data', { signal: AbortSignal.timeout(10_000) }))[0]), 'a');
+  stage = 'write';
   await new Promise<void>((resolve, reject) => server!.write('b', (cause) => (cause ? reject(cause) : resolve())));
   await local;
+  stage = 'close';
+  if (!server.closed) {
+    const closed = once(server, 'close', { signal: AbortSignal.timeout(10_000) });
+    server.destroy();
+    await closed;
+  }
+  stage = 'exit';
   console.log('[windows-pipe-stream-probe] Node on Windows adopted an ACL-configured pipe and exchanged bytes');
 } finally {
   server?.destroy();

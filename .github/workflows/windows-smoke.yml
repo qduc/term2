@@ -77,6 +77,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: pnpm test:integration tests/cli/oauth-login.integration.test.ts
 
+      - name: Verify native file search
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/cli/file-search.integration.test.ts
+
       - name: Verify browser sessions in Chromium
         if: ${{ !cancelled() }}
         run: |

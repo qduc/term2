@@ -68,12 +68,6 @@ function constraintNoteFor(
     settings: SettingsProjection | null;
   },
 ): { tone: 'warning' | 'muted'; text: string } | null {
-  if (key === 'tools.shell.enabled' && !enabled && context.mode === 'bare') {
-    return {
-      tone: 'warning',
-      text: 'Bare mode relies on shell for file and skill access; the model may still try to use it.',
-    };
-  }
   if (key === 'tools.fileWrite.enabled' && context.workspace?.access === 'read') {
     return { tone: 'muted', text: 'Folder is read-only; file edits are disabled.' };
   }

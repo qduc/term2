@@ -15,6 +15,8 @@ type PromptConstructorBaseOptions = {
   workspaceWritable?: boolean;
   /** The root session can start background shell jobs that wake it on exit. */
   backgroundShellEnabled?: boolean;
+  /** True when any non-core tool capability (web, memory, skills, subagents, etc.) is active. */
+  hasAdditionalTools?: boolean;
   /** The resolved model id; selects model-specific guidance such as GPT-6.2 follow-through. */
   model?: string;
 };
@@ -46,6 +48,7 @@ export function buildPromptSpec(options: PromptConstructorOptions): PromptSpec {
     shellWithheld = false,
     workspaceWritable = true,
     backgroundShellEnabled = false,
+    hasAdditionalTools = true,
     model,
   } = options;
   const shellOffered = runCodeEnabled && !shellWithheld;
@@ -57,7 +60,7 @@ export function buildPromptSpec(options: PromptConstructorOptions): PromptSpec {
         : 'Sandboxed shell writes are allowed only inside $TMPDIR; the workspace is read-only. Use $TMPDIR for scratch files.',
     );
   }
-  if (shellWithheld) {
+  if (shellWithheld && fileReadEnabled) {
     inlineSections.push(READ_ONLY_SHELL_UNAVAILABLE_INSTRUCTION);
   }
   const followThrough = followThroughGuidanceFor(model);
@@ -75,6 +78,7 @@ export function buildPromptSpec(options: PromptConstructorOptions): PromptSpec {
       shellEnabled: shellOffered,
       backgroundShellEnabled: shellOffered && backgroundShellEnabled,
       editorSurface,
+      hasAdditionalTools,
     }),
     inlineSections,
   };

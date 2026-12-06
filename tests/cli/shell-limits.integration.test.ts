@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { formatShellExecutionOutput } from '../../src/shared/utils/shell/shell-output.js';
+import { executeShellCommand } from '../../src/tools/shell/execute-shell.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import {
   createWorld,
@@ -102,6 +104,37 @@ describe('shell.timeout', () => {
       const ready = fs.statSync(path.join(result.world.workspace, 'child-ready.txt'));
       await delay(Math.max(0, ready.mtimeMs + 4500 - Date.now()));
       expect(fs.existsSync(path.join(result.world.workspace, 'child-survived.txt'))).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform !== 'win32')(
+    'reports unconfirmed Windows tree termination when tree cleanup fails',
+    async () => {
+      world = createWorld('term2-tree-cleanup');
+      const systemRoot = process.env.SystemRoot;
+      const childEnv = { ...world.env };
+      // Fault injection for the cleanup utility lookup only; the real Node child
+      // gets the original Windows environment and must run before the deadline.
+      process.env.SystemRoot = path.join(world.root, 'no-system-utilities');
+      try {
+        const result = await executeShellCommand('fixture child', {
+          launch: {
+            argv: [process.execPath, '-e', 'console.log("child started"); setTimeout(() => {}, 15_000)'],
+            env: childEnv,
+          },
+          cwd: world.workspace,
+          timeout: 1_000,
+        });
+        expect(result.stdout).toContain('child started');
+        expect(result.terminationKind).toBe('deadline');
+        expect(result.treeTerminationUnconfirmed).toBe(true);
+        const output = await formatShellExecutionOutput({ ...result, command: 'fixture child', cwd: world.workspace });
+        expect(output.text).toContain('Windows could not confirm that all child processes stopped');
+        expect(output.text).not.toContain('and was stopped');
+      } finally {
+        if (systemRoot === undefined) delete process.env.SystemRoot;
+        else process.env.SystemRoot = systemRoot;
+      }
     },
   );
 

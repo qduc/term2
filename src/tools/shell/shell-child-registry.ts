@@ -3,9 +3,9 @@ import path from 'node:path';
 
 const processChildren = new Set<ChildProcess>();
 
-/** Win32 has no group signal; terminate the tree before killing its root alone. */
-export function stopWindowsShellTree(child: ChildProcess): void {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+/** Win32 has no group signal. Return false if only the root could be targeted. */
+export function stopWindowsShellTree(child: ChildProcess): boolean {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return false;
   const systemRoot = process.env.SystemRoot;
   if (systemRoot && path.isAbsolute(systemRoot)) {
     try {
@@ -15,12 +15,13 @@ export function stopWindowsShellTree(child: ChildProcess): void {
         windowsHide: true,
         timeout: 1_000,
       });
-      return;
+      return true;
     } catch {
       // The child may have just exited, or tree termination may be unavailable.
     }
   }
   child.kill('SIGKILL');
+  return false;
 }
 
 const signalChild = (child: ChildProcess): void => {

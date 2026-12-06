@@ -239,6 +239,8 @@ export interface ShellExecutionResult {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  /** Windows could not confirm termination of descendants after a stop request. */
+  treeTerminationUnconfirmed?: true;
   /** The signal that terminated the command, when one did. */
   signal?: NodeJS.Signals | null;
   /** False when output was cut short at the drain deadline rather than at EOF. */
@@ -324,21 +326,21 @@ export function killLiveShellChildren(): void {
   killAllShellChildrenAtProcessExit();
 }
 
-function stopChildProcess(child: ChildProcess): void {
+function stopChildProcess(child: ChildProcess): boolean {
   if (process.platform === 'win32') {
-    stopWindowsShellTree(child);
-    return;
+    return stopWindowsShellTree(child);
   }
   if (child.pid) {
     try {
       process.kill(-child.pid, 'SIGTERM');
-      return;
+      return true;
     } catch {
       // Fall back to killing the direct child when it has no usable process group.
     }
   }
 
   child.kill('SIGTERM');
+  return true;
 }
 
 export async function executeShellCommand(
@@ -390,6 +392,7 @@ async function executeShellCommandUnleased(
   // Latched the moment the deadline fires. A command that is killed and then
   // happens to exit 0 is still a timeout, so this is never cleared.
   let timedOutLatched = false;
+  let treeTerminationUnconfirmed = false;
   let outputCompleteResult: boolean | undefined;
 
   // Typed reason the executor itself ended the command (deadline, caller
@@ -455,7 +458,7 @@ async function executeShellCommandUnleased(
           endPauseAccounting();
           signalChildProcess(child, 'SIGCONT');
         }
-        stopChildProcess(child);
+        treeTerminationUnconfirmed = !stopChildProcess(child);
         killTimer = setTimeout(() => {
           killTimer = undefined;
           signalChildProcess(child, 'SIGKILL');
@@ -577,6 +580,7 @@ async function executeShellCommandUnleased(
       stderr: result.stderr?.toString() ?? '',
       exitCode: 0,
       timedOut: timedOutLatched,
+      ...(treeTerminationUnconfirmed ? { treeTerminationUnconfirmed: true } : {}),
       signal: null,
       outputComplete: outputCompleteResult ?? true,
       ...(terminationKind === undefined ? {} : { terminationKind }),
@@ -611,6 +615,7 @@ async function executeShellCommandUnleased(
       stderr: error?.stderr?.toString() ?? '',
       exitCode,
       timedOut,
+      ...(treeTerminationUnconfirmed ? { treeTerminationUnconfirmed: true } : {}),
       signal,
       outputComplete: outputCompleteResult ?? true,
       ...(classifiedKind === undefined ? {} : { terminationKind: classifiedKind }),

@@ -21,6 +21,8 @@ export interface FormatShellExecutionOutputParams {
   timeoutSource?: 'invocation' | 'foreground_setting' | 'background_setting';
   /** Present when the executor stopped the command for a caller cancellation. */
   cancelled?: boolean;
+  /** A Windows stop could not confirm termination of the command's descendants. */
+  treeTerminationUnconfirmed?: boolean;
 }
 
 export interface FormatShellExecutionOutputResult {
@@ -114,11 +116,15 @@ export function formatFullOutputSavedNote(artifactPath: string, totalLines?: num
 function buildTerminationNote(params: {
   timedOut: boolean;
   cancelled?: boolean;
+  treeTerminationUnconfirmed?: boolean;
   timeoutMs?: number;
   timeoutSource?: 'invocation' | 'foreground_setting' | 'background_setting';
 }): string {
+  const treeNote = params.treeTerminationUnconfirmed
+    ? 'Windows could not confirm that all child processes stopped; they may still be running.\n'
+    : '';
   if (params.cancelled) {
-    return 'Interrupted: the command was cancelled before completing.\nOutput may be partial and effects may already have occurred.';
+    return `Interrupted: the command was cancelled before completing.\n${treeNote}Output may be partial and effects may already have occurred.`;
   }
   if (!params.timedOut) return '';
   const budgetLabel =
@@ -132,8 +138,10 @@ function buildTerminationNote(params: {
       ? `its ${params.timeoutMs}ms timeout budget`
       : 'its timeout budget';
   return [
-    `Terminated: the command reached the end of ${budgetLabel} and was stopped.`,
-    'Output may be partial and effects may already have occurred; increasing the timeout does not authorize replaying the command.',
+    params.treeTerminationUnconfirmed
+      ? `Timed out: the command reached the end of ${budgetLabel}.`
+      : `Terminated: the command reached the end of ${budgetLabel} and was stopped.`,
+    `${treeNote}Output may be partial and effects may already have occurred; increasing the timeout does not authorize replaying the command.`,
   ].join('\n');
 }
 
@@ -189,6 +197,7 @@ export async function formatShellExecutionOutput({
   timeoutMs,
   timeoutSource,
   cancelled,
+  treeTerminationUnconfirmed,
 }: FormatShellExecutionOutputParams): Promise<FormatShellExecutionOutputResult> {
   // The spooled file is built (and its layout known) only once a stream actually needs trimming.
   let artifact: ReturnType<typeof buildArtifact> | undefined;
@@ -196,7 +205,13 @@ export async function formatShellExecutionOutput({
     (artifact ??= buildArtifact({ command, cwd, stdout, stderr, exitCode, timedOut, durationMs, cancelled }));
   const statusLine = cancelled ? 'cancelled' : timedOut ? 'timeout' : `exit ${exitCode ?? 'null'}`;
   const runtimeLine = typeof durationMs === 'number' ? `Runtime: ${durationMs}ms` : '';
-  const terminationNote = buildTerminationNote({ timedOut, cancelled, timeoutMs, timeoutSource });
+  const terminationNote = buildTerminationNote({
+    timedOut,
+    cancelled,
+    treeTerminationUnconfirmed,
+    timeoutMs,
+    timeoutSource,
+  });
 
   const render = (ranges: boolean) => {
     const place = (first: 'stdoutFirstLine' | 'stderrFirstLine') =>

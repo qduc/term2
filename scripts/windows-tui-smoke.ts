@@ -90,7 +90,6 @@ try {
       visibleOutput().includes('To resume this conversation:'),
       'Term2 should finish and save the interactive turn',
     );
-    console.log('[windows-tui-smoke] installed Term2 rendered a reply to typed input and exited cleanly');
   } finally {
     if (!exit) terminal.kill();
   }
@@ -101,3 +100,14 @@ try {
   await provider.close();
   removeWorld(world);
 }
+
+// The Windows terminal driver can keep the probe process alive after the
+// actual Term2 process and fixture server have both exited. Flush the success
+// message and finish this standalone probe only after assertions and cleanup.
+await new Promise<void>((resolve, reject) => {
+  process.stdout.write(
+    '[windows-tui-smoke] installed Term2 rendered a reply to typed input and exited cleanly\n',
+    (error) => (error ? reject(error) : resolve()),
+  );
+});
+process.exit(0);

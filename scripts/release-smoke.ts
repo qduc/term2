@@ -5,6 +5,8 @@
  *
  *   Replay (default, no credentials; for every release):
  *     pnpm release:smoke --tgz <package.tgz> [--fixture <capture.json>]
+ *   Replay against an existing npm install (CLI only):
+ *     pnpm release:smoke --installed-cli <package>/dist/cli.js [--fixture <capture.json>]
  *   Record (once, with a real provider; spends credits):
  *     pnpm release:smoke --record --yes --tgz <package.tgz> --type <provider type>
  *       --upstream <provider base URL> --model <model> --api-key-env <ENV NAME> --out <private file>
@@ -53,14 +55,22 @@ const get = (name: string): string | undefined => {
 const has = (name: string): boolean => args.includes(name);
 const root = mkdtempSync(join(tmpdir(), 'term2-release-smoke-'));
 let installedCli: string | undefined;
+const installedEntry = get('--installed-cli');
+const workspace = join(root, installedEntry ? 'work space' : 'work');
 const tgz = get('--tgz');
-if (!tgz || !existsSync(tgz)) fail('--tgz <path to the packed term2 tarball> is required (run `pnpm pack`).');
+if (has('--installed-cli')) {
+  if (!installedEntry || !existsSync(installedEntry) || tgz || has('--record')) {
+    fail('--installed-cli requires an existing CLI entry and runs replay only.');
+  }
+} else if (!tgz || !existsSync(tgz)) {
+  fail('--tgz <path to the packed term2 tarball> is required (run `pnpm pack`).');
+}
 try {
-  const cli = install(resolve(tgz!));
+  const cli = installedEntry ? resolve(installedEntry) : install(resolve(tgz!));
   installedCli = cli;
   if (has('--record')) await record(cli);
   else {
-    await smokeWeb(join(dirname(cli), 'term2-web'));
+    if (!installedEntry) await smokeWeb(join(dirname(cli), 'term2-web'));
     await replayAll(cli);
   }
 } finally {
@@ -157,7 +167,8 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
   }
   const unexpected: string[] = [];
   let served = 0;
-  const server = await listen(async (req) => {
+  let sawToolOutput = false;
+  const server = await listen(async (req, body) => {
     const key = `${req.method} ${(req.url ?? '/').split('?')[0]}`;
     const turn = queues.get(key)?.shift();
     if (!turn) {
@@ -165,15 +176,17 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
       return new Response('Not in the release smoke capture', { status: 500 });
     }
     served += 1;
+    if (req.method === 'POST' && body.includes(TOKEN)) sawToolOutput = true;
     const head = turn.frames.find((frame) => frame.kind === 'http-response-head');
     const headers = new Headers(head?.kind === 'http-response-head' ? head.headers : {});
     for (const name of ['content-length', 'content-encoding', 'transfer-encoding', 'connection']) headers.delete(name);
-    let body = '';
+    let responseBody = '';
     for (const frame of turn.frames)
-      if (frame.kind === 'sse-event') body += `${frame.event ? `event: ${frame.event}\n` : ''}data: ${frame.data}\n\n`;
+      if (frame.kind === 'sse-event')
+        responseBody += `${frame.event ? `event: ${frame.event}\n` : ''}data: ${frame.data}\n\n`;
       else if (frame.kind === 'json-body')
-        body += typeof frame.body === 'string' ? frame.body : JSON.stringify(frame.body);
-    return new Response(body, { status: head?.kind === 'http-response-head' ? head.status : 200, headers });
+        responseBody += typeof frame.body === 'string' ? frame.body : JSON.stringify(frame.body);
+    return new Response(responseBody, { status: head?.kind === 'http-response-head' ? head.status : 200, headers });
   });
   try {
     const recordedBase = fixture.turns
@@ -194,6 +207,7 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
     const problems = [
       ...(result.code === 0 ? [] : [`exit code ${result.code}`]),
       ...(result.stdout.includes(TOKEN) ? [] : [`stdout lacks the token ${TOKEN}`]),
+      ...(sawToolOutput ? [] : ['the provider received no tool output containing the workspace token']),
       ...unexpected.map((key) => `unrecorded request ${key}`),
       ...posts.map(([key, turns]) => `${turns.length} recorded ${key} response(s) never requested`),
     ];
@@ -205,6 +219,14 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
         }`,
       );
     console.log(`[release-smoke] OK ${label}: ${cliVersion(cli)} completed a tool turn from real provider output.`);
+    if (installedEntry) {
+      const [command, args] = cliInvocation(cli, ['--resume', 'ls']);
+      const listing = spawnSync(command, args, { cwd: workspace, env: isolatedEnv(), encoding: 'utf8' });
+      if (listing.status !== 0 || !/term2 --resume [\da-f-]{36}\b/i.test(listing.stdout ?? '')) {
+        fail(`Could not find the saved conversation:\n${listing.stdout}\n${listing.stderr}`);
+      }
+      console.log('[release-smoke] OK installed CLI can find the conversation it saved');
+    }
   } finally {
     await server.close();
   }
@@ -232,8 +254,13 @@ function install(tarball: string): string {
   return cli;
 }
 
+function cliInvocation(cli: string, args: string[]): [command: string, args: string[]] {
+  return installedEntry ? [process.execPath, [cli, ...args]] : [cli, args];
+}
+
 function cliVersion(cli: string): string {
-  return spawnSync(cli, ['--version'], { encoding: 'utf8', env: isolatedEnv() }).stdout.trim();
+  const [command, args] = cliInvocation(cli, ['--version']);
+  return spawnSync(command, args, { encoding: 'utf8', env: isolatedEnv() }).stdout.trim();
 }
 
 async function smokeWeb(bin: string): Promise<void> {
@@ -302,6 +329,12 @@ function isolatedEnv(): NodeJS.ProcessEnv {
     DISABLE_LOGGING: '1',
     CI: '1',
   };
+  if (process.platform === 'win32') {
+    env.SystemRoot = process.env.SystemRoot;
+    env.USERPROFILE = home;
+    env.LOCALAPPDATA = join(home, 'AppData', 'Local');
+    env.APPDATA = join(home, 'AppData', 'Roaming');
+  }
   return env;
 }
 
@@ -310,7 +343,6 @@ async function runTurn(
   provider: { type: string; model: string; baseUrl: string; apiKey: string },
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const env = isolatedEnv();
-  const workspace = join(root, 'work');
   mkdirSync(workspace, { recursive: true });
   writeFileSync(join(workspace, 'smoke.txt'), `${TOKEN}\n`);
   const settingsDir = resolveSettingsDirectory({ homeDir: env.HOME!, env });
@@ -328,7 +360,8 @@ async function runTurn(
     }),
     { mode: 0o600 },
   );
-  const child = spawn(cli, ['--auto-approve', '-q', PROMPT], {
+  const [command, args] = cliInvocation(cli, ['--auto-approve', '-q', PROMPT]);
+  const child = spawn(command, args, {
     cwd: workspace,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -381,8 +414,10 @@ async function listen(
 
 /** The CLI starts a daemon under the isolated home on first use; it would outlive this run and keep writing there. */
 function stopDaemon(): void {
-  if (installedCli)
-    spawnSync(installedCli, ['daemon', 'stop'], { encoding: 'utf8', env: isolatedEnv(), timeout: 30_000 });
+  if (installedCli && process.platform !== 'win32') {
+    const [command, args] = cliInvocation(installedCli, ['daemon', 'stop']);
+    spawnSync(command, args, { encoding: 'utf8', env: isolatedEnv(), timeout: 30_000 });
+  }
 }
 
 function fail(message: string): never {

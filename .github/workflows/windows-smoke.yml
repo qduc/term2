@@ -1,0 +1,55 @@
+name: Windows package smoke
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [codex/windows-smoke]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-package-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+          run_install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and pack the npm package
+        run: |
+          pnpm run build
+          pnpm pack --pack-destination "$env:RUNNER_TEMP"
+
+      - name: Verify the installed CLI
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'term2 install'
+          $tarball = Get-Item (Join-Path $env:RUNNER_TEMP 'qduc-term2-*.tgz')
+          npm.cmd install --global --prefix $prefix --no-audit --no-fund $tarball.FullName
+
+          $shim = Join-Path $prefix 'term2.cmd'
+          $version = & $shim --version
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+') {
+            throw "Invalid installed Term2 version: $version"
+          }
+          Write-Host "Installed Term2 $version"
+          $helpText = & $shim --help | Out-String
+          if ($LASTEXITCODE -ne 0 -or $helpText -notmatch '--resume') {
+            throw 'Installed Term2 help failed'
+          }
+
+          $entry = Join-Path $prefix 'node_modules/@qduc/term2/dist/cli.js'
+          pnpm release:smoke --installed-cli $entry --fixture scripts/provider-black-box/fixtures/openai-compatible/cli-release-turn-v1-openai-chat.json

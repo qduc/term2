@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -137,9 +137,10 @@ async function fixture(
   const address = server.address() as import('node:net').AddressInfo;
   const home = path.join(temp, 'home');
   const state = path.join(temp, 'state');
+  const settingsEnv = { XDG_STATE_HOME: state, LOCALAPPDATA: state };
   const scratch = path.join(temp, 'scratch');
   if (options.shellCalls) await mkdir(scratch);
-  const settingsDir = resolveSettingsDirectory({ homeDir: home, env: { XDG_STATE_HOME: state } });
+  const settingsDir = resolveSettingsDirectory({ homeDir: home, env: settingsEnv });
   await mkdir(settingsDir, { recursive: true });
   await writeFile(
     path.join(settingsDir, 'settings.json'),
@@ -164,7 +165,8 @@ async function fixture(
       cwd: root,
       env: createTestChildEnv({
         HOME: home,
-        XDG_STATE_HOME: state,
+        USERPROFILE: home,
+        ...settingsEnv,
         TERM2_CONVERSATIONS_DIR: path.join(temp, 'sessions'),
         TERM2_CACHE_DIR: path.join(temp, 'cache'),
         DISABLE_LOGGING: '1',
@@ -590,8 +592,15 @@ describe.concurrent('ACP v1 built CLI compatibility for Air', () => {
           sessionId,
           prompt: [{ type: 'text', text: 'Call fixture MCP' }],
         });
-        expect(JSON.stringify(requests)).toContain('session-mcp-visible');
-        expect(JSON.stringify(requests)).toContain(workspace);
+        const messages = requests.at(-1).messages as { role: string; content: unknown }[];
+        const result = messages.filter((message) => message.role === 'tool').at(-1);
+        const json = String(result?.content)
+          .split('\n')
+          .find((line) => line.startsWith('{'));
+        expect(json, String(result?.content)).toBeDefined();
+        const echoed = JSON.parse(json!) as { cwd: string; token: string };
+        expect(echoed.token).toBe('session-mcp-visible');
+        expect(await realpath(echoed.cwd)).toBe(await realpath(workspace));
         await expect(
           context.request(acp.methods.agent.session.load, {
             sessionId,

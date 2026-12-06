@@ -9,6 +9,9 @@ import { UsageError } from '../cli-args.js';
 export function runSandboxNetworkCommand(argv: readonly string[]): number {
   const [action, host, portText] = argv;
   if (action === 'listen' && argv.length === 2 && (host === 'allow' || host === 'revoke')) {
+    if (process.platform === 'win32' && host === 'allow') {
+      throw new UsageError('Per-project sandbox listener approval is unavailable on Windows.');
+    }
     setProjectListenerApproval(process.cwd(), host === 'allow');
     stdout.write(
       host === 'allow'

@@ -6,12 +6,16 @@ import { acquireDirectWriterLock } from '../../session/log/writer-lock.js';
 import type { WireCommand, WireCommandResult, WireSnapshot } from '../../protocol/wire.js';
 import type { TuiBackend } from '../lib/tui-backend.js';
 import type { DirectControlBridge, DirectControlHold } from './launch-control.js';
+import { isWindowsTuiWorker } from './windows-tui-supervisor.js';
 
 export type DirectRestartPlan = ReturnType<typeof createRestartPlan> & { readonly sessionId: string };
 
 /** Reject unusable entries before releasing the current session; do not pin the legacy build layout. */
 function assertSupported(): void {
-  if (process.platform === 'win32' || typeof process.execve !== 'function') {
+  if (process.platform === 'win32' && (!isWindowsTuiWorker() || !process.connected)) {
+    throw new Error('Windows restart requires the built CLI in a supervised interactive console.');
+  }
+  if (process.platform !== 'win32' && typeof process.execve !== 'function') {
     throw new Error('In-place restart requires POSIX Node with process.execve support.');
   }
   if (process.execArgv.length || process.env.NODE_OPTIONS?.trim()) {
@@ -113,10 +117,14 @@ export async function prepareRestart(
 
 /** Replaces this process. Runs after the host closed (in-process) or detached (daemon). */
 export function performRestart(
-  { args, env, sessionId }: DirectRestartPlan,
+  restart: DirectRestartPlan,
   conversationsDir: string,
-  options?: { readonly skipWriterLockCheck?: boolean },
+  options?: {
+    readonly skipWriterLockCheck?: boolean;
+    readonly stageWindowsRestart?: (plan: DirectRestartPlan) => void;
+  },
 ): void {
+  const { args, env, sessionId } = restart;
   if (!options?.skipWriterLockCheck) {
     // Legacy cli.tsx refuses when the conversation lock outlives shutdown.
     try {
@@ -124,6 +132,11 @@ export function performRestart(
     } catch (error) {
       throw new Error('Conversation lock remains after shutdown; refusing same-PID restart.', { cause: error });
     }
+  }
+  if (process.platform === 'win32') {
+    if (!options?.stageWindowsRestart) throw new Error('Windows console restart handoff is unavailable.');
+    options.stageWindowsRestart(restart);
+    return;
   }
   process.execve?.(process.execPath, [process.execPath, ...args], env);
 }

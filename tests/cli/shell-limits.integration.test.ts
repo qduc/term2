@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { formatShellExecutionOutput } from '../../src/shared/utils/shell/shell-output.js';
+import { executeShellCommand } from '../../src/tools/shell/execute-shell.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import {
   createWorld,
@@ -84,6 +87,69 @@ async function run(options: {
 }
 
 describe('shell.timeout', () => {
+  const windowsBrokerReady = process.platform === 'win32' && process.env.TERM2_TEST_WINDOWS_SANDBOX === '1';
+  it.skipIf(process.platform !== 'win32')('preserves output and exit status from a managed Windows shell', async () => {
+    const result = await run({
+      turns: [shellTurn("printf '%s' 'managed Windows shell output'; exit 7")],
+      settings: { shell: { autoApproveMode: 'always' } },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const output = toolResults(result.requests[1])[0]?.text;
+    expect(output).toContain('exit 7');
+    expect(output).toContain('managed Windows shell output');
+  });
+
+  it.each(windowsBrokerReady ? [false, true] : [false])(
+    'stops a nested shell before it can leave a delayed workspace marker (sandbox: %s)',
+    { timeout: 30_000 },
+    async (sandbox) => {
+      const result = await run({
+        turns: [
+          shellTurn(`bash -c 'touch child-ready.txt; sleep 4; touch child-survived.txt' & wait`, { timeout_ms: 2000 }),
+        ],
+        settings: { sandbox: { enabled: sandbox }, shell: { autoApproveMode: 'always' } },
+      });
+      const output = toolResults(result.requests[1])[0]?.text;
+      expect(result.status, result.stderr).toBe(0);
+      expect(output).toContain(TIMEOUT_NOTE(2000, 'invocation'));
+      const ready = fs.statSync(path.join(result.world.workspace, 'child-ready.txt'));
+      // sleep-ok: observe absence of the survivor marker; 4.5s after readiness covers the fixture's 4s delay plus write overhead.
+      await delay(Math.max(0, ready.mtimeMs + 4500 - Date.now()));
+      expect(fs.existsSync(path.join(result.world.workspace, 'child-survived.txt'))).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform !== 'win32')(
+    'reports unconfirmed Windows tree termination when tree cleanup fails',
+    async () => {
+      world = createWorld('term2-tree-cleanup');
+      const systemRoot = process.env.SystemRoot;
+      const childEnv = { ...world.env };
+      // Fault injection for the cleanup utility lookup only; the real Node child
+      // gets the original Windows environment and must run before the deadline.
+      process.env.SystemRoot = path.join(world.root, 'no-system-utilities');
+      try {
+        const result = await executeShellCommand('fixture child', {
+          launch: {
+            argv: [process.execPath, '-e', 'console.log("child started"); setTimeout(() => {}, 15_000)'],
+            env: childEnv,
+          },
+          cwd: world.workspace,
+          timeout: 1_000,
+        });
+        expect(result.stdout).toContain('child started');
+        expect(result.terminationKind).toBe('deadline');
+        expect(result.treeTerminationUnconfirmed).toBe(true);
+        const output = await formatShellExecutionOutput({ ...result, command: 'fixture child', cwd: world.workspace });
+        expect(output.text).toContain('Windows could not confirm that all child processes stopped');
+        expect(output.text).not.toContain('and was stopped');
+      } finally {
+        if (systemRoot === undefined) delete process.env.SystemRoot;
+        else process.env.SystemRoot = systemRoot;
+      }
+    },
+  );
+
   it(
     'stops a command that outlives it, kills its whole process tree, and tells the model',
     { timeout: 30_000 },

@@ -27,7 +27,7 @@ Unlike `term2-web`, a separately run `term2 serve` gateway stays read-only unles
 
 In a writable session, a direct foreground shell call can request a one-time escape from the shell sandbox. The configured approval mode governs that request; an approved command can access files outside the selected folder. Read-only sessions cannot grant a shell escape.
 
-Don't expose it through a proxy or port forward to other users. The signing key and Unix socket are temporary; gateway session state persists across launches.
+Keep the interface on loopback. The launcher uses a temporary Unix socket on macOS and Linux and loopback TLS with a per-launch certificate on Windows. Gateway session state persists across launches.
 
 ## Run the gateway separately
 
@@ -68,7 +68,7 @@ The gateway runs in the foreground until interrupted (`SIGINT` / `SIGTERM`).
 | `--local-owner <userId>` | String | **Required.** The local user ID who owns the gateway instance and its workspaces. |
 | `--state-dir <dir>` | String | Absolute path to native gateway state. The launcher substitutes the separate `gateway-next` directory for the old default `gateway` path; an explicit new directory avoids ambiguity. Old gateway data is never reused. |
 | `--socket <path>` | String | Path to Unix domain socket for IPC (default: `<state-dir>/gateway.sock`, mode `0660`). Mutually exclusive with `--listen`. |
-| `--listen <host:port>` | String | TCP host and port for TLS network mode (e.g. `127.0.0.1:8443`). Mutually exclusive with `--socket`. Requires `--tls-cert` and `--tls-key`. |
+| `--listen <host:port>` | String | TCP host and port for TLS network mode (e.g. `127.0.0.1:8443`). Use port `0` to let the OS select a port and read it from `GATEWAY_READY`. Mutually exclusive with `--socket`. Requires `--tls-cert` and `--tls-key`. |
 | `--tls-cert <pem>` | String | Absolute path to TLS certificate PEM file (required when using `--listen`). |
 | `--tls-key <pem>` | String | Absolute path to TLS private key PEM file (required when using `--listen`). |
 | `--allow-remote` | Flag | Permit binding to non-loopback network interfaces. Without this flag, non-loopback listen hosts are refused. |

@@ -19,7 +19,10 @@ import {
   requestSandboxNetworkApproval,
   type SandboxNetworkApprovalScope,
 } from './sandbox-network-approval.js';
+import { windowsSandboxCommand, windowsSandboxConfig, windowsSandboxPrograms } from './windows-shell-sandbox.js';
 import { quoteShellArg } from '../../ssh-service.js';
+
+export { resolveWindowsGitBash } from './windows-shell-sandbox.js';
 
 /**
  * The runtime loads with the first sandbox check or command: importing it at
@@ -128,6 +131,15 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
   async availability(): Promise<SandboxAvailability> {
     let SandboxManager: typeof RuntimeSandboxManager;
     try {
+      if (process.platform === 'win32') {
+        const { runtime, srtWinPath } = await windowsSandboxPrograms();
+        const dependencyCheck = await runtime.checkWindowsDependenciesAsync({
+          srtWin: runtime.resolveSrtWin({ path: srtWinPath }),
+        });
+        return dependencyCheck.errors.length > 0
+          ? { type: 'missing_dependency', reason: dependencyCheck.errors.join('; ') }
+          : { type: 'available' };
+      }
       SandboxManager = await sandboxManager();
     } catch (error) {
       // Once a startup crash, a broken installation now reports like any other missing dependency.
@@ -153,14 +165,40 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
       signal?: AbortSignal;
       lease?: SandboxLeaseRelease;
       tmpDir?: string;
+      cacheDirectory?: string;
       /** Opaque per-invocation id. The runtime keys denials on its first 100 characters. */
       commandId?: string;
     },
-  ): Promise<{ command: string; diagnostics?: string[]; commandId: string }> {
+  ): Promise<{
+    command: string;
+    launch?: { argv: [string, ...string[]]; env?: NodeJS.ProcessEnv };
+    diagnostics?: string[];
+    commandId: string;
+  }> {
     const commandId = options.commandId ?? randomUUID();
-    const operation = async () => {
+    const operation = async (): Promise<Awaited<ReturnType<AnthropicShellSandboxRunner['wrap']>>> => {
       const tmpDir = options.tmpDir ?? resolveWorkspaceSandboxTempDir(options.cwd);
       const config = options.config;
+      if (process.platform === 'win32') {
+        const programs = await windowsSandboxPrograms();
+        fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+        const effectiveConfig = windowsSandboxConfig(
+          config ?? createSandboxRuntimeConfig({ cwd: options.cwd, tmpDir }),
+          programs,
+        );
+        await this.#initialize(options.cwd, effectiveConfig, tmpDir, options.lease?.networkScope);
+        const { argv, env } = await programs.runtime.SandboxManager.wrapWithSandboxArgv(
+          windowsSandboxCommand(command, tmpDir, options.cacheDirectory),
+          programs.gitBash,
+          undefined,
+          options.signal,
+          options.cwd,
+          { commandId, commandText: command },
+        );
+        const [executable, ...args] = argv;
+        if (!executable) throw new Error('Windows shell sandbox returned an empty executable.');
+        return { command, launch: { argv: [executable, ...args], env }, commandId };
+      }
       const directHosts = config?.network.allowLocalBinding ? 'localhost,127.0.0.1,::1' : '';
       // Self-hosted and private-address services use the same approval proxy.
       let setup = `export NO_PROXY='${directHosts}' no_proxy='${directHosts}';`;

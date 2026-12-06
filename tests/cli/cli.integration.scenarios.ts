@@ -135,7 +135,7 @@ async function startModelMock(
 }
 
 function writeSettings(homeDir: string, settings: Record<string, unknown>): string {
-  const settingsDir = resolveSettingsDirectory({ homeDir });
+  const settingsDir = resolveSettingsDirectory({ homeDir, env: createTestChildEnv({ HOME: homeDir }) });
   fs.mkdirSync(settingsDir, { recursive: true });
   const settingsFile = path.join(settingsDir, 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2), 'utf-8');

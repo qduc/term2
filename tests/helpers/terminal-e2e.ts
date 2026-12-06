@@ -83,6 +83,16 @@ export function createTestChildEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
   if (process.env.TERM2_TEST_NODE_COMPILE_CACHE) {
     env.NODE_COMPILE_CACHE = process.env.TERM2_TEST_NODE_COMPILE_CACHE;
   }
+  if (process.platform === 'win32') {
+    env.SystemRoot = process.env.SystemRoot;
+    env.ProgramFiles = process.env.ProgramFiles;
+    env.ProgramW6432 = process.env.ProgramW6432;
+    if (overrides.HOME) {
+      env.USERPROFILE = overrides.HOME;
+      env.LOCALAPPDATA = path.join(overrides.HOME, 'AppData', 'Local');
+      env.APPDATA = path.join(overrides.HOME, 'AppData', 'Roaming');
+    }
+  }
   return { ...env, ...overrides };
 }
 

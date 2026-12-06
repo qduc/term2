@@ -15,6 +15,18 @@ interface RestartContext {
 }
 
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+// PowerShell recognizes typographic apostrophes as literal delimiters too.
+const powershellQuote = (value: string): string => `'${value.replace(/['\u2018\u2019\u201a\u201b]/gu, '$&$&')}'`;
+
+function windowsRecoveryCommand(args: string[], policy: Record<string, string>): string {
+  const entries = Object.entries(policy);
+  const variables = entries.map(([key]) => `$env:${key}`);
+  const set = entries.map(([key, value]) => `$env:${key} = ${powershellQuote(value)}`).join('; ');
+  const restore = variables.map((variable, index) => `${variable} = $prior[${index}]`).join('; ');
+  return `& { $prior = @(${variables.join(', ')}); try { ${set}; & ${[process.execPath, ...args]
+    .map(powershellQuote)
+    .join(' ')} } finally { ${restore} } }`;
+}
 
 /** Snapshot only supported resume context; never replay the original prompt or launch argv. */
 export function createRestartPlan(context: RestartContext) {
@@ -39,13 +51,14 @@ export function createRestartPlan(context: RestartContext) {
   const env = Object.fromEntries(
     Object.entries({ ...process.env, ...policy }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
-  const manualCommand = [
+  const posixRecoveryCommand = [
     ...Object.entries(policy).map(([key, value]) => `${key}=${quote(value)}`),
     process.execPath,
     ...args,
   ]
     .map((value, index) => (index < Object.keys(policy).length ? value : quote(value)))
     .join(' ');
+  const manualCommand = process.platform === 'win32' ? windowsRecoveryCommand(args, policy) : posixRecoveryCommand;
   return { args, env, manualCommand };
 }
 

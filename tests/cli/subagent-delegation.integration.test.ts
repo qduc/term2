@@ -23,7 +23,8 @@ let workspace = '';
 beforeEach(() => {
   home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-deleg-')));
   workspace = path.join(home, 'ws');
-  fs.mkdirSync(path.join(workspace, 'scratch', 'term2-nodejs'), { recursive: true });
+  fs.mkdirSync(workspace);
+  fs.mkdirSync(path.join(home, 'scratch', 'term2-nodejs'), { recursive: true });
   fs.mkdirSync(path.join(home, 'conversations'), { recursive: true });
 });
 
@@ -89,7 +90,7 @@ async function startProvider(script: (seen: Seen, rootIndex: number) => Reply) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
-  const settingsDir = resolveSettingsDirectory({ homeDir: home });
+  const settingsDir = resolveSettingsDirectory({ homeDir: home, env: createTestChildEnv({ HOME: home }) });
   fs.mkdirSync(settingsDir, { recursive: true });
   fs.writeFileSync(
     path.join(settingsDir, 'settings.json'),
@@ -105,7 +106,7 @@ async function startProvider(script: (seen: Seen, rootIndex: number) => Reply) {
 }
 
 function runCli(args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  const scratch = path.join(workspace, 'scratch', 'term2-nodejs');
+  const scratch = path.join(home, 'scratch', 'term2-nodejs');
   const child = spawn('node', [cliPath(), '--profile', 'standard', ...args], {
     cwd: workspace,
     env: {

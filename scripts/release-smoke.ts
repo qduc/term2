@@ -5,6 +5,8 @@
  *
  *   Replay (default, no credentials; for every release):
  *     pnpm release:smoke --tgz <package.tgz> [--fixture <capture.json>]
+ *   Replay against an existing npm install (CLI only):
+ *     pnpm release:smoke --installed-cli <package>/dist/cli.js [--web] [--sandbox-shell] [--fixture <capture.json>]
  *   Record (once, with a real provider; spends credits):
  *     pnpm release:smoke --record --yes --tgz <package.tgz> --type <provider type>
  *       --upstream <provider base URL> --model <model> --api-key-env <ENV NAME> --out <private file>
@@ -29,6 +31,7 @@ import { createFixtureRecorder, createRecordingMiddleware } from './provider-bla
 import { parseFixtureEnvelope, type FixtureEnvelopeV1 } from './provider-black-box/fixture-envelope.js';
 import { resolveSettingsDirectory } from '../src/config/settings/settings-path.js';
 import { KNOWN_CUSTOM_PROVIDER_TYPES } from '../src/config/settings/settings-schema.js';
+import { HEADLESS_REFUSAL, startTouchToolProvider } from '../tests/helpers/touch-tool-provider.js';
 
 const PROBE = 'cli-release-turn-v1';
 const TOKEN = 'kestrel-41-orbit';
@@ -53,15 +56,25 @@ const get = (name: string): string | undefined => {
 const has = (name: string): boolean => args.includes(name);
 const root = mkdtempSync(join(tmpdir(), 'term2-release-smoke-'));
 let installedCli: string | undefined;
+const installedEntry = get('--installed-cli');
 const tgz = get('--tgz');
-if (!tgz || !existsSync(tgz)) fail('--tgz <path to the packed term2 tarball> is required (run `pnpm pack`).');
+if (has('--installed-cli')) {
+  if (!installedEntry || !existsSync(installedEntry) || tgz || has('--record')) {
+    fail('--installed-cli requires an existing CLI entry and runs replay only.');
+  }
+} else if (!tgz || !existsSync(tgz)) {
+  fail('--tgz <path to the packed term2 tarball> is required (run `pnpm pack`).');
+}
 try {
-  const cli = install(resolve(tgz!));
+  const cli = installedEntry ? resolve(installedEntry) : install(resolve(tgz!));
   installedCli = cli;
   if (has('--record')) await record(cli);
   else {
-    await smokeWeb(join(dirname(cli), 'term2-web'));
+    if (!installedEntry || has('--web')) {
+      await smokeWeb(join(dirname(cli), installedEntry ? 'web.js' : 'term2-web'));
+    }
     await replayAll(cli);
+    if (has('--sandbox-shell')) await smokeSandboxedShell(cli);
   }
 } finally {
   stopDaemon();
@@ -146,6 +159,7 @@ async function replayAll(cli: string): Promise<void> {
 
 async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Promise<void> {
   if (fixture.capture.probeScenario !== PROBE) fail(`${file} is not a ${PROBE} capture.`);
+  const workspace = installedEntry ? mkdtempSync(join(root, 'work space ')) : join(root, 'work');
   // Recorded exchanges, served in order per method and path, so a catalog GET racing the
   // first model request cannot take its response.
   const queues = new Map<string, FixtureEnvelopeV1['turns']>();
@@ -157,7 +171,8 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
   }
   const unexpected: string[] = [];
   let served = 0;
-  const server = await listen(async (req) => {
+  let sawToolOutput = false;
+  const server = await listen(async (req, body) => {
     const key = `${req.method} ${(req.url ?? '/').split('?')[0]}`;
     const turn = queues.get(key)?.shift();
     if (!turn) {
@@ -165,15 +180,17 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
       return new Response('Not in the release smoke capture', { status: 500 });
     }
     served += 1;
+    if (req.method === 'POST' && body.includes(TOKEN)) sawToolOutput = true;
     const head = turn.frames.find((frame) => frame.kind === 'http-response-head');
     const headers = new Headers(head?.kind === 'http-response-head' ? head.headers : {});
     for (const name of ['content-length', 'content-encoding', 'transfer-encoding', 'connection']) headers.delete(name);
-    let body = '';
+    let responseBody = '';
     for (const frame of turn.frames)
-      if (frame.kind === 'sse-event') body += `${frame.event ? `event: ${frame.event}\n` : ''}data: ${frame.data}\n\n`;
+      if (frame.kind === 'sse-event')
+        responseBody += `${frame.event ? `event: ${frame.event}\n` : ''}data: ${frame.data}\n\n`;
       else if (frame.kind === 'json-body')
-        body += typeof frame.body === 'string' ? frame.body : JSON.stringify(frame.body);
-    return new Response(body, { status: head?.kind === 'http-response-head' ? head.status : 200, headers });
+        responseBody += typeof frame.body === 'string' ? frame.body : JSON.stringify(frame.body);
+    return new Response(responseBody, { status: head?.kind === 'http-response-head' ? head.status : 200, headers });
   });
   try {
     const recordedBase = fixture.turns
@@ -184,16 +201,21 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
       recordedBase?.kind === 'http-request'
         ? recordedBase.urlPath.replace(/\/(chat\/completions|responses|messages|models\/.*)(\?.*)?$/, '')
         : '';
-    const result = await runTurn(cli, {
-      type: fixture.provider,
-      model: fixture.capture.model,
-      baseUrl: `${server.url}${prefix}`,
-      apiKey: 'release-smoke-replay',
-    });
+    const result = await runTurn(
+      cli,
+      {
+        type: fixture.provider,
+        model: fixture.capture.model,
+        baseUrl: `${server.url}${prefix}`,
+        apiKey: 'release-smoke-replay',
+      },
+      workspace,
+    );
     const posts = [...queues.entries()].filter(([key, turns]) => key.startsWith('POST ') && turns.length);
     const problems = [
       ...(result.code === 0 ? [] : [`exit code ${result.code}`]),
       ...(result.stdout.includes(TOKEN) ? [] : [`stdout lacks the token ${TOKEN}`]),
+      ...(sawToolOutput ? [] : ['the provider received no tool output containing the workspace token']),
       ...unexpected.map((key) => `unrecorded request ${key}`),
       ...posts.map(([key, turns]) => `${turns.length} recorded ${key} response(s) never requested`),
     ];
@@ -205,6 +227,14 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
         }`,
       );
     console.log(`[release-smoke] OK ${label}: ${cliVersion(cli)} completed a tool turn from real provider output.`);
+    if (installedEntry) {
+      const [command, args] = cliInvocation(cli, ['--resume', 'ls']);
+      const listing = spawnSync(command, args, { cwd: workspace, env: isolatedEnv(), encoding: 'utf8' });
+      if (listing.status !== 0 || !/term2 --resume [\da-f-]{36}\b/i.test(listing.stdout ?? '')) {
+        fail(`Could not find the saved conversation:\n${listing.stdout}\n${listing.stderr}`);
+      }
+      console.log('[release-smoke] OK installed CLI can find the conversation it saved');
+    }
   } finally {
     await server.close();
   }
@@ -232,14 +262,20 @@ function install(tarball: string): string {
   return cli;
 }
 
+function cliInvocation(cli: string, args: string[]): [command: string, args: string[]] {
+  return installedEntry ? [process.execPath, [cli, ...args]] : [cli, args];
+}
+
 function cliVersion(cli: string): string {
-  return spawnSync(cli, ['--version'], { encoding: 'utf8', env: isolatedEnv() }).stdout.trim();
+  const [command, args] = cliInvocation(cli, ['--version']);
+  return spawnSync(command, args, { encoding: 'utf8', env: isolatedEnv() }).stdout.trim();
 }
 
 async function smokeWeb(bin: string): Promise<void> {
   const env = { ...isolatedEnv(), PORT: '0' };
   mkdirSync(env.HOME!, { recursive: true });
-  const child = spawn(bin, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const [command, args] = cliInvocation(bin, []);
+  const child = spawn(command, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -280,7 +316,11 @@ async function smokeWeb(bin: string): Promise<void> {
     throw new Error(`Packaged web smoke failed: ${error}\n${output}`, { cause: error });
   } finally {
     clearTimeout(deadline);
-    child.kill('SIGTERM');
+    if (process.platform === 'win32' && child.pid && child.exitCode === null) {
+      spawnSync('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+    } else {
+      child.kill('SIGTERM');
+    }
     const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000);
     await closed;
     clearTimeout(timeout);
@@ -302,15 +342,108 @@ function isolatedEnv(): NodeJS.ProcessEnv {
     DISABLE_LOGGING: '1',
     CI: '1',
   };
+  if (process.platform === 'win32') {
+    env.SystemRoot = process.env.SystemRoot;
+    env.ProgramFiles = process.env.ProgramFiles;
+    env.ProgramW6432 = process.env.ProgramW6432;
+    env.USERPROFILE = home;
+    env.LOCALAPPDATA = join(home, 'AppData', 'Local');
+    env.APPDATA = join(home, 'AppData', 'Roaming');
+  }
   return env;
+}
+
+async function smokeSandboxedShell(cli: string): Promise<void> {
+  const workspace = mkdtempSync(join(root, 'shell work space '));
+  const scratchRoot = process.platform === 'win32' ? join(root, "sandbox scratch O'Brien") : undefined;
+  if (scratchRoot) mkdirSync(scratchRoot);
+  const outsideFile = 'sandbox-outside.txt';
+  const blockedMarker = 'term2-sandbox-outside-write-blocked';
+  const verifyWindowsScratch = scratchRoot
+    ? [
+        'test -n "$TMPDIR" && test "$TMPDIR" = "$TMP" && test "$TMPDIR" = "$TEMP"',
+        'test -z "${TERM2_WINDOWS_SMOKE_HOST_ONLY+present}"',
+        'mktemp "$TMPDIR/term2-scratch.XXXXXXXX"',
+        'test -n "$XDG_CACHE_HOME" && test -n "$npm_config_cache" && test -n "$pnpm_config_store_dir" && test -n "$PIP_CACHE_DIR"',
+        // The cache root is prepared by Term2. GNU mkdir -p walks protected
+        // ancestors in Git Bash; creating a child directly needs no such walk.
+        'mkdir "$npm_config_cache" "$pnpm_config_store_dir" "$PIP_CACHE_DIR"',
+        'touch "$XDG_CACHE_HOME/term2-cache-probe" "$npm_config_cache/term2-cache-probe" "$pnpm_config_store_dir/term2-cache-probe" "$PIP_CACHE_DIR/term2-cache-probe"',
+        '',
+      ].join(' && ')
+    : '';
+  const fixture = await startTouchToolProvider((target) =>
+    target === 'sandbox-ok.txt'
+      ? `${verifyWindowsScratch}touch ${target} && if touch ../${outsideFile}; then exit 2; else printf '%s%s' 'term2-sandbox-' 'outside-write-blocked'; fi`
+      : `touch ${target}`,
+  );
+  const provider = { type: 'openai-compatible', model: 'touch-model', baseUrl: fixture.baseUrl, apiKey: 'shell-smoke' };
+  try {
+    const refused = await runTurn(cli, provider, workspace, {
+      prompt: 'create refused.txt',
+      approvalMode: 'off',
+    });
+    if (
+      refused.code !== 0 ||
+      existsSync(join(workspace, 'refused.txt')) ||
+      !fixture.toolResults.at(-1)?.includes(HEADLESS_REFUSAL)
+    ) {
+      throw new Error(`Shell refusal failed:\n${refused.stdout}\n${refused.stderr}\n${fixture.toolResults.at(-1)}`);
+    }
+    const executed = await runTurn(cli, provider, workspace, {
+      sandbox: true,
+      prompt: 'create sandbox-ok.txt',
+      approvalMode: 'always',
+      ...(scratchRoot === undefined ? {} : { windowsSandboxScratchRoot: scratchRoot }),
+    });
+    if (
+      executed.code !== 0 ||
+      !existsSync(join(workspace, 'sandbox-ok.txt')) ||
+      existsSync(join(root, outsideFile)) ||
+      !fixture.toolResults.at(-1)?.includes(blockedMarker)
+    ) {
+      throw new Error(`Sandboxed shell failed:\n${executed.stdout}\n${executed.stderr}\n${fixture.toolResults.at(-1)}`);
+    }
+    if (scratchRoot) {
+      const scratchFiles = readdirSync(scratchRoot, { recursive: true });
+      const scratchProbes = scratchFiles.filter((file) => /[\\/]term2-scratch\.[a-z0-9]+$/iu.test(file));
+      const homeFiles = readdirSync(join(root, 'home'), { recursive: true });
+      const cacheProbes = homeFiles.filter((file) => file.endsWith('term2-cache-probe'));
+      if (
+        scratchProbes.length !== 1 ||
+        cacheProbes.length !== 4 ||
+        !cacheProbes.every((file) => file.includes('sandbox-project-cache'))
+      ) {
+        throw new Error(
+          `Sandbox scratch/cache writes were misplaced: ${JSON.stringify({ scratchProbes, cacheProbes })}`,
+        );
+      }
+      console.log(
+        '[release-smoke] Windows sandbox routed scratch and package cache writes without forwarding host env',
+      );
+    }
+    console.log('[release-smoke] shell required approval and confined sandboxed writes to the workspace');
+  } finally {
+    await fixture.close();
+  }
 }
 
 async function runTurn(
   cli: string,
   provider: { type: string; model: string; baseUrl: string; apiKey: string },
+  workspace = join(root, 'work'),
+  options: {
+    sandbox?: boolean;
+    prompt?: string;
+    approvalMode?: 'off' | 'always';
+    windowsSandboxScratchRoot?: string;
+  } = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const env = isolatedEnv();
-  const workspace = join(root, 'work');
+  if (options.windowsSandboxScratchRoot) {
+    env.TMP = env.TEMP = env.TMPDIR = options.windowsSandboxScratchRoot;
+    env.TERM2_WINDOWS_SMOKE_HOST_ONLY = 'fixture';
+  }
   mkdirSync(workspace, { recursive: true });
   writeFileSync(join(workspace, 'smoke.txt'), `${TOKEN}\n`);
   const settingsDir = resolveSettingsDirectory({ homeDir: env.HOME!, env });
@@ -324,11 +457,13 @@ async function runTurn(
         contextCompaction: { enabled: false },
       },
       providers: [{ name: 'release-smoke', type: provider.type, baseUrl: provider.baseUrl, apiKey: provider.apiKey }],
-      sandbox: { enabled: false },
+      sandbox: { enabled: options.sandbox ?? false },
     }),
     { mode: 0o600 },
   );
-  const child = spawn(cli, ['--auto-approve', '-q', PROMPT], {
+  const approvalArgs = options.approvalMode ? ['--approval-mode', options.approvalMode] : ['--auto-approve'];
+  const [command, args] = cliInvocation(cli, [...approvalArgs, '-q', options.prompt ?? PROMPT]);
+  const child = spawn(command, args, {
     cwd: workspace,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -381,8 +516,10 @@ async function listen(
 
 /** The CLI starts a daemon under the isolated home on first use; it would outlive this run and keep writing there. */
 function stopDaemon(): void {
-  if (installedCli)
-    spawnSync(installedCli, ['daemon', 'stop'], { encoding: 'utf8', env: isolatedEnv(), timeout: 30_000 });
+  if (installedCli && process.platform !== 'win32') {
+    const [command, args] = cliInvocation(installedCli, ['daemon', 'stop']);
+    spawnSync(command, args, { encoding: 'utf8', env: isolatedEnv(), timeout: 30_000 });
+  }
 }
 
 function fail(message: string): never {

@@ -158,8 +158,8 @@ function parseListenSpec(value: string): { ok: true; host: string; port: number 
   let host = value.slice(0, separator).trim();
   const portText = value.slice(separator + 1).trim();
   const port = Number(portText);
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {
-    return { ok: false, error: `port must be an integer in [1, 65535] (got "${portText}")` };
+  if (!portText || !Number.isSafeInteger(port) || port < 0 || port > 65_535) {
+    return { ok: false, error: `port must be an integer in [0, 65535] (got "${portText}")` };
   }
   if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
   return { ok: true, host: host || '127.0.0.1', port };

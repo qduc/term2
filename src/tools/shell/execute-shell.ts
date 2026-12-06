@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'child_process';
 import process from 'process';
 import { resolveChildTmpDir } from '../../shared/utils/shell/temp-dir.js';
 import { registerSandboxNetworkApprovalPauseController } from './sandbox/sandbox-network-approval.js';
-import { killAllShellChildrenAtProcessExit, ShellChildRegistry } from './shell-child-registry.js';
+import { killAllShellChildrenAtProcessExit, ShellChildRegistry, stopWindowsShellTree } from './shell-child-registry.js';
+import { spawnWindowsShellJob } from './windows-shell-job.js';
 
 /**
  * Process completion, output completion, and descendant cleanup are three
@@ -59,8 +60,17 @@ type ExecCallbackMeta = { outputComplete?: boolean };
 
 type ExecCallback = (error: any, stdout: string | Buffer, stderr: string | Buffer, meta?: ExecCallbackMeta) => void;
 
+export type ShellLaunch = {
+  argv: [executable: string, ...args: string[]];
+  /** A sandbox broker supplies its own environment. */
+  env?: NodeJS.ProcessEnv;
+  /** Windows Git Bash needs a job; an existing sandbox broker owns its own job. */
+  managedWindowsTree?: true;
+};
+
 type ExecOptions = {
   cwd?: string;
+  launch?: ShellLaunch;
   maxBuffer?: number;
   detached?: boolean;
   env?: NodeJS.ProcessEnv;
@@ -88,12 +98,16 @@ type ExecOptions = {
 type ExecImpl = (command: string, options: ExecOptions, callback: ExecCallback) => ChildProcess;
 
 const defaultExecImpl: ExecImpl = (command, options, callback) => {
-  const child = spawn(command, {
-    shell: true,
+  const spawnOptions = {
     cwd: options.cwd,
     env: options.env,
     detached: options.detached,
-  });
+  };
+  const child = options.launch
+    ? options.launch.managedWindowsTree && process.platform === 'win32'
+      ? spawnWindowsShellJob(options.launch.argv, spawnOptions)
+      : spawn(options.launch.argv[0], options.launch.argv.slice(1), { ...spawnOptions, shell: false })
+    : spawn(command, { ...spawnOptions, shell: true });
 
   let stdout = '';
   let stderr = '';
@@ -230,6 +244,8 @@ export interface ShellExecutionResult {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  /** Windows could not confirm termination of descendants after a stop request. */
+  treeTerminationUnconfirmed?: true;
   /** The signal that terminated the command, when one did. */
   signal?: NodeJS.Signals | null;
   /** False when output was cut short at the drain deadline rather than at EOF. */
@@ -257,6 +273,7 @@ class GatewayShellEnvironmentError extends Error {
 
 export interface ExecuteShellOptions {
   cwd?: string;
+  launch?: ShellLaunch;
   timeout?: number;
   maxBuffer?: number;
   env?: NodeJS.ProcessEnv;
@@ -314,17 +331,21 @@ export function killLiveShellChildren(): void {
   killAllShellChildrenAtProcessExit();
 }
 
-function stopChildProcess(child: ChildProcess): void {
-  if (process.platform !== 'win32' && child.pid) {
+function stopChildProcess(child: ChildProcess): boolean {
+  if (process.platform === 'win32') {
+    return stopWindowsShellTree(child);
+  }
+  if (child.pid) {
     try {
       process.kill(-child.pid, 'SIGTERM');
-      return;
+      return true;
     } catch {
       // Fall back to killing the direct child when it has no usable process group.
     }
   }
 
   child.kill('SIGTERM');
+  return true;
 }
 
 export async function executeShellCommand(
@@ -345,6 +366,7 @@ async function executeShellCommandUnleased(
 ): Promise<ShellExecutionResult> {
   const {
     cwd = process.cwd(),
+    launch,
     timeout,
     maxBuffer,
     env,
@@ -365,10 +387,9 @@ async function executeShellCommandUnleased(
     return sshService.executeCommand(command, { cwd, signal, timeoutMs: timeout });
   }
 
-  const childEnv: NodeJS.ProcessEnv = {
-    ...(gatewayMode ? env! : env ?? process.env),
-    ...resolveChildTmpDir(env, gatewayMode),
-  };
+  const childEnv: NodeJS.ProcessEnv = launch?.env
+    ? { ...launch.env }
+    : { ...(gatewayMode ? env! : env ?? process.env), ...resolveChildTmpDir(env, gatewayMode) };
   // Child commands may use herdr routing helpers, but must not claim ownership
   // of the interactive pane that launched term2.
   delete childEnv.HERDR_ENV;
@@ -376,6 +397,7 @@ async function executeShellCommandUnleased(
   // Latched the moment the deadline fires. A command that is killed and then
   // happens to exit 0 is still a timeout, so this is never cleared.
   let timedOutLatched = false;
+  let treeTerminationUnconfirmed = false;
   let outputCompleteResult: boolean | undefined;
 
   // Typed reason the executor itself ended the command (deadline, caller
@@ -441,7 +463,7 @@ async function executeShellCommandUnleased(
           endPauseAccounting();
           signalChildProcess(child, 'SIGCONT');
         }
-        stopChildProcess(child);
+        treeTerminationUnconfirmed = !stopChildProcess(child);
         killTimer = setTimeout(() => {
           killTimer = undefined;
           signalChildProcess(child, 'SIGKILL');
@@ -499,6 +521,7 @@ async function executeShellCommandUnleased(
         command,
         {
           cwd,
+          launch,
           maxBuffer,
           env: childEnv,
           detached: process.platform !== 'win32',
@@ -562,6 +585,7 @@ async function executeShellCommandUnleased(
       stderr: result.stderr?.toString() ?? '',
       exitCode: 0,
       timedOut: timedOutLatched,
+      ...(treeTerminationUnconfirmed ? { treeTerminationUnconfirmed: true } : {}),
       signal: null,
       outputComplete: outputCompleteResult ?? true,
       ...(terminationKind === undefined ? {} : { terminationKind }),
@@ -596,6 +620,7 @@ async function executeShellCommandUnleased(
       stderr: error?.stderr?.toString() ?? '',
       exitCode,
       timedOut,
+      ...(treeTerminationUnconfirmed ? { treeTerminationUnconfirmed: true } : {}),
       signal,
       outputComplete: outputCompleteResult ?? true,
       ...(classifiedKind === undefined ? {} : { terminationKind: classifiedKind }),

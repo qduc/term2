@@ -4,7 +4,7 @@ import { exec } from 'child_process';
 import util from 'util';
 import { trimOutput } from '../../shared/utils/output/output-trim.js';
 import type { ScriptedToolDefinition, FormatCommandMessage } from '../types.js';
-import { isSessionReadGranted } from './read-access.js';
+import { isReadPreApproved, isSessionReadGranted } from './read-access.js';
 import type { FileReadAccessPort, NestedReadAccessPort } from '../access-port.js';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import { resolveWorkspacePath } from '../utils.js';
@@ -34,7 +34,7 @@ const searchParametersSchema = z.object({
 export type SearchToolParams = z.infer<typeof searchParametersSchema>;
 
 import { ExecutionContext } from '../execution-context.js';
-import { executeShellCommand } from '../shell/execute-shell.js';
+import { executeFileSearch } from './file-search-shell.js';
 import { isScriptedToolCall, resolveResultMaxBytesForCall } from '../../shared/utils/output/bound-tool-result.js';
 
 let hasRg: boolean | null = null;
@@ -222,6 +222,16 @@ export const createGrepToolDefinition = (
       }
 
       const searchPath = params.path?.trim() || '.';
+      if (process.platform === 'win32' && !executionContext?.isRemote()) {
+        // The script bridge binds to a real path, while cwd may use an 8.3 alias.
+        return !(await isReadPreApproved({
+          path: searchPath,
+          context,
+          executionContext,
+          sessionAccess,
+          nestedCompatibility,
+        }));
+      }
       try {
         const cwd = executionContext?.getCwd() || process.cwd();
         const resolvedPath = resolveWorkspacePath(searchPath, cwd, { allowOutsideWorkspace: true });
@@ -252,7 +262,7 @@ export const createGrepToolDefinition = (
       }
 
       const useRg = hasRipgrep ? await hasRipgrep() : await checkRgAvailability(executionContext);
-      let command = '';
+      const executable = useRg ? 'rg' : 'grep';
       const isRemote = executionContext?.isRemote() ?? false;
       const searchTarget = relativeToCwd(searchPath, executionContext?.getCwd() || process.cwd(), isRemote);
 
@@ -270,8 +280,9 @@ export const createGrepToolDefinition = (
       // falls back to the module trim config exactly as before this fix.
       const maxCharacters = scripted ? resolveResultMaxBytesForCall(context) : undefined;
 
+      let args: string[];
       if (useRg) {
-        const args = ['rg', '--line-number', '--with-filename', '--no-heading', '--color=never'];
+        args = ['--line-number', '--with-filename', '--no-heading', '--color=never'];
         if (ignore_case) args.push('--ignore-case');
         if (fixed_strings) args.push('--fixed-strings');
         if (!fixed_strings && patternMayMatchLineTerminator(pattern)) {
@@ -281,54 +292,46 @@ export const createGrepToolDefinition = (
         if (include) {
           const patterns = expandBraces(include);
           for (const pattern of patterns) {
-            args.push('-g', shellQuoteArg(pattern));
+            args.push('-g', pattern);
           }
         }
         if (exclude) {
           const patterns = expandBraces(exclude);
           for (const pattern of patterns) {
-            args.push('-g', shellQuoteArg(`!${pattern}`));
+            args.push('-g', `!${pattern}`);
           }
         }
-
-        // Shell-quote the pattern; do not regex-escape it.
-        args.push('--', shellQuoteArg(pattern));
-
-        args.push(shellQuoteSearchPath(searchTarget, isRemote));
-        command = args.join(' ');
       } else {
         // Fallback to grep
-        const args = ['grep', '-r', '-n', '-H', '-I']; // -H: name the file even for a single-file path; -I to ignore binary
+        args = ['-r', '-n', '-H', '-I']; // -H: name the file even for a single-file path; -I to ignore binary
         if (ignore_case) args.push('-i');
         if (fixed_strings) args.push('-F');
         if (include) {
           const patterns = expandBraces(include);
           for (const pattern of patterns) {
-            args.push(`--include=${shellQuoteArg(pattern)}`);
+            args.push(`--include=${pattern}`);
           }
         }
         if (exclude) {
           const patterns = expandBraces(exclude);
           for (const pattern of patterns) {
-            args.push(`--exclude=${shellQuoteArg(pattern)}`);
+            args.push(`--exclude=${pattern}`);
           }
         }
-
-        // Shell-quote the pattern; do not regex-escape it.
-        args.push('--', shellQuoteArg(pattern));
-
-        args.push(shellQuoteSearchPath(searchTarget, isRemote));
-        command = args.join(' ');
       }
 
+      // Preserve the pattern as supplied, including regex syntax. Only POSIX
+      // shell transport needs quoting; native Windows receives argument values.
+      args.push('--', pattern);
+      const command = [executable, ...args.map(shellQuoteArg), shellQuoteSearchPath(searchTarget, isRemote)].join(' ');
       const cwd = executionContext?.getCwd() || process.cwd();
       const sshService = executionContext?.getSSHService();
 
-      const result = await executeShellCommand(command, {
-        maxBuffer: 10 * 1024 * 1024, // 10MB buffer
-        cwd,
-        sshService,
-      });
+      const result = await executeFileSearch(
+        command,
+        [executable, ...args, expandHome(searchTarget).replace(/\\/g, '/')],
+        { maxBuffer: 10 * 1024 * 1024, cwd, sshService },
+      );
 
       if (result.exitCode === 1) {
         return 'No matches found.';

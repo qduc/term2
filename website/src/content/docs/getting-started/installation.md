@@ -9,6 +9,12 @@ description: Install term2 and check the prerequisites for your first session.
 - **An interactive terminal** for model selection, chat, and approval prompts.
 - **Provider access:** an API key, an eligible OAuth account, or a configured local model endpoint. Hosted provider billing and account limits apply.
 
+## Windows: use WSL2 for the best experience
+
+Install Node.js and Term2 inside your WSL2 Linux distribution, then run the commands below from its terminal. Follow the Linux / WSL2 sandbox prerequisites.
+
+Native Windows support is best effort. Term2 runs in-process without the local daemon, so it does not share live sessions across clients through the daemon. The named control socket and local Discord bridge are not available natively.
+
 ## Install and verify
 
 ```bash
@@ -27,7 +33,7 @@ The shell sandbox is on by default. Commands that require it fail if its depende
 
 - **Linux / WSL2:** install `bubblewrap` (`bwrap`), `socat`, and `ripgrep` (`rg`) using your OS package manager. The environment must permit the namespaces bubblewrap needs; restricted containers may not.
 - **macOS:** the runtime uses the system's `sandbox-exec` facility.
-- **Windows:** the sandbox runtime has platform-specific dependencies and setup. WSL2 provides the Linux path described above; WSL1 is not supported by the sandbox runtime. Native Windows prerequisites are described in the [sandbox runtime documentation](https://github.com/anthropic-experimental/sandbox-runtime).
+- **Native Windows:** install Git for Windows and run `npx @anthropic-ai/sandbox-runtime@0.0.83 windows-install --skip-profile-grant` once in PowerShell. The installer requests administrator approval. Term2 uses Git Bash for its agent shell. See the [sandbox runtime documentation](https://github.com/anthropic-experimental/sandbox-runtime) for details on the Windows sandbox setup.
 
 See [sandbox boundaries](/term2/safety/sandbox/) for policy details.
 

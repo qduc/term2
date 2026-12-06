@@ -45,6 +45,16 @@ export function createWorld(prefix: string): World {
   const conversations = dir('conversations');
   const env = createTestChildEnv({
     HOME: home,
+    ...(process.platform === 'win32'
+      ? {
+          USERPROFILE: home,
+          LOCALAPPDATA: dir('home', 'AppData', 'Local'),
+          APPDATA: dir('home', 'AppData', 'Roaming'),
+          SystemRoot: process.env.SystemRoot,
+          ProgramFiles: process.env.ProgramFiles,
+          ProgramW6432: process.env.ProgramW6432,
+        }
+      : {}),
     TMPDIR: scratch,
     TEMP: scratch,
     TMP: scratch,

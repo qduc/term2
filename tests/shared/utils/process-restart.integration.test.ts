@@ -7,7 +7,8 @@ import { expect, it } from 'vitest';
 import { createRestartPlan } from '../../../src/shared/utils/process-restart.js';
 
 it('executes shell-quoted manual recovery with exactly the current resume/settings/SSH/control context', async () => {
-  const root = await mkdtemp(join(tmpdir(), "term2-restart-quote-'"));
+  const windows = process.platform === 'win32';
+  const root = await mkdtemp(join(tmpdir(), "term2 restart O'Brien’s-"));
   try {
     await mkdir(join(root, 'dist'));
     const entry = join(root, 'dist/cli.js');
@@ -18,7 +19,7 @@ it('executes shell-quoted manual recovery with exactly the current resume/settin
     const plan = createRestartPlan({
       entry,
       sessionId: 'latest-empty-leaf',
-      model: { model: "fixture's model", provider: 'fixture-provider' },
+      model: { model: "fixture's ‘quoted’ model", provider: 'fixture-provider' },
       reasoning: 'high',
       profile: 'builtin:bare',
       approval: 'off',
@@ -27,15 +28,28 @@ it('executes shell-quoted manual recovery with exactly the current resume/settin
       ssh: { target: 'user@host', directory: "/remote/it's here", port: 2222 },
       control: { name: 'connected-now', discordInput: false },
     });
-    const { stdout } = await promisify(execFile)('/bin/sh', ['-c', plan.manualCommand], {
-      env: {
-        ...process.env,
-        HERDR_PANE_ID: 'fixture-pane',
-        SHELL_AUTO_APPROVE_MODE: 'always',
-        SANDBOX_ENABLED: 'true',
-      },
-    });
-    const captured = JSON.parse(stdout);
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HERDR_PANE_ID: 'fixture-pane',
+      SHELL_AUTO_APPROVE_MODE: 'always',
+      SANDBOX_ENABLED: 'true',
+    };
+    delete env.TERM2_SHOW_REVIEW;
+    const restored = `@{approval=$env:SHELL_AUTO_APPROVE_MODE;sandbox=$env:SANDBOX_ENABLED;showReview=$env:TERM2_SHOW_REVIEW} | ConvertTo-Json -Compress`;
+    // EncodedCommand keeps the parent process's native command line quoting out
+    // of the test; PowerShell still parses and invokes the actual recovery text.
+    const command = Buffer.from(
+      `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n${plan.manualCommand}\n${restored}`,
+      'utf16le',
+    ).toString('base64');
+    const { stdout } = await promisify(execFile)(
+      windows ? 'powershell.exe' : '/bin/sh',
+      windows ? ['-NoProfile', '-NonInteractive', '-EncodedCommand', command] : ['-c', plan.manualCommand],
+      { env, windowsHide: true },
+    );
+    const [invocation, after] = stdout.trim().split(/\r?\n/u);
+    const captured = JSON.parse(invocation);
+    if (windows) expect(JSON.parse(after)).toEqual({ approval: 'always', sandbox: 'true', showReview: null });
     expect(captured).toEqual({
       argv: plan.args.slice(1),
       approval: 'off',
@@ -47,7 +61,7 @@ it('executes shell-quoted manual recovery with exactly the current resume/settin
       '--resume',
       'latest-empty-leaf',
       '--model',
-      "fixture's model",
+      "fixture's ‘quoted’ model",
       '--provider',
       'fixture-provider',
       '--reasoning',

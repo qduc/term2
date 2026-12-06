@@ -14,7 +14,14 @@ it.each([0, 1, 2, 3, 4, -1, '1'])(
   async (version) => {
     const temp = await mkdtemp(path.join(os.tmpdir(), 'term2-acp-negotiate-'));
     const child = spawn(process.execPath, [integrationCliPath(), 'acp'], {
-      env: createTestChildEnv({ HOME: temp, XDG_CONFIG_HOME: temp, XDG_STATE_HOME: temp, DISABLE_LOGGING: '1' }),
+      env: createTestChildEnv({
+        HOME: temp,
+        USERPROFILE: temp,
+        LOCALAPPDATA: temp,
+        XDG_CONFIG_HOME: temp,
+        XDG_STATE_HOME: temp,
+        DISABLE_LOGGING: '1',
+      }),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const exited = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
@@ -29,7 +36,7 @@ it.each([0, 1, 2, 3, 4, -1, '1'])(
           reject(error);
         }
       });
-      child.once('exit', () => reject(new Error(`No ACP response: ${stderr}`)));
+      child.once('close', () => reject(new Error(`No ACP response: ${stderr}`)));
     });
     try {
       child.stdin.write(

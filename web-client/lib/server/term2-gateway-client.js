@@ -2,6 +2,7 @@ import { parseAgentConfigureResultV2 } from '@qduc/agent-wire';
 import fs from 'fs';
 import http from 'http';
 import https from 'https';
+import { isIP } from 'net';
 import jwt from 'jsonwebtoken';
 import { createHash, createPublicKey, randomUUID } from 'crypto';
 import { getGatewayConfig } from './gateway-config.js';
@@ -766,7 +767,7 @@ export class Term2GatewayClient {
               key: this.gatewayConfig.tlsKeyPath ? this.readFile(this.gatewayConfig.tlsKeyPath) : undefined,
               ...(this.gatewayConfig.tlsCaPath ? { ca: this.readFile(this.gatewayConfig.tlsCaPath) } : {}),
               rejectUnauthorized: true,
-              servername: this.gatewayConfig.gatewayHost || '127.0.0.1',
+              servername: isIP(this.gatewayConfig.gatewayHost || '127.0.0.1') ? '' : this.gatewayConfig.gatewayHost,
             }
           : options;
         const requestImpl = this.requestImpl || (network ? https.request : http.request);

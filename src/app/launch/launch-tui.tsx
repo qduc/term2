@@ -486,7 +486,12 @@ export async function launchTui(request: InteractiveRequest, terminal: Interacti
         }
       }
     }
-    if (pending.plan) performRestart(pending.plan, request.conversationsDir, { skipWriterLockCheck: useDaemon });
+    if (pending.plan) {
+      performRestart(pending.plan, request.conversationsDir, {
+        skipWriterLockCheck: useDaemon,
+        stageWindowsRestart: request.stageWindowsRestart,
+      });
+    }
   } catch (error) {
     if (!pending.plan) throw error;
     // Legacy cli.tsx: a failed restart cleanup never attempts the replacement.

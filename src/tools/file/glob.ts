@@ -11,7 +11,7 @@ import {
   getCallIdFromItem,
   isSuccessOutput,
 } from '../format-helpers.js';
-import { isSessionReadGranted } from './read-access.js';
+import { isReadPreApproved, isSessionReadGranted } from './read-access.js';
 import type { FileReadAccessPort, NestedReadAccessPort } from '../access-port.js';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import { resolveGlobSearchTarget } from './glob-target.js';
@@ -29,7 +29,7 @@ const findFilesParametersSchema = z.object({
 export type FindFilesToolParams = z.infer<typeof findFilesParametersSchema>;
 
 import { ExecutionContext } from '../execution-context.js';
-import { executeShellCommand } from '../shell/execute-shell.js';
+import { executeFileSearch } from './file-search-shell.js';
 import { isScriptedToolCall } from '../../shared/utils/output/bound-tool-result.js';
 
 let hasFd: boolean | null = null;
@@ -162,6 +162,16 @@ export const createFindFilesToolDefinition = (
       }
 
       const { targetPath } = resolveGlobSearchTarget(params.pattern, params.path);
+      if (process.platform === 'win32' && !executionContext?.isRemote()) {
+        // The script bridge binds to a real path, while cwd may use an 8.3 alias.
+        return !(await isReadPreApproved({
+          path: targetPath,
+          context,
+          executionContext,
+          sessionAccess,
+          nestedCompatibility,
+        }));
+      }
       try {
         const cwd = executionContext?.getCwd() || process.cwd();
         const resolvedPath = resolveWorkspacePath(targetPath, cwd, { allowOutsideWorkspace: true });
@@ -199,12 +209,13 @@ export const createFindFilesToolDefinition = (
       const absolutePath = resolveWorkspacePath(targetPath, cwd, { allowOutsideWorkspace: true });
 
       const useFd = forceFindFallback ? false : await checkFdAvailability(executionContext);
-      const escapedPattern = `'${pattern.replace(/'/g, "'\\''")}'`;
-      const escapedPath = `'${absolutePath.replace(/'/g, "'\\''")}'`;
+      const shellPath =
+        process.platform === 'win32' && !executionContext?.isRemote() ? absolutePath.replace(/\\/g, '/') : absolutePath;
+      const executable = useFd ? 'fd' : 'find';
 
-      let command: string;
+      let args: string[];
       if (useFd) {
-        const args = ['fd', '--color=never', '--type', 'f'];
+        args = ['--color=never', '--type', 'f'];
         const hasPathSegment = patternHasPathSegments(pattern);
         if (hasPathSegment) {
           args.push('--full-path', '--glob');
@@ -213,15 +224,13 @@ export const createFindFilesToolDefinition = (
           if (!pattern.startsWith('*') && !pattern.startsWith('.') && !pattern.startsWith('/')) {
             adjustedPattern = `**/${pattern}`;
           }
-          const escapedAdjustedPattern = `'${adjustedPattern.replace(/'/g, "'\\''")}'`;
-          args.push(escapedAdjustedPattern);
+          args.push(adjustedPattern);
         } else {
-          args.push('--glob', escapedPattern);
+          args.push('--glob', pattern);
         }
         if (no_ignore) args.push('--no-ignore', '--hidden');
         if (directChildrenOnly) args.push('--max-depth', '1');
-        args.push(escapedPath);
-        command = args.join(' ');
+        args.push(shellPath);
       } else {
         const hasPathSegment = patternHasPathSegments(pattern);
         const matchArg = hasPathSegment ? '-path' : '-name';
@@ -230,21 +239,19 @@ export const createFindFilesToolDefinition = (
               path.join(absolutePath, variant.replace(/\*+/g, '*')).replace(/\\/g, '/'),
             )
           : [pattern];
-        const matchTests = matchPatterns.map((p) => `${matchArg} '${p.replace(/'/g, "'\\''")}'`);
-        // Quoted parentheses are literal in every POSIX shell, so the OR group survives unescaped.
-        const matchExpr = matchTests.length === 1 ? matchTests[0] : `'(' ${matchTests.join(' -o ')} ')'`;
-        command = [
-          'find',
-          escapedPath,
+        const matchExpr = matchPatterns.flatMap((variant, index) => [...(index ? ['-o'] : []), matchArg, variant]);
+        args = [
+          shellPath,
           ...(directChildrenOnly ? ['-maxdepth', '1'] : []),
           '-type',
           'f',
-          matchExpr,
-        ].join(' ');
+          ...(matchPatterns.length === 1 ? matchExpr : ['(', ...matchExpr, ')']),
+        ];
       }
 
+      const command = [executable, ...args.map((arg) => `'${arg.replace(/'/g, "'\\''")}'`)].join(' ');
       const sshService = executionContext?.getSSHService();
-      const result = await executeShellCommand(command, {
+      const result = await executeFileSearch(command, [executable, ...args], {
         maxBuffer: 10 * 1024 * 1024, // 10MB buffer
         cwd,
         sshService,
@@ -262,7 +269,7 @@ export const createFindFilesToolDefinition = (
       const trimmed = result.stdout.trim();
       const cleanedLines = trimmed
         ? trimmed
-            .split('\n')
+            .split(/\r?\n/)
             .filter(Boolean)
             .map((line) => toRelative(line, absolutePath))
         : [];

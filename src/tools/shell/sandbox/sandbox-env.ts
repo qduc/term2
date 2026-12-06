@@ -38,6 +38,17 @@ export interface SandboxEnvironmentOptions {
   dockerHostControl?: { socketPath: string; configDir: string };
 }
 
+/** Only generated package-cache locations; never copy caller environment here. */
+export function sandboxPackageCacheEnvironment(directory: string): Record<string, string> {
+  return {
+    XDG_CACHE_HOME: directory,
+    // npm uses a legacy home-relative cache rather than XDG_CACHE_HOME.
+    npm_config_cache: path.join(directory, 'npm'),
+    pnpm_config_store_dir: path.join(directory, 'pnpm'),
+    PIP_CACHE_DIR: path.join(directory, 'pip'),
+  };
+}
+
 export function createSandboxEnvironment(
   source: NodeJS.ProcessEnv = process.env,
   options: SandboxEnvironmentOptions = {},
@@ -65,11 +76,7 @@ export function createSandboxEnvironment(
   }
 
   if (options.cacheDirectory) {
-    env.XDG_CACHE_HOME = options.cacheDirectory;
-    // npm uses a legacy home-relative cache rather than XDG_CACHE_HOME.
-    env.npm_config_cache = path.join(options.cacheDirectory, 'npm');
-    env.pnpm_config_store_dir = path.join(options.cacheDirectory, 'pnpm');
-    env.PIP_CACHE_DIR = path.join(options.cacheDirectory, 'pip');
+    Object.assign(env, sandboxPackageCacheEnvironment(options.cacheDirectory));
   }
 
   if (SANDBOX_SYSTEM_CA_BUNDLE) {

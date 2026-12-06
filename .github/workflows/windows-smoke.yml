@@ -1,0 +1,117 @@
+name: Windows package smoke
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [codex/windows-compat]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-package-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+          run_install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and pack the npm package
+        run: |
+          pnpm run build
+          pnpm pack --pack-destination "$env:RUNNER_TEMP"
+
+      - name: Set up the shell sandbox on the disposable runner
+        run: pnpm exec srt windows-install --skip-profile-grant
+
+      - name: Verify the installed CLI
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'term2 install'
+          $tarball = Get-Item (Join-Path $env:RUNNER_TEMP 'qduc-term2-*.tgz')
+          npm.cmd install --global --prefix $prefix --no-audit --no-fund $tarball.FullName
+
+          $shim = Join-Path $prefix 'term2.cmd'
+          $version = & $shim --version
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+') {
+            throw "Invalid installed Term2 version: $version"
+          }
+          Write-Host "Installed Term2 $version"
+          $helpText = & $shim --help | Out-String
+          if ($LASTEXITCODE -ne 0 -or $helpText -notmatch '--resume') {
+            throw 'Installed Term2 help failed'
+          }
+
+          $entry = Join-Path $prefix 'node_modules/@qduc/term2/dist/cli.js'
+          pnpm release:smoke --installed-cli $entry --web --sandbox-shell --fixture scripts/provider-black-box/fixtures/openai-compatible/cli-release-turn-v1-openai-chat.json
+
+      - name: Verify ACP stdio negotiation and session replay
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/clients/acp/v1.integration.test.ts tests/clients/acp/v1-native.integration.test.ts tests/clients/acp/negotiation.integration.test.ts -t 'negotiates or rejects protocol offer|initializes without IDE auth|connects client MCP stdio|keeps prompt pending for approval'
+
+      - name: Verify shell timeouts stop nested processes
+        if: ${{ !cancelled() }}
+        env:
+          TERM2_TEST_WINDOWS_SANDBOX: '1'
+        run: pnpm test:integration tests/cli/shell-limits.integration.test.ts -t 'stops a nested shell|reports unconfirmed Windows tree termination|managed Windows shell'
+
+      - name: Verify headless file approvals and Discord Gateway handling
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/cli/headless-auto-approve.integration.test.ts tests/clients/discord/discord-gateway.integration.test.ts
+
+      - name: Verify goal persistence and agents
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/cli/cli-goals.integration.test.ts tests/cli/subagent-delegation.integration.test.ts -t 'goal|role call|foreground explorer|headless policy'
+
+      - name: Verify CLI OAuth loopback login and credential storage
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/cli/oauth-login.integration.test.ts
+
+      - name: Verify native file search
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/cli/file-search.integration.test.ts
+
+      - name: Verify PowerShell restart recovery
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/shared/utils/process-restart.integration.test.ts
+
+      - name: Verify browser sessions in Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          $env:TERM2_WEB_FLOW_OUTPUT = Join-Path $env:RUNNER_TEMP 'term2-browser-evidence'
+          pnpm exec playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test:web-browser landing.flow.ts transcript.flow.ts --workers=2 --grep 'ready landing|same tool row and reply|while a reply is streaming'
+
+      - name: Preserve browser failure evidence
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-browser-evidence
+          path: ${{ runner.temp }}/term2-browser-evidence
+          if-no-files-found: ignore
+
+      - name: Install the Windows console test driver
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: npm.cmd install --prefix (Join-Path $env:RUNNER_TEMP 'term2-tui-probe') --no-save --no-audit --no-fund node-pty@1.1.0
+
+      - name: Verify the installed TUI in a Windows console
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          $entry = Join-Path $env:RUNNER_TEMP 'term2 install/node_modules/@qduc/term2/dist/cli.js'
+          $ptyPrefix = Join-Path $env:RUNNER_TEMP 'term2-tui-probe'
+          node --import tsx scripts/windows-tui-smoke.ts $entry $ptyPrefix

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { relaxedNumber } from '../utils.js';
 import { validateCommandSafety } from '../shell/command-safety/index.js';
 import { logValidationError as logValidationErrorUtil } from '../shell/command-logger.js';
-import { executeShellCommand } from '../shell/execute-shell.js';
+import { executeShellCommand, type ShellLaunch } from '../shell/execute-shell.js';
 import type { ShellChildRegistry } from '../shell/shell-child-registry.js';
 import { formatShellExecutionOutput } from '../../shared/utils/shell/shell-output.js';
 import type {
@@ -41,10 +41,12 @@ import {
 import {
   acquireSandboxLeaseWithinBudget,
   getDefaultShellSandboxRunner,
+  resolveWindowsGitBash,
   sandboxFailure,
 } from '../shell/sandbox/shell-sandbox-runner.js';
 import type { DeniedReadInfo } from '../shell/sandbox/denied-read-detector.js';
 import { getProjectAllowReadStore } from '../shell/sandbox/denied-read-stores.js';
+import { WindowsSandboxWriteRootError } from '../shell/sandbox/windows-shell-sandbox.js';
 import {
   busySandboxReport,
   classifySandboxFailure,
@@ -1053,6 +1055,7 @@ export function createShellToolDefinition(deps: {
         }
 
         let commandToRun = optimizedCommand;
+        let launch: ShellLaunch | undefined;
         let sandboxAvailability: SandboxAvailability | undefined;
 
         // Consume any execution override set by a denied-read approval decision.
@@ -1094,6 +1097,11 @@ export function createShellToolDefinition(deps: {
           }
         }
         const sandboxRequested = !sshService && sandbox === 'default' && sandboxEnabled;
+        if (process.platform === 'win32' && !sshService && !sandboxRequested) {
+          const bash = resolveWindowsGitBash();
+          if (!bash) return 'Error: the Windows shell tool requires Git for Windows Bash. Command not executed.';
+          launch = { argv: [bash, '--noprofile', '--norc', '-c', commandToRun], managedWindowsTree: true };
+        }
 
         // A read-only session may only run commands the sandbox has wrapped with
         // a read-only filesystem. Without the sandbox (sandbox.enabled=false in a
@@ -1183,7 +1191,7 @@ export function createShellToolDefinition(deps: {
               allowWrite: !readOnlyFilesystem,
               readPolicy: settingsService.get('sandbox.readPolicy'),
               allowNetworking: settingsService.get('sandbox.allowNetworking') === true,
-              allowLocalBinding: !readOnlyFilesystem && isProjectListenerAllowed(cwd),
+              allowLocalBinding: process.platform !== 'win32' && !readOnlyFilesystem && isProjectListenerAllowed(cwd),
               cacheDirectory,
               dockerSocketPath: dockerHostControl?.socketPath,
               allowReadExtra: [
@@ -1204,8 +1212,10 @@ export function createShellToolDefinition(deps: {
               signal,
               lease: sandboxLeaseRelease,
               tmpDir: sandboxTmpDir,
+              cacheDirectory,
             });
             commandToRun = wrapped.command;
+            launch = wrapped.launch;
             sandboxCommandId = wrapped.commandId;
             sandboxed = true;
             if (wrapped.diagnostics?.length) {
@@ -1222,7 +1232,9 @@ export function createShellToolDefinition(deps: {
                 readSession,
               }),
             );
-            return readSession ? READ_SESSION_SHELL_UNAVAILABLE_ERROR : sandboxFailure(undefined, optimizedCommand);
+            if (readSession) return READ_SESSION_SHELL_UNAVAILABLE_ERROR;
+            if (error instanceof WindowsSandboxWriteRootError) return `Error: ${error.message}`;
+            return sandboxFailure(undefined, optimizedCommand);
           }
           return undefined;
         };
@@ -1232,6 +1244,7 @@ export function createShellToolDefinition(deps: {
         ): Promise<BackgroundShellExecutionResult> => {
           const result = await executeShellCommandImpl(commandToRun, {
             cwd,
+            launch,
             timeout: executionTimeout,
             maxBuffer: 1024 * 1024, // 1MB max buffer
             // A long-running monitored background job must survive a full
@@ -1364,6 +1377,7 @@ export function createShellToolDefinition(deps: {
             mode: transferred || background ? 'background' : 'foreground',
             elapsedMs: Date.now() - startedAt,
             ...(result.terminationKind === undefined ? {} : { terminationKind: result.terminationKind }),
+            ...(result.treeTerminationUnconfirmed ? { treeTerminationUnconfirmed: true } : {}),
             ...(result.pausedMs === undefined ? {} : { pausedMs: result.pausedMs }),
             ...(toolCallId === undefined ? {} : { callId: toolCallId }),
             ...(observedJobId === undefined ? {} : { jobId: observedJobId }),
@@ -1420,6 +1434,7 @@ export function createShellToolDefinition(deps: {
             exitCode,
             timedOut: deadlineTimeout,
             cancelled: cancelled || undefined,
+            treeTerminationUnconfirmed: result.treeTerminationUnconfirmed,
             timeoutMs: timeout ?? undefined,
             timeoutSource,
             maxOutputLength: background || transferred ? backgroundMaxOutputLength : foregroundMaxOutputLength,

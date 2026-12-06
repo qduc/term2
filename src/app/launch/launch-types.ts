@@ -5,6 +5,7 @@ import type { ServeArgs } from '../../host/gateway/serve-args.js';
 import type { DurableGoal } from '../../session/goals/goal.js';
 import type { HeadlessIo } from '../../clients/headless/index.js';
 import type { ProfileSelection } from '../tool-contract.js';
+import type { DirectRestartPlan } from './launch-tui-restart.js';
 
 /**
  * Built by `cli.ts`: logger, session context and settings with the chosen
@@ -87,6 +88,8 @@ export type DirectLaunchRequest =
       readonly fork?: boolean;
       /** Written to the session before the UI opens. */
       readonly goal?: DurableGoal;
+      /** Captures a Windows handoff only after the old application's teardown and writer check. */
+      readonly stageWindowsRestart?: (plan: DirectRestartPlan) => void;
     })
   | (DirectLaunchBase & { readonly kind: 'acp'; readonly args: AcpArgs })
   | (DirectLaunchBase & { readonly kind: 'serve'; readonly args: ServeArgs })

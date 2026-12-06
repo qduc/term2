@@ -40,29 +40,38 @@ function cleanUserFacingMessage(msg?: string): string {
   return msg.replace(/^[a-z0-9_]+:\s*/iu, '').trim();
 }
 
+// Preserve the meaning of backslashes in POSIX file names. Only a drive
+// prefix makes this a Windows path, regardless of the browser's own platform.
+function pickerPath(folderPath: string): string {
+  return /^[a-z]:[\\/]/iu.test(folderPath) ? folderPath.replace(/\\/gu, '/') : folderPath;
+}
+
 function baseName(folderPath: string): string {
-  const cleaned = folderPath.replace(/\/+$/u, '');
+  const cleaned = pickerPath(folderPath).replace(/\/+$/u, '');
   if (!cleaned) return '/';
   const slash = cleaned.lastIndexOf('/');
   return slash >= 0 ? cleaned.slice(slash + 1) || '/' : cleaned;
 }
 
 function parentDirectory(folderPath: string): string | null {
-  const cleaned = folderPath.replace(/\/+$/u, '');
-  if (!cleaned || cleaned === '/') return null;
+  const normalized = pickerPath(folderPath);
+  const cleaned = normalized.replace(/\/+$/u, '');
+  const drivePath = /^[a-z]:\//iu.test(normalized);
+  if (!cleaned || (drivePath && cleaned.length === 2)) return null;
   const slash = cleaned.lastIndexOf('/');
+  if (drivePath && slash === 2) return cleaned.slice(0, 3);
   if (slash <= 0) return '/';
   return cleaned.slice(0, slash);
 }
 
 function joinPath(base: string, segment: string): string {
   if (base === '/') return `/${segment}`;
-  return `${base.replace(/\/+$/u, '')}/${segment}`;
+  return `${pickerPath(base).replace(/\/+$/u, '')}/${segment}`;
 }
 
 function workspaceShortName(label: string): string {
   if (!label) return 'Folder';
-  if (label.includes('/')) {
+  if (pickerPath(label).includes('/')) {
     return baseName(label);
   }
   return label;

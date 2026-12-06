@@ -83,6 +83,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: pnpm test:integration tests/cli/file-search.integration.test.ts
 
+      - name: Verify PowerShell restart recovery
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/shared/utils/process-restart.integration.test.ts
+
       - name: Verify browser sessions in Chromium
         if: ${{ !cancelled() }}
         run: |

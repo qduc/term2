@@ -59,12 +59,12 @@ export async function sendWindowsRestart(plan: DirectRestartPlan): Promise<void>
 /** Keep one wait target for the original shell; workers never spawn their successors. */
 export async function superviseWindowsTui(entry: string, initialArgs: readonly string[]): Promise<number> {
   let replacement: Replacement | undefined;
-  let readyForHandoff = false;
   let interruptHandoff = false;
   // In cooked mode the console delivers Ctrl+C to both processes. The worker
-  // owns the interrupt while running; a handoff itself must not reopen the UI.
+  // owns ordinary exit, but may absorb the signal during cleanup before it can
+  // send readiness. Remember it even then so a handoff cannot reopen the UI.
   const onInterrupt = () => {
-    if (readyForHandoff) interruptHandoff = true;
+    interruptHandoff = true;
   };
   process.on('SIGINT', onInterrupt);
   try {
@@ -89,7 +89,6 @@ export async function superviseWindowsTui(entry: string, initialArgs: readonly s
             if (replacement || !isReplacement(message, entry)) {
               invalidMessage = true;
             } else {
-              readyForHandoff = true;
               replacement = message;
             }
           });
@@ -107,7 +106,6 @@ export async function superviseWindowsTui(entry: string, initialArgs: readonly s
       }
       if (code !== 0 || !replacement) return code;
       if (interruptHandoff) return 130;
-      readyForHandoff = false;
     }
   } finally {
     process.off('SIGINT', onInterrupt);

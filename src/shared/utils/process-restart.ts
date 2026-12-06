@@ -15,7 +15,8 @@ interface RestartContext {
 }
 
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
-const powershellQuote = (value: string): string => `'${value.replaceAll("'", "''")}'`;
+// PowerShell recognizes typographic apostrophes as literal delimiters too.
+const powershellQuote = (value: string): string => `'${value.replace(/['\u2018\u2019\u201a\u201b]/gu, '$&$&')}'`;
 
 function windowsRecoveryCommand(args: string[], policy: Record<string, string>): string {
   const entries = Object.entries(policy);

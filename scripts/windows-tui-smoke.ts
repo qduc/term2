@@ -1,9 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { displaySessionId } from '../src/protocol/session-id.js';
 import {
   createWorld,
   removeWorld,
@@ -34,6 +36,7 @@ const TIMEOUT_MS = 30_000;
 
 const [installedCli, ptyPrefix] = process.argv.slice(2);
 assert(installedCli && ptyPrefix, 'Usage: windows-tui-smoke.ts <installed dist/cli.js> <node-pty npm prefix>');
+const windows = process.platform === 'win32';
 // Load the native terminal driver from the runner's temporary npm prefix.
 const { spawn } = createRequire(join(resolve(ptyPrefix), 'package.json'))('node-pty') as PtyModule;
 const world = createWorld('term2-console-smoke');
@@ -78,7 +81,7 @@ try {
     agent: { contextCompaction: { enabled: false } },
     sandbox: { enabled: false },
   });
-  const terminal = spawn(process.execPath, [resolve(installedCli)], {
+  const terminal = spawn(process.execPath, [resolve(installedCli), ...(windows ? ['-i', PROMPT] : [])], {
     cwd: world.workspace,
     env: world.env,
     cols: 120,
@@ -98,17 +101,19 @@ try {
       terminal.write('\r');
     };
     await waitFor('the configured model in the terminal', () => visibleOutput().includes('mock-alpha'));
-    await typeLine(PROMPT);
+    if (!windows) await typeLine(PROMPT);
     await waitFor('the rendered assistant reply', () => visibleOutput().includes(REPLY));
     const requests = provider.requests();
     assert.equal(requests.length, 1, 'The interactive turn should make one provider request');
     assert(
       requests[0].messages.some(({ role, content }) => role === 'user' && JSON.stringify(content)?.includes(PROMPT)),
-      'The provider should receive the prompt entered in the terminal',
+      'The provider should receive the initial interactive prompt',
     );
-    if (process.platform === 'win32') {
+    if (windows) {
+      const logs = readdirSync(world.conversations).filter((name) => name.endsWith('.jsonl'));
+      assert.equal(logs.length, 1, 'Expected one persisted conversation before the first restart');
+      const sessionId = displaySessionId(logs[0].slice(0, -'.jsonl'.length));
       let worker = windowsWorker(terminal.pid);
-      let sessionId: string | undefined;
       for (let restart = 0; restart < 2; restart += 1) {
         const offset = visibleOutput().length;
         const resumed = () => /Resumed conversation: (\S+)[\r\n]/u.exec(visibleOutput().slice(offset));
@@ -123,9 +128,7 @@ try {
           );
         });
         const resumedId = resumed()?.[1];
-        assert(resumedId);
-        sessionId ??= resumedId;
-        assert.equal(resumedId, sessionId, 'Repeated restarts must preserve the logical session');
+        assert.equal(resumedId, sessionId, 'Each restart must resume the original logical session');
         const successor = windowsWorker(terminal.pid);
         assert.notEqual(successor, worker, 'Restart must load a new worker process');
         assert.throws(() => process.kill(worker, 0), { code: 'ESRCH' }, 'The previous worker must have exited');
@@ -166,8 +169,10 @@ try {
 // message and finish this standalone probe only after assertions and cleanup.
 await new Promise<void>((resolve, reject) => {
   process.stdout.write(
-    `[windows-tui-smoke] installed Term2 rendered a reply to typed input${
-      process.platform === 'win32' ? ', restarted twice with session history' : ''
+    `[windows-tui-smoke] installed Term2 ${
+      windows
+        ? 'restarted twice without replaying its launch prompt, rendered a reply to typed input'
+        : 'rendered a reply to typed input'
     } and exited cleanly\n`,
     (error) => (error ? reject(error) : resolve()),
   );

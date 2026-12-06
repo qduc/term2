@@ -33,6 +33,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   const hasContent = useShellState((s) => Boolean(s.composer.input.trim()) || s.composer.attachments.length > 0);
   const f = useChatFacts(
     (facts) => ({
+      hasSession: Boolean(facts.sessionId),
       composerDisabled: facts.composerDisabled,
       commandDisabled: facts.commandDisabled,
       commandPending: facts.commandPending,
@@ -80,6 +81,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             <CommandMenu
               composerDisabled={f.composerDisabled}
               commandsDisabled={f.commandDisabled}
+              showSessionCommands={f.hasSession}
               pending={f.commandPending}
               notice={f.commandNotice}
               onAttachImage={onAttachImage}

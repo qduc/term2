@@ -37,13 +37,13 @@ export function ChatSidebar() {
       aria-hidden={sidebarOpen !== true ? 'true' : undefined}
       className={`${
         settingsOpen ? 'hidden! ' : ''
-      }fixed inset-y-0 left-0 z-[70] flex w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col bg-[#f7f7f8] shadow-2xl transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-zinc-950 md:relative md:z-auto md:shadow-none ${
+      }fixed inset-y-0 left-0 z-[70] flex w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col bg-[#f7f7f8] shadow-2xl transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-zinc-950 lg:relative lg:z-auto lg:shadow-none ${
         sidebarOpen === true
           ? 'translate-x-0'
           : sidebarOpen === false
-            ? '-translate-x-full invisible pointer-events-none md:ml-[calc(-1*var(--sidebar-width))]'
+            ? '-translate-x-full invisible pointer-events-none lg:ml-[calc(-1*var(--sidebar-width))]'
             : // Not measured yet (server render and first paint): open on desktop, closed on small screens.
-              '-translate-x-full invisible pointer-events-none md:pointer-events-auto md:visible md:translate-x-0'
+              '-translate-x-full invisible pointer-events-none lg:pointer-events-auto lg:visible lg:translate-x-0'
       }`}
     >
       {resize.handle}
@@ -125,7 +125,7 @@ export function SidebarScrim() {
     <button
       type="button"
       aria-label="Dismiss chat history"
-      className="fixed inset-0 z-[60] bg-black/30 backdrop-blur-[2px] md:hidden"
+      className="fixed inset-0 z-[60] bg-black/30 backdrop-blur-[2px] lg:hidden"
       onClick={() => dispatch({ type: 'SIDEBAR_SET', open: false })}
     />
   );

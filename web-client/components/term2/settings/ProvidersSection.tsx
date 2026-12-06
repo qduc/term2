@@ -52,6 +52,11 @@ const DOT: Record<Tone, string> = {
   pending: 'bg-zinc-400 animate-pulse',
 };
 
+function modelNameMatchesId(name: string, id: string): boolean {
+  const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return norm(name) === norm(id);
+}
+
 function errorText(reason: unknown, fallback: string): string {
   return reason instanceof Error && reason.message ? reason.message : fallback;
 }
@@ -850,12 +855,22 @@ function ProviderDetail({
 
       {!setup && !provider.disabled && models.length > 0 && (
         <SectionBlock title={`Models (${models.length})`}>
-          <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-            {visibleModels.map((model) => (
-              <li key={model.id} className="truncate font-mono text-xs text-foreground" title={model.id}>
-                {model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id}
-              </li>
-            ))}
+          <ul className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+            {visibleModels.map((model) => {
+              const showId = !model.name || !modelNameMatchesId(model.name, model.id);
+              return (
+                <li key={model.id} className="truncate text-xs text-foreground" title={model.id}>
+                  {model.name ? (
+                    <>
+                      <span>{model.name}</span>
+                      {showId && <span className="ml-1.5 font-mono text-muted-foreground">{model.id}</span>}
+                    </>
+                  ) : (
+                    <span className="font-mono">{model.id}</span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {models.length > 10 && (
             <Button

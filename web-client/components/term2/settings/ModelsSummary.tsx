@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -40,6 +40,17 @@ export function ModelsSummary({
   onReset: (item: SettingItem) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      setOpenId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openId]);
 
   const groups = groupSettingItems(items);
 
@@ -234,7 +245,10 @@ function InlineText({
         if (event.key === 'Enter') {
           event.preventDefault();
           commit();
-        } else if (event.key === 'Escape') setDraft(null);
+        } else if (event.key === 'Escape' && draft !== null) {
+          event.preventDefault();
+          setDraft(null);
+        }
       }}
       className="h-8 w-full bg-background sm:w-72"
     />

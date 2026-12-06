@@ -32,11 +32,11 @@ export function ChatColumn() {
   return (
     // Hidden, not unmounted, while settings is open so the chat keeps its draft and running stream.
     <div
-      className={`flex min-w-0 flex-1 flex-col md:py-2 md:pr-2 ${sidebarOpen === false ? 'md:pl-2' : ''} ${
+      className={`flex min-w-0 flex-1 flex-col lg:py-2 lg:pr-2 ${sidebarOpen === false ? 'lg:pl-2' : ''} ${
         settingsOpen ? 'hidden!' : ''
       }`}
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900 md:rounded-2xl md:border md:border-black/[0.06] md:shadow-[0_1px_3px_rgba(0,0,0,0.04)] md:dark:border-white/[0.06]">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900 lg:rounded-2xl lg:border lg:border-black/[0.06] lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] lg:dark:border-white/[0.06]">
         <ChatHeaderRegion />
         <section
           aria-label={hasConversation ? 'Conversation' : isEmptyDraft ? 'New chat draft' : 'Chat setup'}

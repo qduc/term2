@@ -817,7 +817,7 @@ export function SettingsPage({
         <h1 className="text-sm font-semibold">Settings</h1>
       </header>
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings sections" className="hidden w-60 shrink-0 flex-col gap-3 border-r p-3 md:flex">
+        <nav aria-label="Settings sections" className="hidden w-64 shrink-0 flex-col gap-3 border-r p-3 md:flex">
           {searchBox(0)}
           <ul className="space-y-0.5">
             {SETTINGS_SECTIONS.map((entry) => {
@@ -837,7 +837,7 @@ export function SettingsPage({
                       active ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground',
                     )}
                   >
-                    {entry.label}
+                    <span className="truncate">{entry.label}</span>
                     {count > 0 && (
                       <span className="shrink-0 text-xs font-normal text-muted-foreground">{count} modified</span>
                     )}

@@ -224,7 +224,7 @@ export function StarterPrompts({ quiet = false }: { quiet?: boolean }) {
   const composerDisabled = useChatFacts((f) => f.composerDisabled);
   const hasText = useShellState((s) => Boolean(s.composer.input.trim()));
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className={`flex flex-wrap gap-1.5 ${quiet ? 'justify-center' : ''}`}>
       {STARTER_PROMPTS.map(({ label, prompt }) => (
         <Button
           key={prompt}

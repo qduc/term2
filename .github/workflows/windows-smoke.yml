@@ -70,6 +70,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: pnpm test:integration tests/clients/acp/v1.integration.test.ts tests/clients/acp/v1-native.integration.test.ts tests/clients/acp/negotiation.integration.test.ts -t 'negotiates or rejects protocol offer|initializes without IDE auth|connects client MCP stdio|keeps prompt pending for approval'
 
+      - name: Verify shell timeouts stop nested processes
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/cli/shell-limits.integration.test.ts -t 'stops a nested shell'
+
+      - name: Verify headless file approvals and Discord Gateway handling
+        if: ${{ !cancelled() }}
+        run: pnpm test:integration tests/cli/headless-auto-approve.integration.test.ts tests/clients/discord/discord-gateway.integration.test.ts
+
       - name: Verify browser sessions in Chromium
         if: ${{ !cancelled() }}
         run: |

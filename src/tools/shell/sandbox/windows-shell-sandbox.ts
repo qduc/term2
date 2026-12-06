@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
 
+export class WindowsSandboxWriteRootError extends Error {}
+
 export function resolveWindowsGitBash(): string | undefined {
   if (process.platform !== 'win32') return undefined;
   const programFiles = [process.env['ProgramW6432'], process.env['ProgramFiles'], process.env['ProgramFiles(x86)']];
@@ -47,7 +49,7 @@ export function windowsSandboxConfig(
     const real = fs.realpathSync.native(root);
     for (const candidate of [path.resolve(root), real]) {
       if (protectedPaths.some((target) => within(target, candidate) || within(candidate, target))) {
-        throw new Error(
+        throw new WindowsSandboxWriteRootError(
           `Windows shell sandbox cannot grant writes to "${root}" because it overlaps the Term2 sandbox runtime or Git Bash installation. ` +
             'Install Term2 and Git Bash outside writable workspace paths.',
         );

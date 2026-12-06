@@ -355,7 +355,13 @@ function isolatedEnv(): NodeJS.ProcessEnv {
 
 async function smokeSandboxedShell(cli: string): Promise<void> {
   const workspace = mkdtempSync(join(root, 'shell work space '));
-  const fixture = await startTouchToolProvider();
+  const outsideFile = 'sandbox-outside.txt';
+  const blockedMarker = 'term2-sandbox-outside-write-blocked';
+  const fixture = await startTouchToolProvider((target) =>
+    target === 'sandbox-ok.txt'
+      ? `touch ${target} && if touch ../${outsideFile}; then exit 2; else printf '%s%s' 'term2-sandbox-' 'outside-write-blocked'; fi`
+      : `touch ${target}`,
+  );
   const provider = { type: 'openai-compatible', model: 'touch-model', baseUrl: fixture.baseUrl, apiKey: 'shell-smoke' };
   try {
     const refused = await runTurn(cli, provider, workspace, {
@@ -374,10 +380,15 @@ async function smokeSandboxedShell(cli: string): Promise<void> {
       prompt: 'create sandbox-ok.txt',
       approvalMode: 'always',
     });
-    if (executed.code !== 0 || !existsSync(join(workspace, 'sandbox-ok.txt'))) {
+    if (
+      executed.code !== 0 ||
+      !existsSync(join(workspace, 'sandbox-ok.txt')) ||
+      existsSync(join(root, outsideFile)) ||
+      !fixture.toolResults.at(-1)?.includes(blockedMarker)
+    ) {
       throw new Error(`Sandboxed shell failed:\n${executed.stdout}\n${executed.stderr}\n${fixture.toolResults.at(-1)}`);
     }
-    console.log('[release-smoke] shell confirmed approval refusal and sandboxed workspace write');
+    console.log('[release-smoke] shell required approval and confined sandboxed writes to the workspace');
   } finally {
     await fixture.close();
   }

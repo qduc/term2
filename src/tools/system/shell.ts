@@ -46,6 +46,7 @@ import {
 } from '../shell/sandbox/shell-sandbox-runner.js';
 import type { DeniedReadInfo } from '../shell/sandbox/denied-read-detector.js';
 import { getProjectAllowReadStore } from '../shell/sandbox/denied-read-stores.js';
+import { WindowsSandboxWriteRootError } from '../shell/sandbox/windows-shell-sandbox.js';
 import {
   busySandboxReport,
   classifySandboxFailure,
@@ -1190,7 +1191,7 @@ export function createShellToolDefinition(deps: {
               allowWrite: !readOnlyFilesystem,
               readPolicy: settingsService.get('sandbox.readPolicy'),
               allowNetworking: settingsService.get('sandbox.allowNetworking') === true,
-              allowLocalBinding: !readOnlyFilesystem && isProjectListenerAllowed(cwd),
+              allowLocalBinding: process.platform !== 'win32' && !readOnlyFilesystem && isProjectListenerAllowed(cwd),
               cacheDirectory,
               dockerSocketPath: dockerHostControl?.socketPath,
               allowReadExtra: [
@@ -1230,7 +1231,9 @@ export function createShellToolDefinition(deps: {
                 readSession,
               }),
             );
-            return readSession ? READ_SESSION_SHELL_UNAVAILABLE_ERROR : sandboxFailure(undefined, optimizedCommand);
+            if (readSession) return READ_SESSION_SHELL_UNAVAILABLE_ERROR;
+            if (error instanceof WindowsSandboxWriteRootError) return `Error: ${error.message}`;
+            return sandboxFailure(undefined, optimizedCommand);
           }
           return undefined;
         };

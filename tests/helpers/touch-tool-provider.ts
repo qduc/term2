@@ -6,7 +6,7 @@ import http from 'node:http';
  * approval unless something approves it; after a tool result it answers `done`. Each tool result it
  * receives is kept in order: a refused call's result carries the refusal reason.
  */
-export async function startTouchToolProvider(): Promise<{
+export async function startTouchToolProvider(commandForTarget = (target: string) => `touch ${target}`): Promise<{
   readonly baseUrl: string;
   readonly toolResults: readonly string[];
   readonly close: () => Promise<void>;
@@ -37,7 +37,7 @@ export async function startTouchToolProvider(): Promise<{
                   type: 'function',
                   function: {
                     name: 'shell',
-                    arguments: JSON.stringify({ command: `touch ${target}`, description: 'Create a file' }),
+                    arguments: JSON.stringify({ command: commandForTarget(target), description: 'Create a file' }),
                   },
                 },
               ],

@@ -48,6 +48,8 @@ On macOS, `term2 sandbox-network listen allow` separately permits local listener
 and direct loopback connections for the project. Bind development servers to a
 loopback address to keep them local. While a background sandboxed command is
 running, use a host browser or terminal to reach its listener.
+On Windows, Term2 uses the runtime's default installation with loopback access
+blocked. Per-project listener approval is unavailable.
 
 ## Custom Path Allowances (`sandbox.allowReadExtra`)
 

@@ -8,6 +8,7 @@ import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
 import { ApprovalPicker } from '../ApprovalPicker';
+import { goalCommandText } from '../../../lib/term2/composer-text';
 import { CommandMenu } from '../CommandMenu';
 import { SkillsPopover } from '../ComposerPopovers';
 import { ModelPicker } from '../ModelPicker';
@@ -31,6 +32,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   const skillsOpen = useShellState((s) => s.panels.skills);
   const armedSkill = useShellState((s) => s.composer.armedSkill);
   const hasContent = useShellState((s) => Boolean(s.composer.input.trim()) || s.composer.attachments.length > 0);
+  const isGoalCommand = useShellState((s) => goalCommandText(s.composer.input) !== null);
   const f = useChatFacts(
     (facts) => ({
       composerDisabled: facts.composerDisabled,
@@ -152,7 +154,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
       <div className="ml-auto flex items-center gap-1.5">
         <UsageChip canCompact={!f.commandDisabled} />
 
-        {f.streaming && hasContent && (
+        {f.streaming && hasContent && !isGoalCommand && (
           <>
             <Button
               type="button"
@@ -191,10 +193,10 @@ export const ComposerToolbar = memo(function ComposerToolbar({
           <Button
             type="button"
             size="icon"
-            aria-label={f.starting ? 'Starting chat…' : 'Send message'}
-            title="Send (Enter) · new line (Shift+Enter)"
+            aria-label={f.starting ? 'Starting chat…' : isGoalCommand ? 'Set goal' : 'Send message'}
+            title={isGoalCommand ? 'Set goal (Enter)' : 'Send (Enter) · new line (Shift+Enter)'}
             className="rounded-full"
-            disabled={f.composerDisabled || f.sendBlocked || !hasContent}
+            disabled={f.composerDisabled || (f.sendBlocked && !isGoalCommand) || !hasContent}
             onClick={() => void ops.send()}
           >
             {f.starting ? <LoaderCircle className="animate-spin" /> : <ArrowUp strokeWidth={2.25} />}

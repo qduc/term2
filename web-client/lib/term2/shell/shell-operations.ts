@@ -11,7 +11,7 @@ import type { SelectedTerm2Workspace } from '../../../components/term2/FolderSel
 import type { SavedFolderChange } from '../../../components/term2/SavedFolderMenu';
 import { term2Client } from '../../api/term2';
 import type { BrowserPrefs } from '../browser-prefs';
-import { fileToComposerImage } from '../composer-text';
+import { fileToComposerImage, goalCommandText } from '../composer-text';
 import type { ServerData } from '../data/server-data';
 import * as navigation from '../navigation';
 import {
@@ -87,6 +87,37 @@ export function createShellOperations(runtime: {
   };
   // A send's outcome for the caller that asked (an Edit keeps its box busy until then), by request id.
   const sendWaiters = new Map<string, (accepted: boolean) => void>();
+  let savingGoal: Tag | null = null;
+
+  const saveGoal = async (input: string, text: string): Promise<boolean> => {
+    const state = store.get();
+    const tag = currentTag(state);
+    if (savingGoal && isCurrentTag(state, savingGoal)) return false;
+    const entry = facts.get();
+    const error = !text
+      ? 'Enter a goal after /goal.'
+      : !entry.sessionId
+      ? 'Open or start a chat before setting a goal.'
+      : data.settings.get().data?.capabilities?.goalsWrite === false
+      ? 'This gateway does not support editing goals.'
+      : entry.commandDisabled
+      ? 'Wait until the chat is ready before setting a goal.'
+      : null;
+    notice('goal', error, tag);
+    if (error) return false;
+
+    savingGoal = tag;
+    try {
+      const saved = await session.setGoal({ action: 'set', text });
+      const current = store.get();
+      if (saved && isCurrentTag(current, tag) && current.composer.input === input) {
+        dispatch({ type: 'COMPOSER_EDITED', patch: { input: '', historyIndex: null, paletteOpen: false } });
+      }
+      return saved;
+    } finally {
+      if (savingGoal === tag) savingGoal = null;
+    }
+  };
 
   /**
    * Sends with the facts the caller read when its action started. An Edit or Retry reads them before it rewinds:
@@ -327,6 +358,11 @@ export function createShellOperations(runtime: {
      * no turn is running, and puts an Edit or Retry's text back if it is refused. In a draft it creates the chat.
      */
     send(delivery, overrideText, options) {
+      if (overrideText === undefined) {
+        const input = store.get().composer.input;
+        const goal = goalCommandText(input);
+        if (goal !== null) return saveGoal(input, goal);
+      }
       return sendWith(facts.get(), delivery, overrideText, options);
     },
 
@@ -461,6 +497,7 @@ export function createShellOperations(runtime: {
       session.clearSubmitError();
       notice('config', null);
       notice('attachment', null);
+      notice('goal', null);
     },
   };
   return ops;

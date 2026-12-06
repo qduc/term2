@@ -36,6 +36,7 @@ export type Notices = {
   readonly resend: string | null;
   readonly config: string | null;
   readonly attachment: string | null;
+  readonly goal: string | null;
 };
 export type NoticeKey = keyof Notices;
 
@@ -192,7 +193,7 @@ export type ShellCommand =
   | { readonly type: 'later'; readonly ms: number; readonly action: ShellAction };
 
 export const EMPTY_COMPOSER: Composer = { input: '', attachments: [], armedSkill: null, historyIndex: null, paletteOpen: false };
-export const NO_NOTICES: Notices = { resend: null, config: null, attachment: null };
+export const NO_NOTICES: Notices = { resend: null, config: null, attachment: null, goal: null };
 export const CLOSED_PANELS: Panels = { tasks: false, sidebar: false, dialog: null, skills: false };
 
 export const initialShellState = (openChat: string | null): ShellState => ({

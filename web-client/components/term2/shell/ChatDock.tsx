@@ -17,7 +17,7 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
   const submitError = useChatFacts((f) => f.submitError);
   const notices = useShellState((s) => s.notices);
   if (!(sessionId || isDraft)) return null;
-  const { config: configError, attachment: attachmentError, resend: resendNotice } = notices;
+  const { config: configError, attachment: attachmentError, resend: resendNotice, goal: goalError } = notices;
 
   return (
     <div
@@ -46,14 +46,14 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
       <DockQueueBar />
       <SavedEdit />
 
-      {(submitError || configError || attachmentError || resendNotice) && (
+      {(goalError || submitError || configError || attachmentError || resendNotice) && (
         <div
           role="alert"
           className="pointer-events-auto mx-auto mb-2 flex max-w-[46rem] items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/60 dark:text-red-300"
         >
           <span className="flex items-center gap-1.5">
             <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-            {submitError ?? configError ?? attachmentError ?? resendNotice}
+            {goalError ?? submitError ?? configError ?? attachmentError ?? resendNotice}
           </span>
           <button
             type="button"

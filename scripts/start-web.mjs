@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -90,11 +90,47 @@ function start(args, options) {
   return child;
 }
 
-// A private per-launch socket and signing key need neither a pairing exchange nor
-// writes to the installed package. Gateway conversation state is still persistent.
-const dir = mkdtempSync(path.join(tmpdir(), 't2-'));
+async function createLoopbackTls(directory) {
+  const { default: forge } = await import('node-forge');
+  const keys = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { format: 'pem', type: 'pkcs8' },
+    publicKeyEncoding: { format: 'pem', type: 'spki' },
+  });
+  const signingKey = forge.pki.privateKeyFromPem(keys.privateKey);
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = forge.pki.publicKeyFromPem(keys.publicKey);
+  cert.serialNumber = `01${randomBytes(16).toString('hex')}`;
+  cert.validity.notBefore = new Date();
+  cert.validity.notAfter = new Date();
+  cert.validity.notAfter.setUTCFullYear(cert.validity.notBefore.getUTCFullYear() + 1);
+  const subject = [{ name: 'commonName', value: 'Term2 local gateway' }];
+  cert.setSubject(subject);
+  cert.setIssuer(subject);
+  cert.setExtensions([
+    { name: 'basicConstraints', cA: false },
+    { name: 'keyUsage', digitalSignature: true, keyEncipherment: true },
+    { name: 'extKeyUsage', serverAuth: true },
+    { name: 'subjectAltName', altNames: [{ type: 7, ip: '127.0.0.1' }] },
+  ]);
+  cert.sign(signingKey, forge.md.sha256.create());
+  const certPath = path.join(directory, 'gateway-cert.pem');
+  const keyPath = path.join(directory, 'gateway-key.pem');
+  writeFileSync(certPath, forge.pki.certificateToPem(cert), { mode: 0o600 });
+  writeFileSync(keyPath, keys.privateKey, { mode: 0o600 });
+  return { certPath, keyPath };
+}
+
+// Windows relies on the user profile's inherited ACL for temporary private keys.
+const privateTemp =
+  process.platform === 'win32'
+    ? path.join(process.env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'Temp')
+    : tmpdir();
+mkdirSync(privateTemp, { recursive: true });
+const dir = mkdtempSync(path.join(privateTemp, 't2-'));
 try {
   const socket = path.join(dir, 's');
+  const tls = process.platform === 'win32' ? await createLoopbackTls(dir) : undefined;
   const key = path.join(dir, 'key.pem');
   const publicKeyPath = path.join(dir, 'pub.pem');
   const owner = 'local-owner';
@@ -112,8 +148,7 @@ try {
   const serveArgs = [
     cli,
     'serve',
-    '--socket',
-    socket,
+    ...(tls ? ['--listen', '127.0.0.1:0', '--tls-cert', tls.certPath, '--tls-key', tls.keyPath] : ['--socket', socket]),
     '--local-owner',
     owner,
     '--issuer',
@@ -127,11 +162,24 @@ try {
   const gateway = start(serveArgs, { stdio: ['ignore', 'inherit', 'pipe'] });
   const ready = new Promise((resolve) => {
     createInterface({ input: gateway.stderr }).on('line', (line) => {
-      if (line.startsWith('GATEWAY_READY ')) resolve(true);
-      else console.error(line);
+      if (!line.startsWith('GATEWAY_READY ')) {
+        console.error(line);
+        return;
+      }
+      if (!tls) {
+        resolve({ socket });
+        return;
+      }
+      const port = line.match(/\btransport=tls host=127\.0\.0\.1 port=([1-9]\d*)\b/)?.[1];
+      if (port) resolve({ port });
+      else {
+        console.error('term2-web: gateway did not report its bound loopback port');
+        stop(1);
+      }
     });
   });
-  if ((await Promise.race([ready, stopped])) === true) {
+  const endpoint = await Promise.race([ready, stopped.then(() => null)]);
+  if (endpoint) {
     // Do not expose the single-owner BFF to the network or inherit pairing settings.
     start([next, dev ? 'dev' : 'start', project, '--hostname', '127.0.0.1'], {
       stdio: ['ignore', 'inherit', 'inherit'],
@@ -143,7 +191,12 @@ try {
         TERM2_PACKAGED_WEB: 'true',
         TERM2_WEB_ALLOW_WRITE: allowWrite ? 'true' : 'false',
         TERM2_WEB_CLIENT_ALLOWED_HOSTS: '',
-        TERM2_GATEWAY_SOCKET_PATH: socket,
+        TERM2_GATEWAY_SOCKET_PATH: endpoint.socket ?? '',
+        TERM2_GATEWAY_HOST: '127.0.0.1',
+        TERM2_GATEWAY_PORT: endpoint.port ?? '',
+        TERM2_GATEWAY_TLS_CA: tls?.certPath ?? '',
+        TERM2_GATEWAY_TLS_CERT: '',
+        TERM2_GATEWAY_TLS_KEY: '',
         TERM2_GATEWAY_BFF_PRIVATE_KEY_PATH: key,
         TERM2_LOCAL_OWNER_USER_ID: owner,
         TERM2_GATEWAY_KEY_ID: keyId,

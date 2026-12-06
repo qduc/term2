@@ -394,10 +394,13 @@ export class DaemonServeLeaseManager {
         await Promise.allSettled([...this.#closingLeases]);
         throw new ClientApiRpcError('closed', 'Client disconnected while starting serve lease.');
       }
+      const address = transport.address;
       const endpoint =
         params.transport.kind === 'socket'
           ? `transport=socket path=${params.transport.socketPath}`
-          : `transport=tls host=${params.transport.host} port=${params.transport.port}`;
+          : `transport=tls host=${params.transport.host} port=${
+              typeof address === 'object' && address ? address.port : params.transport.port
+            }`;
       return { leaseId, stateDir, endpoint };
     } catch (error) {
       if (pendingLease?.stopped) {

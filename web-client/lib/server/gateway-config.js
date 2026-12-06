@@ -5,11 +5,8 @@ import crypto from 'crypto';
 /**
  * Env-driven gateway client configuration for the thin server.
  *
- * Socket mode (default): TERM2_GATEWAY_SOCKET_PATH — the gateway's Unix socket,
- * the only transport this client is meant to use in the composable topology
- * (the gateway never binds the network; see
- * docs/plans/web-client/web-client-composable-redesign.md "Deployment topology").
- * Network TLS mode exists for parity with the reference client but is unused.
+ * Unix socket is the default. The packaged Windows launcher sets the port
+ * and CA path for its private loopback gateway.
  */
 
 function resolvePrivateKeyPath() {
@@ -49,6 +46,7 @@ export function getGatewayConfig() {
     tlsCertPath: process.env.TERM2_GATEWAY_TLS_CERT,
     tlsKeyPath: process.env.TERM2_GATEWAY_TLS_KEY,
     tlsCaPath: process.env.TERM2_GATEWAY_TLS_CA,
+    tlsRequireClientCert: process.env.TERM2_PACKAGED_WEB !== 'true',
     // The gateway's DEFAULT_SERVE_ISSUER (src/host/gateway/serve-args.ts) is the
     // legacy name 'chatforge-bff'; match it so a default `term2 serve --pairing`
     // works without extra flags. Override with TERM2_GATEWAY_ISSUER when the

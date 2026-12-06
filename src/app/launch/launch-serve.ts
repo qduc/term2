@@ -353,10 +353,13 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
     let exitCode = 0;
     try {
       await transport.start();
+      const address = transport.address;
       const endpoint =
         args.transport.kind === 'socket'
           ? `transport=socket path=${args.transport.socketPath}`
-          : `transport=tls host=${args.transport.host} port=${args.transport.port}`;
+          : `transport=tls host=${args.transport.host} port=${
+              typeof address === 'object' && address ? address.port : args.transport.port
+            }`;
       process.stderr.write(`GATEWAY_READY pid=${process.pid} ${endpoint} pairing=${args.pairing ? 'on' : 'off'}\n`);
       await stopped;
     } catch (error) {

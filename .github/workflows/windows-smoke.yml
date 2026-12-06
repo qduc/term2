@@ -3,6 +3,8 @@ name: Windows package smoke
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [codex/windows-compat]
 
 permissions:
   contents: read
@@ -50,4 +52,4 @@ jobs:
           }
 
           $entry = Join-Path $prefix 'node_modules/@qduc/term2/dist/cli.js'
-          pnpm release:smoke --installed-cli $entry --fixture scripts/provider-black-box/fixtures/openai-compatible/cli-release-turn-v1-openai-chat.json
+          pnpm release:smoke --installed-cli $entry --web --fixture scripts/provider-black-box/fixtures/openai-compatible/cli-release-turn-v1-openai-chat.json

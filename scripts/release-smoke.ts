@@ -6,7 +6,7 @@
  *   Replay (default, no credentials; for every release):
  *     pnpm release:smoke --tgz <package.tgz> [--fixture <capture.json>]
  *   Replay against an existing npm install (CLI only):
- *     pnpm release:smoke --installed-cli <package>/dist/cli.js [--fixture <capture.json>]
+ *     pnpm release:smoke --installed-cli <package>/dist/cli.js [--web] [--fixture <capture.json>]
  *   Record (once, with a real provider; spends credits):
  *     pnpm release:smoke --record --yes --tgz <package.tgz> --type <provider type>
  *       --upstream <provider base URL> --model <model> --api-key-env <ENV NAME> --out <private file>
@@ -69,7 +69,9 @@ try {
   installedCli = cli;
   if (has('--record')) await record(cli);
   else {
-    if (!installedEntry) await smokeWeb(join(dirname(cli), 'term2-web'));
+    if (!installedEntry || has('--web')) {
+      await smokeWeb(join(dirname(cli), installedEntry ? 'web.js' : 'term2-web'));
+    }
     await replayAll(cli);
   }
 } finally {
@@ -270,7 +272,8 @@ function cliVersion(cli: string): string {
 async function smokeWeb(bin: string): Promise<void> {
   const env = { ...isolatedEnv(), PORT: '0' };
   mkdirSync(env.HOME!, { recursive: true });
-  const child = spawn(bin, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const [command, args] = cliInvocation(bin, []);
+  const child = spawn(command, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -311,7 +314,11 @@ async function smokeWeb(bin: string): Promise<void> {
     throw new Error(`Packaged web smoke failed: ${error}\n${output}`, { cause: error });
   } finally {
     clearTimeout(deadline);
-    child.kill('SIGTERM');
+    if (process.platform === 'win32' && child.pid && child.exitCode === null) {
+      spawnSync('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+    } else {
+      child.kill('SIGTERM');
+    }
     const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000);
     await closed;
     clearTimeout(timeout);

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { relaxedNumber } from '../utils.js';
 import { validateCommandSafety } from '../shell/command-safety/index.js';
 import { logValidationError as logValidationErrorUtil } from '../shell/command-logger.js';
-import { executeShellCommand } from '../shell/execute-shell.js';
+import { executeShellCommand, type ShellLaunch } from '../shell/execute-shell.js';
 import type { ShellChildRegistry } from '../shell/shell-child-registry.js';
 import { formatShellExecutionOutput } from '../../shared/utils/shell/shell-output.js';
 import type {
@@ -41,6 +41,7 @@ import {
 import {
   acquireSandboxLeaseWithinBudget,
   getDefaultShellSandboxRunner,
+  resolveWindowsGitBash,
   sandboxFailure,
 } from '../shell/sandbox/shell-sandbox-runner.js';
 import type { DeniedReadInfo } from '../shell/sandbox/denied-read-detector.js';
@@ -1053,6 +1054,7 @@ export function createShellToolDefinition(deps: {
         }
 
         let commandToRun = optimizedCommand;
+        let launch: ShellLaunch | undefined;
         let sandboxAvailability: SandboxAvailability | undefined;
 
         // Consume any execution override set by a denied-read approval decision.
@@ -1094,6 +1096,11 @@ export function createShellToolDefinition(deps: {
           }
         }
         const sandboxRequested = !sshService && sandbox === 'default' && sandboxEnabled;
+        if (process.platform === 'win32' && !sshService && !sandboxRequested) {
+          const bash = resolveWindowsGitBash();
+          if (!bash) return 'Error: the Windows shell tool requires Git for Windows Bash. Command not executed.';
+          launch = { argv: [bash, '--noprofile', '--norc', '-c', commandToRun] };
+        }
 
         // A read-only session may only run commands the sandbox has wrapped with
         // a read-only filesystem. Without the sandbox (sandbox.enabled=false in a
@@ -1206,6 +1213,7 @@ export function createShellToolDefinition(deps: {
               tmpDir: sandboxTmpDir,
             });
             commandToRun = wrapped.command;
+            launch = wrapped.launch;
             sandboxCommandId = wrapped.commandId;
             sandboxed = true;
             if (wrapped.diagnostics?.length) {
@@ -1232,6 +1240,7 @@ export function createShellToolDefinition(deps: {
         ): Promise<BackgroundShellExecutionResult> => {
           const result = await executeShellCommandImpl(commandToRun, {
             cwd,
+            launch,
             timeout: executionTimeout,
             maxBuffer: 1024 * 1024, // 1MB max buffer
             // A long-running monitored background job must survive a full

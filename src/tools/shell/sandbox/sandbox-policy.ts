@@ -3,6 +3,7 @@ import { getActiveWorkspaceRoot } from '../../workspace/active-workspace-root.js
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
+import type { ShellLaunch } from '../execute-shell.js';
 import { SANDBOX_TEMP_DIR } from '../../../shared/utils/shell/temp-dir.js';
 import { agentCredentialPaths } from './agent-credential-paths.js';
 import { resolveGitWorktreeWritePaths } from './git-worktree-write-paths.js';
@@ -43,7 +44,7 @@ export interface ShellSandboxRunner {
        */
       commandId?: string;
     },
-  ): Promise<{ command: string; diagnostics?: string[]; commandId?: string }>;
+  ): Promise<{ command: string; launch?: ShellLaunch; diagnostics?: string[]; commandId?: string }>;
   cleanupAfterCommand?(lease?: SandboxLeaseRelease): void | Promise<void>;
   annotateFailure(
     command: string,

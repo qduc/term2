@@ -34,6 +34,9 @@ jobs:
           pnpm run build
           pnpm pack --pack-destination "$env:RUNNER_TEMP"
 
+      - name: Set up the shell sandbox on the disposable runner
+        run: pnpm exec srt windows-install --skip-profile-grant
+
       - name: Verify the installed CLI
         run: |
           $prefix = Join-Path $env:RUNNER_TEMP 'term2 install'
@@ -52,4 +55,4 @@ jobs:
           }
 
           $entry = Join-Path $prefix 'node_modules/@qduc/term2/dist/cli.js'
-          pnpm release:smoke --installed-cli $entry --web --fixture scripts/provider-black-box/fixtures/openai-compatible/cli-release-turn-v1-openai-chat.json
+          pnpm release:smoke --installed-cli $entry --web --sandbox-shell --fixture scripts/provider-black-box/fixtures/openai-compatible/cli-release-turn-v1-openai-chat.json

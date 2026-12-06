@@ -59,8 +59,15 @@ type ExecCallbackMeta = { outputComplete?: boolean };
 
 type ExecCallback = (error: any, stdout: string | Buffer, stderr: string | Buffer, meta?: ExecCallbackMeta) => void;
 
+export type ShellLaunch = {
+  argv: [executable: string, ...args: string[]];
+  /** A sandbox broker supplies its own environment. */
+  env?: NodeJS.ProcessEnv;
+};
+
 type ExecOptions = {
   cwd?: string;
+  launch?: ShellLaunch;
   maxBuffer?: number;
   detached?: boolean;
   env?: NodeJS.ProcessEnv;
@@ -88,12 +95,14 @@ type ExecOptions = {
 type ExecImpl = (command: string, options: ExecOptions, callback: ExecCallback) => ChildProcess;
 
 const defaultExecImpl: ExecImpl = (command, options, callback) => {
-  const child = spawn(command, {
-    shell: true,
+  const spawnOptions = {
     cwd: options.cwd,
     env: options.env,
     detached: options.detached,
-  });
+  };
+  const child = options.launch
+    ? spawn(options.launch.argv[0], options.launch.argv.slice(1), { ...spawnOptions, shell: false })
+    : spawn(command, { ...spawnOptions, shell: true });
 
   let stdout = '';
   let stderr = '';
@@ -257,6 +266,7 @@ class GatewayShellEnvironmentError extends Error {
 
 export interface ExecuteShellOptions {
   cwd?: string;
+  launch?: ShellLaunch;
   timeout?: number;
   maxBuffer?: number;
   env?: NodeJS.ProcessEnv;
@@ -345,6 +355,7 @@ async function executeShellCommandUnleased(
 ): Promise<ShellExecutionResult> {
   const {
     cwd = process.cwd(),
+    launch,
     timeout,
     maxBuffer,
     env,
@@ -365,10 +376,9 @@ async function executeShellCommandUnleased(
     return sshService.executeCommand(command, { cwd, signal, timeoutMs: timeout });
   }
 
-  const childEnv: NodeJS.ProcessEnv = {
-    ...(gatewayMode ? env! : env ?? process.env),
-    ...resolveChildTmpDir(env, gatewayMode),
-  };
+  const childEnv: NodeJS.ProcessEnv = launch?.env
+    ? { ...launch.env }
+    : { ...(gatewayMode ? env! : env ?? process.env), ...resolveChildTmpDir(env, gatewayMode) };
   // Child commands may use herdr routing helpers, but must not claim ownership
   // of the interactive pane that launched term2.
   delete childEnv.HERDR_ENV;
@@ -499,6 +509,7 @@ async function executeShellCommandUnleased(
         command,
         {
           cwd,
+          launch,
           maxBuffer,
           env: childEnv,
           detached: process.platform !== 'win32',

@@ -27,7 +27,7 @@ The shell sandbox is on by default. Commands that require it fail if its depende
 
 - **Linux / WSL2:** install `bubblewrap` (`bwrap`), `socat`, and `ripgrep` (`rg`) using your OS package manager. The environment must permit the namespaces bubblewrap needs; restricted containers may not.
 - **macOS:** the runtime uses the system's `sandbox-exec` facility.
-- **Windows:** the sandbox runtime has platform-specific dependencies and setup. WSL2 provides the Linux path described above; WSL1 is not supported by the sandbox runtime. Native Windows prerequisites are described in the [sandbox runtime documentation](https://github.com/anthropic-experimental/sandbox-runtime).
+- **Native Windows:** install Git for Windows and run `npx @anthropic-ai/sandbox-runtime@0.0.83 windows-install --skip-profile-grant` once in PowerShell. The installer requests administrator approval. Term2 uses Git Bash for its agent shell. See the [sandbox runtime documentation](https://github.com/anthropic-experimental/sandbox-runtime) for details on the Windows sandbox setup.
 
 See [sandbox boundaries](/term2/safety/sandbox/) for policy details.
 

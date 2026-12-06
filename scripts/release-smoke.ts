@@ -6,7 +6,7 @@
  *   Replay (default, no credentials; for every release):
  *     pnpm release:smoke --tgz <package.tgz> [--fixture <capture.json>]
  *   Replay against an existing npm install (CLI only):
- *     pnpm release:smoke --installed-cli <package>/dist/cli.js [--web] [--fixture <capture.json>]
+ *     pnpm release:smoke --installed-cli <package>/dist/cli.js [--web] [--sandbox-shell] [--fixture <capture.json>]
  *   Record (once, with a real provider; spends credits):
  *     pnpm release:smoke --record --yes --tgz <package.tgz> --type <provider type>
  *       --upstream <provider base URL> --model <model> --api-key-env <ENV NAME> --out <private file>
@@ -31,6 +31,7 @@ import { createFixtureRecorder, createRecordingMiddleware } from './provider-bla
 import { parseFixtureEnvelope, type FixtureEnvelopeV1 } from './provider-black-box/fixture-envelope.js';
 import { resolveSettingsDirectory } from '../src/config/settings/settings-path.js';
 import { KNOWN_CUSTOM_PROVIDER_TYPES } from '../src/config/settings/settings-schema.js';
+import { HEADLESS_REFUSAL, startTouchToolProvider } from '../tests/helpers/touch-tool-provider.js';
 
 const PROBE = 'cli-release-turn-v1';
 const TOKEN = 'kestrel-41-orbit';
@@ -73,6 +74,7 @@ try {
       await smokeWeb(join(dirname(cli), installedEntry ? 'web.js' : 'term2-web'));
     }
     await replayAll(cli);
+    if (has('--sandbox-shell')) await smokeSandboxedShell(cli);
   }
 } finally {
   stopDaemon();
@@ -342,6 +344,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
   };
   if (process.platform === 'win32') {
     env.SystemRoot = process.env.SystemRoot;
+    env.ProgramFiles = process.env.ProgramFiles;
+    env.ProgramW6432 = process.env.ProgramW6432;
     env.USERPROFILE = home;
     env.LOCALAPPDATA = join(home, 'AppData', 'Local');
     env.APPDATA = join(home, 'AppData', 'Roaming');
@@ -349,10 +353,41 @@ function isolatedEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+async function smokeSandboxedShell(cli: string): Promise<void> {
+  const workspace = mkdtempSync(join(root, 'shell work space '));
+  const fixture = await startTouchToolProvider();
+  const provider = { type: 'openai-compatible', model: 'touch-model', baseUrl: fixture.baseUrl, apiKey: 'shell-smoke' };
+  try {
+    const refused = await runTurn(cli, provider, workspace, {
+      prompt: 'create refused.txt',
+      approvalMode: 'off',
+    });
+    if (
+      refused.code !== 0 ||
+      existsSync(join(workspace, 'refused.txt')) ||
+      !fixture.toolResults.at(-1)?.includes(HEADLESS_REFUSAL)
+    ) {
+      throw new Error(`Shell refusal failed:\n${refused.stdout}\n${refused.stderr}\n${fixture.toolResults.at(-1)}`);
+    }
+    const executed = await runTurn(cli, provider, workspace, {
+      sandbox: true,
+      prompt: 'create sandbox-ok.txt',
+      approvalMode: 'always',
+    });
+    if (executed.code !== 0 || !existsSync(join(workspace, 'sandbox-ok.txt'))) {
+      throw new Error(`Sandboxed shell failed:\n${executed.stdout}\n${executed.stderr}\n${fixture.toolResults.at(-1)}`);
+    }
+    console.log('[release-smoke] shell confirmed approval refusal and sandboxed workspace write');
+  } finally {
+    await fixture.close();
+  }
+}
+
 async function runTurn(
   cli: string,
   provider: { type: string; model: string; baseUrl: string; apiKey: string },
   workspace = join(root, 'work'),
+  options: { sandbox?: boolean; prompt?: string; approvalMode?: 'off' | 'always' } = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const env = isolatedEnv();
   mkdirSync(workspace, { recursive: true });
@@ -368,11 +403,12 @@ async function runTurn(
         contextCompaction: { enabled: false },
       },
       providers: [{ name: 'release-smoke', type: provider.type, baseUrl: provider.baseUrl, apiKey: provider.apiKey }],
-      sandbox: { enabled: false },
+      sandbox: { enabled: options.sandbox ?? false },
     }),
     { mode: 0o600 },
   );
-  const [command, args] = cliInvocation(cli, ['--auto-approve', '-q', PROMPT]);
+  const approvalArgs = options.approvalMode ? ['--approval-mode', options.approvalMode] : ['--auto-approve'];
+  const [command, args] = cliInvocation(cli, [...approvalArgs, '-q', options.prompt ?? PROMPT]);
   const child = spawn(command, args, {
     cwd: workspace,
     env,

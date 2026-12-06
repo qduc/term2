@@ -1,0 +1,64 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
+
+export function resolveWindowsGitBash(): string | undefined {
+  if (process.platform !== 'win32') return undefined;
+  const programFiles = [process.env['ProgramW6432'], process.env['ProgramFiles'], process.env['ProgramFiles(x86)']];
+  for (const directory of programFiles) {
+    if (!directory || !path.isAbsolute(directory)) continue;
+    const bash = path.join(directory, 'Git', 'bin', 'bash.exe');
+    if (fs.statSync(bash, { throwIfNoEntry: false })?.isFile()) return bash;
+  }
+  return undefined;
+}
+
+export async function windowsSandboxPrograms() {
+  const gitBash = resolveWindowsGitBash();
+  if (!gitBash) throw new Error('Windows shell sandbox requires Git Bash installed in Program Files.');
+  const runtime = await import('@anthropic-ai/sandbox-runtime');
+  const srtWinPath = runtime.VENDORED_SRT_WIN_EXE;
+  return { runtime, gitBash, srtWinPath };
+}
+
+function within(candidate: string, root: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+export function windowsSandboxConfig(
+  config: SandboxRuntimeConfig,
+  { runtime, gitBash, srtWinPath }: Awaited<ReturnType<typeof windowsSandboxPrograms>>,
+): SandboxRuntimeConfig {
+  // A subsequent command will execute the same broker and Git installation. Never grant writes
+  // to their trees or to an ancestor of either, including through junctions or short path aliases.
+  const runtimeRoot = path.resolve(srtWinPath, '..', '..', '..', '..');
+  const gitRoot = path.resolve(gitBash, '..', '..');
+  const launcherRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+  const protectedPaths = [runtimeRoot, srtWinPath, gitRoot, gitBash, launcherRoot].flatMap((target) => [
+    path.resolve(target),
+    fs.realpathSync.native(target),
+  ]);
+  const writeRoots = runtime.expandWindowsFsPaths(config.filesystem.disabled ? [] : config.filesystem.allowWrite, {
+    mode: 'grant',
+  });
+  const allowWrite = writeRoots.map((root) => {
+    const real = fs.realpathSync.native(root);
+    for (const candidate of [path.resolve(root), real]) {
+      if (protectedPaths.some((target) => within(target, candidate) || within(candidate, target))) {
+        throw new Error(
+          `Windows shell sandbox cannot grant writes to "${root}" because it overlaps the Term2 sandbox runtime or Git Bash installation. ` +
+            'Install Term2 and Git Bash outside writable workspace paths.',
+        );
+      }
+    }
+    // Pass the checked set as literals so the runtime cannot re-expand a glob to unchecked paths.
+    return { path: real, literal: true as const };
+  });
+  return {
+    ...config,
+    filesystem: { ...config.filesystem, allowWrite },
+    windows: { ...config.windows, backend: 'srt-win', srtWin: { path: srtWinPath } },
+  };
+}

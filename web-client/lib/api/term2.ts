@@ -352,12 +352,13 @@ function validateCredentialOperation(value: unknown): {
   return validateCredential(value);
 }
 function validateAbsolutePath(value: string): string {
+  const windowsDrivePath = typeof value === 'string' && /^[a-z]:[\\/]/iu.test(value);
   if (
     typeof value !== 'string' ||
     value.trim() === '' ||
     value.includes('\u0000') ||
-    !value.startsWith('/') ||
-    value.split('/').includes('..')
+    (!value.startsWith('/') && !windowsDrivePath) ||
+    value.split(windowsDrivePath ? /[\\/]/u : '/').includes('..')
   )
     throw new Term2ApiError(400, 'Workspace path must be absolute and traversal-free');
   return value;

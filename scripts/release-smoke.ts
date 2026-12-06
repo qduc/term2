@@ -365,7 +365,9 @@ async function smokeSandboxedShell(cli: string): Promise<void> {
         'test -z "${TERM2_WINDOWS_SMOKE_HOST_ONLY+present}"',
         'mktemp "$TMPDIR/term2-scratch.XXXXXXXX"',
         'test -n "$XDG_CACHE_HOME" && test -n "$npm_config_cache" && test -n "$pnpm_config_store_dir" && test -n "$PIP_CACHE_DIR"',
-        'mkdir -p "$npm_config_cache" "$pnpm_config_store_dir" "$PIP_CACHE_DIR"',
+        // The cache root is prepared by Term2. GNU mkdir -p walks protected
+        // ancestors in Git Bash; creating a child directly needs no such walk.
+        'mkdir "$npm_config_cache" "$pnpm_config_store_dir" "$PIP_CACHE_DIR"',
         'touch "$XDG_CACHE_HOME/term2-cache-probe" "$npm_config_cache/term2-cache-probe" "$pnpm_config_store_dir/term2-cache-probe" "$PIP_CACHE_DIR/term2-cache-probe"',
         '',
       ].join(' && ')

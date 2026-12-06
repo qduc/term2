@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -297,7 +297,7 @@ export async function launchWebApp(options: {
     cwd: world.workspace,
     env: { ...world.env, PORT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
+    detached: process.platform !== 'win32',
   });
   let output = '';
   child.stdout.on('data', (chunk) => (output += chunk));
@@ -312,6 +312,22 @@ export async function launchWebApp(options: {
   const group = child.pid!;
 
   const close = async (): Promise<void> => {
+    if (process.platform === 'win32') {
+      try {
+        if (exit === undefined) {
+          spawnSync('taskkill.exe', ['/pid', String(group), '/t', '/f'], { stdio: 'ignore' });
+        }
+        await waitFor(
+          () => exit !== undefined,
+          STOP_TIMEOUT_MS,
+          () => `term2-web process tree ${group} is still alive after teardown`,
+        );
+      } finally {
+        await model.close();
+        removeWorld(world);
+      }
+      return;
+    }
     // dist/web.js stops its children on SIGTERM; the group kill covers anything that outlives it.
     if (exit === undefined) child.kill('SIGTERM');
     const forced = setTimeout(() => {

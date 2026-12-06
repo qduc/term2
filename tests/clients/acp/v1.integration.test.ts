@@ -137,9 +137,10 @@ async function fixture(
   const address = server.address() as import('node:net').AddressInfo;
   const home = path.join(temp, 'home');
   const state = path.join(temp, 'state');
+  const settingsEnv = { XDG_STATE_HOME: state, LOCALAPPDATA: state };
   const scratch = path.join(temp, 'scratch');
   if (options.shellCalls) await mkdir(scratch);
-  const settingsDir = resolveSettingsDirectory({ homeDir: home, env: { XDG_STATE_HOME: state } });
+  const settingsDir = resolveSettingsDirectory({ homeDir: home, env: settingsEnv });
   await mkdir(settingsDir, { recursive: true });
   await writeFile(
     path.join(settingsDir, 'settings.json'),
@@ -164,7 +165,8 @@ async function fixture(
       cwd: root,
       env: createTestChildEnv({
         HOME: home,
-        XDG_STATE_HOME: state,
+        USERPROFILE: home,
+        ...settingsEnv,
         TERM2_CONVERSATIONS_DIR: path.join(temp, 'sessions'),
         TERM2_CACHE_DIR: path.join(temp, 'cache'),
         DISABLE_LOGGING: '1',

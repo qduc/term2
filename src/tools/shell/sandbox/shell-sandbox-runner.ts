@@ -19,7 +19,7 @@ import {
   requestSandboxNetworkApproval,
   type SandboxNetworkApprovalScope,
 } from './sandbox-network-approval.js';
-import { windowsSandboxConfig, windowsSandboxPrograms } from './windows-shell-sandbox.js';
+import { windowsSandboxCommand, windowsSandboxConfig, windowsSandboxPrograms } from './windows-shell-sandbox.js';
 import { quoteShellArg } from '../../ssh-service.js';
 
 export { resolveWindowsGitBash } from './windows-shell-sandbox.js';
@@ -165,6 +165,7 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
       signal?: AbortSignal;
       lease?: SandboxLeaseRelease;
       tmpDir?: string;
+      cacheDirectory?: string;
       /** Opaque per-invocation id. The runtime keys denials on its first 100 characters. */
       commandId?: string;
     },
@@ -187,7 +188,7 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
         );
         await this.#initialize(options.cwd, effectiveConfig, tmpDir, options.lease?.networkScope);
         const { argv, env } = await programs.runtime.SandboxManager.wrapWithSandboxArgv(
-          command,
+          windowsSandboxCommand(command, tmpDir, options.cacheDirectory),
           programs.gitBash,
           undefined,
           options.signal,

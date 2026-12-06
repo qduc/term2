@@ -355,11 +355,24 @@ function isolatedEnv(): NodeJS.ProcessEnv {
 
 async function smokeSandboxedShell(cli: string): Promise<void> {
   const workspace = mkdtempSync(join(root, 'shell work space '));
+  const scratchRoot = process.platform === 'win32' ? join(root, "sandbox scratch O'Brien") : undefined;
+  if (scratchRoot) mkdirSync(scratchRoot);
   const outsideFile = 'sandbox-outside.txt';
   const blockedMarker = 'term2-sandbox-outside-write-blocked';
+  const verifyWindowsScratch = scratchRoot
+    ? [
+        'test -n "$TMPDIR" && test "$TMPDIR" = "$TMP" && test "$TMPDIR" = "$TEMP"',
+        'test -z "${TERM2_WINDOWS_SMOKE_HOST_ONLY+present}"',
+        'mktemp "$TMPDIR/term2-scratch.XXXXXXXX"',
+        'test -n "$XDG_CACHE_HOME" && test -n "$npm_config_cache" && test -n "$pnpm_config_store_dir" && test -n "$PIP_CACHE_DIR"',
+        'mkdir -p "$npm_config_cache" "$pnpm_config_store_dir" "$PIP_CACHE_DIR"',
+        'touch "$XDG_CACHE_HOME/term2-cache-probe" "$npm_config_cache/term2-cache-probe" "$pnpm_config_store_dir/term2-cache-probe" "$PIP_CACHE_DIR/term2-cache-probe"',
+        '',
+      ].join(' && ')
+    : '';
   const fixture = await startTouchToolProvider((target) =>
     target === 'sandbox-ok.txt'
-      ? `touch ${target} && if touch ../${outsideFile}; then exit 2; else printf '%s%s' 'term2-sandbox-' 'outside-write-blocked'; fi`
+      ? `${verifyWindowsScratch}touch ${target} && if touch ../${outsideFile}; then exit 2; else printf '%s%s' 'term2-sandbox-' 'outside-write-blocked'; fi`
       : `touch ${target}`,
   );
   const provider = { type: 'openai-compatible', model: 'touch-model', baseUrl: fixture.baseUrl, apiKey: 'shell-smoke' };
@@ -379,6 +392,7 @@ async function smokeSandboxedShell(cli: string): Promise<void> {
       sandbox: true,
       prompt: 'create sandbox-ok.txt',
       approvalMode: 'always',
+      ...(scratchRoot === undefined ? {} : { windowsSandboxScratchRoot: scratchRoot }),
     });
     if (
       executed.code !== 0 ||
@@ -387,6 +401,24 @@ async function smokeSandboxedShell(cli: string): Promise<void> {
       !fixture.toolResults.at(-1)?.includes(blockedMarker)
     ) {
       throw new Error(`Sandboxed shell failed:\n${executed.stdout}\n${executed.stderr}\n${fixture.toolResults.at(-1)}`);
+    }
+    if (scratchRoot) {
+      const scratchFiles = readdirSync(scratchRoot, { recursive: true });
+      const scratchProbes = scratchFiles.filter((file) => /[\\/]term2-scratch\.[a-z0-9]+$/iu.test(file));
+      const homeFiles = readdirSync(join(root, 'home'), { recursive: true });
+      const cacheProbes = homeFiles.filter((file) => file.endsWith('term2-cache-probe'));
+      if (
+        scratchProbes.length !== 1 ||
+        cacheProbes.length !== 4 ||
+        !cacheProbes.every((file) => file.includes('sandbox-project-cache'))
+      ) {
+        throw new Error(
+          `Sandbox scratch/cache writes were misplaced: ${JSON.stringify({ scratchProbes, cacheProbes })}`,
+        );
+      }
+      console.log(
+        '[release-smoke] Windows sandbox routed scratch and package cache writes without forwarding host env',
+      );
     }
     console.log('[release-smoke] shell required approval and confined sandboxed writes to the workspace');
   } finally {
@@ -398,9 +430,18 @@ async function runTurn(
   cli: string,
   provider: { type: string; model: string; baseUrl: string; apiKey: string },
   workspace = join(root, 'work'),
-  options: { sandbox?: boolean; prompt?: string; approvalMode?: 'off' | 'always' } = {},
+  options: {
+    sandbox?: boolean;
+    prompt?: string;
+    approvalMode?: 'off' | 'always';
+    windowsSandboxScratchRoot?: string;
+  } = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const env = isolatedEnv();
+  if (options.windowsSandboxScratchRoot) {
+    env.TMP = env.TEMP = env.TMPDIR = options.windowsSandboxScratchRoot;
+    env.TERM2_WINDOWS_SMOKE_HOST_ONLY = 'fixture';
+  }
   mkdirSync(workspace, { recursive: true });
   writeFileSync(join(workspace, 'smoke.txt'), `${TOKEN}\n`);
   const settingsDir = resolveSettingsDirectory({ homeDir: env.HOME!, env });

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
+import { quoteShellArg } from '../../ssh-service.js';
+import { sandboxPackageCacheEnvironment } from './sandbox-env.js';
 
 export class WindowsSandboxWriteRootError extends Error {}
 
@@ -22,6 +24,21 @@ export async function windowsSandboxPrograms() {
   const runtime = await import('@anthropic-ai/sandbox-runtime');
   const srtWinPath = runtime.VENDORED_SRT_WIN_EXE;
   return { runtime, gitBash, srtWinPath };
+}
+
+/** The broker does not forward its spawn environment to the sandbox account. */
+export function windowsSandboxCommand(command: string, tmpDir: string, cacheDirectory?: string): string {
+  const scratch = fs.realpathSync.native(tmpDir);
+  const env = {
+    TMPDIR: scratch,
+    TEMP: scratch,
+    TMP: scratch,
+    ...(cacheDirectory ? sandboxPackageCacheEnvironment(cacheDirectory) : {}),
+  };
+  const exports = Object.entries(env).map(([key, value]) => `${key}=${quoteShellArg(value.replaceAll('\\', '/'))}`);
+  // This runs in Git Bash under the existing broker policy, not in the host.
+  // Keep the app-generated values separate from the untrusted command text.
+  return `export ${exports.join(' ')}\n${command}`;
 }
 
 function within(candidate: string, root: string): boolean {

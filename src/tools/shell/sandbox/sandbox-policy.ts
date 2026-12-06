@@ -38,6 +38,7 @@ export interface ShellSandboxRunner {
       signal?: AbortSignal;
       lease?: SandboxLeaseRelease;
       tmpDir?: string;
+      cacheDirectory?: string;
       /**
        * Opaque per-invocation id. The runtime keys denials on the first 100
        * characters of this id, so it must not be the command text.

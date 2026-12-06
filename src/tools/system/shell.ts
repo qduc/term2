@@ -1212,6 +1212,7 @@ export function createShellToolDefinition(deps: {
               signal,
               lease: sandboxLeaseRelease,
               tmpDir: sandboxTmpDir,
+              cacheDirectory,
             });
             commandToRun = wrapped.command;
             launch = wrapped.launch;

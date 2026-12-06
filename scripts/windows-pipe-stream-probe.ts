@@ -68,6 +68,13 @@ const kernel = koffi.load('kernel32.dll');
 const advapi = koffi.load('advapi32.dll');
 const nodeRuntime = koffi.load(null);
 const attributes = koffi.struct({ length: 'uint32_t', descriptor: 'void *', inherit: 'int' });
+const overlapped = koffi.struct({
+  internal: 'uintptr_t',
+  internalHigh: 'uintptr_t',
+  offset: 'uint32_t',
+  offsetHigh: 'uint32_t',
+  event: 'void *',
+});
 const decodeSddl = advapi.func('__stdcall', 'ConvertStringSecurityDescriptorToSecurityDescriptorW', 'int', [
   'str16',
   'uint32_t',
@@ -87,6 +94,9 @@ const createPipe = kernel.func('__stdcall', 'CreateNamedPipeW', 'void *', [
 ]);
 const accept = kernel.func('__stdcall', 'ConnectNamedPipe', 'int', ['void *', 'void *']);
 const result = kernel.func('__stdcall', 'GetOverlappedResult', 'int', ['void *', 'void *', 'void *', 'int']);
+const createEvent = kernel.func('__stdcall', 'CreateEventW', 'void *', ['void *', 'int', 'int', 'void *']);
+const waitEvent = kernel.func('__stdcall', 'WaitForSingleObject', 'uint32_t', ['void *', 'uint32_t']);
+const cancelIo = kernel.func('__stdcall', 'CancelIoEx', 'int', ['void *', 'void *']);
 const error = kernel.func('__stdcall', 'GetLastError', 'uint32_t', []);
 const closeHandle = kernel.func('__stdcall', 'CloseHandle', 'int', ['void *']);
 // A separately loaded CRT has a different descriptor table than node.exe.
@@ -101,9 +111,14 @@ assert(
 let handle: unknown;
 let fd: number | undefined;
 let server: Socket | undefined;
-// x64 OVERLAPPED, pinned until the connect result has been collected.
-const pending = Buffer.alloc(32);
+// Windows retains OVERLAPPED after ConnectNamedPipe returns. Koffi buffers
+// are transient across calls, so allocate native storage until completion.
+const pending = koffi.alloc(overlapped, 1);
+const event = createEvent(null, 1, 0, null);
+let acceptPending = false;
 try {
+  assert(event, `CreateEventW: ${error()}`);
+  koffi.encode(pending, overlapped, { internal: 0, internalHigh: 0, offset: 0, offsetHigh: 0, event });
   const pipe = createPipe(name, 0x4008_0003, 0x8, 1, 4096, 4096, 0, {
     length: koffi.sizeof(attributes),
     descriptor: descriptor[0],
@@ -112,16 +127,17 @@ try {
   assert(pipe && koffi.address(pipe) !== 0xffff_ffff_ffff_ffffn, `CreateNamedPipeW: ${error()}`);
   handle = pipe;
   assert(!accept(pipe, pending) && error() === 997, 'Expected a pending accept before opening the client');
+  acceptPending = true;
   if (role === '--server') console.log(`READY ${identity.sid}`);
   const local = role === undefined ? useClient(name, false) : undefined;
   // A local client failure must not become unhandled while acceptance is pending.
   void local?.catch(() => {});
-  const accepted = await new Promise<number>((resolve, reject) => {
-    result.async(pipe, pending, Buffer.alloc(4), 1, (cause: Error | null, accepted: number) =>
-      cause ? reject(cause) : resolve(accepted),
-    );
+  const signalled = await new Promise<number>((resolve, reject) => {
+    waitEvent.async(event, 60_000, (cause: Error | null, status: number) => (cause ? reject(cause) : resolve(status)));
   });
-  assert(accepted, 'GetOverlappedResult failed to accept a client');
+  assert.equal(signalled, 0, 'WaitForSingleObject did not signal the pending accept');
+  assert(result(pipe, pending, Buffer.alloc(4), 0), `GetOverlappedResult: ${error()}`);
+  acceptPending = false;
 
   const adoptedFd = openFd(pipe);
   assert(adoptedFd > 2, `Could not allocate a CRT file descriptor: ${adoptedFd}`);
@@ -150,6 +166,14 @@ try {
 } finally {
   server?.destroy();
   if (fd !== undefined) closeSync(fd);
-  if (handle !== undefined) closeHandle(handle);
+  if (handle !== undefined) {
+    if (acceptPending) {
+      cancelIo(handle, pending);
+      result(handle, pending, Buffer.alloc(4), 1);
+    }
+    closeHandle(handle);
+  }
+  if (event) closeHandle(event);
+  koffi.free(pending);
   free(descriptor[0]);
 }

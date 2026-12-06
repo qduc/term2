@@ -95,6 +95,12 @@ try {
     }
     Wait-ProbeExit $server 'pipe owner'
     Write-Output '[windows-pipe-account-probe] same-account exchange succeeded; a different standard account was denied'
+} catch {
+    if ($null -ne $server -and $server.HasExited) {
+        try { Wait-ProbeExit $server 'pipe owner after failure' | Write-Host }
+        catch { Write-Warning $_.Exception.Message }
+    }
+    throw
 } finally {
     foreach ($child in @($server, $denied, $client)) {
         if ($null -eq $child) { continue }

@@ -1,6 +1,6 @@
 'use client';
 
-import { memo } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Minus, Star } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -161,62 +161,98 @@ export function ProviderTabBar({
   activeTab: PickerTab;
   onSelectTab: (tab: PickerTab) => void;
 }) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState({ left: false, right: false });
+
+  const updateFade = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    updateFade();
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateFade);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [tabs, updateFade]);
+
   return (
-    <div
-      role="tablist"
-      aria-label="Filter models by provider"
-      className="flex items-center gap-1 overflow-x-auto border-b px-3 py-1.5 text-xs scrollbar-thin"
-      onKeyDown={(event) => {
-        if (
-          event.key !== 'ArrowLeft' &&
-          event.key !== 'ArrowRight' &&
-          event.key !== 'Home' &&
-          event.key !== 'End'
-        ) {
-          return;
-        }
-        if (tabs.length === 0) return;
-        event.preventDefault();
-        const currentIndex = tabs.findIndex((item) => item.id === activeTab);
-        let nextIndex = 0;
-        if (event.key === 'Home') {
-          nextIndex = 0;
-        } else if (event.key === 'End') {
-          nextIndex = tabs.length - 1;
-        } else {
-          const step = event.key === 'ArrowRight' ? 1 : -1;
-          nextIndex = currentIndex === -1 ? 0 : (currentIndex + step + tabs.length) % tabs.length;
-        }
-        const nextTab = tabs[nextIndex]!;
-        onSelectTab(nextTab.id);
-        const tabButton = event.currentTarget.querySelector<HTMLButtonElement>(
-          `[data-tab="${CSS.escape(nextTab.id)}"]`,
-        );
-        tabButton?.focus();
-        tabButton?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }}
-    >
-      {tabs.map((item) => {
-        const isActive = activeTab === item.id;
-        return (
-          <Button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            tabIndex={isActive ? 0 : -1}
-            data-tab={item.id}
-            size="xs"
-            variant={isActive ? 'default' : 'ghost'}
-            title={`${item.label} (${item.count})`}
-            onClick={() => onSelectTab(item.id)}
-            className={cn('shrink-0', !isActive && 'text-muted-foreground')}
-          >
-            {item.id === 'favorites' && <Star />}
-            {item.id === 'all' ? `All (${item.count})` : item.label}
-          </Button>
-        );
-      })}
+    <div className="relative border-b">
+      <div
+        ref={scrollerRef}
+        role="tablist"
+        aria-label="Filter models by provider"
+        onScroll={updateFade}
+        className="flex items-center gap-1 overflow-x-auto px-3 py-1.5 text-xs scrollbar-thin"
+        onKeyDown={(event) => {
+          if (
+            event.key !== 'ArrowLeft' &&
+            event.key !== 'ArrowRight' &&
+            event.key !== 'Home' &&
+            event.key !== 'End'
+          ) {
+            return;
+          }
+          if (tabs.length === 0) return;
+          event.preventDefault();
+          const currentIndex = tabs.findIndex((item) => item.id === activeTab);
+          let nextIndex = 0;
+          if (event.key === 'Home') {
+            nextIndex = 0;
+          } else if (event.key === 'End') {
+            nextIndex = tabs.length - 1;
+          } else {
+            const step = event.key === 'ArrowRight' ? 1 : -1;
+            nextIndex = currentIndex === -1 ? 0 : (currentIndex + step + tabs.length) % tabs.length;
+          }
+          const nextTab = tabs[nextIndex]!;
+          onSelectTab(nextTab.id);
+          const tabButton = event.currentTarget.querySelector<HTMLButtonElement>(
+            `[data-tab="${CSS.escape(nextTab.id)}"]`,
+          );
+          tabButton?.focus();
+          tabButton?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }}
+      >
+        {tabs.map((item) => {
+          const isActive = activeTab === item.id;
+          return (
+            <Button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              tabIndex={isActive ? 0 : -1}
+              data-tab={item.id}
+              size="xs"
+              variant={isActive ? 'default' : 'ghost'}
+              title={`${item.label} (${item.count})`}
+              onClick={() => onSelectTab(item.id)}
+              className={cn('shrink-0', !isActive && 'text-muted-foreground')}
+            >
+              {item.id === 'favorites' && <Star />}
+              {item.id === 'all' ? `All (${item.count})` : item.label}
+            </Button>
+          );
+        })}
+      </div>
+      {fade.left && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-popover to-transparent"
+        />
+      )}
+      {fade.right && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-popover to-transparent"
+        />
+      )}
     </div>
   );
 }
@@ -251,7 +287,12 @@ export const ModelOptionRow = memo(function ModelOptionRow({
 }) {
   const ctx = formatContextWindow(model.contextWindow);
   return (
-    <div className="flex w-full items-center gap-1">
+    <div
+      className={cn(
+        'flex w-full items-center gap-1 rounded-md pr-1 transition-colors',
+        isActive && 'bg-accent text-accent-foreground ring-1 ring-inset ring-foreground/10',
+      )}
+    >
       <Tooltip delayDuration={350}>
         <TooltipTrigger asChild>
           <button
@@ -267,8 +308,7 @@ export const ModelOptionRow = memo(function ModelOptionRow({
             }}
             onClick={() => onSelectModel(model.provider, model.id)}
             className={cn(
-              'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none transition-colors focus-visible:bg-accent',
-              isActive && 'bg-accent text-accent-foreground ring-1 ring-inset ring-foreground/10',
+              'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none focus-visible:bg-accent',
               isCurrent && 'font-medium',
             )}
           >
@@ -279,7 +319,13 @@ export const ModelOptionRow = memo(function ModelOptionRow({
               )}
             </span>
             {ctx && (
-              <Badge variant="secondary" className="shrink-0 font-mono">
+              <Badge
+                variant="secondary"
+                className={cn(
+                  'shrink-0 font-mono',
+                  isActive && 'border border-foreground/10 bg-background/80 text-foreground',
+                )}
+              >
                 {ctx}
               </Badge>
             )}
@@ -297,7 +343,7 @@ export const ModelOptionRow = memo(function ModelOptionRow({
           size="icon-xs"
           aria-label={isFav ? `Remove ${model.id} from favorites` : `Favorite ${model.id}`}
           onClick={() => onToggleFavorite(favKey)}
-          className={isFav ? 'text-amber-500' : 'text-muted-foreground'}
+          className={cn('shrink-0', isFav ? 'text-amber-500' : 'text-muted-foreground')}
         >
           <Star className={isFav ? 'fill-current' : ''} />
         </Button>

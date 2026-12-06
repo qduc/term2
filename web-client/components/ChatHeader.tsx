@@ -85,7 +85,7 @@ export function ChatHeader({
         {showLeftSidebarButton && onToggleLeftSidebar && (
           <button
             onClick={onToggleLeftSidebar}
-            className={`${alwaysShowLeftSidebarButton ? '' : 'md:hidden'} ${iconButton}`}
+            className={`${alwaysShowLeftSidebarButton ? '' : 'lg:hidden'} ${iconButton}`}
             title={leftSidebarToggleLabel}
             aria-label={leftSidebarToggleLabel}
             type="button"

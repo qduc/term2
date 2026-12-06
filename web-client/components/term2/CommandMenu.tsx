@@ -54,6 +54,7 @@ const COMMAND_ICONS: Record<Term2CommandId, typeof Archive> = {
 export function CommandMenu({
   composerDisabled,
   commandsDisabled,
+  showSessionCommands = true,
   pending,
   notice,
   onAttachImage,
@@ -64,6 +65,8 @@ export function CommandMenu({
 }: {
   composerDisabled: boolean;
   commandsDisabled: boolean;
+  /** Hide the Session group on blank drafts where no session exists yet. */
+  showSessionCommands?: boolean;
   pending: boolean;
   notice: { tone: 'neutral' | 'error'; message: string } | null;
   onAttachImage: () => void;
@@ -129,40 +132,46 @@ export function CommandMenu({
               Use a skill…
             </DropdownMenuItem>
           </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuLabel className="text-xs text-muted-foreground">Session</DropdownMenuLabel>
-            {TERM2_COMMAND_IDS.map((commandId) => {
-              const Icon = COMMAND_ICONS[commandId];
-              return (
-                <DropdownMenuItem
-                  key={commandId}
-                  disabled={commandsDisabled}
-                  onSelect={select(() => onCommand(commandId), false)}
-                  className="items-start"
-                >
-                  <Icon aria-hidden className="mt-0.5" strokeWidth={1.75} />
-                  <span className="min-w-0">
-                    <span className="block">{COMMAND_LABELS[commandId]}</span>
-                    <span className="block text-xs text-muted-foreground">{COMMAND_HINTS[commandId]}</span>
-                  </span>
-                </DropdownMenuItem>
-              );
-            })}
-            {onHandoff && (
-              <DropdownMenuItem
-                disabled={commandsDisabled}
-                onSelect={select(onHandoff, false)}
-                className="items-start"
-              >
-                <ArrowRightLeft aria-hidden className="mt-0.5" strokeWidth={1.75} />
-                <span className="min-w-0">
-                  <span className="block">Hand off to new chat</span>
-                  <span className="block text-xs text-muted-foreground">Continue from the latest reply in a fresh chat</span>
-                </span>
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
+          {showSessionCommands && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="text-xs text-muted-foreground">Session</DropdownMenuLabel>
+                {TERM2_COMMAND_IDS.map((commandId) => {
+                  const Icon = COMMAND_ICONS[commandId];
+                  return (
+                    <DropdownMenuItem
+                      key={commandId}
+                      disabled={commandsDisabled}
+                      onSelect={select(() => onCommand(commandId), false)}
+                      className="items-start"
+                    >
+                      <Icon aria-hidden className="mt-0.5" strokeWidth={1.75} />
+                      <span className="min-w-0">
+                        <span className="block">{COMMAND_LABELS[commandId]}</span>
+                        <span className="block text-xs text-muted-foreground">{COMMAND_HINTS[commandId]}</span>
+                      </span>
+                    </DropdownMenuItem>
+                  );
+                })}
+                {onHandoff && (
+                  <DropdownMenuItem
+                    disabled={commandsDisabled}
+                    onSelect={select(onHandoff, false)}
+                    className="items-start"
+                  >
+                    <ArrowRightLeft aria-hidden className="mt-0.5" strokeWidth={1.75} />
+                    <span className="min-w-0">
+                      <span className="block">Hand off to new chat</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Continue from the latest reply in a fresh chat
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuGroup>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {pending && <span className="text-xs text-zinc-500">Running…</span>}

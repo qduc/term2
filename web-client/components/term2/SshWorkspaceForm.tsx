@@ -89,7 +89,7 @@ export function SshWorkspaceForm({
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-[1fr_7rem]">
+      <div className="grid gap-3 sm:grid-cols-[1fr_5.5rem]">
         <div className="space-y-1">
           <label htmlFor="ssh-target" className="block text-xs font-medium text-foreground">
             Host or user@host
@@ -133,27 +133,37 @@ export function SshWorkspaceForm({
         />
       </div>
 
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-1.5 text-xs">
-          <Button
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+        <div role="radiogroup" aria-label="Folder access" className="inline-flex rounded-lg bg-muted p-0.5 text-xs">
+          <button
             type="button"
-            size="sm"
-            variant={access === 'read_write' ? 'secondary' : 'ghost'}
+            role="radio"
+            aria-checked={access === 'read_write'}
             disabled={!allowWrite || connecting}
             title={!allowWrite ? 'Server was started with --read-only' : undefined}
             onClick={() => setAccess('read_write')}
+            className={`rounded-md px-2.5 py-1 transition-colors disabled:opacity-50 ${
+              access === 'read_write'
+                ? 'bg-background font-medium text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
             Read &amp; write
-          </Button>
-          <Button
+          </button>
+          <button
             type="button"
-            size="sm"
-            variant={access === 'read' ? 'secondary' : 'ghost'}
+            role="radio"
+            aria-checked={access === 'read'}
             disabled={connecting}
             onClick={() => setAccess('read')}
+            className={`rounded-md px-2.5 py-1 transition-colors disabled:opacity-50 ${
+              access === 'read'
+                ? 'bg-background font-medium text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
             Read only
-          </Button>
+          </button>
         </div>
 
         <Button type="submit" size="sm" disabled={connecting || !target.trim()}>

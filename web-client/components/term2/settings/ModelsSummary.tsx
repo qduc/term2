@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -40,6 +40,18 @@ export function ModelsSummary({
   onReset: (item: SettingItem) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      event.preventDefault();
+      setOpenId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openId]);
 
   const groups = groupSettingItems(items);
 
@@ -162,7 +174,7 @@ export function ModelsSummary({
           <span className="min-w-16 text-right text-sm text-muted-foreground">{effort(item)}</span>
         </button>
         {open && (
-          <div id={panelId} className="mb-1 rounded-b-lg bg-muted/60 px-2.5 pb-3.5 pt-1 sm:pl-[8.5rem]">
+          <div id={panelId} data-settings-inline-open="" className="mb-1 rounded-b-lg bg-muted/60 px-2.5 pb-3.5 pt-1 sm:pl-[8.5rem]">
             <p className="mb-2.5 text-sm text-muted-foreground">{item.description}</p>
             {item.kind === 'text' ? (
               <InlineText
@@ -234,7 +246,10 @@ function InlineText({
         if (event.key === 'Enter') {
           event.preventDefault();
           commit();
-        } else if (event.key === 'Escape') setDraft(null);
+        } else if (event.key === 'Escape' && draft !== null) {
+          event.preventDefault();
+          setDraft(null);
+        }
       }}
       className="h-8 w-full bg-background sm:w-72"
     />

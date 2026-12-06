@@ -21,7 +21,7 @@ export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId:
 
   // Settle the sidebar to what CSS already shows (open on desktop screens) and load saved UI preferences.
   useEffect(() => {
-    dispatch({ type: 'SIDEBAR_SET', open: window.innerWidth >= 768 });
+    dispatch({ type: 'SIDEBAR_SET', open: window.innerWidth >= 1024 });
     shell.prefs.hydrate();
   }, [dispatch, shell.prefs]);
 

@@ -96,20 +96,20 @@ export function SkillsPopover({
   const matches = skills.filter((skill) => skill.name.toLowerCase().includes(needle));
   const choose = (skill: SkillSummary) => onSelect(selectedSkill === skill.name ? null : skill);
   return (
-    <>
-      <div className="flex items-center justify-between px-2.5 py-1.5 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1 font-medium text-foreground">
-          <Wand2 className="h-3 w-3 text-muted-foreground" />
-          Skills
-        </span>
-      </div>
-      <div className="px-1.5 pb-1.5">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 border-b px-2.5 pb-2 pt-2">
+        <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <Wand2 className="h-3.5 w-3.5 text-muted-foreground" />
+            Skills
+          </span>
+        </div>
         <input
           ref={searchRef}
           type="search"
           aria-label="Search skills"
           placeholder="Search skills by name…"
-          className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+          className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -124,67 +124,75 @@ export function SkillsPopover({
           }}
         />
       </div>
-      {loading && skills.length === 0 && <p className="px-2.5 py-3 text-xs text-muted-foreground">Loading skills…</p>}
-      {failed && (
-        <p role="alert" className="px-2.5 py-3 text-xs text-muted-foreground">
-          Couldn’t load skills. Reopen the menu to try again.
-        </p>
-      )}
-      {!loading && !failed && skills.length === 0 && (
-        <p className="px-2.5 py-3 text-xs text-muted-foreground">
-          No skills installed yet. Add a folder containing <code>SKILL.md</code> under <code>~/.term2/skills/</code> or
-          your project’s <code>.agents/skills/</code>.
-        </p>
-      )}
-      {skills.length > 0 && matches.length === 0 && (
-        <p role="status" className="px-2.5 py-3 text-xs text-muted-foreground">No matching skills.</p>
-      )}
-      {matches.map((skill, index) => {
-        const active = selectedSkill === skill.name;
-        return (
-          <button
-            key={skill.name}
-            ref={(element) => { resultsRef.current[index] = element; }}
-            type="button"
-            onClick={() => choose(skill)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === 'ArrowDown' && index < matches.length - 1) {
-                event.preventDefault();
-                resultsRef.current[index + 1]?.focus();
-              } else if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                if (index === 0) searchRef.current?.focus();
-                else resultsRef.current[index - 1]?.focus();
-              }
-            }}
-            className={`flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:bg-accent ${
-              active
-                ? 'bg-accent text-accent-foreground'
-                : 'hover:bg-accent'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 text-xs font-medium">
-              <Sparkles className="h-3 w-3 shrink-0 text-muted-foreground" />
-              <span className="truncate">{skill.name}</span>
-              {skill.isProjectLevel && (
-                <Badge variant="secondary" className="ml-auto">
-                  Project
-                </Badge>
+      <div className="min-h-0 flex-1 overflow-y-auto p-1 scrollbar-thin">
+        {loading && skills.length === 0 && <p className="px-2.5 py-3 text-xs text-muted-foreground">Loading skills…</p>}
+        {failed && (
+          <p role="alert" className="px-2.5 py-3 text-xs text-muted-foreground">
+            Couldn’t load skills. Reopen the menu to try again.
+          </p>
+        )}
+        {!loading && !failed && skills.length === 0 && (
+          <p className="px-2.5 py-3 text-xs text-muted-foreground">
+            No skills installed yet. Add a folder containing <code>SKILL.md</code> under <code>~/.term2/skills/</code> or
+            your project’s <code>.agents/skills/</code>.
+          </p>
+        )}
+        {skills.length > 0 && matches.length === 0 && (
+          <p role="status" className="px-2.5 py-4 text-center text-xs text-muted-foreground">
+            No matching skills.
+          </p>
+        )}
+        {matches.map((skill, index) => {
+          const active = selectedSkill === skill.name;
+          return (
+            <button
+              key={skill.name}
+              ref={(element) => {
+                resultsRef.current[index] = element;
+              }}
+              type="button"
+              onClick={() => choose(skill)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'ArrowDown' && index < matches.length - 1) {
+                  event.preventDefault();
+                  resultsRef.current[index + 1]?.focus();
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  if (index === 0) searchRef.current?.focus();
+                  else resultsRef.current[index - 1]?.focus();
+                }
+              }}
+              className={`flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors focus-visible:bg-accent ${
+                active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 text-xs font-medium">
+                <Sparkles className="h-3 w-3 shrink-0 text-muted-foreground" />
+                <span className="truncate">{skill.name}</span>
+                {skill.isProjectLevel && (
+                  <Badge variant="secondary" className="ml-auto">
+                    Project
+                  </Badge>
+                )}
+              </span>
+              {skill.description && (
+                <span className="line-clamp-2 text-xs text-muted-foreground dark:text-muted-foreground">
+                  {skill.description}
+                </span>
               )}
-            </span>
-            {skill.description && (
-              <span className="line-clamp-2 text-xs text-muted-foreground dark:text-muted-foreground">{skill.description}</span>
-            )}
-          </button>
-        );
-      })}
+            </button>
+          );
+        })}
+      </div>
       {selectedSkill && (
-        <Button type="button" variant="link" size="xs" className="m-1" onClick={() => onSelect(null)}>
-          Clear active skill
-        </Button>
+        <div className="shrink-0 border-t px-2 py-1.5">
+          <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => onSelect(null)}>
+            Clear active skill
+          </Button>
+        </div>
       )}
-    </>
+    </div>
   );
 }
 

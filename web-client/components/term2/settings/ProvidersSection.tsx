@@ -52,6 +52,11 @@ const DOT: Record<Tone, string> = {
   pending: 'bg-zinc-400 animate-pulse',
 };
 
+function modelNameMatchesId(name: string, id: string): boolean {
+  const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return norm(name) === norm(id);
+}
+
 function errorText(reason: unknown, fallback: string): string {
   return reason instanceof Error && reason.message ? reason.message : fallback;
 }
@@ -850,12 +855,22 @@ function ProviderDetail({
 
       {!setup && !provider.disabled && models.length > 0 && (
         <SectionBlock title={`Models (${models.length})`}>
-          <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-            {visibleModels.map((model) => (
-              <li key={model.id} className="truncate font-mono text-xs text-foreground" title={model.id}>
-                {model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id}
-              </li>
-            ))}
+          <ul className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+            {visibleModels.map((model) => {
+              const showId = !model.name || !modelNameMatchesId(model.name, model.id);
+              return (
+                <li key={model.id} className="truncate text-xs text-foreground" title={model.id}>
+                  {model.name ? (
+                    <>
+                      <span>{model.name}</span>
+                      {showId && <span className="ml-1.5 font-mono text-muted-foreground">{model.id}</span>}
+                    </>
+                  ) : (
+                    <span className="font-mono">{model.id}</span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {models.length > 10 && (
             <Button
@@ -1169,7 +1184,7 @@ function AddProvider({
       {groups.map((group) => (
         <div key={group.key} className="mt-5">
           <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.label}</h3>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2">
             {group.presets.map((preset) => {
               // Built-in services are already in the list; a preset already added opens that provider.
               const existing = preset.builtinProviderId ?? (existingIds.has(preset.id) ? preset.id : null);
@@ -1181,7 +1196,7 @@ function AddProvider({
                   onClick={() => (existing !== null ? onOpenExisting(existing) : setChosen(preset))}
                   className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted"
                 >
-                  <span className="truncate font-medium text-foreground">{preset.name}</span>
+                  <span className="min-w-0 font-medium leading-snug text-foreground">{preset.name}</span>
                   {preset.builtinProviderId ? (
                     <span className="shrink-0 text-xs text-muted-foreground">Built in</span>
                   ) : added ? (

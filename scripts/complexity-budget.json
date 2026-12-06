@@ -106,16 +106,16 @@
       "reason": "The browser HTTP facade retains other response families after the cohesive settings and session-configuration response family moved to term2-settings-responses.ts. Eight lines add readSessionFile() (delegating response parsing to lib/term2/file-links.ts). Retire this ceiling as further response families move and the facade falls under 500 lines. Two lines let the session list item carry lastUserMessageAt through the key allowlist and the mapping."
     },
     "web-client/components/term2/settings/ProvidersSection.tsx": {
-      "lines": 1199,
-      "reason": "Recorded when the gate first covered web-client (2026-11); the settings page was out of scope of the shell decomposition. Split per provider form when settings is next reworked. Grew to 1199 lines with the OAuth sign-in redirect-paste UI (#595); still one section, split per provider form when settings is next reworked."
+      "lines": 1214,
+      "reason": "Recorded when the gate first covered web-client (2026-11); the settings page was out of scope of the shell decomposition. Grew to 1199 lines with the OAuth sign-in redirect-paste UI (#595) and to 1214 lines with model-list deduplication and unwrapped Add Provider cards (#635); still one section, split per provider form when settings is next reworked."
     },
     "web-client/lib/term2/types.ts": {
       "lines": 997,
       "reason": "Type declarations only, one vocabulary shared by the facade, the store and the components; recorded when the gate first covered web-client (2026-11). Eleven lines add ServerTaskAction and ServerCapabilities to SettingsProjection, one line adds the rollover command outcome, one line adds optional kind to WorkspaceAlias, seven lines add SshHostAlias, one line adds the turn item for a runtime notice shown where it was said, and twelve lines add Term2CompletionNotice, the inline completion turn item, and completionNoticesBefore so React renders pre-placed background completions without reading raw snapshot deliveries. Two lines add the progress marker to that same turn contract, and two add the rollover-brief marker so the handoff message renders folded; splitting it from the rest of the turn would scatter one view model. Revisit when the transcript view types have an independent consumer boundary. Two lines add lastUserMessageAt to SessionListItem so the sidebar orders chats by the last human message."
     },
     "web-client/components/term2/settings/SettingsPage.tsx": {
-      "lines": 919,
-      "reason": "Recorded when the gate first covered web-client (2026-11). It reads and writes through lib/term2/data/server-data.ts and keeps its own first read until the store installs a newer one (so a direct load never flashes the error screen), installing it when the store is still empty so writes have a revision; what remains is one component rendering every section. Split per section when settings is next reworked."
+      "lines": 930,
+      "reason": "Recorded when the gate first covered web-client (2026-11). It reads and writes through lib/term2/data/server-data.ts and keeps its own first read until the store installs a newer one (so a direct load never flashes the error screen), installing it when the store is still empty so writes have a revision; what remains is one component rendering every section. Grew to 930 lines with layered Escape-to-chat and search hint polish (#635). Split per section when settings is next reworked."
     },
     "web-client/components/term2/FolderSelector.tsx": {
       "lines": 816,

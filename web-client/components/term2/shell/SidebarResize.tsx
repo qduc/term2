@@ -60,7 +60,7 @@ export function useSidebarResize(side: 'left' | 'right', defaultWidth: number) {
     <div role="separator" aria-label={`Resize ${side === 'left' ? 'chat history' : 'running tasks'} sidebar`}
       aria-orientation="vertical" aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
       tabIndex={0} onPointerDown={onPointerDown} onKeyDown={onKeyDown}
-      className={`absolute inset-y-0 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-black/10 focus-visible:bg-black/10 focus-visible:outline-none dark:hover:bg-white/10 dark:focus-visible:bg-white/10 md:block ${side === 'left' ? 'right-0' : 'left-0'}`} />
+      className={`absolute inset-y-0 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-black/10 focus-visible:bg-black/10 focus-visible:outline-none dark:hover:bg-white/10 dark:focus-visible:bg-white/10 lg:block ${side === 'left' ? 'right-0' : 'left-0'}`} />
   );
   return { style, handle };
 }

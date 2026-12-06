@@ -306,6 +306,14 @@ del {
   text-decoration-thickness: 2px;
 }
 
+/* Inline code inside links inherits link styling without a boxed pill that wraps awkwardly. */
+.md-link > code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
 /* Code block copy button area */
 .md-pre {
   position: relative;

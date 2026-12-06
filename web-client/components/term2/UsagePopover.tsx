@@ -151,9 +151,9 @@ export function UsagePopover({
         </Button>
       </PopoverTrigger>
       <PopoverContent side="top" align="end" aria-label="Usage and context details" className="block w-72 text-xs">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">Session usage</h3>
-            {config && <span className="font-mono text-xs text-zinc-400">{config.modelId}</span>}
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="shrink-0 font-semibold text-zinc-900 dark:text-zinc-100">Session usage</h3>
+            {config && <span className="min-w-0 truncate font-mono text-xs text-zinc-400">{config.modelId}</span>}
           </div>
 
           {contextWindow && (

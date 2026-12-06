@@ -300,15 +300,18 @@ export function VirtualModelList({
     stickyHeader = { label: layout.headers[headerIdx]!.label, offsetY };
   }
 
+  const hasMoreBelow = layout.rows.length > 0 && clampedScrollTop < layout.totalHeight - viewportHeight - 2;
+
   return (
-    <div
-      ref={listRef}
-      id={listboxId}
-      role="listbox"
-      aria-label="Models"
-      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
-      className="relative min-h-0 flex-1 overflow-y-auto px-1.5 scrollbar-thin"
-    >
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={listRef}
+        id={listboxId}
+        role="listbox"
+        aria-label="Models"
+        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        className="relative min-h-0 flex-1 overflow-y-auto px-1.5 scrollbar-thin"
+      >
       {loadingModels && totalModelCount === 0 && (
         <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">Loading available models…</p>
       )}
@@ -433,6 +436,13 @@ export function VirtualModelList({
             })}
           </div>
         </>
+      )}
+      </div>
+      {hasMoreBelow && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-popover to-transparent"
+        />
       )}
     </div>
   );

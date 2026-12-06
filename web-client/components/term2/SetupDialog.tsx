@@ -40,7 +40,7 @@ export function SetupDialog({
           if ((event.target as Element | null)?.closest?.('[data-escape-cancels-edit]')) event.preventDefault();
         }}
         className={cn(
-          'flex max-h-[90dvh] flex-col gap-0 p-0',
+          'flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0',
           fixedHeight && 'h-[min(36rem,90dvh)]',
           wide ? 'sm:max-w-2xl' : 'sm:max-w-xl',
         )}

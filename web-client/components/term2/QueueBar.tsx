@@ -104,8 +104,15 @@ export function QueueBar({
                     }}
                   >
                     <input
+                      autoFocus
                       value={editDraft}
                       onChange={(event) => setEditDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          event.preventDefault();
+                          setEditingId(null);
+                        }
+                      }}
                       disabled={busy}
                       aria-label="Edit queued message"
                       className="min-w-0 flex-1 rounded border border-teal-500/50 bg-transparent px-2 py-0.5 text-xs outline-none"

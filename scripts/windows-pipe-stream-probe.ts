@@ -40,6 +40,9 @@ async function exchange(client: Socket): Promise<void> {
     const response = once(client, 'data', { signal });
     client.write('a');
     assert.equal(String((await response)[0]), 'b');
+    const closed = once(client, 'close', { signal });
+    client.destroy();
+    await closed;
   } finally {
     client.destroy();
   }
@@ -205,13 +208,22 @@ let acceptPending = false;
 try {
   assert(event, `CreateEventW: ${error()}`);
   koffi.encode(pending, overlapped, { internal: 0, internalHigh: 0, offset: 0, offsetHigh: 0, event });
-  const pipe = createPipe(name, 0x4008_0003, 0x8, 1, 4096, 4096, 0, {
+  const securityAttributes = {
     length: koffi.sizeof(attributes),
     descriptor: descriptor[0],
     inherit: 0,
-  }); // OVERLAPPED | FIRST_PIPE_INSTANCE | DUPLEX, REJECT_REMOTE_CLIENTS
+  };
+  const bindFirstInstance = () => createPipe(name, 0x4008_0003, 0x8, 1, 4096, 4096, 0, securityAttributes);
+  // OVERLAPPED | FIRST_PIPE_INSTANCE | DUPLEX, REJECT_REMOTE_CLIENTS.
+  const pipe = bindFirstInstance();
   assert(validHandle(pipe), `CreateNamedPipeW: ${error()}`);
   handle = pipe;
+  const duplicate = bindFirstInstance();
+  if (validHandle(duplicate)) {
+    closeHandle(duplicate);
+    assert.fail('A second first-instance bind unexpectedly succeeded');
+  }
+  assert.equal(error(), 5, 'A competing first-instance bind must be denied');
   assert(!accept(pipe, pending) && error() === 997, 'Expected a pending accept before opening the client');
   acceptPending = true;
   if (role) console.log(`READY ${identity.sid}`);
@@ -251,6 +263,14 @@ try {
     const closed = once(server, 'close', { signal: AbortSignal.timeout(10_000) });
     server.destroy();
     await closed;
+  }
+  // No other owner was involved in this immediate handoff. The same name
+  // must become available once both ends of the tested connection are closed.
+  if (role === undefined) {
+    const rebound = bindFirstInstance();
+    assert(validHandle(rebound), `The pipe name remained unavailable after close: ${error()}`);
+    assert(closeHandle(rebound), `CloseHandle on the rebound pipe: ${error()}`);
+    console.log('[windows-pipe-stream-probe] first-instance collision refused; name reusable after close');
   }
   stage = 'exit';
   console.log(

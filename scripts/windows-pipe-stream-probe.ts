@@ -205,6 +205,7 @@ let server: Socket | undefined;
 const pending = koffi.alloc(overlapped, 1);
 const event = createEvent(null, 1, 0, null);
 let acceptPending = false;
+let companion: unknown;
 try {
   assert(event, `CreateEventW: ${error()}`);
   koffi.encode(pending, overlapped, { internal: 0, internalHigh: 0, offset: 0, offsetHigh: 0, event });
@@ -227,9 +228,13 @@ try {
   }
   assert([5, 231].includes(collision), `Unexpected first-instance bind error: ${collision}`);
   // Prove the refusal was not merely because the instance limit was reached.
-  const companion = bindInstance(false);
-  assert(validHandle(companion), `An additional instance was unavailable: ${error()}`);
-  assert(closeHandle(companion), `CloseHandle on the extra instance: ${error()}`);
+  const extra = bindInstance(false);
+  assert(validHandle(extra), `An additional instance was unavailable: ${error()}`);
+  companion = extra;
+  if (role !== undefined) {
+    assert(closeHandle(companion), `CloseHandle on the extra instance: ${error()}`);
+    companion = undefined;
+  }
   assert(!accept(pipe, pending) && error() === 997, 'Expected a pending accept before opening the client');
   acceptPending = true;
   if (role) console.log(`READY ${identity.sid}`);
@@ -273,10 +278,31 @@ try {
   // No other owner was involved in this immediate handoff. The same name
   // must become available once both ends of the tested connection are closed.
   if (role === undefined) {
+    // The spare instance must hold the name through the active socket's close.
+    const competing = bindInstance(true);
+    if (validHandle(competing)) {
+      closeHandle(competing);
+      assert.fail('The spare instance did not reserve the live pipe name');
+    }
+    // Test the actual Windows cancel-and-drain contract on an idle accept.
+    const reset = kernel.func('__stdcall', 'ResetEvent', 'int', ['void *']);
+    assert(reset(event), `ResetEvent: ${error()}`);
+    koffi.encode(pending, overlapped, { internal: 0, internalHigh: 0, offset: 0, offsetHigh: 0, event });
+    assert(!accept(companion, pending) && error() === 997, 'Expected a pending accept on the reserved instance');
+    try {
+      assert(cancelIo(companion, pending), `CancelIoEx: ${error()}`);
+      assert(!result(companion, pending, Buffer.alloc(4), 1) && error() === 995, 'Expected ERROR_OPERATION_ABORTED');
+    } finally {
+      // Drain even if the assertion fails: pending storage must outlive I/O.
+      cancelIo(companion, pending);
+      result(companion, pending, Buffer.alloc(4), 1);
+    }
+    assert(closeHandle(companion), `CloseHandle on the reserved instance: ${error()}`);
+    companion = undefined;
     const rebound = bindInstance(true);
     assert(validHandle(rebound), `The pipe name remained unavailable after close: ${error()}`);
     assert(closeHandle(rebound), `CloseHandle on the rebound pipe: ${error()}`);
-    console.log('[windows-pipe-stream-probe] first-instance collision refused; name reusable after close');
+    console.log('[windows-pipe-stream-probe] reserved name through close, drained idle accept, then rebound');
   }
   stage = 'exit';
   console.log(
@@ -293,6 +319,7 @@ try {
     }
     closeHandle(handle);
   }
+  if (companion !== undefined) closeHandle(companion);
   if (event) closeHandle(event);
   koffi.free(pending);
   free(descriptor[0]);

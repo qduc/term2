@@ -307,56 +307,64 @@ export function SessionList({
             aria-label="Search chats"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setQuery('');
+                setSearchOpen(false);
+              }
+            }}
             placeholder="Search chats"
             className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
           />
         </label>
       )}
 
-      <div className="mx-1 mb-2 flex shrink-0 items-center justify-between border-b border-border">
-        <div role="group" aria-label="Chat list view" className="flex items-center gap-1">
-          {VIEWS.map((mode) => (
+      {!needle && (
+        <div className="mx-1 mb-2 flex shrink-0 items-center justify-between border-b border-border">
+          <div role="group" aria-label="Chat list view" className="flex items-center gap-1">
+            {VIEWS.map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-pressed={view === mode}
+                onClick={() => {
+                  setView(mode);
+                  setQuery('');
+                }}
+                className={cn(
+                  'relative rounded-b-none text-muted-foreground',
+                  view === mode &&
+                    'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-current',
+                )}
+              >
+                {mode}
+              </Button>
+            ))}
+          </div>
+          {onAddFolder && (
             <Button
-              key={mode}
               type="button"
               variant="ghost"
-              size="sm"
-              aria-pressed={view === mode}
-              onClick={() => {
-                setView(mode);
-                setQuery('');
-              }}
-              className={cn(
-                'relative rounded-b-none text-muted-foreground',
-                view === mode &&
-                  'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-current',
-              )}
+              size="icon-xs"
+              aria-label="Add a folder"
+              title="Add a folder"
+              onClick={onAddFolder}
+              className="text-muted-foreground"
             >
-              {mode}
+              <Plus />
             </Button>
-          ))}
+          )}
         </div>
-        {onAddFolder && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Add a folder"
-            title="Add a folder"
-            onClick={onAddFolder}
-            className="text-muted-foreground"
-          >
-            <Plus />
-          </Button>
-        )}
-      </div>
+      )}
 
       <div key={needle ? 'search' : view} className="min-h-0 flex-1 overflow-y-auto px-1 scrollbar-thin">
         {needle ? (
           <>
             <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Results</h2>
             {matches.length === 0 ? (
-              <p className="px-2.5 py-1 text-sm text-muted-foreground">No matching chats.</p>
+              <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">No matching chats.</p>
             ) : (
               <ul className="space-y-px">
                 {matches.map((entry) => (

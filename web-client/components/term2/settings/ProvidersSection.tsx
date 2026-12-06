@@ -1184,7 +1184,7 @@ function AddProvider({
       {groups.map((group) => (
         <div key={group.key} className="mt-5">
           <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.label}</h3>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2">
             {group.presets.map((preset) => {
               // Built-in services are already in the list; a preset already added opens that provider.
               const existing = preset.builtinProviderId ?? (existingIds.has(preset.id) ? preset.id : null);
@@ -1196,7 +1196,7 @@ function AddProvider({
                   onClick={() => (existing !== null ? onOpenExisting(existing) : setChosen(preset))}
                   className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted"
                 >
-                  <span className="truncate font-medium text-foreground">{preset.name}</span>
+                  <span className="min-w-0 font-medium leading-snug text-foreground">{preset.name}</span>
                   {preset.builtinProviderId ? (
                     <span className="shrink-0 text-xs text-muted-foreground">Built in</span>
                   ) : added ? (

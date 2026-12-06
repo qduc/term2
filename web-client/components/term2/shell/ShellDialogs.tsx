@@ -47,7 +47,7 @@ export function FolderDialog() {
   const [tab, setTab] = useState<'local' | 'ssh'>('local');
   if (!open) return null;
   return (
-    <SetupDialog title="Choose a folder" wide onClose={close}>
+    <SetupDialog title="Choose a folder" wide fixedHeight onClose={close}>
       <div className="mb-3 flex items-center gap-1 border-b border-border pb-2">
         <Button
           type="button"

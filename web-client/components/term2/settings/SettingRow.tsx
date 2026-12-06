@@ -118,7 +118,7 @@ export function NumberField({
           }}
           className="w-28 text-right"
         />
-        {unit && <span className="min-w-16 text-sm text-muted-foreground">{unit}</span>}
+        {unit && <span className="w-20 shrink-0 text-sm text-muted-foreground">{unit}</span>}
       </div>
       {error && (
         <p role="alert" className="flex items-center gap-1.5 text-xs text-destructive">

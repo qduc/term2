@@ -96,7 +96,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
           side="top"
           align="start"
           aria-label="Choose a skill"
-          className="max-h-72 w-[min(22rem,calc(100vw-2rem))] gap-0 overflow-y-auto p-1 scrollbar-thin"
+          className="flex max-h-72 w-[min(22rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0"
           onEscapeKeyDown={() => {
             skillPickedRef.current = true;
           }}

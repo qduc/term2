@@ -55,11 +55,15 @@ export function CommandMenu({
   composerDisabled,
   commandsDisabled,
   showSessionCommands = true,
+  side = 'top',
+  toolsDisabled = false,
+  toolsDisabledReason,
   pending,
   notice,
   onAttachImage,
   onMentionFile,
   onUseSkill,
+  onConfigureTools,
   onCommand,
   onHandoff,
 }: {
@@ -67,12 +71,19 @@ export function CommandMenu({
   commandsDisabled: boolean;
   /** Hide the Session group on blank drafts where no session exists yet. */
   showSessionCommands?: boolean;
+  /** Preferred side for the menu; Radix flips automatically when space is tight. */
+  side?: 'top' | 'bottom';
+  /** Disable the Tools item once a chat has started (locked to preserve prompt cache). */
+  toolsDisabled?: boolean;
+  toolsDisabledReason?: string;
   pending: boolean;
   notice: { tone: 'neutral' | 'error'; message: string } | null;
   onAttachImage: () => void;
   onMentionFile: () => void;
   /** Opens the skill picker; called after the menu has closed so the picker can take focus. */
   onUseSkill: () => void;
+  /** Opens the tool picker; called after the menu has closed so the picker can take focus. */
+  onConfigureTools?: () => void;
   onCommand: (commandId: Term2CommandId) => void;
   onHandoff?: () => void;
 }) {
@@ -102,7 +113,7 @@ export function CommandMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          side="top"
+          side={side}
           align="start"
           className="w-64"
           onCloseAutoFocus={(event) => {
@@ -131,6 +142,22 @@ export function CommandMenu({
               <Wand2 aria-hidden strokeWidth={1.75} />
               Use a skill…
             </DropdownMenuItem>
+            {onConfigureTools && (
+              <span
+                title={toolsDisabled ? toolsDisabledReason : undefined}
+                className={toolsDisabled ? 'block cursor-not-allowed' : undefined}
+              >
+                <DropdownMenuItem
+                  disabled={composerDisabled || toolsDisabled}
+                  onSelect={select(() => {
+                    window.setTimeout(onConfigureTools, 0);
+                  })}
+                >
+                  <Wrench aria-hidden strokeWidth={1.75} />
+                  Tools…
+                </DropdownMenuItem>
+              </span>
+            )}
           </DropdownMenuGroup>
           {showSessionCommands && (
             <>

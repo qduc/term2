@@ -9,15 +9,17 @@ import type { FileScope } from '../data/server-data';
 import type { ResourceState } from '../data/resource';
 import { readyForBackgroundDrain, undeliveredBackgroundNoticeIds } from '../queue';
 import type { DraftConfig, ShellState, StagedConfig } from '../shell-machine';
-import type {
-  ModelSummary,
-  SessionApprovalMode,
-  SessionConfigRecord,
-  SessionListItem,
-  SettingsProjection,
-  Term2SessionView,
-  Term2TurnView,
-  WorkspaceAlias,
+import {
+  SESSION_TOOL_TOGGLE_KEYS,
+  type ModelSummary,
+  type SessionApprovalMode,
+  type SessionConfigRecord,
+  type SessionListItem,
+  type SessionToolToggleKey,
+  type SettingsProjection,
+  type Term2SessionView,
+  type Term2TurnView,
+  type WorkspaceAlias,
 } from '../types';
 import { canSubmitSessionMessage, type SessionFeedback } from './open-session';
 
@@ -163,18 +165,27 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       const defaults = settings.settings.safeDefaults;
       const savedEffort = defaults['agent.reasoningEffort']?.value;
       const savedApproval = defaults['shell.autoApproveMode']?.value;
+      const savedProfile = defaults['app.activeProfileId']?.value;
+      const draftMode: SessionConfigRecord['mode'] =
+        savedProfile === 'builtin:bare' ? 'bare' : savedProfile === 'builtin:lite' ? 'lite' : 'standard';
+      const toolToggles = {} as Record<SessionToolToggleKey, boolean>;
+      for (const key of SESSION_TOOL_TOGGLE_KEYS) {
+        const override = draftConfig.toolToggles?.[key];
+        toolToggles[key] = override !== undefined ? override : defaults[key]?.value !== false;
+      }
       return {
         configRevision: 'draft',
         defaultsRevision: settings.defaultsRevision,
         providerId: draftModel?.provider ?? '',
         modelId: draftModel?.model ?? '',
         reasoningEffort: draftConfig.reasoningEffort ?? (typeof savedEffort === 'string' ? savedEffort : 'default'),
-        mode: 'standard',
+        mode: draftMode,
         approvalMode:
           draftConfig.approvalMode ??
           (['off', 'auto', 'unattended', 'always'].includes(String(savedApproval))
             ? (savedApproval as SessionApprovalMode)
             : 'off'),
+        toolToggles,
       };
     },
   );

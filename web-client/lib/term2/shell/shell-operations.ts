@@ -31,7 +31,7 @@ import type { ChatFacts } from './chat-facts';
 import type { OpenSession } from './open-session';
 import type { ComposerHandle } from './shell-runtime';
 
-type ConfigSelection = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort' | 'mode' | 'approvalMode'>;
+type ConfigSelection = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort' | 'mode' | 'approvalMode' | 'toolToggles'>;
 
 type ImageSource = Pick<ImageAttachmentPayload, 'mediaType'> & { readonly data?: string; readonly src?: string };
 
@@ -54,6 +54,7 @@ export interface ShellOperations {
   rewind(target: RewindTargetSummary, restoreText: boolean): Promise<void>;
   handoff(): Promise<void>;
   toggleSkills(): void;
+  toggleTools(): void;
   openProviderSetup(): void;
   providerChosen(model: ModelSummary): void;
   dismissNotices(): void;
@@ -285,7 +286,8 @@ export function createShellOperations(runtime: {
         return;
       }
       if (!sessionId) return;
-      const { modelSelection, reasoningEffort, ...immediate } = selection;
+      // Tool toggles are draft-only (locked after a chat starts to preserve the prompt cache).
+      const { modelSelection, reasoningEffort, toolToggles: _ignoredTools, ...immediate } = selection;
       if (modelSelection || reasoningEffort) {
         const next: StagedConfig = { ...store.get().staged };
         if (modelSelection) {
@@ -477,6 +479,11 @@ export function createShellOperations(runtime: {
       const next = !store.get().panels.skills;
       dispatch({ type: 'SKILLS_SET', open: next });
       if (next) data.skills.ensure(facts.get().selectedWorkspaceId ?? '');
+    },
+
+    toggleTools() {
+      const next = !store.get().panels.tools;
+      dispatch({ type: 'TOOLS_SET', open: next });
     },
 
     openProviderSetup() {

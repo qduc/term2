@@ -353,11 +353,11 @@ export const getAgentDefinition = (
     ? deps.projectInstructions ?? (skipAgentsMd ? '' : getAgentsInstructions(cwd))
     : '';
 
+  const shellOffered = hasCapability('shell') && !shellWithheld;
   let skillsInstructions = '';
   if (hasCapability('skills') && skillsCatalogEnabled && skillsService) {
-    const catalog = skillsService.getSkillCatalog(
-      bareMode ? { loadVia: shellWithheld ? 'read_file' : 'shell', searchTool: true } : { searchTool: true },
-    );
+    const loadVia = bareMode ? (shellOffered ? 'shell' : filesystemReadEnabled ? 'read_file' : undefined) : undefined;
+    const catalog = skillsService.getSkillCatalog(loadVia ? { loadVia, searchTool: true } : { searchTool: true });
     if (catalog) {
       skillsInstructions = `\n\n${catalog}`;
     }
@@ -387,8 +387,9 @@ export const getAgentDefinition = (
   });
   const features: FeatureSelection = {
     web: hasCapability('web'),
-    // Bare loads skills by reading SKILL.md through the shell.
-    activateSkill: hasCapability('skills') && !bareMode && Boolean(skillsService),
+    // Bare loads skills via shell or read_file when available; fall back to activate_skill when neither is offered.
+    activateSkill:
+      hasCapability('skills') && (!bareMode || (!shellOffered && !filesystemReadEnabled)) && Boolean(skillsService),
   };
   const tools: RegistryToolDefinition[] = [];
   if (hasCapability('shell') && !shellWithheld)

@@ -122,6 +122,7 @@ const SAFE_ERROR_CODES = new Set([
   'pairing_disabled',
   'workspace_grant_static',
   'workspace_write_not_allowed',
+  'tool_toggles_locked',
 ]);
 
 const SAFE_ERROR_MESSAGES = Object.freeze({
@@ -194,6 +195,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
     'This folder was granted in the server’s startup configuration and cannot be changed or removed here',
   workspace_write_not_allowed:
     'The server was started without write access, so a folder cannot be given read & write access',
+  tool_toggles_locked: 'Tools can only be changed in a new chat to preserve the prompt cache',
 });
 
 export class Term2GatewayError extends Error {

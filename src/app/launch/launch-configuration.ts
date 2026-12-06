@@ -29,9 +29,20 @@ export function createLaunchConfigurationScope(authorizeModel: AuthorizeModel = 
     ) {
       return context.run({ sessionId, configuration: { approvalMode }, isLaunch: false }, operation);
     },
+    withSessionOverrides<Result>(
+      sessionId: string,
+      overrides: Pick<DirectAppConfiguration, 'approvalMode' | 'toolToggles'>,
+      operation: () => Promise<Result>,
+    ) {
+      return context.run({ sessionId, configuration: overrides, isLaunch: false }, operation);
+    },
     approvalMode(sessionId: string) {
       const launch = context.getStore();
       return launch?.sessionId === sessionId ? launch.configuration.approvalMode : undefined;
+    },
+    toolToggles(sessionId: string) {
+      const launch = context.getStore();
+      return launch?.sessionId === sessionId ? launch.configuration.toolToggles : undefined;
     },
     active(sessionId: string): boolean {
       const launch = context.getStore();

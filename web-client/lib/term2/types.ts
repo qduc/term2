@@ -335,6 +335,22 @@ export interface SettingsWriteResult {
   projection: SettingsProjection;
 }
 export type SessionApprovalMode = 'off' | 'auto' | 'unattended' | 'always';
+export const SESSION_TOOL_TOGGLE_KEYS = [
+  'tools.shell.enabled',
+  'tools.web.enabled',
+  'tools.fileRead.enabled',
+  'tools.fileWrite.enabled',
+  'tools.memory.enabled',
+  'tools.sessions.enabled',
+  'tools.skills.enabled',
+  'tools.mentor.enabled',
+  'tools.subagents.enabled',
+  'tools.backgroundTasks.enabled',
+  'tools.userInteraction.enabled',
+  'tools.codeContext.enabled',
+] as const;
+export type SessionToolToggleKey = (typeof SESSION_TOOL_TOGGLE_KEYS)[number];
+export type SessionToolToggles = Partial<Record<SessionToolToggleKey, boolean>>;
 export interface SessionConfigRecord {
   sessionId?: string;
   configRevision: string;
@@ -343,6 +359,7 @@ export interface SessionConfigRecord {
   reasoningEffort: string;
   mode: 'standard' | 'bare' | 'pair' | 'lite' | 'plan' | 'mentor' | 'orchestrator';
   approvalMode?: SessionApprovalMode;
+  toolToggles?: Record<SessionToolToggleKey, boolean>;
   defaultsRevision: string | number;
   toolPolicy?: { allowWrite: boolean; autoApprove: boolean; allowUnsandboxed: boolean; sshEnabled: boolean } | {
     sandbox?: 'enabled' | 'disabled';
@@ -361,6 +378,7 @@ export interface SessionConfigUpdate {
   reasoningEffort?: 'default' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   mode?: SessionConfigRecord['mode'];
   approvalMode?: SessionApprovalMode;
+  toolToggles?: SessionToolToggles;
 }
 
 export interface MessageAdmission {
@@ -910,6 +928,8 @@ export function parseProjection(value: unknown): SessionProjection {
       'modelId',
       'reasoningEffort',
       'mode',
+      'approvalMode',
+      'toolToggles',
       'defaultsRevision',
       'toolPolicy',
       'sessionId',
@@ -922,6 +942,12 @@ export function parseProjection(value: unknown): SessionProjection {
       modelId: stringValue(config.modelId, 512),
       reasoningEffort: stringValue(config.reasoningEffort, 128),
       mode: config.mode as SessionConfigRecord['mode'],
+      ...(config.approvalMode === undefined
+        ? {}
+        : { approvalMode: config.approvalMode as SessionConfigRecord['approvalMode'] }),
+      ...(config.toolToggles === undefined
+        ? {}
+        : { toolToggles: config.toolToggles as SessionConfigRecord['toolToggles'] }),
       defaultsRevision: typeof config.defaultsRevision === 'number' ? integerValue(config.defaultsRevision) : stringValue(config.defaultsRevision, 256),
       ...(config.sessionId === undefined ? {} : { sessionId: idValue(config.sessionId) }),
       ...(config.toolPolicy === undefined

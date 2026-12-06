@@ -12,6 +12,7 @@ export type DirectConfigurationState = {
     readonly modelSelection: ModelRef;
     readonly reasoningEffort: 'default' | ReasoningEffort;
     readonly temperature?: number;
+    readonly toolToggles?: Readonly<Record<string, boolean>>;
   };
   readonly profile: SessionStartedFact['profile'];
 };
@@ -46,6 +47,7 @@ export const directConfigurationFactSchema = z
         modelSelection: model,
         reasoningEffort: z.union([z.literal('default'), reasoning]),
         temperature: z.number().finite().optional(),
+        toolToggles: z.record(z.string().min(1), z.boolean()).optional(),
       })
       .strict(),
     profile: z.object({ id, version: z.string(), digest: z.string() }).strict(),

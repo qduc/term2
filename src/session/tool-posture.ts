@@ -125,6 +125,14 @@ export function resolveSessionToolPosture(input: SessionToolPostureInput): Sessi
   );
   const globAvailable = filesystemReadEnabled && !searchViaShell;
 
+  const coreCapabilities = new Set([
+    'shell',
+    'filesystem-read-workspace',
+    'filesystem-read-external',
+    'filesystem-write',
+  ]);
+  const hasAdditionalTools = [...effectiveCapabilities].some((capability) => !coreCapabilities.has(capability));
+
   const promptSpec = buildPromptSpec({
     profile,
     model: resolvedModel,
@@ -136,6 +144,7 @@ export function resolveSessionToolPosture(input: SessionToolPostureInput): Sessi
     editorSurface: filesystemWriteEnabled ? (usesPatchEditingSurface ? 'patch' : 'editors') : 'none',
     fileReadEnabled: filesystemReadEnabled,
     backgroundShellEnabled,
+    hasAdditionalTools,
   });
 
   return {

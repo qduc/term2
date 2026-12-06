@@ -78,6 +78,7 @@ export function createServePresentation(options: ServePresentationOptions): Dire
         reasoningEffort: current.reasoningEffort,
         mode: getProfileLabel(current.profileId),
         approvalMode: current.approvalMode,
+        toolToggles: current.toolToggles,
         toolPolicy: directServeToolPosture(
           workspace.access === 'read_write' && current.workspaceAccess === 'read_write' && allowWrite,
           current.approvalMode !== 'off',
@@ -118,6 +119,10 @@ export function createServePresentation(options: ServePresentationOptions): Dire
     withApprovalMode(principal, snapshot, approvalMode, operation) {
       owned(principal, snapshot.sessionId, snapshot.seq);
       return app.withApprovalMode(snapshot.sessionId, approvalMode, operation);
+    },
+    withSessionOverrides(principal, snapshot, overrides, operation) {
+      owned(principal, snapshot.sessionId, snapshot.seq);
+      return app.withSessionOverrides(snapshot.sessionId, overrides, operation);
     },
     prepareConfiguration(principal, snapshot, body) {
       owned(principal, snapshot.sessionId, snapshot.seq);

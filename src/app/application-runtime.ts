@@ -126,6 +126,7 @@ export type DirectRuntimes = {
   create(context: DirectRuntimeContext): Promise<DirectConversationRuntime>;
   launching: ReturnType<typeof createLaunchConfigurationScope>['run'];
   withApprovalMode: ReturnType<typeof createLaunchConfigurationScope>['withApprovalMode'];
+  withSessionOverrides: ReturnType<typeof createLaunchConfigurationScope>['withSessionOverrides'];
   /** Throws unless this application lets a session move from `previous` to `next`. */
   authorizeModel(next: ModelRef, previous: ModelRef): void | Promise<void>;
   /** An open session's runtime, for app-owned policy and commands. */
@@ -176,6 +177,7 @@ export function createDirectRuntimes(
     authorizeModel,
     launching: launchConfiguration.run,
     withApprovalMode: launchConfiguration.withApprovalMode,
+    withSessionOverrides: launchConfiguration.withSessionOverrides,
     async create(context) {
       // Metadata records a path, so the store resolves a foreign root narrower
       // rather than refusing it. Running it would act outside this mode's admission.
@@ -321,6 +323,9 @@ export function createDirectRuntimes(
       const configure = async (configuration: DirectAppConfiguration): Promise<DirectPreparedConfiguration> => {
         const isLaunch = launchConfiguration.active(context.id);
         const approvalMode = launchConfiguration.approvalMode(context.id);
+        const toolToggles =
+          launchConfiguration.toolToggles(context.id) ??
+          (installed.context.configuration?.intent.toolToggles as DirectAppConfiguration['toolToggles'] | undefined);
         const { bound } = installed;
         if (!bound) throw new Error('This session has not finished starting.');
         if (approvalMode !== undefined) policy.refuseSetting?.('shell.autoApproveMode', approvalMode);
@@ -333,7 +338,7 @@ export function createDirectRuntimes(
           scope,
           sessionAccountStore,
           surfaceOptions,
-          configuration: { ...configuration, approvalMode },
+          configuration: { ...configuration, approvalMode, ...(toolToggles ? { toolToggles } : {}) },
           providers: options.selection.settings.getDynamic('providers'),
           capabilities: bound.capabilities,
           memoryBinding,
@@ -390,6 +395,7 @@ export function createDirectRuntimes(
                 recordDirectConfigSettings(settings, intent, nextProfile.id, {
                   persist: !isLaunch && policy.persistSessionConfiguration !== false,
                   approvalMode,
+                  ...(toolToggles ? { toolToggles } : {}),
                 });
                 options.onSurface?.(generation.surface, getProfileMetadata(nextProfile.id));
               } catch (error) {

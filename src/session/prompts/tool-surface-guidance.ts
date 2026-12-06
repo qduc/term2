@@ -2,6 +2,9 @@
 
 export type ScriptEditorSurface = 'patch' | 'editors' | 'none';
 
+const BARE_TOOLS_BLOCK = /\n*<tools>\n\{\{bare_tool_list\}\}\n\nAdditional tools may be available\.\n<\/tools>\n*/;
+const BARE_FILE_PATHS_RULE = /^- Show file paths clearly when working with files\.\n/m;
+
 /** Render Bare's tool guidance from the same effective surface used by registration. */
 export function renderBareToolGuidance(
   content: string,
@@ -10,8 +13,10 @@ export function renderBareToolGuidance(
     shellEnabled: boolean;
     backgroundShellEnabled?: boolean;
     editorSurface: ScriptEditorSurface;
+    hasAdditionalTools?: boolean;
   },
 ): string {
+  const { hasAdditionalTools = true } = options;
   const tools: string[] = [];
   const rules: string[] = [];
   if (options.fileReadEnabled) tools.push('- read_file: Read file contents');
@@ -42,5 +47,25 @@ export function renderBareToolGuidance(
       '- Keep patches focused; avoid including large unchanged regions.',
     );
   }
-  return content.replace('{{bare_tool_list}}', tools.join('\n')).replace('{{bare_tool_rules}}', rules.join('\n'));
+
+  let rendered = content;
+  if (BARE_TOOLS_BLOCK.test(rendered)) {
+    const toolsBody = [
+      ...(tools.length > 0 ? [tools.join('\n')] : []),
+      ...(hasAdditionalTools ? ['Additional tools may be available.'] : []),
+    ].join('\n\n');
+    rendered = rendered.replace(BARE_TOOLS_BLOCK, toolsBody ? `\n\n<tools>\n${toolsBody}\n</tools>\n\n` : '\n\n');
+  } else {
+    rendered = rendered.replace('{{bare_tool_list}}', tools.join('\n'));
+  }
+
+  rendered =
+    rules.length > 0
+      ? rendered.replace('{{bare_tool_rules}}', rules.join('\n'))
+      : rendered.replace(/\{\{bare_tool_rules\}\}\n?/, '');
+
+  if (!options.fileReadEnabled && !options.shellEnabled && options.editorSurface === 'none') {
+    rendered = rendered.replace(BARE_FILE_PATHS_RULE, '');
+  }
+  return rendered;
 }

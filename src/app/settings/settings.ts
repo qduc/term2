@@ -174,6 +174,12 @@ export function createSessionSettings(
   settings.set('agent.reasoningEffort', reasoning, { persist: false });
   const temperature = configuration?.intent.temperature;
   if (temperature !== undefined) settings.set('agent.temperature', temperature, { persist: false });
+  const toolToggles = configuration?.intent.toolToggles;
+  if (toolToggles) {
+    for (const [key, enabled] of Object.entries(toolToggles)) {
+      if (typeof enabled === 'boolean') settings.setDynamic(key, enabled, { persist: false });
+    }
+  }
   if (approvalAlwaysAsks) settings.set('shell.autoApproveMode', 'off', { persist: false });
   if (requireSandbox) settings.set('sandbox.enabled', true, { persist: false });
   // From here on, what legacy's one service would save is saved through the app's settings owner.

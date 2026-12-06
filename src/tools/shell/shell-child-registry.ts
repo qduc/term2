@@ -1,10 +1,33 @@
-import type { ChildProcess } from 'node:child_process';
+import { execFileSync, type ChildProcess } from 'node:child_process';
+import path from 'node:path';
 
 const processChildren = new Set<ChildProcess>();
 
+/** Win32 has no group signal; terminate the tree before killing its root alone. */
+export function stopWindowsShellTree(child: ChildProcess): void {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const systemRoot = process.env.SystemRoot;
+  if (systemRoot && path.isAbsolute(systemRoot)) {
+    try {
+      // Use the system executable, never one found in the command's cwd/PATH.
+      execFileSync(path.join(systemRoot, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: 1_000,
+      });
+      return;
+    } catch {
+      // The child may have just exited, or tree termination may be unavailable.
+    }
+  }
+  child.kill('SIGKILL');
+}
+
 const signalChild = (child: ChildProcess): void => {
   try {
-    if (process.platform !== 'win32' && child.pid) {
+    if (process.platform === 'win32') {
+      stopWindowsShellTree(child);
+    } else if (child.pid) {
       process.kill(-child.pid, 'SIGKILL');
     } else {
       child.kill('SIGKILL');

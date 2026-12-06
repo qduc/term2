@@ -85,19 +85,25 @@ async function run(options: {
 }
 
 describe('shell.timeout', () => {
-  it('stops a nested shell before it can leave a delayed workspace marker', { timeout: 30_000 }, async () => {
-    const result = await run({
-      turns: [
-        shellTurn(`bash -c 'touch child-ready.txt; sleep 4; touch child-survived.txt' & wait`, { timeout_ms: 2000 }),
-      ],
-      settings: { shell: { autoApproveMode: 'always' } },
-    });
-    const ready = fs.statSync(path.join(result.world.workspace, 'child-ready.txt'));
-    expect(result.status, result.stderr).toBe(0);
-    expect(toolResults(result.requests[1])[0]?.text).toContain(TIMEOUT_NOTE(2000, 'invocation'));
-    await delay(Math.max(0, ready.mtimeMs + 4500 - Date.now()));
-    expect(fs.existsSync(path.join(result.world.workspace, 'child-survived.txt'))).toBe(false);
-  });
+  const windowsBrokerReady = process.platform === 'win32' && process.env.TERM2_TEST_WINDOWS_SANDBOX === '1';
+  it.each(windowsBrokerReady ? [false, true] : [false])(
+    'stops a nested shell before it can leave a delayed workspace marker (sandbox: %s)',
+    { timeout: 30_000 },
+    async (sandbox) => {
+      const result = await run({
+        turns: [
+          shellTurn(`bash -c 'touch child-ready.txt; sleep 4; touch child-survived.txt' & wait`, { timeout_ms: 2000 }),
+        ],
+        settings: { sandbox: { enabled: sandbox }, shell: { autoApproveMode: 'always' } },
+      });
+      const output = toolResults(result.requests[1])[0]?.text;
+      expect(result.status, result.stderr).toBe(0);
+      expect(output).toContain(TIMEOUT_NOTE(2000, 'invocation'));
+      const ready = fs.statSync(path.join(result.world.workspace, 'child-ready.txt'));
+      await delay(Math.max(0, ready.mtimeMs + 4500 - Date.now()));
+      expect(fs.existsSync(path.join(result.world.workspace, 'child-survived.txt'))).toBe(false);
+    },
+  );
 
   it(
     'stops a command that outlives it, kills its whole process tree, and tells the model',

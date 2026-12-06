@@ -63,6 +63,8 @@ jobs:
 
       - name: Verify shell timeouts stop nested processes
         if: ${{ !cancelled() }}
+        env:
+          TERM2_TEST_WINDOWS_SANDBOX: '1'
         run: pnpm test:integration tests/cli/shell-limits.integration.test.ts -t 'stops a nested shell'
 
       - name: Verify headless file approvals and Discord Gateway handling
@@ -84,9 +86,18 @@ jobs:
       - name: Verify browser sessions in Chromium
         if: ${{ !cancelled() }}
         run: |
+          $env:TERM2_WEB_FLOW_OUTPUT = Join-Path $env:RUNNER_TEMP 'term2-browser-evidence'
           pnpm exec playwright install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:web-browser landing.flow.ts transcript.flow.ts --workers=2 --grep 'ready landing|same tool row and reply|while a reply is streaming'
+
+      - name: Preserve browser failure evidence
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-browser-evidence
+          path: ${{ runner.temp }}/term2-browser-evidence
+          if-no-files-found: ignore
 
       - name: Install the Windows console test driver
         if: ${{ !cancelled() }}

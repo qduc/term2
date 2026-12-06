@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import process from 'process';
 import { resolveChildTmpDir } from '../../shared/utils/shell/temp-dir.js';
 import { registerSandboxNetworkApprovalPauseController } from './sandbox/sandbox-network-approval.js';
-import { killAllShellChildrenAtProcessExit, ShellChildRegistry } from './shell-child-registry.js';
+import { killAllShellChildrenAtProcessExit, ShellChildRegistry, stopWindowsShellTree } from './shell-child-registry.js';
 
 /**
  * Process completion, output completion, and descendant cleanup are three
@@ -325,7 +325,11 @@ export function killLiveShellChildren(): void {
 }
 
 function stopChildProcess(child: ChildProcess): void {
-  if (process.platform !== 'win32' && child.pid) {
+  if (process.platform === 'win32') {
+    stopWindowsShellTree(child);
+    return;
+  }
+  if (child.pid) {
     try {
       process.kill(-child.pid, 'SIGTERM');
       return;

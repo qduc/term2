@@ -113,6 +113,7 @@ describe('shell.timeout', () => {
       expect(result.status, result.stderr).toBe(0);
       expect(output).toContain(TIMEOUT_NOTE(2000, 'invocation'));
       const ready = fs.statSync(path.join(result.world.workspace, 'child-ready.txt'));
+      // sleep-ok: observe absence of the survivor marker; 4.5s after readiness covers the fixture's 4s delay plus write overhead.
       await delay(Math.max(0, ready.mtimeMs + 4500 - Date.now()));
       expect(fs.existsSync(path.join(result.world.workspace, 'child-survived.txt'))).toBe(false);
     },

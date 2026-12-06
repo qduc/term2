@@ -1,10 +1,13 @@
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
+import { terminateWindowsShellJob } from './windows-shell-job.js';
 
 const processChildren = new Set<ChildProcess>();
 
 /** Win32 has no group signal. Return false if only the root could be targeted. */
 export function stopWindowsShellTree(child: ChildProcess): boolean {
+  const managedResult = terminateWindowsShellJob(child);
+  if (managedResult === true) return true;
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return false;
   const systemRoot = process.env.SystemRoot;
   if (systemRoot && path.isAbsolute(systemRoot)) {

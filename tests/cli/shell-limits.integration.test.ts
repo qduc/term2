@@ -88,6 +88,17 @@ async function run(options: {
 
 describe('shell.timeout', () => {
   const windowsBrokerReady = process.platform === 'win32' && process.env.TERM2_TEST_WINDOWS_SANDBOX === '1';
+  it.skipIf(process.platform !== 'win32')('preserves output and exit status from a managed Windows shell', async () => {
+    const result = await run({
+      turns: [shellTurn("printf '%s' 'managed Windows shell output'; exit 7")],
+      settings: { shell: { autoApproveMode: 'always' } },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const output = toolResults(result.requests[1])[0]?.text;
+    expect(output).toContain('exit 7');
+    expect(output).toContain('managed Windows shell output');
+  });
+
   it.each(windowsBrokerReady ? [false, true] : [false])(
     'stops a nested shell before it can leave a delayed workspace marker (sandbox: %s)',
     { timeout: 30_000 },

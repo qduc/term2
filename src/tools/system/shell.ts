@@ -1100,7 +1100,7 @@ export function createShellToolDefinition(deps: {
         if (process.platform === 'win32' && !sshService && !sandboxRequested) {
           const bash = resolveWindowsGitBash();
           if (!bash) return 'Error: the Windows shell tool requires Git for Windows Bash. Command not executed.';
-          launch = { argv: [bash, '--noprofile', '--norc', '-c', commandToRun] };
+          launch = { argv: [bash, '--noprofile', '--norc', '-c', commandToRun], managedWindowsTree: true };
         }
 
         // A read-only session may only run commands the sandbox has wrapped with

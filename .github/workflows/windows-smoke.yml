@@ -65,7 +65,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           TERM2_TEST_WINDOWS_SANDBOX: '1'
-        run: pnpm test:integration tests/cli/shell-limits.integration.test.ts -t 'stops a nested shell|reports unconfirmed Windows tree termination'
+        run: pnpm test:integration tests/cli/shell-limits.integration.test.ts -t 'stops a nested shell|reports unconfirmed Windows tree termination|managed Windows shell'
 
       - name: Verify headless file approvals and Discord Gateway handling
         if: ${{ !cancelled() }}

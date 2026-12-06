@@ -3,6 +3,7 @@ import process from 'process';
 import { resolveChildTmpDir } from '../../shared/utils/shell/temp-dir.js';
 import { registerSandboxNetworkApprovalPauseController } from './sandbox/sandbox-network-approval.js';
 import { killAllShellChildrenAtProcessExit, ShellChildRegistry, stopWindowsShellTree } from './shell-child-registry.js';
+import { spawnWindowsShellJob } from './windows-shell-job.js';
 
 /**
  * Process completion, output completion, and descendant cleanup are three
@@ -63,6 +64,8 @@ export type ShellLaunch = {
   argv: [executable: string, ...args: string[]];
   /** A sandbox broker supplies its own environment. */
   env?: NodeJS.ProcessEnv;
+  /** Windows Git Bash needs a job; an existing sandbox broker owns its own job. */
+  managedWindowsTree?: true;
 };
 
 type ExecOptions = {
@@ -101,7 +104,9 @@ const defaultExecImpl: ExecImpl = (command, options, callback) => {
     detached: options.detached,
   };
   const child = options.launch
-    ? spawn(options.launch.argv[0], options.launch.argv.slice(1), { ...spawnOptions, shell: false })
+    ? options.launch.managedWindowsTree && process.platform === 'win32'
+      ? spawnWindowsShellJob(options.launch.argv, spawnOptions)
+      : spawn(options.launch.argv[0], options.launch.argv.slice(1), { ...spawnOptions, shell: false })
     : spawn(command, { ...spawnOptions, shell: true });
 
   let stdout = '';

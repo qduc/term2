@@ -1,0 +1,69 @@
+name: Packaged web startup probe
+
+on:
+  push:
+    branches: [codex/windows-web-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  web-startup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install published Term2
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'term2 web probe'
+          npm install --global --prefix $prefix --no-audit --no-fund @qduc/term2@2.4.0
+          "TERM2_PROBE_PREFIX=$prefix" >> $env:GITHUB_ENV
+
+      - name: Launch the installed web entry and fetch its home page
+        shell: pwsh
+        run: |
+          @'
+          import { spawn } from 'node:child_process';
+          import { join } from 'node:path';
+
+          const npmModules = process.platform === 'win32' ? 'node_modules' : 'lib/node_modules';
+          const entry = join(process.env.TERM2_PROBE_PREFIX, npmModules, '@qduc', 'term2', 'dist', 'web.js');
+          const child = spawn(process.execPath, [entry, '--port', '0', '--read-only'], {
+            stdio: ['ignore', 'pipe', 'pipe'],
+          });
+          let timer;
+          try {
+            const origin = await new Promise((resolve, reject) => {
+              timer = setTimeout(() => reject(new Error('term2-web did not announce a local URL within 30 seconds')), 30_000);
+              child.once('error', reject);
+              child.once('close', (code, signal) => {
+                reject(new Error(`term2-web exited before announcing a local URL (code=${code}, signal=${signal})`));
+              });
+              let output = '';
+              child.stdout.on('data', (chunk) => {
+                process.stdout.write(chunk);
+                output += chunk;
+                const url = output.match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+                if (url) resolve(url);
+              });
+              child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+            });
+            const response = await fetch(origin, { signal: AbortSignal.timeout(10_000) });
+            if (!response.ok) throw new Error(`term2-web home page returned HTTP ${response.status}`);
+            console.log(`term2-web home page returned HTTP ${response.status} on ${process.platform}`);
+          } finally {
+            clearTimeout(timer);
+            child.kill();
+            child.stdout.destroy();
+            child.stderr.destroy();
+          }
+          '@ | node --input-type=module -

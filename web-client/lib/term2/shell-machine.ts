@@ -32,6 +32,7 @@ import {
   type ShellCommand,
   type ShellState,
 } from './shell-state';
+import { INHERITED_ASSISTANT_INSTRUCTIONS } from './assistant-instructions';
 
 const isCurrent = isCurrentTag;
 const result = (state: ShellState, commands: readonly ShellCommand[] = []) => ({ state, commands });
@@ -65,8 +66,13 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
  * the user left them.
  */
 const panelsLeaving = (panels: Panels): Panels =>
-  panels.dialog === 'rewind' || panels.skills || panels.tools
-    ? { ...panels, dialog: panels.dialog === 'rewind' ? null : panels.dialog, skills: false, tools: false }
+  panels.dialog === 'rewind' || panels.dialog === 'assistant-instructions' || panels.skills || panels.tools
+    ? {
+        ...panels,
+        dialog: panels.dialog === 'rewind' || panels.dialog === 'assistant-instructions' ? null : panels.dialog,
+        skills: false,
+        tools: false,
+      }
     : panels;
 
 /** The message a send carries, fixed now; null when there is nothing to send. */
@@ -149,7 +155,13 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           generation: state.generation + 1,
           chosenFolder: action.workspaceId,
           pageError: null,
-          draft: { workspaceId: action.workspaceId, config: {}, ...(created ? { createdSessionId: created } : {}) },
+          draft: {
+            workspaceId: action.workspaceId,
+            config: {},
+            assistantInstructions:
+              created && state.draft ? state.draft.assistantInstructions : INHERITED_ASSISTANT_INSTRUCTIONS,
+            ...(created ? { createdSessionId: created } : {}),
+          },
           staged: null,
         },
         state.openChat ? [{ type: 'navigate', sessionId: null }] : [],
@@ -178,6 +190,10 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       }
       return result({ ...state, draft: { ...state.draft, config: nextConfig } });
     }
+    case 'DRAFT_ASSISTANT_INSTRUCTIONS_PICKED':
+      return state.draft
+        ? result({ ...state, draft: { ...state.draft, assistantInstructions: action.selection } })
+        : result(state);
     case 'SEND_REQUESTED': {
       if (state.openChat) {
         if (state.sending || state.firstSend?.uncertain) return result(state);
@@ -206,7 +222,12 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       return result(next, [
         created
           ? { type: 'applyDraftConfig', tag, sessionId: created, config: state.draft.config }
-          : { type: 'createSession', tag, workspaceId: state.draft.workspaceId },
+          : {
+              type: 'createSession',
+              tag,
+              workspaceId: state.draft.workspaceId,
+              assistantInstructions: state.draft.assistantInstructions,
+            },
       ]);
     }
     case 'SESSION_CREATED': {

@@ -180,7 +180,7 @@ function serverAuthority(grants: DirectWorkspaceAuthority, directory: string, ow
       resolveStored: (root, identity) => access.resolveStoredRoot(root, identity),
       // A read grant is a real grant here, enforced by the tools. Stored roots with no grant already threw.
       canRun: () => true,
-      createSession: (workspace, model, binding) => access.sessions.create(workspace, model, binding),
+      createSession: (workspace, model, binding, options) => access.sessions.create(workspace, model, binding, options),
     };
   };
 }

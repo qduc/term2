@@ -5,6 +5,14 @@ import { validateSettings, validateSettingsWrite, validateSessionConfigResponse 
 export { Term2ApiError } from './term2-response';
 export { validateSettings } from './term2-settings-responses';
 import type { EditRetryRequest } from '../term2/pending-edits';
+import {
+  INHERITED_ASSISTANT_INSTRUCTIONS,
+  isAssistantInstructions,
+  isAssistantInstructionsPreviewRequest,
+  type AssistantInstructions,
+  type AssistantInstructionsPreviewRequest,
+  type AssistantInstructionsPreviewResult,
+} from '../term2/assistant-instructions';
 import { parseSessionFileContent, type SessionFileContent } from '../term2/file-links';
 import {
   parsePendingInteraction,
@@ -748,8 +756,32 @@ export const term2Client = {
   listSessions(limit = 20, cursor?: string | null, signal?: AbortSignal) {
     return getJson(`/agent/sessions${query(limit, cursor)}`, validateSessionPage, signal);
   },
-  createSession(workspaceId: string, signal?: AbortSignal) {
-    return postJson('/agent/sessions', { workspaceId }, validateSession, signal);
+  previewAssistantInstructions(
+    workspaceId: string,
+    request: AssistantInstructionsPreviewRequest,
+    signal?: AbortSignal,
+  ) {
+    if (!isAssistantInstructionsPreviewRequest(request))
+      throw new Term2ApiError(400, 'Invalid assistant-instructions preview request');
+    return postJson(
+      `/agent/workspaces/${encodeURIComponent(id(workspaceId))}/assistant-instructions/preview`,
+      request,
+      (value): AssistantInstructionsPreviewResult => {
+        const result = object(value);
+        if (typeof result.instructions === 'string') return { instructions: result.instructions };
+        throw new Term2ApiError(503, 'Invalid assistant-instructions preview response');
+      },
+      signal,
+    );
+  },
+  createSession(
+    workspaceId: string,
+    assistantInstructions: AssistantInstructions = INHERITED_ASSISTANT_INSTRUCTIONS,
+    signal?: AbortSignal,
+  ) {
+    if (!isAssistantInstructions(assistantInstructions))
+      throw new Term2ApiError(400, 'Invalid assistant instructions');
+    return postJson('/agent/sessions', { workspaceId, assistantInstructions }, validateSession, signal);
   },
     submitMessage(
     sessionId: string,

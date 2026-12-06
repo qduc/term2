@@ -6,6 +6,7 @@ import {
   ArrowRightLeft,
   AtSign,
   ImagePlus,
+  Pencil,
   Loader2,
   Plus,
   RefreshCw,
@@ -64,6 +65,7 @@ export function CommandMenu({
   onMentionFile,
   onUseSkill,
   onConfigureTools,
+  onEditAssistantInstructions,
   onCommand,
   onHandoff,
 }: {
@@ -84,6 +86,8 @@ export function CommandMenu({
   onUseSkill: () => void;
   /** Opens the tool picker; called after the menu has closed so the picker can take focus. */
   onConfigureTools?: () => void;
+  /** Opens the draft-only assistant-instructions editor. */
+  onEditAssistantInstructions?: () => void;
   onCommand: (commandId: Term2CommandId) => void;
   onHandoff?: () => void;
 }) {
@@ -159,6 +163,21 @@ export function CommandMenu({
               </span>
             )}
           </DropdownMenuGroup>
+          {!showSessionCommands && onEditAssistantInstructions && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  disabled={composerDisabled}
+                  onSelect={select(() => window.setTimeout(onEditAssistantInstructions, 0), false)}
+                  className="items-start"
+                >
+                  <Pencil aria-hidden className="mt-0.5" strokeWidth={1.75} />
+                  <span className="min-w-0">Edit assistant instructions…</span>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </>
+          )}
           {showSessionCommands && (
             <>
               <DropdownMenuSeparator />

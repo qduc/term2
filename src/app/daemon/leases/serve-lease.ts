@@ -155,10 +155,10 @@ export class DaemonServeLeaseManager {
           if (lease) return true;
           return local.canRun(workspace);
         },
-        createSession: (workspace, model, binding) => {
+        createSession: (workspace, model, binding, options) => {
           const lease = this.activeLease();
-          if (lease) return lease.access.sessions.create(workspace, model, binding);
-          return store.create(workspace, model, binding);
+          if (lease) return lease.access.sessions.create(workspace, model, binding, options);
+          return store.create(workspace, model, binding, options);
         },
       };
     };

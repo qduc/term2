@@ -7,7 +7,12 @@ import { resolveDisabledCapabilities } from '../config/tool-toggles.js';
 import { isDirectlyCallable, TOOL_NAME_RUN_CODE } from '../tools/system/run-code/index.js';
 import type { AnyToolDefinition } from '../tools/types.js';
 import type { DirectContextCapabilities, DirectContextPort } from '../session/capabilities.js';
-import { createDirectAutomaticMemory, createDirectMemoryCapability } from '../session/memory.js';
+import {
+  createDirectAutomaticMemory,
+  createDirectMemoryCapability,
+  type DirectMemoryCapability,
+  type DirectMemoryState,
+} from '../session/memory.js';
 import type { ToolSpec } from '../model/index.js';
 import type { Tool, Workspace } from '../tools/index.js';
 
@@ -42,9 +47,42 @@ export function createDirectSessionMemory(
   options: DirectSessionMemoryOptions,
   port: DirectContextPort,
 ): Pick<DirectContextCapabilities, 'memory' | 'automaticMemory'> {
-  // Before profile resolution, store construction, or source-tool adaptation:
-  // a remote root with the same spelling never denotes local memory authority.
-  if (options.workspace.target !== 'local') return {};
+  const built = buildDirectSessionMemory(options, port.read().memory);
+  if (!built) return {};
+  const { memory, builder } = built;
+  const { settings, subject } = options;
+  if (
+    subject.kind !== 'main' ||
+    memory.access === 'none' ||
+    !builder ||
+    process.env.TERM2_AUTOMATIC_MEMORY_CANARY !== '1'
+  ) {
+    return { memory };
+  }
+
+  const automaticMemory = createDirectAutomaticMemory({
+    sessionId: port.sessionId,
+    canary: new AutomaticMemoryCanary(builder.projectStore(options.workspace.root)),
+    allowed: () => settings.get('memory.enabled') === true,
+    readState: () => port.read().memory,
+    commit: (facts) => port.commit(port.read().goal.generation, facts),
+  });
+  return { memory, automaticMemory };
+}
+
+/** Same read-only context used by a new Session, without admission or automatic-memory effects. */
+export function previewDirectSessionMemory(
+  options: DirectSessionMemoryOptions,
+  state: DirectMemoryState,
+): DirectMemoryCapability | undefined {
+  return buildDirectSessionMemory(options, state)?.memory;
+}
+
+function buildDirectSessionMemory(
+  options: DirectSessionMemoryOptions,
+  state: DirectMemoryState,
+): { readonly memory: DirectMemoryCapability; readonly builder?: MemoryCapabilityBuilder } | undefined {
+  if (options.workspace.target !== 'local') return undefined;
 
   const { settings, subject } = options;
   let includeContext = false;
@@ -53,8 +91,6 @@ export function createDirectSessionMemory(
   if (subject.kind === 'main') {
     const profile = resolveActiveProfile(settings);
     if (!directMainMemoryEnabled(settings)) {
-      // Keep the human-admission planner present so it can withdraw an earlier
-      // personal snapshot when reopening under a memory-disabled profile.
       return { memory: { access: 'none', tools: [], guidance: '', globalContext: '', facts: [] } };
     }
     const bare = profile.identity.id === 'builtin:bare';
@@ -69,11 +105,10 @@ export function createDirectSessionMemory(
     adaptTool: options.adaptTool,
     subject,
     projectPath: options.workspace.root,
-    state: port.read().memory,
+    state,
     includeContext,
     personalContextOptIn,
   });
-  // Adapt every leaf into run_code before applying the source top-level policy.
   const memory = {
     ...capability,
     tools: options.offeredTools.some((tool) => tool.name === TOOL_NAME_RUN_CODE)
@@ -81,16 +116,5 @@ export function createDirectSessionMemory(
       : capability.tools,
     guidance: includeGuidance ? capability.guidance : '',
   };
-  if (subject.kind !== 'main' || memory.access === 'none' || process.env.TERM2_AUTOMATIC_MEMORY_CANARY !== '1') {
-    return { memory };
-  }
-
-  const automaticMemory = createDirectAutomaticMemory({
-    sessionId: port.sessionId,
-    canary: new AutomaticMemoryCanary(builder.projectStore(options.workspace.root)),
-    allowed: () => settings.get('memory.enabled') === true,
-    readState: () => port.read().memory,
-    commit: (facts) => port.commit(port.read().goal.generation, facts),
-  });
-  return { memory, automaticMemory };
+  return { memory, builder };
 }

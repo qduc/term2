@@ -145,6 +145,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               onMentionFile={onMentionFile}
               onUseSkill={ops.toggleSkills}
               onConfigureTools={pickerConfig ? ops.toggleTools : undefined}
+              onEditAssistantInstructions={f.isDraft ? () => dispatch({ type: 'DIALOG_OPENED', dialog: 'assistant-instructions' }) : undefined}
               onCommand={(commandId) => void session.invokeCommand(commandId)}
               onHandoff={() => void ops.handoff()}
             />

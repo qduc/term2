@@ -2,6 +2,12 @@
 import type { CommandBody } from './server-contracts.js';
 import { ServerHttpError } from './server-errors.js';
 import { webSettingValue } from '../config/settings/web-settings-policy.js';
+import {
+  isAssistantInstructions,
+  isAssistantInstructionsPreviewRequest,
+  type AssistantInstructionsPreviewRequest,
+} from '../shared/contracts/assistant-instructions.js';
+import { isToolToggleKey } from '../config/tool-toggles.js';
 export function hasDeferredModelSelectionField(body: unknown): boolean {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   return Object.keys(body as Record<string, unknown>).some((key) => ['model', 'reasoningEffort', 'mode'].includes(key));
@@ -10,10 +16,17 @@ export function hasDeferredModelSelectionField(body: unknown): boolean {
 export function isSessionCreateBody(body: unknown, workspaceId: string | undefined, legacy = false): boolean {
   if (legacy && body === null) return true;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
-  const keys = Object.keys(body as Record<string, unknown>);
-  if (keys.some((key) => key !== 'workspaceId')) return false;
-  const requested = (body as Record<string, unknown>).workspaceId;
-  return typeof requested === 'string' && requested === workspaceId;
+  const value = body as Record<string, unknown>;
+  if (Object.keys(value).some((key) => key !== 'workspaceId' && key !== 'assistantInstructions')) return false;
+  return (
+    typeof value.workspaceId === 'string' &&
+    value.workspaceId === workspaceId &&
+    (value.assistantInstructions === undefined || isAssistantInstructions(value.assistantInstructions))
+  );
+}
+
+export function isAssistantInstructionsPreviewBody(body: unknown): body is AssistantInstructionsPreviewRequest {
+  return isAssistantInstructionsPreviewRequest(body) && Object.keys(body.toolToggles ?? {}).every(isToolToggleKey);
 }
 
 export function isWorkspaceCandidateValidateBody(body: unknown): body is { absolutePath: string } {

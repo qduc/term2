@@ -19,6 +19,7 @@ import type { createDirectHooks, DirectHookAcceptedMetadata } from './hooks.js';
 import { createDirectRolloverTool, type DirectRolloverRequestOutcome } from './rollover.js';
 import { alignTurnEffort } from './effort-timeline.js';
 import type { DirectBackgroundTasks } from './background/background.js';
+import { assistantFeatureEnabled, type AssistantInstructions } from '../shared/contracts/assistant-instructions.js';
 
 const GOAL_TOOLS: ReadonlySet<string> = new Set(['propose_goal', 'goal_check']);
 
@@ -37,6 +38,7 @@ export type DirectContextPort = {
 };
 export type DirectContextCapabilities = {
   readonly memory?: DirectMemoryCapability;
+  readonly assistantInstructions?: AssistantInstructions;
   readonly hooks?: ReturnType<typeof createDirectHooks>;
   readonly verification?: Pick<Parameters<typeof createDirectGoalVerifier>[0], 'operations' | 'limits'>;
   readonly verificationEnabled?: () => boolean;
@@ -100,11 +102,12 @@ export function bindDirectCapabilities(options: {
       request.instructions,
       options.read(),
       capabilities.memory,
+      capabilities.assistantInstructions,
     );
     const bound: Tool[] = [...(capabilities.memory?.tools ?? [])];
     // Absent until this session first has a goal, then stable across every later
     // change, including clearing; execution rejects an inactive goal.
-    if (goalEverSet(requestGoal))
+    if (assistantFeatureEnabled(capabilities.assistantInstructions, 'goals') && goalEverSet(requestGoal))
       bound.push(createDirectGoalCheckTool({ requestGoal, readGoal: () => options.read().goal }));
     if (capabilities.modelRollover !== false && options.canRollover?.())
       bound.push(
@@ -169,6 +172,7 @@ export function bindDirectCapabilities(options: {
     },
     async normalStop(input: { turnId: TurnId; signal: AbortSignal }) {
       input.signal.throwIfAborted();
+      if (!assistantFeatureEnabled(capabilities.assistantInstructions, 'goals')) return { action: 'stop' as const };
       const verify = capabilities.verification
         ? createDirectGoalVerifier({
             sessionId: options.sessionId,
@@ -196,6 +200,8 @@ export function bindDirectCapabilities(options: {
       );
     },
     humanPlan(admissionId: string, input: readonly Item[]) {
+      if (!assistantFeatureEnabled(capabilities.assistantInstructions, 'memory'))
+        return { facts: [], modelInput: input };
       if (!capabilities.memory) return { facts: [], modelInput: input };
       // Global facts are accepted once, not re-admitted on every human input.
       return planDirectHumanContext({
@@ -208,8 +214,15 @@ export function bindDirectCapabilities(options: {
         },
       });
     },
-    memoryFacts: () => (options.read().memory.globalSnapshot === undefined ? capabilities.memory?.facts ?? [] : []),
-    finalizeHuman: capabilities.automaticMemory,
+    memoryFacts: () =>
+      !assistantFeatureEnabled(capabilities.assistantInstructions, 'memory')
+        ? []
+        : options.read().memory.globalSnapshot === undefined
+        ? capabilities.memory?.facts ?? []
+        : [],
+    finalizeHuman: assistantFeatureEnabled(capabilities.assistantInstructions, 'memory')
+      ? capabilities.automaticMemory
+      : undefined,
     accepted(line: FactLine) {
       if (!capabilities.hooks) return;
       const fact = line.fact;

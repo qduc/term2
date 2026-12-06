@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Principal, WorkspaceGrant } from '../../host/index.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
 import type { Workspace } from '../../tools/index.js';
+import type { AssistantInstructionsCreateOptions } from '../../shared/contracts/assistant-instructions.js';
 import { DirectHostConfigError } from './host-config-error.js';
 import type { DirectWorkspaceAuthority } from './workspace-authority.js';
 
@@ -16,7 +17,12 @@ type ModelRef = { readonly provider: string; readonly model: string };
  * not `unknown`. This wrapper does not import the session module.
  */
 export type DirectBoundSessionStore<TCreated, TOpened> = {
-  create(workspace: Workspace, model: ModelRef, binding?: Binding): Promise<TCreated>;
+  create(
+    workspace: Workspace,
+    model: ModelRef,
+    binding?: Binding,
+    options?: AssistantInstructionsCreateOptions,
+  ): Promise<TCreated>;
   open(id: string, binding?: Binding): Promise<TOpened>;
   list(
     cursor?: string,
@@ -100,7 +106,7 @@ export function bindDirectSessionAccess<TCreated, TOpened>(options: {
 } {
   const directory = path.resolve(options.directory);
   const sessions: DirectBoundSessionStore<TCreated, TOpened> = {
-    create(workspace, model, binding) {
+    create(workspace, model, binding, createOptions) {
       const frame = creation.getStore();
       if (!frame) throw new DirectHostConfigError('workspace_authority_revoked', 'authority');
       if (
@@ -121,7 +127,7 @@ export function bindDirectSessionAccess<TCreated, TOpened>(options: {
         { userId: frame.userId, via: 'assertion' },
         { workspaceId: frame.workspaceId, access: frame.workspace.access },
       );
-      return options.sessions.create(frame.workspace, model, required);
+      return options.sessions.create(frame.workspace, model, required, createOptions);
     },
     open: (id, binding) => options.sessions.open(id, binding),
     list: (cursor) => options.sessions.list(cursor),

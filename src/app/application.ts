@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { getProfileMetadata } from '../config/profiles/active-profile.js';
 import { BARE_PROFILE_ID } from '../config/profiles/legacy-adapter.js';
-import { readToolToggles, type ToolToggleKey } from '../config/tool-toggles.js';
+import { isToolToggleKey, readToolToggles, type ToolToggleKey } from '../config/tool-toggles.js';
+import { ModelSelectionSchema } from '../config/settings/model-selection.js';
 import { isDroppedProfile } from './dropped-profiles.js';
 import { getModelContextWindow } from '../model/providers/model-catalog/catalog.js';
 import { SkillsService, type SkillInfo } from '../tools/skills/skills-service.js';
@@ -16,7 +17,7 @@ import type { DirectHost, Principal } from '../host/in-process-direct-types.js';
 import { DirectProtocolError } from '../protocol/errors.js';
 import type { DirectCommandCapabilities } from '../protocol/capabilities.js';
 import { forkDirectConversation } from '../session/fork.js';
-import { createDirectSessionStore, type DirectLocalStore } from '../session/store.js';
+import { createDirectSessionStore, type DirectLocalStore, type DirectRuntimeContext } from '../session/store.js';
 import type { DurableGoal } from '../session/goals/goal.js';
 import type { DirectBinding, DirectSession, DirectSessionState } from '../session/facade-types.js';
 import { listDirectResumeSessions } from '../session/resume-list.js';
@@ -37,6 +38,14 @@ import { createDirectInputPreview } from './input-preview.js';
 import { createDirectMcpRefresh } from './application-mcp.js';
 import type { DirectMcp } from './mcp/mcp.js';
 import { unreadableLog } from '../session/log.js';
+import type {
+  AssistantInstructionsPreviewRequest,
+  AssistantInstructionsPreviewResult,
+} from '../shared/contracts/assistant-instructions.js';
+import {
+  assistantFeatureEnabled,
+  INHERITED_ASSISTANT_INSTRUCTIONS,
+} from '../shared/contracts/assistant-instructions.js';
 
 export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly conversationsDir: string;
@@ -213,12 +222,61 @@ export async function createDirectApplication(options: DirectApplicationOptions)
   const create = authority.createSession ?? store.create;
   const sessions: DirectLocalStore = {
     ...store,
-    create: (workspace, model, binding = sessionBinding) => create(workspace, model, binding),
+    create: (workspace, model, binding = sessionBinding, createOptions) =>
+      create(workspace, model, binding, createOptions),
     open: (id, binding = sessionBinding) => store.open(id, binding),
+  };
+  const previewAssistantInstructions = async (
+    workspace: Workspace,
+    request: AssistantInstructionsPreviewRequest,
+  ): Promise<AssistantInstructionsPreviewResult> => {
+    const model = ModelSelectionSchema.parse(request.modelSelection);
+    const entries = Object.entries(request.toolToggles ?? {});
+    if (entries.some(([key, enabled]) => !isToolToggleKey(key) || typeof enabled !== 'boolean'))
+      throw new Error('Assistant-instructions preview tool selection is invalid.');
+    const profile = getProfileMetadata(String(selection.settings.get('app.activeProfileId')));
+    const reasoningEffort = selection.settings.get('agent.reasoningEffort');
+    const temperature = selection.settings.get('agent.temperature');
+    const toolToggles = Object.fromEntries(entries) as DirectToolToggles;
+    const id = `conv_${randomUUID()}`;
+    const context: DirectRuntimeContext = {
+      id,
+      workspace,
+      model,
+      ...(sessionBinding ? { binding: sessionBinding } : {}),
+      assistantInstructions: INHERITED_ASSISTANT_INSTRUCTIONS,
+      configuration: {
+        configuration: {
+          model,
+          ...(reasoningEffort === 'default' ? {} : { reasoning: reasoningEffort }),
+          ...(typeof temperature === 'number' ? { temperature } : {}),
+        },
+        intent: {
+          modelSelection: model,
+          reasoningEffort,
+          ...(typeof temperature === 'number' ? { temperature } : {}),
+          ...(entries.length ? { toolToggles } : {}),
+        },
+        profile: {
+          id: profile.activeProfileId,
+          version: profile.activeProfileVersion,
+          digest: profile.activeProfileDigest,
+        },
+      },
+    };
+    const runtime = await runtimes.create(context);
+    try {
+      const instructions = runtimes.get(id)?.assistantInstructionsPreview;
+      if (typeof instructions !== 'string') throw new Error('Assistant-instructions preview is unavailable.');
+      return { instructions };
+    } finally {
+      await runtime.dispose?.();
+    }
   };
   const host = createDirectInProcessHost({
     sessions,
     defaultModel: selection.settings.get('agent.modelSelection') as ModelRef,
+    previewAssistantInstructions,
     ...(options.resolveDefaultModel ? { resolveDefaultModel: options.resolveDefaultModel } : {}),
     ...(options.autoDrainBackgroundNotifications
       ? { autoDrainBackgroundNotifications: options.autoDrainBackgroundNotifications }
@@ -345,6 +403,12 @@ export async function createDirectApplication(options: DirectApplicationOptions)
       return runtimes.withSessionOverrides(sessionId, overrides, operation);
     },
     async setGoal(sessionId, goal, source, expectedGeneration) {
+      const metadata = store.metadata(sessionId);
+      if (!assistantFeatureEnabled(metadata.assistantInstructions, 'goals'))
+        throw new DirectProtocolError(
+          'unavailable',
+          'Managed goals are turned off for this chat in its assistant instructions.',
+        );
       writeGoal(await store.open(sessionId), goal, source, expectedGeneration);
     },
     goal: async (sessionId) => stateOf(await store.open(sessionId)).context.goal.goal,
@@ -474,8 +538,12 @@ async function successor(
   state: DirectSessionState,
   model: ModelRef,
 ): Promise<DirectSession> {
-  const binding = store.metadata(session.id).binding;
-  const next = await runtimes.inheriting(session.id, () => store.create(state.workspace, model, binding));
+  const metadata = store.metadata(session.id);
+  const next = await runtimes.inheriting(session.id, () =>
+    store.create(state.workspace, model, metadata.binding, {
+      ...(metadata.assistantInstructions ? { assistantInstructions: metadata.assistantInstructions } : {}),
+    }),
+  );
   const { goal } = state.context.goal;
   if (goal) writeGoal(next, goal, 'launcher');
   return next;

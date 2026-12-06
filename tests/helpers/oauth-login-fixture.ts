@@ -2,10 +2,10 @@
 //
 // The login endpoints are constants in the product (`https://auth.openai.com`, `https://auth.x.ai`)
 // with no environment or settings override, and the Codex callback uses fixed ports. So the built CLI
-// is run unmodified and only the network boundary is redirected: a `--import` preload rewrites a
+// is run unmodified: a `--import` preload rewrites a
 // `fetch` to those two hosts onto a loopback authorization server (the way a hosts-file entry would),
-// and says which URL was originally asked for in `x-term2-original-url`. A `xdg-open` / `open` shim
-// on PATH stands in for the browser and records what the CLI asked it to open. Nothing leaves 127.0.0.1.
+// and says which URL was originally asked for in `x-term2-original-url`. It also records the browser
+// launch request in login fixtures without starting a browser. The OAuth exchange stays on 127.0.0.1.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -35,6 +35,28 @@ export type AuthServer = {
 export type TokenReply = (request: AuthRequest, response: ServerResponse) => void;
 
 const PRELOAD = `
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { appendFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+
+const openedFile = process.env.TERM2_TEST_OPENED_URLS;
+if (openedFile) {
+  const realSpawn = childProcess.spawn;
+  const windows = process.platform === 'win32';
+  const opener = windows ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  childProcess.spawn = (command, args, options) => {
+    if (command !== opener) return realSpawn(command, args, options);
+    const url = windows
+      ? args.length === 4 && args[0] === '/c' && args[1] === 'start' && args[2] === '' && args[3]
+      : args.length === 1 && args[0];
+    if (!url) throw new Error('Unexpected browser launcher arguments: ' + JSON.stringify(args));
+    appendFileSync(openedFile, url + '\\n');
+    return Object.assign(new EventEmitter(), { unref() {} });
+  };
+  syncBuiltinESMExports();
+}
+
 const origin = process.env.TERM2_TEST_AUTH_ORIGIN;
 const hosts = new Set((process.env.TERM2_TEST_REDIRECT_HOSTS || 'auth.openai.com,auth.x.ai').split(','));
 const realFetch = globalThis.fetch;
@@ -143,21 +165,15 @@ export type LoginSandbox = {
   cleanup(): void;
 };
 
-/** A throwaway HOME, XDG tree, config directory and temp directory, plus the preload and browser shim. */
+/** A throwaway HOME, XDG tree, config directory and temp directory, plus the login preload. */
 export function createLoginSandbox(): LoginSandbox {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-oauth-login-')));
   const home = path.join(root, 'home');
   const configDir = path.join(root, 'config');
-  const binDir = path.join(root, 'bin');
   const scratch = path.join(root, 'scratch');
   const openedFile = path.join(root, 'opened-urls.txt');
-  for (const dir of [home, binDir, scratch, path.join(root, 'state'), path.join(root, 'data')]) {
+  for (const dir of [home, scratch, path.join(root, 'state'), path.join(root, 'data')]) {
     fs.mkdirSync(dir, { recursive: true });
-  }
-  for (const name of ['xdg-open', 'open']) {
-    const shim = path.join(binDir, name);
-    fs.writeFileSync(shim, `#!/bin/sh\nprintf '%s\\n' "$1" >> '${openedFile}'\n`);
-    fs.chmodSync(shim, 0o755);
   }
   return {
     root,
@@ -167,8 +183,15 @@ export function createLoginSandbox(): LoginSandbox {
       fs.existsSync(openedFile) ? fs.readFileSync(openedFile, 'utf8').split('\n').filter(Boolean) : [],
     env: (authOrigin) =>
       createTestChildEnv({
-        PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
         HOME: home,
+        ...(process.platform === 'win32'
+          ? {
+              USERPROFILE: home,
+              LOCALAPPDATA: path.join(root, 'appdata', 'local'),
+              APPDATA: path.join(root, 'appdata', 'roaming'),
+              SystemRoot: process.env.SystemRoot,
+            }
+          : {}),
         XDG_CONFIG_HOME: path.join(root, 'xdg-config'),
         XDG_STATE_HOME: path.join(root, 'state'),
         XDG_DATA_HOME: path.join(root, 'data'),
@@ -184,9 +207,10 @@ export function createLoginSandbox(): LoginSandbox {
         CODEX_HOME: path.join(root, 'no-codex-home'),
         CHATGPT_LOCAL_HOME: path.join(root, 'no-chatgpt-home'),
         GROK_HOME: path.join(root, 'no-grok-home'),
+        TERM2_TEST_OPENED_URLS: openedFile,
         ...redirectHostsEnv(root, authOrigin),
       }),
-    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
   };
 }
 
@@ -220,7 +244,7 @@ export function parseAuthorizeUrl(raw: string): AuthorizeUrl {
 
 /** The authorization URL the CLI prints under "visit:", and nowhere else on the line. */
 export function authorizeUrlFromOutput(output: string): string | null {
-  return /If it does not open, visit:\s*\n(\S+)\n/.exec(output)?.[1] ?? null;
+  return /If it does not open, visit:\s*\n(\S+)\r?\n/.exec(output)?.[1] ?? null;
 }
 
 export const LOGIN_PROVIDERS = {

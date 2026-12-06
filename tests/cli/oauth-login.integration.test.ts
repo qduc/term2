@@ -54,7 +54,7 @@ type Login = {
 
 async function startLogin(provider: LoginProvider, reply?: TokenReply): Promise<Login> {
   auth = await startAuthServer(reply);
-  const child = spawn('node', [cliPath(), LOGIN_PROVIDERS[provider].flag], {
+  const child = spawn(process.execPath, [cliPath(), LOGIN_PROVIDERS[provider].flag], {
     cwd: sandbox.root,
     env: sandbox.env(auth.origin),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -113,14 +113,14 @@ async function occupy(port: number): Promise<void> {
 }
 
 /** What the login printed on stderr, one entry per non-empty line. */
-const stderrLines = (run: { stderr: string }) => run.stderr.split('\n').filter((line) => line.trim() !== '');
+const stderrLines = (run: { stderr: string }) => run.stderr.split(/\r?\n/).filter((line) => line.trim() !== '');
 
 const describeRun = (run: { status: number | null; stdout: string; stderr: string }) =>
   `exit=${run.status}\nstdout=${run.stdout}\nstderr=${run.stderr}`;
 
-describe.skipIf(process.platform === 'win32')('browser login through the built CLI', () => {
+describe('browser login through the built CLI', () => {
   it.each(providers)(
-    '%s: prints and opens a PKCE authorization URL, exchanges the code, and writes a private credential file',
+    '%s: prints and opens a PKCE authorization URL, exchanges the code, and writes a credential file',
     async (provider) => {
       const spec = LOGIN_PROVIDERS[provider];
       const login = await startLogin(provider);
@@ -194,7 +194,7 @@ describe.skipIf(process.platform === 'win32')('browser login through the built C
 
       // The credential file: where, who can read it, and what is in it.
       expect(fs.readdirSync(sandbox.configDir)).toEqual([spec.credentialFile]);
-      expect(fs.statSync(credentialPath(provider)).mode & 0o777).toBe(0o600);
+      if (process.platform !== 'win32') expect(fs.statSync(credentialPath(provider)).mode & 0o777).toBe(0o600);
       const stored = JSON.parse(fs.readFileSync(credentialPath(provider), 'utf8'));
       const token = stored.accounts[0].tokens;
       expect(stored).toMatchObject({ version: 2, activeAccountId: 'fixture-user-1' });

@@ -6,8 +6,17 @@ import type { ModelRef } from '../model/index.js';
 import type { Workspace } from '../tools/index.js';
 import { createConversation, openConversation } from './conversation.js';
 import type { ConversationDeps, TurnRequest } from './types.js';
-import type { DirectBinding, DirectSessionStore, DirectSessionUpdate } from './facade-types.js';
+import type {
+  DirectBinding,
+  DirectSessionCreateOptions,
+  DirectSessionStore,
+  DirectSessionUpdate,
+} from './facade-types.js';
 import type { FactLine, SessionStartedFact } from './facts.js';
+import {
+  INHERITED_ASSISTANT_INSTRUCTIONS,
+  type AssistantInstructions,
+} from '../shared/contracts/assistant-instructions.js';
 import { createDirectSession, type DirectLiveSession } from './session.js';
 import type { ConversationLog } from './log.js';
 import {
@@ -29,6 +38,7 @@ export type DirectRuntimeContext = {
   readonly model: ModelRef;
   readonly binding?: DirectBinding;
   readonly rolloverFrom?: string;
+  readonly assistantInstructions?: AssistantInstructions;
   /** Existing metadata must select the actual restored profile/settings on open. */
   readonly metadata?: SessionStartedFact;
   /** Latest accepted effective selection AND raw intent, not launcher defaults. */
@@ -65,7 +75,7 @@ export interface DirectLocalStore extends DirectSessionStore {
     workspace: Workspace,
     model: ModelRef,
     binding?: DirectBinding,
-    lineage?: { readonly rolloverFrom: string },
+    options?: DirectSessionCreateOptions,
   ): Promise<DirectLiveSession>;
   open(id: string, binding?: DirectBinding): Promise<DirectLiveSession>;
   /** Resume listing for one project. Other logs are not parsed. */
@@ -87,6 +97,7 @@ export type DirectSessionMetadata = {
   /** Physical file holding the last accepted fact at the cut. */
   readonly logPath: string;
   readonly binding?: DirectBinding;
+  readonly assistantInstructions?: AssistantInstructions;
 };
 
 export type DirectLiveListing = {
@@ -237,6 +248,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
               workspace: context.workspace.root,
               workspaceIdentity: context.workspace,
               model: context.model,
+              assistantInstructions: context.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
               profile: ownedRuntime.profile,
               appVersion: ownedRuntime.appVersion,
               ...(context.rolloverFrom ? { rolloverFrom: context.rolloverFrom } : {}),
@@ -298,9 +310,10 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
   };
 
   return {
-    async create(workspace, model, binding, lineage) {
+    async create(workspace, model, binding, options) {
       assertOpen();
-      const rolloverFrom = lineage?.rolloverFrom;
+      const rolloverFrom = options?.lineage?.rolloverFrom;
+      const assistantInstructions = structuredClone(options?.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS);
       if (rolloverFrom !== undefined) requireDirectId(rolloverFrom);
       binding = binding ? structuredClone(binding) : undefined;
       workspace = { ...workspace };
@@ -321,6 +334,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
             ...(rolloverFrom ? { rolloverFrom } : {}),
             workspace: authority,
             model: structuredClone(model),
+            assistantInstructions,
             ...(binding ? { binding: structuredClone(binding) } : {}),
           },
           [],
@@ -359,6 +373,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
               workspace,
               model: currentConfiguration?.configuration.model ?? currentMetadata.model,
               metadata: currentMetadata,
+              assistantInstructions: currentMetadata.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
               ...(currentConfiguration ? { configuration: currentConfiguration } : {}),
               ...(currentMetadata.binding ? { binding: currentMetadata.binding } : {}),
             },
@@ -395,6 +410,9 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
           earliestSeq: summary.first.seq,
           logPath: summary.path,
           ...(summary.metadata.binding ? { binding: summary.metadata.binding } : {}),
+          ...(summary.metadata.assistantInstructions
+            ? { assistantInstructions: summary.metadata.assistantInstructions }
+            : {}),
         };
       const lineage = readDirectLogLineage(directory, id, throughSeq === undefined ? {} : { throughSeq });
       return {
@@ -404,6 +422,9 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
         earliestSeq: lineage.entries[0]!.seq,
         logPath: lineage.path,
         ...(lineage.metadata.binding ? { binding: lineage.metadata.binding } : {}),
+        ...(lineage.metadata.assistantInstructions
+          ? { assistantInstructions: lineage.metadata.assistantInstructions }
+          : {}),
       };
     },
     close() {

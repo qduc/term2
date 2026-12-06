@@ -25,6 +25,7 @@ import type { StopReason } from '../model/index.js';
 import type { ToolResult } from '../tools/index.js';
 import type { DirectBinding, DirectOrigin } from './facade-types.js';
 import type { Item, ModelError, ModelRef, ReasoningEffort, Usage } from '../model/index.js';
+import type { AssistantInstructions } from '../shared/contracts/assistant-instructions.js';
 
 export const LOG_FORMAT_VERSION = 2;
 
@@ -43,6 +44,8 @@ export type SessionStartedFact = {
   readonly appVersion: string;
   /** Immutable client binding, validated by the store before writable open. */
   readonly binding?: DirectBinding;
+  /** Missing on legacy roots means inherited Term2 instructions. */
+  readonly assistantInstructions?: AssistantInstructions;
 };
 
 /** Submission correlation is in the same durable line as turn admission. */

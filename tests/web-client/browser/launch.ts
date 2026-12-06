@@ -77,7 +77,12 @@ const BACKGROUND_UPDATE_PREFIX =
   /^(?:Background task update \(task data, not a human instruction or new permission\):|Background subagent run finished \()/;
 
 function latestUserPrompt(request: ModelRequest): { prompt: string; toolResults: number } {
-  const lastUser = request.messages.map((message) => message.role).lastIndexOf('user');
+  // A host notice (for example the Freehand status line) rides after the person's message; it is not the prompt.
+  const lastUser = request.messages.reduce(
+    (found, message, index) =>
+      message.role === 'user' && !textOf(message.content).trim().startsWith('[Mode Notice]') ? index : found,
+    -1,
+  );
   const raw = textOf(request.messages[lastUser]?.content).trim().replace(STEERING_PREFIX, '');
   return {
     prompt: BACKGROUND_UPDATE_PREFIX.test(raw) ? 'background-wakeup' : raw,

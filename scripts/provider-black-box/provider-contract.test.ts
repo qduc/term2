@@ -359,6 +359,27 @@ describe('provider boundary contracts through the registry', () => {
     expect(getAllProviders().length).toBeGreaterThanOrEqual(3);
   });
 
+  it('OpenRouter Chat Completions preserves custom instruction bytes and omits an empty instruction role', async () => {
+    server = await startFakeProviderHttpServer({ scenario: 'success', protocol: 'chat-completions' });
+    const providerCase = providerCases[4]!;
+    const settings = createSettings(providerCase);
+    const model = await getProvider('openrouter')!.createStreamedModel!(providerCase.model, {
+      settingsService: settings,
+      loggingService: quietLogging,
+    });
+    const literal = '  Keep this exact.\n\tUnicode stays: \u2603  ';
+
+    await collect(model.stream({ ...fixtureRequest, instructions: literal }));
+    const customBody = server.requests[0]!.body as { messages: { role: string; content?: unknown }[] };
+    expect(customBody.messages[0]).toEqual({ role: 'system', content: literal });
+    expect(customBody.messages.slice(1).map((message) => message.role)).toEqual(['user']);
+
+    await collect(model.stream({ ...fixtureRequest, instructions: '' }));
+    const emptyBody = server.requests[1]!.body as { messages: { role: string; content?: unknown }[] };
+    expect(emptyBody.messages.map((message) => message.role)).toEqual(['user']);
+    expect(JSON.stringify(emptyBody)).not.toContain(literal);
+  });
+
   it('pilot Chat Completions provider replays a synthetic chat-completions fixture through the registry', async () => {
     // Machinery pilot: chat-pilot.json is hand-authored (not a real-traffic
     // recording), so this proves the record → sanitize → replay pipeline

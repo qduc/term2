@@ -8,7 +8,13 @@ import { ChatSidebar, SidebarScrim } from './shell/ChatSidebar';
 import { SettingsRegion } from './shell/SettingsRegion';
 import { FilePreviewProvider } from './FilePreview';
 import { Term2ShellProvider, type ShellEnv } from './shell/ShellContext';
-import { FolderDialog, HelpDialog, ProviderDialog, RewindDialog } from './shell/ShellDialogs';
+import {
+  AssistantInstructionsDialog,
+  FolderDialog,
+  HelpDialog,
+  ProviderDialog,
+  RewindDialog,
+} from './shell/ShellDialogs';
 import { TasksPanelRegion } from './shell/TasksPanelRegion';
 
 /**
@@ -60,6 +66,7 @@ export function SessionShell({
           <SidebarScrim />
           <HelpDialog />
           <RewindDialog />
+          <AssistantInstructionsDialog />
         </main>
       </FilePreviewProvider>
     </Term2ShellProvider>

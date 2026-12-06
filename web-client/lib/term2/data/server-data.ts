@@ -26,11 +26,34 @@ import type { SessionFileContent } from '../file-links';
 import { createResource, type Resource } from './resource';
 import type { FolderDetail } from './folder-info';
 import { createSettingsWriter, type SettingsChange } from './settings-writer';
+import {
+  isAssistantInstructionsPreviewRequest,
+  type AssistantInstructionsPreviewRequest,
+  type AssistantInstructionsPreviewResult,
+} from '../assistant-instructions';
 
 export type ChatList = { readonly sessions: SessionListItem[]; readonly nextCursor: string | null };
 export type FileScope = { readonly kind: 'session' | 'workspace'; readonly id: string };
 export const fileScopeKey = (scope: FileScope) => `${scope.kind}:${scope.id}`;
 export type ProviderCatalog = { readonly presets: ProviderPresetEntry[]; readonly types: string[] };
+export function assistantInstructionsPreviewKey(
+  workspaceId: string | null,
+  request: AssistantInstructionsPreviewRequest | null,
+  settingsRevision: string | null,
+): string | null {
+  if (!workspaceId || !request || !settingsRevision) return null;
+  const toolToggles = request.toolToggles
+    ? Object.fromEntries(Object.entries(request.toolToggles).sort(([left], [right]) => left.localeCompare(right)))
+    : undefined;
+  return JSON.stringify({
+    workspaceId,
+    settingsRevision,
+    request: {
+      modelSelection: request.modelSelection,
+      ...(toolToggles ? { toolToggles } : {}),
+    },
+  });
+}
 type Client = typeof term2Client;
 
 /** A write that changed a provider, a key or a sign-in, and re-reads what it made stale before it resolves. */
@@ -79,6 +102,7 @@ export interface ServerData {
   /** Key: chat id. Never `ensure`d: a turn or a rewind changes the list. */
   readonly rewindTargets: Resource<RewindTargetSummary[]>;
   readonly providerCatalog: Resource<ProviderCatalog>;
+  readonly assistantInstructionsPreview: Resource<AssistantInstructionsPreviewResult | null>;
   /**
    * Queued: one at a time, each against the revision held when its turn comes. Installs the returned projection, or
    * after a conflict the server's (and rejects). Throws when settings are not loaded.
@@ -155,6 +179,24 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
   const providerCatalog = createResource<ProviderCatalog>({
     initial: { presets: [], types: [] },
     fetch: () => client.listProviderPresets(),
+  });
+  const assistantInstructionsPreview = createResource<AssistantInstructionsPreviewResult | null>({
+    initial: null,
+    fetch: async (key) => {
+      if (!key) throw new Error('Choose a workspace and model to preview assistant instructions.');
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(key);
+      } catch {
+        throw new Error('Assistant-instructions preview inputs are invalid.');
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        throw new Error('Assistant-instructions preview inputs are invalid.');
+      const input = parsed as Record<string, unknown>;
+      if (typeof input.workspaceId !== 'string' || !isAssistantInstructionsPreviewRequest(input.request))
+        throw new Error('Assistant-instructions preview inputs are invalid.');
+      return client.previewAssistantInstructions(input.workspaceId, input.request);
+    },
   });
   const writeSettings = createSettingsWriter({
     settings,
@@ -248,6 +290,7 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
     },
     rewindTargets,
     providerCatalog,
+    assistantInstructionsPreview,
     writeSettings,
     providersChanged,
     providers: {

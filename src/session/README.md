@@ -27,6 +27,23 @@ These host modules moved from `engine/` in #224 with their behavior unchanged.
 `@qduc/agent-core`. Session may depend on engine, model, tools and pure
 shared/config modules; it does not import delegation or app.
 
+## Main-agent assistant instructions
+
+`SessionStartedFact.assistantInstructions` is the immutable per-session choice:
+`{ kind: 'inherited' }` or `{ kind: 'custom', text, features? }`. Older facts
+without the field mean inherited. Custom text, including an empty string,
+replaces the main agent's base instructions on every request, on every provider.
+`features` (`memory`, `goals`, `rollover`; absent means on) decide which
+Session-owned fragments are still added after that text: memory guidance and
+global context, durable-goal context with the goal tools and verifier, and the
+rollover tool with context reminders. A feature that is off adds nothing and its
+tools are omitted. Compaction stays on. Other tools and their authorization
+remain; helper-agent instructions are unchanged. `statusLine: true` (the web
+Freehand toggle, which starts from the short `FREEHAND_PROMPT`) adds a
+numbers-only status notice before each request via the milestone hook, even
+where rollover is not offered. Inherited mode retains the existing request
+behavior.
+
 `DirectSession.acceptedSequence()` reports the current durable log head without
 consulting a projection. Observation transports use it for advisory replay bounds;
 the reader's last applied sequence, not this head, is its reconnect cursor.

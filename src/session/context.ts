@@ -31,6 +31,7 @@ import {
   type DirectMemoryFact,
   type DirectMemoryState,
 } from './memory.js';
+import { assistantFeatureEnabled, type AssistantInstructions } from '../shared/contracts/assistant-instructions.js';
 
 export type DirectContextFact =
   | DirectGoalFact
@@ -201,9 +202,25 @@ export function planDirectInstructions(
   base: string,
   state: DirectContextState,
   memory?: DirectMemoryCapability,
+  assistantInstructions?: AssistantInstructions,
 ): { readonly instructions: string; readonly requestGoal: DirectGoalState } {
   const goal = { ...state.goal, ...(state.goal.goal ? { goal: { ...state.goal.goal } } : {}) };
-  const suffix = memory ? [memory.guidance, memory.globalContext].filter(Boolean).join('\n\n') : '';
+  const custom = assistantInstructions?.kind === 'custom';
+  const suffix =
+    memory && assistantFeatureEnabled(assistantInstructions, 'memory')
+      ? [memory.guidance, memory.globalContext].filter(Boolean).join('\n\n')
+      : '';
+  if (custom) {
+    // The user's text replaces the base prompt literally; only the features they kept add their fragments after it.
+    const withMemory = assistantInstructions.text + (suffix ? `\n\n${suffix}` : '');
+    return {
+      instructions:
+        assistantFeatureEnabled(assistantInstructions, 'goals') && goalEverSet(goal)
+          ? withMemory + renderDurableGoalContext(goal.goal)
+          : withMemory,
+      requestGoal: goal,
+    };
+  }
   // Source built a description-only marker because it cannot know this Session's
   // accepted snapshot. Substitute the one real guidance/context here; do not
   // append it again or read a second snapshot.

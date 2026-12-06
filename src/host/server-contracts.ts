@@ -7,6 +7,7 @@ import type { WireCommand, WireSnapshot } from '../protocol/wire.js';
 export const ASSERTION_PURPOSES = [
   'workspace_list',
   'workspace_files',
+  'assistant_instructions_preview',
   'workspace_candidate_validate',
   'workspace_candidate_browse',
   'workspace_candidate_select',

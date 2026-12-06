@@ -36,6 +36,16 @@ export class ServerGlobalRoutes {
         return workspaces?.listFiles
           ? { status: 200, body: await workspaces.listFiles(principal, route.workspaceId!) }
           : missing('workspace file listing');
+      case 'assistant_instructions_preview': {
+        if (!validate.isAssistantInstructionsPreviewBody(body)) return invalid('assistant-instructions preview');
+        if (!workspaces || !route.workspaceId) return missing('workspace admission');
+        if (!this.dependencies.host.previewAssistantInstructions) return missing('assistant-instructions preview');
+        const grant = await workspaces.resolveGrant(principal, route.workspaceId);
+        if (grant.workspaceId !== route.workspaceId || !['read', 'read_write'].includes(grant.access))
+          return publicError(403, 'workspace_forbidden', 'workspace access denied');
+        const preview = await this.dependencies.host.previewAssistantInstructions(principal, grant, body);
+        return { status: 200, body: preview };
+      }
       case 'workspace_candidate_validate':
         if (!validate.isWorkspaceCandidateValidateBody(body)) return invalid('workspace');
         return workspaces?.validate

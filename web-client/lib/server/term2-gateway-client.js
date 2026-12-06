@@ -10,6 +10,7 @@ import { getGatewayConfig } from './gateway-config.js';
 export const ASSERTION_PURPOSES = Object.freeze([
   'workspace_list',
   'workspace_files',
+  'assistant_instructions_preview',
   'workspace_candidate_validate',
   'workspace_candidate_browse',
   'workspace_candidate_select',
@@ -340,6 +341,12 @@ export function createAgentAssertion({
     });
   }
   const workspaceEdit = purpose === 'workspace_remove' || purpose === 'workspace_access_update';
+  if (purpose === 'assistant_instructions_preview' && sessionId !== undefined) {
+    throw new Term2GatewayError('validation_error', 'Session ID is not valid for an instruction preview', {
+      statusCode: 400,
+      retryable: false,
+    });
+  }
   if (workspaceEdit && sessionId !== undefined) {
     throw new Term2GatewayError('validation_error', 'Session ID is not valid for a workspace change', {
       statusCode: 400,
@@ -349,6 +356,7 @@ export function createAgentAssertion({
   if (
     purpose !== 'session_create' &&
     purpose !== 'workspace_files' &&
+    purpose !== 'assistant_instructions_preview' &&
     !workspaceEdit &&
     !isList &&
     !noWorkspace &&

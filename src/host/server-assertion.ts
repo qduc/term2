@@ -216,6 +216,7 @@ function isClaims(value: unknown): value is GatewayAssertionClaims {
     return typeof candidate.workspaceId === 'string' && candidate.sessionId === undefined;
   if (
     candidate.purpose === 'session_create' ||
+    candidate.purpose === 'assistant_instructions_preview' ||
     candidate.purpose === 'workspace_remove' ||
     candidate.purpose === 'workspace_access_update'
   )

@@ -83,6 +83,30 @@ configuration instead. The direct `launchServe` composition supplies no static
 grants. An embedded authority without `stateDirectory` has only in-memory
 dynamic grants; restarting clears those, not any static inputs.
 
+## Assistant-instruction preview and session selection
+
+`POST /private/agent/v1/workspaces/:workspaceId/assistant-instructions/preview`
+uses assertion purpose `assistant_instructions_preview`, bound to that workspace
+and no session. Its body contains a validated model selection and optional tool
+toggles; it never accepts a workspace path. The gateway resolves the current
+grant before invoking the app's read-only prompt composer. The composer uses the
+same resolver as a new Session, creates no session and dispatches no model
+request. It returns the exact inherited text for the selected model and tools,
+on any provider.
+
+`POST /private/agent/v1/sessions` accepts the optional tagged
+`assistantInstructions` value alongside `workspaceId`. The BFF and gateway both
+validate it; omission is interpreted as `{ kind: 'inherited' }` for older
+clients. New roots persist the value in `session_started`. Custom selections are
+read at every main-agent dispatch on every provider. A custom value may carry
+`features` (`memory`, `goals`, `rollover`); an absent flag means on. A feature
+that is on adds its own prompt text after the user's text, and one that is off
+adds nothing and disables its tools: goals off rejects goal writes and omits the
+goal tools and verifier; rollover off omits the rollover tool and context
+reminders. Compaction stays on. Custom mode does not change other tool
+definitions, filesystem authority, approval policy or helper-agent instructions.
+Provider request bodies and prompt text are not added to production logs.
+
 ## Negotiation
 
 V2 SSE, hydration and configuration use `?format=agent-wire-v2`. An optional

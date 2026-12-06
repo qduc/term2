@@ -170,9 +170,15 @@ export function wrapHostWithLease(
     });
   return {
     listSessions: (principal, cursor) => run(() => host.listSessions(principal, cursor)),
-    createSession: async (principal, grant) =>
+    ...(host.previewAssistantInstructions
+      ? {
+          previewAssistantInstructions: (principal, grant, request) =>
+            run(() => host.previewAssistantInstructions!(principal, grant, request)),
+        }
+      : {}),
+    createSession: async (principal, grant, options) =>
       wrapConnection(
-        (await run(() => host.createSession(principal, grant))) as unknown as {
+        (await run(() => host.createSession(principal, grant, options))) as unknown as {
           send: (command: never) => Promise<unknown>;
         },
       ) as unknown as ReturnType<DirectHost['createSession']>,

@@ -356,7 +356,17 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       }
       return { sessions, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}) };
     },
-    async createSession(principal, grant: WorkspaceGrant) {
+    async previewAssistantInstructions(principal, grant, request) {
+      open();
+      if (!deps.previewAssistantInstructions)
+        throw new DirectProtocolError('unavailable', 'Assistant-instruction preview is unavailable.');
+      await deps.authorize(principal, { kind: 'create', grant });
+      open();
+      const workspace = await deps.resolveWorkspace(principal, grant);
+      open();
+      return deps.previewAssistantInstructions(workspace, request);
+    },
+    async createSession(principal, grant: WorkspaceGrant, options) {
       open();
       await deps.authorize(principal, { kind: 'create', grant });
       open();
@@ -364,7 +374,7 @@ export function createDirectInProcessHost(deps: DirectHostDeps): DirectHost {
       open();
       const model = deps.resolveDefaultModel ? await deps.resolveDefaultModel() : deps.defaultModel;
       open();
-      const pending = deps.sessions.create(workspace, model);
+      const pending = deps.sessions.create(workspace, model, undefined, options);
       creates.add(pending);
       try {
         const created = await pending;

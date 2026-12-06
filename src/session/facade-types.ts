@@ -14,6 +14,11 @@ import type {
 import type { DirectQueueState, DirectQueueEdit, DirectQueueMutation, DirectQueueSubmission } from './queue-types.js';
 import type { AnswerResult, AnswerProvenance } from './types.js';
 import type { Fact, TurnOutcomeName } from './facts.js';
+import type { AssistantInstructionsCreateOptions } from '../shared/contracts/assistant-instructions.js';
+
+export type DirectSessionCreateOptions = AssistantInstructionsCreateOptions & {
+  readonly lineage?: { readonly rolloverFrom: string };
+};
 
 export type DirectOrigin =
   | {
@@ -272,7 +277,12 @@ export interface DirectSession {
   close(): Promise<void>;
 }
 export interface DirectSessionStore {
-  create(workspace: Workspace, model: ModelRef, binding?: DirectBinding): Promise<DirectSession>;
+  create(
+    workspace: Workspace,
+    model: ModelRef,
+    binding?: DirectBinding,
+    options?: DirectSessionCreateOptions,
+  ): Promise<DirectSession>;
   /** Read/replay only; one writable live Session per id per host; never restarts tools. */
   open(id: string, binding?: DirectBinding): Promise<DirectSession>;
   list(cursor?: string): Promise<{

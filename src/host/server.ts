@@ -29,6 +29,10 @@ import {
   negotiateSingleProtocolVersion,
 } from '../protocol/client-api/version-negotiation.js';
 import { CLIENT_API_HTTP_CAPABILITIES } from '../protocol/client-api/client-api-schema.js';
+import {
+  INHERITED_ASSISTANT_INSTRUCTIONS,
+  type AssistantInstructions,
+} from '../shared/contracts/assistant-instructions.js';
 
 export type {
   ServerHostDependencies,
@@ -239,7 +243,12 @@ async function createSession(
   const grant = await dependencies.workspaces.resolveGrant(principal, input.claims.workspaceId!);
   if (grant.workspaceId !== input.claims.workspaceId || !['read', 'read_write'].includes(grant.access))
     return publicError(403, 'workspace_forbidden', 'workspace access denied');
-  const connection = await dependencies.host.createSession(principal, grant);
+  const body = input.body && typeof input.body === 'object' ? (input.body as Record<string, unknown>) : {};
+  const assistantInstructions =
+    body.assistantInstructions === undefined
+      ? INHERITED_ASSISTANT_INSTRUCTIONS
+      : (body.assistantInstructions as AssistantInstructions);
+  const connection = await dependencies.host.createSession(principal, grant, { assistantInstructions });
   try {
     if (dependencies.presentation && connection.snapshot.seq !== null)
       return {

@@ -41,22 +41,35 @@ it('searches file names and literal content in a workspace directory with spaces
           },
         },
       },
+      {
+        call: {
+          tool: 'run_code',
+          args: {
+            description: 'Ask to look outside the granted workspace',
+            code: `return await tools.glob(${JSON.stringify({ path: world.outside, pattern: '*.txt' })});`,
+          },
+        },
+      },
     ],
   });
   try {
     fs.mkdirSync(path.join(world.workspace, directory));
     fs.writeFileSync(path.join(world.workspace, directory, file), `${text}\n`);
     fs.writeFileSync(path.join(world.workspace, directory, 'different.txt'), 'owner s unrelated note\n');
+    fs.writeFileSync(path.join(world.outside, 'not-granted.txt'), 'fixture outside the workspace\n');
     writeWorldSettings(world, provider.baseUrl, { app: { searchViaShell: 'off' }, sandbox: { enabled: false } });
 
     const result = await runCli(world, integrationCliPath(), ['--profile', 'standard', 'Find the fixture notes']);
     expect(result.status, result.stderr).toBe(0);
     const [glob] = toolResults(provider.requests()[1]);
     const grep = toolResults(provider.requests()[2]).at(-1);
+    const outside = toolResults(provider.requests()[3]).at(-1);
     expect(glob?.text, `glob tool output: ${glob?.text ?? '<missing>'}`).toContain(file);
     expect(grep?.text, `grep tool output: ${grep?.text ?? '<missing>'}`).toContain(`${file}:1:${text}`);
     expect(glob?.text).not.toContain('different.txt');
     expect(grep?.text).not.toContain('different.txt');
+    expect(outside?.text).toContain('not approved');
+    expect(outside?.text).not.toContain('not-granted.txt');
   } finally {
     await provider.close();
     removeWorld(world);

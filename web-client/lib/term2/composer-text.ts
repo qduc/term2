@@ -1,9 +1,15 @@
-/** Pure helpers for the message box: `@` mentions and pasted or dropped images. No React here. */
+/** Pure helpers for the message box. No React here. */
 import type { ComposerImage } from './shell-machine';
 import type { ImageAttachmentPayload } from './types';
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+/** `null` means ordinary input; an empty string means the goal text is still missing. */
+export function goalCommandText(input: string): string | null {
+  const prefix = /^\s*\/goal(?:\s|$)/i.exec(input);
+  return prefix ? input.slice(prefix[0].length).trim() : null;
+}
 
 export function fileToComposerImage(file: File): Promise<ComposerImage> {
   return new Promise((resolve, reject) => {

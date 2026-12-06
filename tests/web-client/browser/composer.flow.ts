@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { expectNoRunningTurn, openDraftChat, send, sessionIds, test } from './flow-helpers.js';
+import { expectNoRunningTurn, openDraftChat, send, sessionIds, test, transcript } from './flow-helpers.js';
 
 test('auto-approve all is visible in the composer only after confirmation', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
@@ -17,6 +17,53 @@ test('auto-approve all is visible in the composer only after confirmation', asyn
   await page.getByRole('button', { name: 'Enable auto-approve all', exact: true }).click();
   await expect(chip).toHaveText('Auto-approve all');
   expect(await sessionIds(page, app)).toEqual([]);
+});
+
+test('the web goal command saves goal text without adding a chat turn', async ({ page, launch }) => {
+  const prompt = 'Check the release checklist';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Checklist opened.' }] } });
+  await openDraftChat(page, app);
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('/goal Finish the release checklist');
+  await composer.press('Enter');
+  await expect(page.getByText('Open or start a chat before setting a goal.')).toBeVisible();
+  expect(await sessionIds(page, app)).toEqual([]);
+
+  await send(page, prompt);
+  await expect(page.getByText('Checklist opened.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const before = await transcript(page);
+
+  await composer.fill('/goal');
+  await expect(page.getByRole('option', { name: /Set a goal/ })).toBeVisible();
+  await composer.press('Enter');
+  await expect(composer).toHaveValue('/goal ');
+  await composer.press('Enter');
+  await expect(page.getByText('Enter a goal after /goal.')).toBeVisible();
+
+  const firstGoal = 'Finish the release checklist @v2';
+  await composer.fill(`/goal   ${firstGoal}  `);
+  await composer.press('Enter');
+  await expect(page.getByText(firstGoal, { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('');
+
+  const revisedGoal = 'Publish the release notes';
+  await composer.fill(`/goal ${revisedGoal}`);
+  const setGoal = page.getByRole('button', { name: 'Set goal', exact: true });
+  await page.route('**/api/agent/sessions/*/goal', (route) => route.abort(), { times: 1 });
+  await setGoal.click();
+  await expect(page.getByRole('status').filter({ hasText: /failed/i })).toBeVisible();
+  await expect(composer).toHaveValue(`/goal ${revisedGoal}`);
+  await expect(page.getByText(firstGoal, { exact: true })).toBeVisible();
+  await setGoal.click();
+  await expect(page.getByText(revisedGoal, { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('');
+  expect(await transcript(page)).toEqual(before);
+
+  await page.reload();
+  await expect(page.getByText(revisedGoal, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.getByText(revisedGoal, { exact: true })).toHaveCount(0);
 });
 
 test('the composer surfaces context fill at the warning threshold', async ({ page, launch }) => {

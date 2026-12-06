@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
-import { extractAtMention } from '../../../lib/term2/composer-text';
+import { extractAtMention, goalCommandText } from '../../../lib/term2/composer-text';
 import { filterFileMentions } from '../../../lib/term2/picker-filters';
 import type { Composer as ComposerState } from '../../../lib/term2/shell-machine';
 import { currentTag } from '../../../lib/term2/shell-machine';
@@ -25,6 +25,7 @@ export const Composer = memo(function Composer() {
   const historyIndex = useShellState((s) => s.composer.historyIndex);
   const paletteOpen = useShellState((s) => s.composer.paletteOpen);
   const resendNotice = useShellState((s) => s.notices.resend);
+  const goalNotice = useShellState((s) => s.notices.goal);
   const composerDisabled = useChatFacts((f) => f.composerDisabled);
   const startingChat = useChatFacts((f) => f.startingChat);
   const interactionPending = useChatFacts((f) => f.interactionPending);
@@ -95,7 +96,10 @@ export const Composer = memo(function Composer() {
   }, [input]);
 
   // @ file mention detection
-  const atMention = useMemo(() => extractAtMention(input, cursorPos), [input, cursorPos]);
+  const atMention = useMemo(
+    () => (goalCommandText(input) === null ? extractAtMention(input, cursorPos) : null),
+    [input, cursorPos],
+  );
   useEffect(() => {
     if (atMention && fileScope) shell.data.ensureFiles(fileScope);
   }, [atMention, fileScope, shell.data]);
@@ -123,8 +127,7 @@ export const Composer = memo(function Composer() {
   };
 
   // Slash / Cmd+K Quick Actions Palette
-  const slashQuery =
-    !atMention && input.startsWith('/') && !input.includes('\n') && !input.includes(' ') ? input.slice(1) : null;
+  const slashQuery = !atMention && /^\/\S*$/.test(input) ? input.slice(1) : null;
   const showQuickPalette = paletteOpen || slashQuery !== null;
   const clearPalette = useCallback(() => {
     setPaletteOpen(false);
@@ -219,6 +222,8 @@ export const Composer = memo(function Composer() {
           if (submitError) shell.session.clearSubmitError();
           if (resendNotice)
             dispatch({ type: 'NOTICE', tag: currentTag(shell.store.get()), key: 'resend', message: null });
+          if (goalNotice)
+            dispatch({ type: 'NOTICE', tag: currentTag(shell.store.get()), key: 'goal', message: null });
         }}
         onClick={(event) => setCursorPos(event.currentTarget.selectionStart ?? input.length)}
         onKeyUp={(event) => setCursorPos(event.currentTarget.selectionStart ?? input.length)}

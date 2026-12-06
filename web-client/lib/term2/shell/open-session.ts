@@ -336,6 +336,7 @@ export class OpenSession {
   ): Promise<boolean> {
     const id = this.#sessionId;
     if (!id) return false;
+    this.#setCommand(null);
     try {
       await term2Client.setGoal(id, action);
       return true;

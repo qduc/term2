@@ -49,6 +49,8 @@ The browser loads a session snapshot and reconnects from the last sequence it ap
 
 In the browser model picker, use the Up and Down arrow keys to move through models and Enter to select the highlighted one. Provider tabs filter the list to one provider, and the search box filters by name, matching the terminal picker's ranking.
 
+In an open chat, type `/goal <your goal>` and press Enter to set or replace its goal without sending a message to the model. Use the goal panel to mark it achieved, abandon it, or clear it.
+
 See [shell sandbox restrictions](/term2/safety/sandbox/#read-only-gateway-sessions) for read-only workspace grants. A physically writable directory may be granted read-only access without granting runtime write permission.
 
 ## Command Syntax

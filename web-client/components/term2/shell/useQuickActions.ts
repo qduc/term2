@@ -1,6 +1,6 @@
 'use client';
 
-import { Archive, CircleHelp, Folder, History, Plus, RotateCcw, Settings, Wand2 } from 'lucide-react';
+import { Archive, CircleHelp, Folder, History, Plus, RotateCcw, Settings, Target, Wand2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
@@ -46,6 +46,17 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
         run: () => {
           clearPalette();
           void ops.createNewChat();
+        },
+      },
+      {
+        id: 'goal',
+        label: 'Set a goal…',
+        hint: 'Type /goal followed by the outcome for this chat',
+        icon: Target,
+        disabled: f.composerDisabled,
+        run: () => {
+          clearPalette();
+          shell.composer.current?.setText('/goal ');
         },
       },
       {

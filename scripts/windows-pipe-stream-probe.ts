@@ -33,16 +33,10 @@ function caller(): Caller {
   return { sid, admin: admin === 'True' };
 }
 
-async function useClient(name: string, expectDenied: boolean): Promise<void> {
-  const client = connect(name);
+async function exchange(client: Socket): Promise<void> {
   try {
     const signal = AbortSignal.timeout(10_000);
-    if (expectDenied) {
-      // libuv translates Win32 ERROR_ACCESS_DENIED to EPERM, not EACCES.
-      await assert.rejects(once(client, 'connect', { signal }), { code: 'EPERM', syscall: 'connect', address: name });
-      return;
-    }
-    await once(client, 'connect', { signal });
+    if (client.connecting) await once(client, 'connect', { signal });
     const response = once(client, 'data', { signal });
     client.write('a');
     assert.equal(String((await response)[0]), 'b');
@@ -51,15 +45,27 @@ async function useClient(name: string, expectDenied: boolean): Promise<void> {
   }
 }
 
-const [role, testId] = process.argv.slice(2);
-assert(role === undefined || role === '--server' || role === '--client' || role === '--denied');
+const [role, testId, grantedSid] = process.argv.slice(2);
+assert(role === undefined || ['--server', '--client', '--denied', '--foreign-server', '--reject-peer'].includes(role));
 if (role) assert.match(testId, /^[0-9a-f-]{36}$/u);
+if (role === '--foreign-server') assert.match(grantedSid, /^S-1-\d+(?:-\d+)+$/u);
+else assert.equal(grantedSid, undefined);
 const name = `\\\\.\\pipe\\term2-ci-probe-${testId ?? randomUUID()}`;
 const identity = caller();
 if (role) assert.equal(identity.admin, false, 'Multi-account probes must run with ordinary user tokens');
-if (role === '--client' || role === '--denied') {
-  await useClient(name, role === '--denied');
-  console.log(`${role === '--denied' ? 'DENIED' : 'EXCHANGED'} ${identity.sid}`);
+if (role === '--denied') {
+  const client = connect(name);
+  try {
+    // libuv translates Win32 ERROR_ACCESS_DENIED to EPERM, not EACCES.
+    await assert.rejects(once(client, 'connect', { signal: AbortSignal.timeout(10_000) }), {
+      code: 'EPERM',
+      syscall: 'connect',
+      address: name,
+    });
+  } finally {
+    client.destroy();
+  }
+  console.log(`DENIED ${identity.sid}`);
   process.exit(0);
 }
 
@@ -68,6 +74,7 @@ const kernel = koffi.load('kernel32.dll');
 const advapi = koffi.load('advapi32.dll');
 const nodeRuntime = koffi.load(null);
 const attributes = koffi.struct({ length: 'uint32_t', descriptor: 'void *', inherit: 'int' });
+const outPointer = koffi.out(koffi.pointer('void', 2));
 const overlapped = koffi.struct({
   internal: 'uintptr_t',
   internalHigh: 'uintptr_t',
@@ -78,10 +85,31 @@ const overlapped = koffi.struct({
 const decodeSddl = advapi.func('__stdcall', 'ConvertStringSecurityDescriptorToSecurityDescriptorW', 'int', [
   'str16',
   'uint32_t',
-  koffi.out(koffi.pointer('void', 2)),
+  outPointer,
   'void *',
 ]);
+const convertSid = advapi.func('__stdcall', 'ConvertStringSidToSidW', 'int', ['str16', outPointer]);
+const equalSid = advapi.func('__stdcall', 'EqualSid', 'int', ['void *', 'void *']);
+const securityInfo = advapi.func('__stdcall', 'GetSecurityInfo', 'uint32_t', [
+  'void *',
+  'int',
+  'uint32_t',
+  outPointer,
+  'void *',
+  'void *',
+  'void *',
+  outPointer,
+]);
 const free = kernel.func('__stdcall', 'LocalFree', 'void *', ['void *']);
+const openPipe = kernel.func('__stdcall', 'CreateFileW', 'void *', [
+  'str16',
+  'uint32_t',
+  'uint32_t',
+  'void *',
+  'uint32_t',
+  'uint32_t',
+  'void *',
+]);
 const createPipe = kernel.func('__stdcall', 'CreateNamedPipeW', 'void *', [
   'str16',
   'uint32_t',
@@ -102,14 +130,72 @@ const closeHandle = kernel.func('__stdcall', 'CloseHandle', 'int', ['void *']);
 // A separately loaded CRT has a different descriptor table than node.exe.
 const openFd = nodeRuntime.func('uv_open_osfhandle', 'int', ['void *']);
 
+function validHandle(handle: unknown): boolean {
+  return Boolean(handle && koffi.address(handle) !== 0xffff_ffff_ffff_ffffn);
+}
+
+/** Takes ownership even on failure. Call only after native peer checks. */
+function adoptPipe(pipe: unknown): Socket {
+  const fd = openFd(pipe);
+  if (fd < 0) {
+    closeHandle(pipe);
+    throw new Error(`Could not allocate a Node file descriptor: ${fd}`);
+  }
+  try {
+    return new Socket({ fd, readable: true, writable: true });
+  } catch (cause) {
+    closeSync(fd);
+    throw cause;
+  }
+}
+
+function hasExpectedOwner(pipe: unknown, sid: string): boolean {
+  const descriptor = [null];
+  const actual = [null];
+  const expected = [null];
+  try {
+    assert.equal(securityInfo(pipe, 6, 1, actual, null, null, null, descriptor), 0, 'Read owner from connected handle');
+    assert(actual[0], 'Pipe owner SID missing');
+    assert(convertSid(sid, expected), `ConvertStringSidToSidW: ${error()}`);
+    return Boolean(equalSid(actual[0], expected[0]));
+  } finally {
+    if (expected[0]) free(expected[0]);
+    if (descriptor[0]) free(descriptor[0]); // Also owns the actual SID pointer.
+  }
+}
+
+// SYNCHRONIZE | READ_CONTROL | FILE_WRITE_DATA | FILE_READ_DATA; requesting
+// generic write would unnecessarily include the right to create instances.
+const clientAccess = 0x0012_0003;
+if (role === '--client' || role === '--reject-peer') {
+  // FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION
+  let pipe = openPipe(name, clientAccess, 0, null, 3, 0x4011_0000, null);
+  assert(validHandle(pipe), `CreateFileW: ${error()}`);
+  try {
+    const trusted = hasExpectedOwner(pipe, identity.sid);
+    assert.equal(trusted, role === '--client', 'Unexpected connected pipe owner');
+    if (trusted) {
+      const authenticated = pipe;
+      pipe = undefined;
+      await exchange(adoptPipe(authenticated));
+    }
+    console.log(`${trusted ? 'EXCHANGED' : 'REJECTED'} ${identity.sid}`);
+  } finally {
+    if (pipe !== undefined) closeHandle(pipe);
+  }
+  process.exit(0);
+}
+
 const descriptor = [null];
+// Only the test's foreign-owner server deliberately lets another account open
+// it; we need a reachable fixture to prove client-side rejection independently.
+const foreignGrant = grantedSid ? `(A;;0x${clientAccess.toString(16)};;;${grantedSid})` : '';
 assert(
-  decodeSddl(`O:${identity.sid}D:P(A;;GA;;;${identity.sid})`, 1, descriptor, null),
+  decodeSddl(`O:${identity.sid}D:P(A;;GA;;;${identity.sid})${foreignGrant}`, 1, descriptor, null),
   `Security descriptor: ${error()}`,
 );
 
 let handle: unknown;
-let fd: number | undefined;
 let server: Socket | undefined;
 // Windows retains OVERLAPPED after ConnectNamedPipe returns. Koffi buffers
 // are transient across calls, so allocate native storage until completion.
@@ -124,12 +210,12 @@ try {
     descriptor: descriptor[0],
     inherit: 0,
   }); // OVERLAPPED | FIRST_PIPE_INSTANCE | DUPLEX, REJECT_REMOTE_CLIENTS
-  assert(pipe && koffi.address(pipe) !== 0xffff_ffff_ffff_ffffn, `CreateNamedPipeW: ${error()}`);
+  assert(validHandle(pipe), `CreateNamedPipeW: ${error()}`);
   handle = pipe;
   assert(!accept(pipe, pending) && error() === 997, 'Expected a pending accept before opening the client');
   acceptPending = true;
-  if (role === '--server') console.log(`READY ${identity.sid}`);
-  const local = role === undefined ? useClient(name, false) : undefined;
+  if (role) console.log(`READY ${identity.sid}`);
+  const local = role === undefined ? exchange(connect(name)) : undefined;
   // A local client failure must not become unhandled while acceptance is pending.
   void local?.catch(() => {});
   const signalled = await new Promise<number>((resolve, reject) => {
@@ -139,22 +225,27 @@ try {
   assert(result(pipe, pending, Buffer.alloc(4), 0), `GetOverlappedResult: ${error()}`);
   acceptPending = false;
 
-  const adoptedFd = openFd(pipe);
-  assert(adoptedFd > 2, `Could not allocate a CRT file descriptor: ${adoptedFd}`);
-  fd = adoptedFd;
-  handle = undefined; // The descriptor in Node's runtime now owns the Win32 handle.
-  server = new Socket({ fd, readable: true, writable: true });
-  fd = undefined; // Node now owns the file descriptor.
+  handle = undefined;
+  server = adoptPipe(pipe);
   let stage = 'read';
   if (role === '--server') {
     setTimeout(() => {
       console.error(`Pipe owner still running at ${stage}: ${process.getActiveResourcesInfo().join(', ')}`);
     }, 8_000).unref();
   }
-  assert.equal(String((await once(server, 'data', { signal: AbortSignal.timeout(10_000) }))[0]), 'a');
-  stage = 'write';
-  await new Promise<void>((resolve, reject) => server!.write('b', (cause) => (cause ? reject(cause) : resolve())));
-  await local;
+  if (role === '--foreign-server') {
+    let bytes = 0;
+    server.on('data', (chunk: Buffer) => {
+      bytes += chunk.length;
+    });
+    await once(server, 'end', { signal: AbortSignal.timeout(10_000) });
+    assert.equal(bytes, 0, 'The rejected client must send no application bytes');
+  } else {
+    assert.equal(String((await once(server, 'data', { signal: AbortSignal.timeout(10_000) }))[0]), 'a');
+    stage = 'write';
+    await new Promise<void>((resolve, reject) => server!.write('b', (cause) => (cause ? reject(cause) : resolve())));
+    await local;
+  }
   stage = 'close';
   if (!server.closed) {
     const closed = once(server, 'close', { signal: AbortSignal.timeout(10_000) });
@@ -162,10 +253,13 @@ try {
     await closed;
   }
   stage = 'exit';
-  console.log('[windows-pipe-stream-probe] Node on Windows adopted an ACL-configured pipe and exchanged bytes');
+  console.log(
+    role === '--foreign-server'
+      ? 'NO APPLICATION BYTES'
+      : '[windows-pipe-stream-probe] Node on Windows adopted an ACL-configured pipe and exchanged bytes',
+  );
 } finally {
   server?.destroy();
-  if (fd !== undefined) closeSync(fd);
   if (handle !== undefined) {
     if (acceptPending) {
       cancelIo(handle, pending);

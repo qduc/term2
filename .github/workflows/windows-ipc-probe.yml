@@ -29,6 +29,6 @@ jobs:
       - name: Verify a Node stream can adopt a native ACL-configured pipe
         timeout-minutes: 1
         run: node --import tsx scripts/windows-pipe-stream-probe.ts
-      - name: Verify the pipe denies a different ordinary Windows account
-        timeout-minutes: 3
+      - name: Verify Windows pipe access and connected ownership across accounts
+        timeout-minutes: 4
         run: ./scripts/windows-pipe-account-probe.ps1

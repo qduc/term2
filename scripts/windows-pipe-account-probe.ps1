@@ -16,13 +16,14 @@ function New-ProbeAccount {
     return @{ Name = $user.Name; Sid = $user.SID.Value; Password = $password }
 }
 
-function Start-ProbeProcess($account, [string]$role, [string]$id) {
+function Start-ProbeProcess($account, [string]$role, [string]$id, [string]$grantSid) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = Join-Path $root 'node.exe'
     $info.WorkingDirectory = $root
     $info.ArgumentList.Add((Join-Path $root 'probe.mts'))
     $info.ArgumentList.Add($role)
     $info.ArgumentList.Add($id)
+    if ($grantSid) { $info.ArgumentList.Add($grantSid) }
     $info.UserName = $account.Name
     $info.Domain = $env:COMPUTERNAME
     $info.Password = $account.Password
@@ -53,6 +54,15 @@ function Wait-ProbeExit($process, [string]$label) {
     return $out
 }
 
+function Wait-ProbeReady($process, [string]$sid) {
+    $ready = $process.StandardOutput.ReadLineAsync()
+    if (-not $ready.Wait(15000)) { throw 'The standard-user server did not become ready' }
+    if ($ready.Result -ne "READY $sid") {
+        if ($process.HasExited) { Wait-ProbeExit $process 'pipe owner' | Out-Null }
+        throw "Expected pipe owner readiness; got $($ready.Result)"
+    }
+}
+
 $owner = New-ProbeAccount
 $other = New-ProbeAccount
 if ($owner.Sid -eq $other.Sid) { throw 'Expected two distinct Windows account SIDs' }
@@ -76,15 +86,10 @@ Copy-Item -LiteralPath (Join-Path $dependency 'index.js') -Destination (Join-Pat
 Copy-Item -LiteralPath (Join-Path $dependency 'package.json') -Destination (Join-Path $root 'node_modules/koffi/package.json')
 
 Start-Service -Name seclogon
-$server = $denied = $client = $null
+$server = $denied = $client = $foreign = $rejecting = $null
 try {
     $server = Start-ProbeProcess $owner '--server' $id
-    $ready = $server.StandardOutput.ReadLineAsync()
-    if (-not $ready.Wait(15000)) { throw 'The standard-user server did not become ready' }
-    if ($ready.Result -ne "READY $($owner.Sid)") {
-        if ($server.HasExited) { Wait-ProbeExit $server 'pipe owner' | Out-Null }
-        throw "Expected pipe owner readiness; got $($ready.Result)"
-    }
+    Wait-ProbeReady $server $owner.Sid
     $denied = Start-ProbeProcess $other '--denied' $id
     if ((Wait-ProbeExit $denied 'different-account connection') -ne "DENIED $($other.Sid)") {
         throw 'Expected access denied from the other account'
@@ -95,14 +100,28 @@ try {
     }
     Wait-ProbeExit $server 'pipe owner'
     Write-Output '[windows-pipe-account-probe] same-account exchange succeeded; a different standard account was denied'
+
+    $foreignId = [guid]::NewGuid().ToString('D')
+    $foreign = Start-ProbeProcess $other '--foreign-server' $foreignId $owner.Sid
+    Wait-ProbeReady $foreign $other.Sid
+    $rejecting = Start-ProbeProcess $owner '--reject-peer' $foreignId
+    if ((Wait-ProbeExit $rejecting 'foreign-owner rejection') -ne "REJECTED $($owner.Sid)") {
+        throw 'Expected the dialer to reject the reachable foreign owner'
+    }
+    if ((Wait-ProbeExit $foreign 'foreign pipe owner') -ne 'NO APPLICATION BYTES') {
+        throw 'The rejected endpoint must receive no application bytes'
+    }
+    Write-Output '[windows-pipe-account-probe] dialer rejected a reachable pipe owned by another account before sending data'
 } catch {
-    if ($null -ne $server -and $server.HasExited) {
-        try { Wait-ProbeExit $server 'pipe owner after failure' | Write-Host }
-        catch { Write-Warning $_.Exception.Message }
+    foreach ($ownerProcess in @($server, $foreign)) {
+        if ($null -ne $ownerProcess -and $ownerProcess.HasExited) {
+            try { Wait-ProbeExit $ownerProcess 'pipe owner after failure' | Write-Host }
+            catch { Write-Warning $_.Exception.Message }
+        }
     }
     throw
 } finally {
-    foreach ($child in @($server, $denied, $client)) {
+    foreach ($child in @($server, $denied, $client, $foreign, $rejecting)) {
         if ($null -eq $child) { continue }
         if (-not $child.HasExited) { $child.Kill($true) }
         $child.Dispose()

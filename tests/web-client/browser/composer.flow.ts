@@ -129,6 +129,14 @@ test('the tool picker customizes tools on a new chat and locks them after start'
   await expect(dialog.getByText('12/12 on')).toBeVisible();
   await expect(toolsPill).toHaveCount(0);
 
+  // None disables all 12 tools; All re-enables them.
+  await dialog.getByRole('button', { name: 'None', exact: true }).click();
+  await expect(dialog.getByText('0/12 on')).toBeVisible();
+  await expect(toolsPill).toHaveText('0/12 tools');
+  await dialog.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(dialog.getByText('12/12 on')).toBeVisible();
+  await expect(toolsPill).toHaveCount(0);
+
   // Customize again and start the chat.
   await shellSwitch.click();
   await editSwitch.click();

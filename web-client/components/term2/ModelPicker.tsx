@@ -46,6 +46,8 @@ export interface ModelPickerProps {
   note?: string;
   /** Shown on the chip and in the panel when the selected model may not work. */
   warning?: string;
+  /** Preferred side for the popover; Radix flips automatically when space is tight. */
+  side?: 'top' | 'bottom';
 }
 
 export const ModelPicker = memo(function ModelPicker({
@@ -64,6 +66,7 @@ export const ModelPicker = memo(function ModelPicker({
   pending = false,
   note,
   warning,
+  side = 'top',
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -119,7 +122,7 @@ export const ModelPicker = memo(function ModelPicker({
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          side="top"
+          side={side}
           align="start"
           aria-label="Select model"
           className="flex h-[min(28rem,calc(100dvh-6rem))] w-[min(24rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0"

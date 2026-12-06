@@ -58,11 +58,13 @@ export function ApprovalPicker({
   mode,
   disabled,
   busy,
+  side = 'top',
   onSelect,
 }: {
   mode: SessionApprovalMode;
   disabled: boolean;
   busy: boolean;
+  side?: 'top' | 'bottom';
   onSelect: (mode: SessionApprovalMode) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -105,7 +107,7 @@ export function ApprovalPicker({
       </PopoverTrigger>
 
       <PopoverContent
-        side="top"
+        side={side}
         align="start"
         role="menu"
         aria-label="Select approval mode"

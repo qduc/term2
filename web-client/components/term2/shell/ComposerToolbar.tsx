@@ -7,7 +7,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
-import type { SessionToolToggleKey, SessionToolToggles } from '../../../lib/term2/types';
+import { SESSION_TOOL_TOGGLE_KEYS, type SessionToolToggleKey, type SessionToolToggles } from '../../../lib/term2/types';
 import { ApprovalPicker } from '../ApprovalPicker';
 import { goalCommandText } from '../../../lib/term2/composer-text';
 import { CommandMenu } from '../CommandMenu';
@@ -80,6 +80,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
     [effectiveToolToggles, defaultToolToggles],
   );
   const toolsReadOnly = !f.isDraft;
+  const popoverSide: 'top' | 'bottom' = f.isDraft ? 'bottom' : 'top';
   const handleSelectModel = useCallback(
     (provider: string, model: string) => void ops.updateSessionConfig({ modelSelection: { provider, model } }),
     [ops],
@@ -103,6 +104,17 @@ export const ComposerToolbar = memo(function ComposerToolbar({
     if (!f.isDraft) return;
     void ops.updateSessionConfig({ toolToggles: undefined });
   }, [f.isDraft, ops]);
+  const handleSetAllTools = useCallback(
+    (enabled: boolean) => {
+      if (!f.isDraft) return;
+      const next: SessionToolToggles = {};
+      for (const key of SESSION_TOOL_TOGGLE_KEYS) {
+        if (enabled !== defaultToolToggles[key]) next[key] = enabled;
+      }
+      void ops.updateSessionConfig({ toolToggles: Object.keys(next).length > 0 ? next : undefined });
+    },
+    [f.isDraft, defaultToolToggles, ops],
+  );
   const handleToggleFavorite = useCallback((key: string) => void ops.toggleFavorite(key), [ops]);
   const handleRefreshModels = useCallback(() => void shell.data.models.load(), [shell.data.models]);
   const handleOpenSettings = useCallback(() => openSettings(), []);
@@ -124,6 +136,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               composerDisabled={f.composerDisabled}
               commandsDisabled={f.commandDisabled}
               showSessionCommands={f.hasSession}
+              side={popoverSide}
               toolsDisabled={toolsReadOnly}
               toolsDisabledReason={TOOLS_LOCKED_TOOLTIP}
               pending={f.commandPending}
@@ -138,7 +151,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
           </div>
         </PopoverAnchor>
         <PopoverContent
-          side="top"
+          side={popoverSide}
           align="start"
           aria-label={toolsOpen ? 'Configure tools' : 'Choose a skill'}
           className={
@@ -171,6 +184,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               workspace={activeWorkspace}
               settings={settings}
               onToggle={handleToggleTool}
+              onSetAll={handleSetAllTools}
               onReset={handleResetTools}
             />
           ) : (
@@ -208,11 +222,13 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             pending={f.staged}
             note={f.pickerNote}
             warning={f.pickerWarning}
+            side={popoverSide}
           />
           <ApprovalPicker
             mode={pickerConfig.approvalMode ?? 'off'}
             disabled={f.pickerDisabled}
             busy={configBusy}
+            side={popoverSide}
             onSelect={(approvalMode) => void ops.updateSessionConfig({ approvalMode })}
           />
           {toolSummary.customizedCount > 0 && (

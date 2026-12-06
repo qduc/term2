@@ -55,6 +55,7 @@ export function CommandMenu({
   composerDisabled,
   commandsDisabled,
   showSessionCommands = true,
+  side = 'top',
   toolsDisabled = false,
   toolsDisabledReason,
   pending,
@@ -70,6 +71,8 @@ export function CommandMenu({
   commandsDisabled: boolean;
   /** Hide the Session group on blank drafts where no session exists yet. */
   showSessionCommands?: boolean;
+  /** Preferred side for the menu; Radix flips automatically when space is tight. */
+  side?: 'top' | 'bottom';
   /** Disable the Tools item once a chat has started (locked to preserve prompt cache). */
   toolsDisabled?: boolean;
   toolsDisabledReason?: string;
@@ -110,7 +113,7 @@ export function CommandMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          side="top"
+          side={side}
           align="start"
           className="w-64"
           onCloseAutoFocus={(event) => {

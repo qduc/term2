@@ -138,6 +138,7 @@ export function ToolPickerPopover({
   workspace,
   settings,
   onToggle,
+  onSetAll,
   onReset,
 }: {
   toolToggles: Record<SessionToolToggleKey, boolean>;
@@ -147,19 +148,45 @@ export function ToolPickerPopover({
   workspace?: WorkspaceAlias | null;
   settings: SettingsProjection | null;
   onToggle: (key: SessionToolToggleKey, enabled: boolean) => void;
+  onSetAll: (enabled: boolean) => void;
   onReset: () => void;
 }) {
   const { enabledCount, totalCount, customizedCount } = summarizeToolToggles(toolToggles, defaults);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b px-3 py-2">
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
             Tools
           </span>
-          <span>
-            {enabledCount}/{totalCount} on
+          <span className="flex items-center gap-2">
+            {!readOnly && (
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={enabledCount === totalCount}
+                  onClick={() => onSetAll(true)}
+                  className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                >
+                  All
+                </button>
+                <span aria-hidden className="opacity-40">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  disabled={enabledCount === 0}
+                  onClick={() => onSetAll(false)}
+                  className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                >
+                  None
+                </button>
+              </span>
+            )}
+            <span>
+              {enabledCount}/{totalCount} on
+            </span>
           </span>
         </div>
         {readOnly && (

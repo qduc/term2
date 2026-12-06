@@ -11,6 +11,57 @@ import { connect, Socket } from 'node:net';
 
 assert.equal(process.platform, 'win32');
 assert.equal(process.arch, 'x64', 'The probe describes the x64 OVERLAPPED layout');
+type Caller = { sid: string; admin: boolean };
+
+function caller(): Caller {
+  const [sid, admin] = execFileSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      '$identity = [Security.Principal.WindowsIdentity]::GetCurrent(); ' +
+        '$principal = [Security.Principal.WindowsPrincipal]::new($identity); ' +
+        '"$($identity.User.Value) $($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"',
+    ],
+    { encoding: 'utf8', windowsHide: true, timeout: 10_000 },
+  )
+    .trim()
+    .split(' ');
+  assert.match(sid, /^S-1-\d+(?:-\d+)+$/u);
+  assert(admin === 'True' || admin === 'False');
+  return { sid, admin: admin === 'True' };
+}
+
+async function useClient(name: string, expectDenied: boolean): Promise<void> {
+  const client = connect(name);
+  try {
+    const signal = AbortSignal.timeout(10_000);
+    if (expectDenied) {
+      await assert.rejects(once(client, 'connect', { signal }), { code: 'EACCES' });
+      return;
+    }
+    await once(client, 'connect', { signal });
+    const response = once(client, 'data', { signal });
+    client.write('a');
+    assert.equal(String((await response)[0]), 'b');
+  } finally {
+    client.destroy();
+  }
+}
+
+const [role, testId] = process.argv.slice(2);
+assert(role === undefined || role === '--server' || role === '--client' || role === '--denied');
+if (role) assert.match(testId, /^[0-9a-f-]{36}$/u);
+const name = `\\\\.\\pipe\\term2-ci-probe-${testId ?? randomUUID()}`;
+const identity = caller();
+if (role) assert.equal(identity.admin, false, 'Multi-account probes must run with ordinary user tokens');
+if (role === '--client' || role === '--denied') {
+  await useClient(name, role === '--denied');
+  console.log(`${role === '--denied' ? 'DENIED' : 'EXCHANGED'} ${identity.sid}`);
+  process.exit(0);
+}
+
 const koffi = createRequire(import.meta.url)('koffi') as typeof import('koffi');
 const kernel = koffi.load('kernel32.dll');
 const advapi = koffi.load('advapi32.dll');
@@ -40,20 +91,15 @@ const closeHandle = kernel.func('__stdcall', 'CloseHandle', 'int', ['void *']);
 // A separately loaded CRT has a different descriptor table than node.exe.
 const openFd = nodeRuntime.func('uv_open_osfhandle', 'int', ['void *']);
 
-const sid = execFileSync(
-  'powershell.exe',
-  ['-NoProfile', '-NonInteractive', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],
-  { encoding: 'utf8', windowsHide: true, timeout: 10_000 },
-).trim();
-assert.match(sid, /^S-1-\d+(?:-\d+)+$/u);
 const descriptor = [null];
-assert(decodeSddl(`O:${sid}D:P(A;;GA;;;${sid})`, 1, descriptor, null), `Security descriptor: ${error()}`);
+assert(
+  decodeSddl(`O:${identity.sid}D:P(A;;GA;;;${identity.sid})`, 1, descriptor, null),
+  `Security descriptor: ${error()}`,
+);
 
-const name = `\\\\.\\pipe\\term2-ci-probe-${randomUUID()}`;
 let handle: unknown;
 let fd: number | undefined;
 let server: Socket | undefined;
-let client: Socket | undefined;
 // x64 OVERLAPPED, pinned until the connect result has been collected.
 const pending = Buffer.alloc(32);
 try {
@@ -65,10 +111,16 @@ try {
   assert(pipe && koffi.address(pipe) !== 0xffff_ffff_ffff_ffffn, `CreateNamedPipeW: ${error()}`);
   handle = pipe;
   assert(!accept(pipe, pending) && error() === 997, 'Expected a pending accept before opening the client');
-  client = connect(name);
-  const signal = AbortSignal.timeout(10_000);
-  await once(client, 'connect', { signal });
-  assert(result(pipe, pending, Buffer.alloc(4), 1), `GetOverlappedResult: ${error()}`);
+  if (role === '--server') console.log(`READY ${identity.sid}`);
+  const local = role === undefined ? useClient(name, false) : undefined;
+  // A local client failure must not become unhandled while acceptance is pending.
+  void local?.catch(() => {});
+  const accepted = await new Promise<number>((resolve, reject) => {
+    result.async(pipe, pending, Buffer.alloc(4), 1, (cause: Error | null, accepted: number) =>
+      cause ? reject(cause) : resolve(accepted),
+    );
+  });
+  assert(accepted, 'GetOverlappedResult failed to accept a client');
 
   const adoptedFd = openFd(pipe);
   assert(adoptedFd > 2, `Could not allocate a CRT file descriptor: ${adoptedFd}`);
@@ -76,15 +128,11 @@ try {
   handle = undefined; // The descriptor in Node's runtime now owns the Win32 handle.
   server = new Socket({ fd, readable: true, writable: true });
   fd = undefined; // Node now owns the file descriptor.
-  const request = once(server, 'data', { signal });
-  client.write('a');
-  assert.equal(String((await request)[0]), 'a');
-  const response = once(client, 'data', { signal });
-  server.write('b');
-  assert.equal(String((await response)[0]), 'b');
+  assert.equal(String((await once(server, 'data', { signal: AbortSignal.timeout(10_000) }))[0]), 'a');
+  await new Promise<void>((resolve, reject) => server!.write('b', (cause) => (cause ? reject(cause) : resolve())));
+  await local;
   console.log('[windows-pipe-stream-probe] Node on Windows adopted an ACL-configured pipe and exchanged bytes');
 } finally {
-  client?.destroy();
   server?.destroy();
   if (fd !== undefined) closeSync(fd);
   if (handle !== undefined) closeHandle(handle);

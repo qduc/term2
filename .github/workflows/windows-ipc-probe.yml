@@ -5,6 +5,7 @@ on:
     branches: [codex/windows-compat]
     paths:
       - .github/workflows/windows-ipc-probe.yml
+      - scripts/windows-pipe-account-probe.ps1
       - scripts/windows-pipe-stream-probe.ts
 
 permissions:
@@ -28,3 +29,6 @@ jobs:
       - name: Verify a Node stream can adopt a native ACL-configured pipe
         timeout-minutes: 1
         run: node --import tsx scripts/windows-pipe-stream-probe.ts
+      - name: Verify the pipe denies a different ordinary Windows account
+        timeout-minutes: 3
+        run: ./scripts/windows-pipe-account-probe.ps1

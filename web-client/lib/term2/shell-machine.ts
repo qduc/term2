@@ -312,6 +312,24 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
     }
     case 'COMPOSER_EDITED':
       return result({ ...state, composer: { ...state.composer, ...action.patch } });
+    case 'DRAFT_RESTORED': {
+      if (!isCurrent(state, action.tag) || state.starting || state.firstSend) return result(state);
+      const { composer } = state;
+      const input = action.input !== undefined && !composer.input ? action.input : composer.input;
+      const armedSkill =
+        action.armedSkill !== undefined && composer.armedSkill === null ? action.armedSkill : composer.armedSkill;
+      const attachments =
+        action.attachments && action.attachments.length > 0
+          ? [
+              ...action.attachments.filter((saved) => !composer.attachments.some((cur) => cur.id === saved.id)),
+              ...composer.attachments,
+            ].slice(0, 4)
+          : composer.attachments;
+      if (input === composer.input && armedSkill === composer.armedSkill && attachments === composer.attachments) {
+        return result(state);
+      }
+      return result({ ...state, composer: { ...composer, input, armedSkill, attachments } });
+    }
     case 'TEXT_RESTORED':
       return isCurrent(state, action.tag)
         ? result({ ...state, composer: { ...state.composer, input: action.text, historyIndex: null } })

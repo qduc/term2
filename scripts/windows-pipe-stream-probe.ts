@@ -38,7 +38,8 @@ async function useClient(name: string, expectDenied: boolean): Promise<void> {
   try {
     const signal = AbortSignal.timeout(10_000);
     if (expectDenied) {
-      await assert.rejects(once(client, 'connect', { signal }), { code: 'EACCES' });
+      // libuv translates Win32 ERROR_ACCESS_DENIED to EPERM, not EACCES.
+      await assert.rejects(once(client, 'connect', { signal }), { code: 'EPERM', syscall: 'connect', address: name });
       return;
     }
     await once(client, 'connect', { signal });

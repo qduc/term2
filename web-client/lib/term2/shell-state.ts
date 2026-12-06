@@ -4,6 +4,7 @@
  * importers keep importing from there. No React, no I/O.
  */
 import type { ImageAttachmentPayload, ModelSummary, SessionConfigRecord, SessionConfigUpdate } from './types';
+import type { AssistantInstructions } from './assistant-instructions';
 
 export type DraftConfig = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort' | 'approvalMode' | 'toolToggles'>;
 export type StagedConfig = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort'>;
@@ -40,7 +41,7 @@ export type Notices = {
 };
 export type NoticeKey = keyof Notices;
 
-export type Dialog = 'folder' | 'help' | 'rewind' | 'provider';
+export type Dialog = 'folder' | 'help' | 'rewind' | 'provider' | 'assistant-instructions';
 
 export type Panels = {
   /** The running tasks panel: only the user opens or closes it (#394, #396). */
@@ -79,7 +80,12 @@ export type ShellState = {
    * An unsent new chat: its folder and the picks to apply before its first message. `createdSessionId` is the
    * chat its first send already created, so a retry after a failure reuses it instead of creating another.
    */
-  readonly draft: { readonly workspaceId: string; readonly config: DraftConfig; readonly createdSessionId?: string } | null;
+  readonly draft: {
+    readonly workspaceId: string;
+    readonly config: DraftConfig;
+    readonly assistantInstructions: AssistantInstructions;
+    readonly createdSessionId?: string;
+  } | null;
   /** A draft's first send is in progress (creating the chat, applying its picks). */
   readonly starting: boolean;
   /** Local first-message preview and recovery data; the stream still owns accepted turns. */
@@ -125,6 +131,7 @@ export type ShellAction =
   | { readonly type: 'DRAFT_DISCARDED' }
   | { readonly type: 'FOLDER_CHOSEN'; readonly workspaceId: string | null }
   | { readonly type: 'DRAFT_CONFIG_PICKED'; readonly selection: DraftConfig }
+  | { readonly type: 'DRAFT_ASSISTANT_INSTRUCTIONS_PICKED'; readonly selection: AssistantInstructions }
   /**
    * Send pressed, or an Edit or Retry. In a draft it starts the first send; in a chat it applies any staged picks
    * first (unless a turn is running: a steer or queued message leaves them staged), then submits.
@@ -186,7 +193,12 @@ export type ShellAction =
   | { readonly type: 'USER_CHANGED' };
 
 export type ShellCommand =
-  | { readonly type: 'createSession'; readonly tag: Tag; readonly workspaceId: string }
+  | {
+      readonly type: 'createSession';
+      readonly tag: Tag;
+      readonly workspaceId: string;
+      readonly assistantInstructions: AssistantInstructions;
+    }
   | { readonly type: 'applyDraftConfig'; readonly tag: Tag; readonly sessionId: string; readonly config: DraftConfig }
   /**
    * Writes the open chat into the address bar; the page reports it back as URL_CHANGED. `replace` drops it without

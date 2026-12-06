@@ -102,8 +102,8 @@
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split. Ratcheted down after the unknown-tool hint helpers moved to run-code-unknown-tool-hints.ts. Nine lines since then answer tools.describe('agent') with the agent capability reference inside the existing describe branch, so the run_code description can carry a pointer instead of the full agent API; they belong with that branch and move when describe handling does."
     },
     "web-client/lib/api/term2.ts": {
-      "lines": 1082,
-      "reason": "The browser HTTP facade retains other response families after the cohesive settings and session-configuration response family moved to term2-settings-responses.ts. Eight lines add readSessionFile() (delegating response parsing to lib/term2/file-links.ts). Retire this ceiling as further response families move and the facade falls under 500 lines. Two lines let the session list item carry lastUserMessageAt through the key allowlist and the mapping."
+      "lines": 1114,
+      "reason": "The browser HTTP facade retains other response families after the cohesive settings and session-configuration response family moved to term2-settings-responses.ts. Eight lines add readSessionFile() (delegating response parsing to lib/term2/file-links.ts). Retire this ceiling as further response families move and the facade falls under 500 lines. Two lines let the session list item carry lastUserMessageAt through the key allowlist and the mapping. Thirty-two lines add previewAssistantInstructions() and the assistantInstructions argument of createSession(): one cohesive per-call facade feature whose response check is three lines, so there is no seam to split inside a method-per-call facade. Weighed moving the preview parser into its own module: it would save about ten lines and add a file for one three-line check. Retire with the same split as above."
     },
     "web-client/components/term2/settings/ProvidersSection.tsx": {
       "lines": 1214,

@@ -19,6 +19,7 @@ import { ASSERTION_PURPOSES, type AssertionPurpose } from '../../../src/host/ser
 const PRIVATE_ROUTES: readonly [AssertionPurpose, string, string][] = [
   ['workspace_list', 'GET', '/workspaces'],
   ['workspace_files', 'GET', '/workspaces/WORKSPACE/files'],
+  ['assistant_instructions_preview', 'POST', '/workspaces/WORKSPACE/assistant-instructions/preview'],
   ['workspace_candidate_validate', 'POST', '/workspace/candidates/validate'],
   ['workspace_candidate_browse', 'POST', '/workspace/candidates/browse'],
   ['workspace_candidate_select', 'POST', '/workspace/candidates/select'],
@@ -78,15 +79,22 @@ import { integrationCliPath as cliPath } from '../../helpers/integration-cli.js'
  * list and chat completions answer with a one-frame SSE completion, enough
  * for one full native Session turn.
  */
-async function startModelMock(modelIds: string[]): Promise<{ baseUrl: string; close: () => Promise<void> }> {
+async function startModelMock(modelIds: string[]): Promise<{
+  baseUrl: string;
+  requests: () => readonly Record<string, unknown>[];
+  close: () => Promise<void>;
+}> {
+  const requests: Record<string, unknown>[] = [];
   const server = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url?.includes('/models')) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ object: 'list', data: modelIds.map((id) => ({ id })) }));
       return;
     }
-    req.resume();
+    let raw = '';
+    req.on('data', (chunk: Buffer | string) => (raw += String(chunk)));
     req.on('end', () => {
+      requests.push(JSON.parse(raw) as Record<string, unknown>);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(
         [
@@ -105,6 +113,7 @@ async function startModelMock(modelIds: string[]): Promise<{ baseUrl: string; cl
   const port = typeof address === 'object' && address ? address.port : 0;
   return {
     baseUrl: `http://127.0.0.1:${port}/v1`,
+    requests: () => [...requests],
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
@@ -418,6 +427,27 @@ describe('term2 serve (child process)', () => {
     );
     const workspaceId = selected.workspaceId as string;
     expect(workspaceId).toBeTruthy();
+    expect((await rpc('GET', '/private/agent/v1/sessions', undefined, 'session_list')).sessions).toHaveLength(0);
+    const oversizedInstructions = await socketRequest(
+      socketPath,
+      'POST',
+      '/private/agent/v1/sessions',
+      { workspaceId, assistantInstructions: { kind: 'custom', text: 'x'.repeat(128_001) } },
+      sign('user-1', 'session_create', { workspaceId }),
+    );
+    expect(oversizedInstructions.status).toBe(400);
+    expect((await rpc('GET', '/private/agent/v1/sessions', undefined, 'session_list')).sessions).toHaveLength(0);
+    const preview = await rpc(
+      'POST',
+      `/private/agent/v1/workspaces/${workspaceId}/assistant-instructions/preview`,
+      { modelSelection: { provider: 'mockprov', model: 'serve-mock-model' } },
+      'assistant_instructions_preview',
+      { workspaceId },
+    );
+    expect(preview).toMatchObject({ instructions: expect.any(String) });
+    expect((preview.instructions as string).length).toBeGreaterThan(0);
+    expect((await rpc('GET', '/private/agent/v1/sessions', undefined, 'session_list')).sessions).toHaveLength(0);
+    expect(mock.requests()).toHaveLength(0);
     const listedFiles = await rpc(
       'GET',
       `/private/agent/v1/workspaces/${workspaceId}/files`,
@@ -449,10 +479,14 @@ describe('term2 serve (child process)', () => {
     expect(PRIVATE_ROUTES.map(([purpose]) => purpose).sort()).toEqual([...ASSERTION_PURPOSES].sort());
     for (const [purpose, method, suffix] of PRIVATE_ROUTES) {
       const route = `/private/agent/v1${suffix.replace('SESSION', sessionId).replace('WORKSPACE', workspaceId)}`;
-      const unauthenticated = await socketRequest(socketPath, method, route, {});
+      const routeBody =
+        purpose === 'assistant_instructions_preview'
+          ? { modelSelection: { provider: 'mockprov', model: 'serve-mock-model' } }
+          : {};
+      const unauthenticated = await socketRequest(socketPath, method, route, routeBody);
       expect(unauthenticated.status, `${purpose}: ${unauthenticated.raw}`).toBe(401);
       const wrongPurpose = purpose === 'model_list' ? 'workspace_list' : 'model_list';
-      const mismatch = await socketRequest(socketPath, method, route, {}, sign('user-1', wrongPurpose));
+      const mismatch = await socketRequest(socketPath, method, route, routeBody, sign('user-1', wrongPurpose));
       expect(mismatch.status, `${purpose}: ${mismatch.raw}`).toBe(400);
       expect(jsonBody(mismatch).error.code).toBe('protocol_conflict');
       if (suffix.includes('SESSION')) {
@@ -472,12 +506,12 @@ describe('term2 serve (child process)', () => {
           sign('other-owner', purpose, { sessionId }),
         );
         expect(otherOwner.status, `${purpose}: ${otherOwner.raw}`).toBe(404);
-      } else if (purpose === 'workspace_files') {
+      } else if (purpose === 'workspace_files' || purpose === 'assistant_instructions_preview') {
         const otherOwner = await socketRequest(
           socketPath,
           method,
           route,
-          {},
+          routeBody,
           sign('other-owner', purpose, { workspaceId }),
         );
         expect(otherOwner.status, `${purpose}: ${otherOwner.raw}`).toBe(403);
@@ -486,18 +520,24 @@ describe('term2 serve (child process)', () => {
           socketPath,
           method,
           route,
-          {},
+          routeBody,
           sign('user-1', purpose, { workspaceId: 'different-workspace' }),
         );
         expect(mismatchedWorkspace.status).toBe(400);
         expect(jsonBody(mismatchedWorkspace).error.code).toBe('protocol_conflict');
-        const missingWorkspaceBinding = await socketRequest(socketPath, method, route, {}, sign('user-1', purpose));
+        const missingWorkspaceBinding = await socketRequest(
+          socketPath,
+          method,
+          route,
+          routeBody,
+          sign('user-1', purpose),
+        );
         expect(missingWorkspaceBinding.status).toBe(401);
         const unexpectedSessionBinding = await socketRequest(
           socketPath,
           method,
           route,
-          {},
+          routeBody,
           sign('user-1', purpose, { workspaceId, sessionId }),
         );
         expect(unexpectedSessionBinding.status).toBe(401);
@@ -545,6 +585,7 @@ describe('term2 serve (child process)', () => {
       workspace,
       model: { provider: 'mockprov', model: 'serve-mock-model' },
       binding: { client: 'user-1', id: workspaceId },
+      assistantInstructions: { kind: 'inherited' },
     });
 
     // #149: dropped HTTP modes fail atomically; retained aliases still configure the real Session.
@@ -634,6 +675,39 @@ describe('term2 serve (child process)', () => {
       }),
     );
     stream.close();
+
+    const customText = '';
+    const assistantInstructions = { kind: 'custom', text: customText } as const;
+    const customCreated = await rpc(
+      'POST',
+      '/private/agent/v1/sessions',
+      { workspaceId, assistantInstructions },
+      'session_create',
+      { workspaceId },
+    );
+    const customSessionId = customCreated.session?.id as string;
+    const customLogPath = path.join(stateDir, 'conversations', `${customSessionId}.jsonl`);
+    expect(readFacts(customLogPath)[0]).toMatchObject({ assistantInstructions });
+    const customStream = openEventStream(socketPath, customSessionId);
+    disposables.push(customStream.close);
+    await customStream.waitFor(
+      (event) => event.type === 'configuration' && event.sessionId === customSessionId,
+      45_000,
+    );
+    const customSubmitted = await rpc(
+      'POST',
+      `/private/agent/v1/sessions/${customSessionId}/messages`,
+      { text: 'empty custom instructions', clientRequestId: 'serve-custom-req-1' },
+      'message_submit',
+      { sessionId: customSessionId },
+    );
+    const customEnded = await customStream.waitFor(
+      (event) => event.type === 'turn_ended' && event.turnId === customSubmitted.turnId,
+      45_000,
+    );
+    expect(customEnded).toMatchObject({ payload: { outcome: 'completed' } });
+    expect(mock.requests()).toHaveLength(2);
+    customStream.close();
 
     // Bounded shutdown: clean exit code and the socket file removed.
     child.removeAllListeners();

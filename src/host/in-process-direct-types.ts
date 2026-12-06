@@ -1,10 +1,19 @@
 /** Direct in-process host boundary. `Principal` and `WorkspaceGrant` live in index.ts. */
-import type { DirectSession, DirectSessionState, DirectSessionStore } from '../session/facade-types.js';
+import type {
+  DirectSession,
+  DirectSessionCreateOptions,
+  DirectSessionState,
+  DirectSessionStore,
+} from '../session/facade-types.js';
 import type { Principal, WorkspaceGrant } from './index.js';
 import type { WireCommand, WireCommandResult, WireEvent, WireSnapshot } from '../protocol/wire.js';
 import type { DirectCommandCapabilities } from '../protocol/capabilities.js';
 import type { WireEventBatch } from './in-process-direct-queue.js';
 import type { SessionAcks } from './session-acks.js';
+import type {
+  AssistantInstructionsPreviewRequest,
+  AssistantInstructionsPreviewResult,
+} from '../shared/contracts/assistant-instructions.js';
 
 export type { Principal, WorkspaceGrant } from './index.js';
 export interface DirectConnection {
@@ -40,7 +49,17 @@ export type DirectReplayConnection = Omit<DirectConnection, 'snapshot' | 'cut'> 
 };
 export interface DirectHost {
   listSessions(principal: Principal, cursor?: string): ReturnType<DirectSessionStore['list']>;
-  createSession(principal: Principal, grant: WorkspaceGrant): Promise<DirectConnection>;
+  /** Read-only prompt composition for a currently authorized workspace; creates no Session. */
+  previewAssistantInstructions?(
+    principal: Principal,
+    grant: WorkspaceGrant,
+    request: AssistantInstructionsPreviewRequest,
+  ): Promise<AssistantInstructionsPreviewResult>;
+  createSession(
+    principal: Principal,
+    grant: WorkspaceGrant,
+    options?: DirectSessionCreateOptions,
+  ): Promise<DirectConnection>;
   connect(principal: Principal, sessionId: string): Promise<DirectConnection>;
   connect(principal: Principal, sessionId: string, fromSeq: number): Promise<DirectReplayConnection>;
   /** Dispatch a command directly against a session without allocating an event subscriber queue. */
@@ -105,6 +124,11 @@ export type DirectHostDeps = {
     principal: Principal,
     grant: WorkspaceGrant,
   ): DirectSessionState['workspace'] | Promise<DirectSessionState['workspace']>;
+  /** App-owned shared prompt composition; this callback must not create a Session or contact a model. */
+  readonly previewAssistantInstructions?: (
+    workspace: DirectSessionState['workspace'],
+    request: AssistantInstructionsPreviewRequest,
+  ) => Promise<AssistantInstructionsPreviewResult>;
   /** Actual M3/M4 operations, if installed. Missing operations fail unavailable. */
   capabilities?(session: DirectSession): DirectCommandCapabilities;
   /** Launch policy: enable Session-owned delivery for this runtime, once, after admission. */

@@ -317,7 +317,8 @@ function conversation(
           },
           normalStop: capabilities!.normalStop,
           // The reminder tells the model to call session_rollover, so only where that tool is offered.
-          ...(generation.supplied?.contextMilestones && generation.supplied.modelRollover !== false
+          ...(generation.supplied?.contextMilestones &&
+          (generation.supplied.modelRollover !== false || generation.supplied.statusLine === true)
             ? { contextMilestones: generation.supplied.contextMilestones }
             : {}),
           compactionHold,

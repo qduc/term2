@@ -6,6 +6,9 @@ import {
   ArrowRightLeft,
   AtSign,
   ImagePlus,
+  Check,
+  Pencil,
+  Zap,
   Loader2,
   Plus,
   RefreshCw,
@@ -64,6 +67,9 @@ export function CommandMenu({
   onMentionFile,
   onUseSkill,
   onConfigureTools,
+  onEditAssistantInstructions,
+  freehand,
+  onToggleFreehand,
   onCommand,
   onHandoff,
 }: {
@@ -84,6 +90,11 @@ export function CommandMenu({
   onUseSkill: () => void;
   /** Opens the tool picker; called after the menu has closed so the picker can take focus. */
   onConfigureTools?: () => void;
+  /** Opens the draft-only assistant-instructions editor. */
+  onEditAssistantInstructions?: () => void;
+  /** Draft-only one-click Freehand mode: whether it is on, and the toggle. Hidden when no toggle is given. */
+  freehand?: boolean;
+  onToggleFreehand?: () => void;
   onCommand: (commandId: Term2CommandId) => void;
   onHandoff?: () => void;
 }) {
@@ -159,6 +170,39 @@ export function CommandMenu({
               </span>
             )}
           </DropdownMenuGroup>
+          {!showSessionCommands && onEditAssistantInstructions && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  disabled={composerDisabled}
+                  onSelect={select(() => window.setTimeout(onEditAssistantInstructions, 0), false)}
+                  className="items-start"
+                >
+                  <Pencil aria-hidden className="mt-0.5" strokeWidth={1.75} />
+                  <span className="min-w-0">Edit assistant instructions…</span>
+                </DropdownMenuItem>
+                {onToggleFreehand && (
+                  <DropdownMenuItem
+                    role="menuitemcheckbox"
+                    aria-checked={freehand === true}
+                    disabled={composerDisabled}
+                    onSelect={select(onToggleFreehand, false)}
+                    className="items-start"
+                  >
+                    <Zap aria-hidden className="mt-0.5" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">Freehand mode</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Short prompt and a status line before each request.
+                      </span>
+                    </span>
+                    {freehand === true && <Check aria-hidden className="mt-0.5" strokeWidth={1.75} />}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuGroup>
+            </>
+          )}
           {showSessionCommands && (
             <>
               <DropdownMenuSeparator />

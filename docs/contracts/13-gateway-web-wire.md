@@ -3,7 +3,8 @@
 This historical inventory documents the gateway at Term2 commit `fbec9bb6`,
 with later appendices on session commands, workspace grant edits and restart
 recovery. For the current HTTP boundary, including negotiation and workspace
-grants, see [Agent-wire v2 server transport](14-agent-wire-v2-server.md).
+grants, see [Agent-wire v2 server transport](14-agent-wire-v2-server.md),
+including its current [assistant-instruction preview and session-selection contract](14-agent-wire-v2-server.md#assistant-instruction-preview-and-session-selection).
 
 **Sources read for this record (historical pre-rewrite tree at `fbec9bb6`).** term2: historical `source/gateway/gateway.ts`, `contracts.ts`,
 `assertion.ts`, `pairing.ts`, `trusted-clients.ts`, `server.ts`,

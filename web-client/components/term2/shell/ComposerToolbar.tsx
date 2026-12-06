@@ -21,6 +21,7 @@ import {
   TOOLS_LOCKED_TOOLTIP,
 } from '../ToolPicker';
 import { UsagePopover } from '../UsagePopover';
+import { isFreehand, toggleFreehand } from '../../../lib/term2/assistant-instructions';
 import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 
 /** Under the message box: skills and commands, the model and approval pickers, usage, and send/steer/stop. */
@@ -40,6 +41,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   const skillsOpen = useShellState((s) => s.panels.skills);
   const toolsOpen = useShellState((s) => s.panels.tools);
   const draftToolToggles = useShellState((s) => s.draft?.config.toolToggles);
+  const draftInstructions = useShellState((s) => s.draft?.assistantInstructions);
   const armedSkill = useShellState((s) => s.composer.armedSkill);
   const hasContent = useShellState((s) => Boolean(s.composer.input.trim()) || s.composer.attachments.length > 0);
   const isGoalCommand = useShellState((s) => goalCommandText(s.composer.input) !== null);
@@ -145,6 +147,17 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               onMentionFile={onMentionFile}
               onUseSkill={ops.toggleSkills}
               onConfigureTools={pickerConfig ? ops.toggleTools : undefined}
+              onEditAssistantInstructions={f.isDraft ? () => dispatch({ type: 'DIALOG_OPENED', dialog: 'assistant-instructions' }) : undefined}
+              freehand={isFreehand(draftInstructions)}
+              onToggleFreehand={
+                f.isDraft && draftInstructions
+                  ? () =>
+                      dispatch({
+                        type: 'DRAFT_ASSISTANT_INSTRUCTIONS_PICKED',
+                        selection: toggleFreehand(draftInstructions),
+                      })
+                  : undefined
+              }
               onCommand={(commandId) => void session.invokeCommand(commandId)}
               onHandoff={() => void ops.handoff()}
             />

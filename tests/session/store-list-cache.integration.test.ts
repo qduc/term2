@@ -12,9 +12,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { TurnId } from '../../src/engine/index.js';
-import type { ItemId } from '../../src/model/index.js';
+import type { ItemId, ModelRegistry } from '../../src/model/index.js';
+import type { AssistantInstructions } from '../../src/shared/contracts/assistant-instructions.js';
 import { createLog } from '../../src/session/log.js';
-import { createDirectSessionStore } from '../../src/session/store.js';
+import { forkDirectConversation } from '../../src/session/fork.js';
+import { createDirectSessionStore, type DirectRuntimeContext } from '../../src/session/store.js';
 
 it('lists the same dormant session after restart and rechecks changed logs and current workspace authority', async () => {
   const root = mkdtempSync(join(tmpdir(), 'term2-list-cache-'));
@@ -148,6 +150,77 @@ it('rebuilds old cached titles from persisted image-first sessions on store reop
     assertTitles(migrated.sessions);
     expect(await makeStore().list()).toEqual(migrated);
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('restores custom-empty instructions through fork and treats old session headers as inherited', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'term2-assistant-instructions-fork-'));
+  const directory = join(root, 'logs');
+  const model = { provider: 'fixture', model: 'fixture' };
+  const workspace = { root, target: 'local' as const, access: 'read' as const };
+  const customId = 'conv_00000000-0000-4000-8000-000000000101';
+  const legacyId = 'conv_00000000-0000-4000-8000-000000000102';
+  const profile = { id: 'fixture', version: '1', digest: 'test' };
+  const resolved: (AssistantInstructions | undefined)[] = [];
+  const store = createDirectSessionStore({
+    directory,
+    resolveWorkspace: (storedRoot, identity) => ({
+      root: storedRoot,
+      target: 'local',
+      access: identity?.access ?? 'read',
+    }),
+    createRuntime(context: DirectRuntimeContext) {
+      resolved.push(context.assistantInstructions);
+      return {
+        deps: {
+          models: {
+            resolve: () => {
+              throw new Error('this contract test must not dispatch a model');
+            },
+            list: () => [],
+          } as unknown as ModelRegistry,
+        },
+        request: { instructions: 'fixture', tools: [] },
+        profile,
+        appVersion: 'test',
+      };
+    },
+  });
+  try {
+    mkdirSync(directory);
+    for (const [id, assistantInstructions] of [
+      [customId, { kind: 'custom', text: '' } as const],
+      [legacyId, undefined],
+    ] as const) {
+      const log = createLog(directory, id);
+      log.append([
+        {
+          type: 'session_started',
+          id,
+          workspace: root,
+          workspaceIdentity: workspace,
+          model,
+          profile,
+          appVersion: 'test',
+          ...(assistantInstructions ? { assistantInstructions } : {}),
+        },
+      ]);
+      log.close();
+    }
+    const forked = await forkDirectConversation({
+      directory,
+      sourceId: customId,
+      resolveWorkspace: () => workspace,
+    });
+    const forkedSession = await store.open(forked.id);
+    expect(resolved.at(-1)).toEqual({ kind: 'custom', text: '' });
+    const legacySession = await store.open(legacyId);
+    expect(resolved.at(-1)).toEqual({ kind: 'inherited' });
+    await forkedSession.close();
+    await legacySession.close();
+  } finally {
+    await store.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

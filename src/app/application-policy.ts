@@ -79,3 +79,20 @@ export function contextMilestones(settings: { get(key: string): unknown }, backi
     },
   };
 }
+
+/**
+ * Freehand reminders: the status line before every request, then any rollover milestone reminders when the
+ * rollover tool is offered. Settling stays with the milestone tracker.
+ */
+export function freehandReminders(
+  statusLine: { observe(lastInputTokens: number | undefined): string },
+  milestones: ReturnType<typeof contextMilestones> | undefined,
+) {
+  return {
+    observe: (lastInputTokens: number | undefined): readonly string[] => [
+      statusLine.observe(lastInputTokens),
+      ...(milestones?.observe(lastInputTokens) ?? []),
+    ],
+    settle: (lastInputTokens: number | undefined): void => milestones?.settle(lastInputTokens),
+  };
+}

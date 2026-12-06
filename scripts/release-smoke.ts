@@ -56,7 +56,6 @@ const has = (name: string): boolean => args.includes(name);
 const root = mkdtempSync(join(tmpdir(), 'term2-release-smoke-'));
 let installedCli: string | undefined;
 const installedEntry = get('--installed-cli');
-const workspace = join(root, installedEntry ? 'work space' : 'work');
 const tgz = get('--tgz');
 if (has('--installed-cli')) {
   if (!installedEntry || !existsSync(installedEntry) || tgz || has('--record')) {
@@ -156,6 +155,7 @@ async function replayAll(cli: string): Promise<void> {
 
 async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Promise<void> {
   if (fixture.capture.probeScenario !== PROBE) fail(`${file} is not a ${PROBE} capture.`);
+  const workspace = installedEntry ? mkdtempSync(join(root, 'work space ')) : join(root, 'work');
   // Recorded exchanges, served in order per method and path, so a catalog GET racing the
   // first model request cannot take its response.
   const queues = new Map<string, FixtureEnvelopeV1['turns']>();
@@ -197,12 +197,16 @@ async function replay(cli: string, fixture: FixtureEnvelopeV1, file: string): Pr
       recordedBase?.kind === 'http-request'
         ? recordedBase.urlPath.replace(/\/(chat\/completions|responses|messages|models\/.*)(\?.*)?$/, '')
         : '';
-    const result = await runTurn(cli, {
-      type: fixture.provider,
-      model: fixture.capture.model,
-      baseUrl: `${server.url}${prefix}`,
-      apiKey: 'release-smoke-replay',
-    });
+    const result = await runTurn(
+      cli,
+      {
+        type: fixture.provider,
+        model: fixture.capture.model,
+        baseUrl: `${server.url}${prefix}`,
+        apiKey: 'release-smoke-replay',
+      },
+      workspace,
+    );
     const posts = [...queues.entries()].filter(([key, turns]) => key.startsWith('POST ') && turns.length);
     const problems = [
       ...(result.code === 0 ? [] : [`exit code ${result.code}`]),
@@ -341,6 +345,7 @@ function isolatedEnv(): NodeJS.ProcessEnv {
 async function runTurn(
   cli: string,
   provider: { type: string; model: string; baseUrl: string; apiKey: string },
+  workspace = join(root, 'work'),
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const env = isolatedEnv();
   mkdirSync(workspace, { recursive: true });

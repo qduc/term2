@@ -164,9 +164,9 @@ function hasExpectedOwner(pipe: unknown, sid: string): boolean {
   }
 }
 
-// SYNCHRONIZE | READ_CONTROL | FILE_WRITE_DATA | FILE_READ_DATA; requesting
-// generic write would unnecessarily include the right to create instances.
-const clientAccess = 0x0012_0003;
+// Include FILE_READ_ATTRIBUTES in the client mask: CreateFileW adds it when
+// opening the pipe. Avoid generic write (which permits creating instances).
+const clientAccess = 0x0012_0083;
 if (role === '--client' || role === '--reject-peer') {
   // FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION
   let pipe = openPipe(name, clientAccess, 0, null, 3, 0x4011_0000, null);

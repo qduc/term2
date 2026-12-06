@@ -64,10 +64,10 @@ term2 --resume --fork
 
 ## Restart the Built CLI
 
-Use `/restart` in the interactive terminal to reload the built CLI in place and resume the same saved conversation. This reloads the installed build; it does not install an update or compile source changes. Restart restores saved queued text without submitting it again. Submit or save any unsaved drafts before restarting.
+Use `/restart` in the interactive terminal to reload the built CLI and resume the same saved conversation. This reloads the installed build; it does not install an update or compile source changes. Restart restores saved queued text without submitting it again. Submit or save any unsaved drafts before restarting.
 
-- Requires POSIX Node with `process.execve` support and a built `dist/cli.js` entry.
-- Windows, Node flags/loaders, and non-empty `NODE_OPTIONS` are not supported. Unsupported launch contexts are refused with a manual resume command.
+- On POSIX, restart replaces the process using Node's `process.execve`. On Windows, the built CLI starts a fresh process in the same console after the old session host closes.
+- Node flags, loaders, and non-empty `NODE_OPTIONS` are not supported. Unsupported launch contexts are refused with a manual resume command (PowerShell on Windows).
 - Finish a foreground shell command or pending input confirmation before restarting.
 - Live background shells and agents block `/restart`. Use `/restart stop` only when you consent to stopping that work; running processes are not transferred to the replacement runtime.
 - Active workspace leases reset to their home scope. Model/provider, reasoning, profile, approval/sandbox settings, SSH target, and control-socket attachment are carried into the resume context, but this is not a snapshot of every live attachment or UI state.

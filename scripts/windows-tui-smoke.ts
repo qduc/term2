@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -17,6 +18,7 @@ type PtyModule = {
     args: string[],
     options: { cwd: string; env: NodeJS.ProcessEnv; cols: number; rows: number },
   ): {
+    readonly pid: number;
     onData(listener: (data: string) => void): void;
     onExit(listener: (exit: TerminalExit) => void): void;
     write(data: string): void;
@@ -26,6 +28,8 @@ type PtyModule = {
 
 const PROMPT = 'Check the native console input path';
 const REPLY = 'term2-console-smoke-reply';
+const FOLLOW_UP = 'Check the same session after two restarts';
+const FOLLOW_UP_REPLY = 'term2-console-restart-reply';
 const TIMEOUT_MS = 30_000;
 
 const [installedCli, ptyPrefix] = process.argv.slice(2);
@@ -33,7 +37,7 @@ assert(installedCli && ptyPrefix, 'Usage: windows-tui-smoke.ts <installed dist/c
 // Load the native terminal driver from the runner's temporary npm prefix.
 const { spawn } = createRequire(join(resolve(ptyPrefix), 'package.json'))('node-pty') as PtyModule;
 const world = createWorld('term2-console-smoke');
-const provider = await startLoopbackProvider({ turns: [{ text: REPLY }] });
+const provider = await startLoopbackProvider({ turns: [{ text: REPLY }, { text: FOLLOW_UP_REPLY }] });
 let output = '';
 let exit: TerminalExit | undefined;
 
@@ -48,6 +52,25 @@ async function waitFor(description: string, ready: () => boolean, whileRunning =
     if (whileRunning && exit) throw new Error(`Term2 exited (${exit.exitCode}) while waiting for ${description}`);
     await delay(25);
   }
+}
+
+function windowsWorker(supervisorPid: number): number {
+  const pids = execFileSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${supervisorPid}').ProcessId`,
+    ],
+    { encoding: 'utf8', timeout: 10_000, windowsHide: true },
+  )
+    .trim()
+    .split(/\s+/u)
+    .map(Number)
+    .filter((pid) => pid > 0);
+  assert.equal(pids.length, 1, `Expected one worker under Windows TUI supervisor ${supervisorPid}; found ${pids}`);
+  return pids[0];
 }
 
 try {
@@ -83,6 +106,43 @@ try {
       requests[0].messages.some(({ role, content }) => role === 'user' && JSON.stringify(content)?.includes(PROMPT)),
       'The provider should receive the prompt entered in the terminal',
     );
+    if (process.platform === 'win32') {
+      let worker = windowsWorker(terminal.pid);
+      let sessionId: string | undefined;
+      for (let restart = 0; restart < 2; restart += 1) {
+        const offset = visibleOutput().length;
+        const resumed = () => /Resumed conversation: (\S+)[\r\n]/u.exec(visibleOutput().slice(offset));
+        await typeLine('/restart');
+        await waitFor('a resumed conversation with the configured model', () => {
+          const match = resumed();
+          return (
+            !!match &&
+            visibleOutput()
+              .slice(offset + match.index + match[0].length)
+              .includes('mock-alpha')
+          );
+        });
+        const resumedId = resumed()?.[1];
+        assert(resumedId);
+        sessionId ??= resumedId;
+        assert.equal(resumedId, sessionId, 'Repeated restarts must preserve the logical session');
+        const successor = windowsWorker(terminal.pid);
+        assert.notEqual(successor, worker, 'Restart must load a new worker process');
+        assert.throws(() => process.kill(worker, 0), { code: 'ESRCH' }, 'The previous worker must have exited');
+        worker = successor;
+        assert.equal(provider.requests().length, 1, 'Restart must not replay the prompt');
+      }
+      await typeLine(FOLLOW_UP);
+      await waitFor('the rendered reply after restart', () => visibleOutput().includes(FOLLOW_UP_REPLY));
+      const afterRestart = provider.requests();
+      assert.equal(afterRestart.length, 2, 'Only the newly typed prompt should run after restart');
+      assert(
+        afterRestart[1].messages.some(
+          ({ role, content }) => role === 'assistant' && JSON.stringify(content)?.includes(REPLY),
+        ),
+        'The post-restart turn should include the earlier assistant reply',
+      );
+    }
     await typeLine('/quit');
     await waitFor('a clean exit after /quit', () => exit !== undefined, false);
     assert.equal(exit?.exitCode, 0, `Term2 exited with ${JSON.stringify(exit)}`);
@@ -106,7 +166,9 @@ try {
 // message and finish this standalone probe only after assertions and cleanup.
 await new Promise<void>((resolve, reject) => {
   process.stdout.write(
-    '[windows-tui-smoke] installed Term2 rendered a reply to typed input and exited cleanly\n',
+    `[windows-tui-smoke] installed Term2 rendered a reply to typed input${
+      process.platform === 'win32' ? ', restarted twice with session history' : ''
+    } and exited cleanly\n`,
     (error) => (error ? reject(error) : resolve()),
   );
 });

@@ -20,6 +20,7 @@ import {
 import type { AcpArgs } from './serve-args.js';
 import type { ServeArgs } from '../host/gateway/serve-args.js';
 import type { DirectLaunchBase } from './launch/launch-types.js';
+import type { DirectRestartPlan } from './launch/launch-tui-restart.js';
 import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
 import type { InteractivePickerRequest } from '../model/models/model-resolution.js';
 import { HARNESS_IDLE_ENV } from '../shared/lib/harness-input-idle.js';
@@ -320,7 +321,11 @@ function resolveControlSocket(options: SessionOptions): { name: string; discordI
   return { name, discordInput: options.discordInput };
 }
 
-async function runInteractive(options: SessionOptions, prompt: string | null): Promise<number> {
+async function runInteractive(
+  options: SessionOptions,
+  prompt: string | null,
+  sendWindowsRestart?: (plan: DirectRestartPlan) => Promise<void>,
+): Promise<number> {
   const directory = conversationsDirectory();
   await checkConversationsDirectory(directory);
 
@@ -342,6 +347,7 @@ async function runInteractive(options: SessionOptions, prompt: string | null): P
 
   // The launcher runs the home-directory confirmation for this mode (`lite` selects it).
   const controlSocket = resolveControlSocket(options);
+  let replacement: DirectRestartPlan | undefined;
   const request: DirectLaunchRequest = {
     kind: 'interactive',
     conversationsDir: directory,
@@ -355,8 +361,11 @@ async function runInteractive(options: SessionOptions, prompt: string | null): P
     ...(options.ssh === null ? {} : { ssh: options.ssh }),
     ...(options.fork ? { fork: true } : {}),
     ...(options.goal === null ? {} : { goal: options.goal }),
+    ...(sendWindowsRestart ? { stageWindowsRestart: (plan) => (replacement = plan) } : {}),
   };
-  return launchDirect(request);
+  const code = await launchDirect(request);
+  if (code === 0 && replacement) await sendWindowsRestart?.(replacement);
+  return code;
 }
 
 /** The conversations directory and a non-persisting settings selection, shared by the launcher modes that take no CLI overrides. */
@@ -412,6 +421,15 @@ async function main(args: readonly string[]): Promise<number> {
       return 0;
     case 'interactive': {
       if (command.refused) throw refused(command.refused);
+      const windowsTui =
+        process.platform === 'win32' && stdin.isTTY && stdout.isTTY
+          ? await import('./launch/windows-tui-supervisor.js')
+          : undefined;
+      const supervisedWorker = windowsTui?.isWindowsTuiWorker() === true;
+      const entry = process.argv[1];
+      if (windowsTui && !supervisedWorker && windowsTui.canSuperviseWindowsTui(entry)) {
+        return windowsTui.superviseWindowsTui(entry, args);
+      }
       const options = await resolveNativeResume(conversationsDirectory(), command.options);
       if (!(stdin.isTTY && stdout.isTTY)) {
         // A non-lite start from the home directory is refused with the warning first, as the current CLI does.
@@ -435,7 +453,7 @@ async function main(args: readonly string[]): Promise<number> {
         }
         // Preserve an admitted user goal through the native launcher before terminal refusal.
       }
-      return runInteractive(options, command.prompt);
+      return runInteractive(options, command.prompt, supervisedWorker ? windowsTui!.sendWindowsRestart : undefined);
     }
     case 'headless':
       if (command.refused) throw refused(command.refused);

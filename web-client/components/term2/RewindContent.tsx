@@ -87,7 +87,29 @@ export function RewindContent({
       )}
 
       {!loading && targets.length > 0 && (
-        <ul className="max-h-60 space-y-1.5 overflow-y-auto pr-1 scrollbar-thin" role="radiogroup" aria-label="Rewind checkpoints">
+        <ul
+          className="max-h-60 space-y-1.5 overflow-y-auto pr-1 scrollbar-thin"
+          role="radiogroup"
+          aria-label="Rewind checkpoints"
+          onKeyDown={(event) => {
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+            if (targets.length === 0) return;
+            event.preventDefault();
+            const currentIndex = targets.findIndex((t) => t.targetId === selectedId);
+            let nextIndex = 0;
+            if (event.key === 'Home') nextIndex = 0;
+            else if (event.key === 'End') nextIndex = targets.length - 1;
+            else {
+              const step = event.key === 'ArrowDown' ? 1 : -1;
+              nextIndex = currentIndex === -1 ? 0 : (currentIndex + step + targets.length) % targets.length;
+            }
+            const next = targets[nextIndex];
+            if (!next) return;
+            setSelectedId(next.targetId);
+            const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+            buttons[nextIndex]?.focus();
+          }}
+        >
           {targets.map((target, index) => {
             const active = target.targetId === selectedId;
             return (

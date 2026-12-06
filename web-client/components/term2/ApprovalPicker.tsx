@@ -104,7 +104,45 @@ export function ApprovalPicker({
         </Button>
       </PopoverTrigger>
 
-      <PopoverContent side="top" align="start" role="menu" aria-label="Select approval mode" className="w-72 gap-0 p-1">
+      <PopoverContent
+        side="top"
+        align="start"
+        role="menu"
+        aria-label="Select approval mode"
+        className="w-72 gap-0 p-1"
+        onOpenAutoFocus={(event) => {
+          const menu = event.currentTarget as HTMLElement | null;
+          const activeItem = menu?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]');
+          if (activeItem) {
+            event.preventDefault();
+            activeItem.focus();
+          }
+        }}
+        onEscapeKeyDown={(event) => {
+          if (confirmAlways) {
+            event.preventDefault();
+            setConfirmAlways(false);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (confirmAlways) return;
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'),
+          );
+          if (items.length === 0) return;
+          event.preventDefault();
+          const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+          let nextIndex = 0;
+          if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = items.length - 1;
+          else {
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            nextIndex = currentIndex === -1 ? 0 : (currentIndex + step + items.length) % items.length;
+          }
+          items[nextIndex]?.focus();
+        }}
+      >
           <p className="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
             Tool approval mode
           </p>

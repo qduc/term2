@@ -103,11 +103,6 @@ export function SkillsPopover({
             <Wand2 className="h-3.5 w-3.5 text-muted-foreground" />
             Skills
           </span>
-          {selectedSkill && (
-            <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => onSelect(null)}>
-              Clear
-            </Button>
-          )}
         </div>
         <input
           ref={searchRef}
@@ -190,6 +185,13 @@ export function SkillsPopover({
           );
         })}
       </div>
+      {selectedSkill && (
+        <div className="shrink-0 border-t px-2 py-1.5">
+          <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => onSelect(null)}>
+            Clear active skill
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

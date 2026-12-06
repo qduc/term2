@@ -46,6 +46,7 @@ export function ModelsSummary({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      event.preventDefault();
       setOpenId(null);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -173,7 +174,7 @@ export function ModelsSummary({
           <span className="min-w-16 text-right text-sm text-muted-foreground">{effort(item)}</span>
         </button>
         {open && (
-          <div id={panelId} className="mb-1 rounded-b-lg bg-muted/60 px-2.5 pb-3.5 pt-1 sm:pl-[8.5rem]">
+          <div id={panelId} data-settings-inline-open="" className="mb-1 rounded-b-lg bg-muted/60 px-2.5 pb-3.5 pt-1 sm:pl-[8.5rem]">
             <p className="mb-2.5 text-sm text-muted-foreground">{item.description}</p>
             {item.kind === 'text' ? (
               <InlineText

@@ -229,16 +229,22 @@ export function SettingsPage({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector('[role="alertdialog"], [role="dialog"]')) return;
+      if (event.defaultPrevented) return;
+      if (document.querySelector('[role="alertdialog"], [role="dialog"], [role="listbox"]')) return;
       const isPalette = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k';
       if (isPalette || (event.key === '/' && !event.metaKey && !event.ctrlKey && !isEditable(event.target))) {
         event.preventDefault();
         focusSearch();
+        return;
+      }
+      if (event.key === 'Escape' && !isEditable(event.target) && !query && !document.querySelector('[data-settings-inline-open]')) {
+        event.preventDefault();
+        onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusSearch]);
+  }, [focusSearch, onClose, query]);
 
   const setStatus = (id: string, status: RowStatus | null) => {
     clearTimeout(savedTimers.current[id]);
@@ -667,15 +673,21 @@ export function SettingsPage({
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') setQuery('');
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            if (query) setQuery('');
+            else event.currentTarget.blur();
+          }
         }}
         placeholder="Search settings"
         aria-label="Search settings"
-        className="pl-8"
+        className="pl-8 [&::-webkit-search-cancel-button]:hidden"
       />
-      <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border px-1 text-[10px] text-muted-foreground md:block">
-        /
-      </kbd>
+      {!query && (
+        <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border px-1 text-[10px] text-muted-foreground md:block">
+          /
+        </kbd>
+      )}
     </div>
   );
 

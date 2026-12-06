@@ -105,6 +105,9 @@ where should my eye focus?" Every screen needs a clear answer.
   look instead of asking. Ask first only for one-way doors.
 - **Verify in the real app.** Run `pnpm dev:web` in the browser pane, screenshot the result,
   and revert any test values you set in the owner's real settings or folders.
+- **Leave a dev server running for the owner.** After finishing a web UI task, start
+  `pnpm dev:web` from the worktree in the background and share its local URL so the
+  owner can try the change right away.
 - **Push back once, with a reason**, when a request removes something that protects the
   user; then follow the owner's call.
 

@@ -268,56 +268,73 @@ export function SessionList({
 
   return (
     <section aria-label="Chats and folders" className="flex min-h-0 flex-1 flex-col">
-      <div className="mx-1 mb-2 flex items-center gap-1">
-        {selectedWorkspaceId && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="flex-1 justify-start"
-            disabled={startingChat}
-            aria-label={`New chat in ${selectedWorkspaceName}`}
-            onClick={() => onCreate(selectedWorkspaceId)}
-          >
-            <SquarePen strokeWidth={1.75} /> New chat
-          </Button>
-        )}
-        {sessions.length > 1 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={searchOpen ? 'Close chat search' : 'Search chats'}
-            aria-expanded={searchOpen}
-            onClick={() => {
-              setSearchOpen(!searchOpen);
-              setQuery('');
-            }}
-            className="ml-auto text-muted-foreground"
-          >
-            {searchOpen ? <X strokeWidth={1.75} /> : <Search strokeWidth={1.75} />}
-          </Button>
-        )}
-      </div>
-      {sessions.length > 1 && searchOpen && (
-        <label className="mx-1 mb-2 flex items-center gap-2 rounded-md bg-black/[0.04] px-2.5 py-1.5 text-sm transition-colors focus-within:bg-background focus-within:ring-1 focus-within:ring-ring/40 dark:bg-white/[0.05]">
-          <Search aria-hidden className="size-3.5 text-muted-foreground" />
-          <input
-            type="search"
-            autoFocus
-            aria-label="Search chats"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
+      <div className="mx-1 mb-2 flex h-8 shrink-0 items-center gap-1">
+        {sessions.length > 1 && searchOpen ? (
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-black/[0.05] pl-2.5 pr-1 text-sm transition-colors focus-within:bg-background focus-within:ring-1 focus-within:ring-ring/40 dark:bg-white/[0.07]">
+            <Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              type="search"
+              autoFocus
+              aria-label="Search chats"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onBlur={() => {
+                if (!query.trim()) setSearchOpen(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setQuery('');
+                  setSearchOpen(false);
+                }
+              }}
+              placeholder="Search chats"
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Close chat search"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
                 setQuery('');
                 setSearchOpen(false);
-              }
-            }}
-            placeholder="Search chats"
-            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
-          />
-        </label>
-      )}
+              }}
+              className="shrink-0 text-muted-foreground hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
+            >
+              <X strokeWidth={1.75} />
+            </Button>
+          </div>
+        ) : (
+          <>
+            {selectedWorkspaceId && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="flex-1 justify-start hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
+                disabled={startingChat}
+                aria-label={`New chat in ${selectedWorkspaceName}`}
+                onClick={() => onCreate(selectedWorkspaceId)}
+              >
+                <SquarePen strokeWidth={1.75} /> New chat
+              </Button>
+            )}
+            {sessions.length > 1 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Search chats"
+                aria-expanded={false}
+                onClick={() => setSearchOpen(true)}
+                className="ml-auto text-muted-foreground hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
+              >
+                <Search strokeWidth={1.75} />
+              </Button>
+            )}
+          </>
+        )}
+      </div>
 
       {!needle && (
         <div className="mx-1 mb-2 flex shrink-0 items-center justify-between border-b border-border">

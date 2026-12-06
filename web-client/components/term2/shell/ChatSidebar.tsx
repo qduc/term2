@@ -104,7 +104,7 @@ export function ChatSidebar() {
             size="sm"
             aria-label="Open settings"
             onClick={() => openSettings()}
-            className="w-full justify-start text-muted-foreground hover:text-foreground"
+            className="w-full justify-start text-muted-foreground hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
           >
             <Settings aria-hidden strokeWidth={1.75} />
             Settings

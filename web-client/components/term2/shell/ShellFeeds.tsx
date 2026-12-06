@@ -30,9 +30,10 @@ export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId:
   useEffect(() => {
     if (prevUserIdRef.current !== authUserId) {
       prevUserIdRef.current = authUserId;
+      shell.drafts.setUserScope(authUserId);
       dispatch({ type: 'USER_CHANGED' });
     }
-  }, [authUserId, dispatch]);
+  }, [authUserId, dispatch, shell.drafts]);
 
   // A ready landing page is a draft, not a setup step. Don't steal focus or navigate; NEW_DRAFT only sets up
   // local state here. Read the current state after the URL/user feeds above, which may have changed it this commit.

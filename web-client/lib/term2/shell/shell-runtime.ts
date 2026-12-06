@@ -6,9 +6,15 @@
  */
 import { term2Client } from '../../api/term2';
 import { createBrowserPrefs, type BrowserPrefs } from '../browser-prefs';
+import {
+  composerContentChanged,
+  composerDraftKey,
+  createComposerDrafts,
+  type ComposerDrafts,
+} from '../composer-drafts';
 import { createServerData, type ServerData } from '../data/server-data';
 import { createSessionListStream } from '../data/session-list-stream';
-import { initialShellState, step, type ShellAction, type ShellState } from '../shell-machine';
+import { currentTag, initialShellState, step, type ShellAction, type ShellState } from '../shell-machine';
 import { derivedStore, type ReadableStore } from '../store';
 import { createChatFacts, type ChatFacts } from './chat-facts';
 import { OpenSession } from './open-session';
@@ -29,6 +35,7 @@ export interface ShellRuntime {
   readonly session: OpenSession;
   readonly data: ServerData;
   readonly prefs: BrowserPrefs;
+  readonly drafts: ComposerDrafts;
   readonly facts: ReadableStore<ChatFacts>;
   readonly ops: ShellOperations;
   /** Set by `Composer` while mounted. */
@@ -38,8 +45,11 @@ export interface ShellRuntime {
   stop(): void;
 }
 
-export function createShellRuntime(options: { localControlEnabled: boolean }): ShellRuntime {
-  const { localControlEnabled } = options;
+export function createShellRuntime(options: {
+  localControlEnabled: boolean;
+  authUserId?: string | null;
+}): ShellRuntime {
+  const { localControlEnabled, authUserId = null } = options;
   // It starts with no chat open: the first URL_CHANGED opens the address bar's chat like any later change, so the
   // open chat always gets its config loaded.
   let state: ShellState = initialShellState(null);
@@ -60,6 +70,7 @@ export function createShellRuntime(options: { localControlEnabled: boolean }): S
     onRemove: (sessionId) => data.removeSession(sessionId),
   });
   const prefs = createBrowserPrefs();
+  const drafts = createComposerDrafts(authUserId);
   const deriveFacts = createChatFacts();
   const facts = derivedStore(
     [store, session.view, session.feedback, data.settings, data.models, data.folders, data.chats, data.folderDetails],
@@ -89,7 +100,56 @@ export function createShellRuntime(options: { localControlEnabled: boolean }): S
     // A stream opened early for a draft's created chat (shell-commands) closes when that draft is gone without
     // opening it (discarded, replaced, or a new user); a failed start keeps it for the retry.
     else if (next.openChat === null && !next.draft?.createdSessionId && session.sessionId !== null) session.open(null);
-    if (next !== previous) for (const listener of [...listeners]) listener();
+
+    const nextKey = composerDraftKey(next);
+    const switchedScreen = next.generation !== previous.generation;
+    const isHandoff =
+      action.type === 'URL_CHANGED' &&
+      previous.firstSend?.readySessionId === next.openChat &&
+      next.openChat !== null;
+
+    // Clear the unsent new-chat draft once its first send is accepted, visible on the stream, or refused onto the
+    // created session (where it is saved under that session's own key below).
+    const firstSendDone =
+      (action.type === 'SUBMIT_SETTLED' &&
+        previous.firstSend?.message.requestId === action.requestId &&
+        (action.outcome === 'accepted' || action.outcome === 'refused')) ||
+      (action.type === 'FIRST_MESSAGE_VISIBLE' && previous.firstSend !== null && next.firstSend === null);
+    if (firstSendDone) drafts.clear('draft');
+
+    // Persist composer edits for the active context; never overwrite storage when step() clears the box on a screen
+    // switch or while a new chat's first send is still in flight.
+    if (
+      nextKey !== null &&
+      !switchedScreen &&
+      !next.starting &&
+      action.type !== 'DRAFT_RESTORED' &&
+      composerContentChanged(previous.composer, next.composer)
+    ) {
+      drafts.save(nextKey, next.composer, previous.composer.attachments !== next.composer.attachments);
+    }
+
+    // Restore saved draft content synchronously on screen entry (and asynchronously for IndexedDB image attachments).
+    if (nextKey !== null && switchedScreen && !isHandoff) {
+      const sync = drafts.readSync(nextKey);
+      if (sync && (sync.input || sync.armedSkill !== null || sync.attachments.length > 0)) {
+        state = step(state, {
+          type: 'DRAFT_RESTORED',
+          tag: currentTag(state),
+          input: sync.input,
+          armedSkill: sync.armedSkill,
+          attachments: sync.attachments,
+        }).state;
+      }
+      if (!sync || !sync.attachmentsLoaded) {
+        const tag = currentTag(state);
+        void drafts.loadAttachments(nextKey).then((attachments) => {
+          if (attachments.length > 0) dispatch({ type: 'DRAFT_RESTORED', tag, attachments });
+        });
+      }
+    }
+
+    if (state !== previous) for (const listener of [...listeners]) listener();
     for (const command of commands) runCommand(command);
   }
 
@@ -112,6 +172,7 @@ export function createShellRuntime(options: { localControlEnabled: boolean }): S
     session,
     data,
     prefs,
+    drafts,
     facts,
     ops,
     composer,

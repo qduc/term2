@@ -196,7 +196,7 @@ const DaemonServeStartParamsSchema = z.strictObject({
     z.strictObject({
       kind: z.literal('tls'),
       host: ControlFreeString,
-      port: PositiveInt.max(65535),
+      port: NonNegativeInt.max(65535),
       certPath: ControlFreeString,
       keyPath: ControlFreeString,
     }),

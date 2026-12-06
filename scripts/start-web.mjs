@@ -181,7 +181,8 @@ try {
   const endpoint = await Promise.race([ready, stopped.then(() => null)]);
   if (endpoint) {
     // Do not expose the single-owner BFF to the network or inherit pairing settings.
-    start([next, dev ? 'dev' : 'start', project, '--hostname', '127.0.0.1'], {
+    start([next, dev ? 'dev' : 'start', '--hostname', '127.0.0.1'], {
+      cwd: project,
       stdio: ['ignore', 'inherit', 'inherit'],
       env: {
         ...process.env,

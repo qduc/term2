@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { getProfileMetadata } from '../config/profiles/active-profile.js';
 import { BARE_PROFILE_ID } from '../config/profiles/legacy-adapter.js';
+import { readToolToggles, type ToolToggleKey } from '../config/tool-toggles.js';
 import { isDroppedProfile } from './dropped-profiles.js';
 import { getModelContextWindow } from '../model/providers/model-catalog/catalog.js';
 import { SkillsService, type SkillInfo } from '../tools/skills/skills-service.js';
@@ -31,7 +32,7 @@ import {
 } from './application-runtime.js';
 import { LOCAL_PRINCIPAL, type DirectAuthority, type DirectAuthorityFactory } from './application-workspaces.js';
 import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
-import type { DirectApprovalMode, DirectConfigurationIntent } from './config-settings.js';
+import type { DirectApprovalMode, DirectConfigurationIntent, DirectToolToggles } from './config-settings.js';
 import { createDirectInputPreview } from './input-preview.js';
 import { createDirectMcpRefresh } from './application-mcp.js';
 import type { DirectMcp } from './mcp/mcp.js';
@@ -82,6 +83,7 @@ export type DirectSessionConfiguration = {
   readonly reasoningEffort: DirectConfigurationIntent['reasoningEffort'];
   readonly profileId: string;
   readonly approvalMode: DirectApprovalMode;
+  readonly toolToggles: Record<ToolToggleKey, boolean>;
   /** The access the live session's tools run with; can be narrower than the current grant. */
   readonly workspaceAccess: Workspace['access'];
 };
@@ -109,6 +111,12 @@ export type DirectApplication = {
   withApprovalMode<Result>(
     sessionId: string,
     approvalMode: DirectApprovalMode,
+    operation: () => Promise<Result>,
+  ): Promise<Result>;
+  /** Carry session-local overrides (approval mode and/or initial tool toggles) through Session's atomic configure pipeline. */
+  withSessionOverrides<Result>(
+    sessionId: string,
+    overrides: { readonly approvalMode?: DirectApprovalMode; readonly toolToggles?: DirectToolToggles },
     operation: () => Promise<Result>,
   ): Promise<Result>;
   /** `undefined` clears it. Throws if another write got there first. */
@@ -333,6 +341,9 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     withApprovalMode(sessionId, approvalMode, operation) {
       return runtimes.withApprovalMode(sessionId, approvalMode, operation);
     },
+    withSessionOverrides(sessionId, overrides, operation) {
+      return runtimes.withSessionOverrides(sessionId, overrides, operation);
+    },
     async setGoal(sessionId, goal, source, expectedGeneration) {
       writeGoal(await store.open(sessionId), goal, source, expectedGeneration);
     },
@@ -353,6 +364,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
           reasoningEffort: record.configurationSettings.get('agent.reasoningEffort'),
           profileId: record.profile.id,
           approvalMode: record.configurationSettings.get('shell.autoApproveMode'),
+          toolToggles: readToolToggles(record.configurationSettings),
           workspaceAccess: capture.state.workspace.access,
         };
       } finally {

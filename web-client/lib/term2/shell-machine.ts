@@ -24,6 +24,7 @@ import {
   NO_NOTICES,
   BACKGROUND_DRAIN_RETRY_MS,
   type Delivery,
+  type DraftConfig,
   type OutgoingMessage,
   type Panels,
   type SendContext,
@@ -64,8 +65,8 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
  * the user left them.
  */
 const panelsLeaving = (panels: Panels): Panels =>
-  panels.dialog === 'rewind' || panels.skills
-    ? { ...panels, dialog: panels.dialog === 'rewind' ? null : panels.dialog, skills: false }
+  panels.dialog === 'rewind' || panels.skills || panels.tools
+    ? { ...panels, dialog: panels.dialog === 'rewind' ? null : panels.dialog, skills: false, tools: false }
     : panels;
 
 /** The message a send carries, fixed now; null when there is nothing to send. */
@@ -169,10 +170,14 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       );
     case 'FOLDER_CHOSEN':
       return result({ ...state, chosenFolder: action.workspaceId });
-    case 'DRAFT_CONFIG_PICKED':
-      return state.draft
-        ? result({ ...state, draft: { ...state.draft, config: { ...state.draft.config, ...action.selection } } })
-        : result(state);
+    case 'DRAFT_CONFIG_PICKED': {
+      if (!state.draft) return result(state);
+      const nextConfig: DraftConfig = { ...state.draft.config, ...action.selection };
+      if ('toolToggles' in action.selection && (!action.selection.toolToggles || Object.keys(action.selection.toolToggles).length === 0)) {
+        delete nextConfig.toolToggles;
+      }
+      return result({ ...state, draft: { ...state.draft, config: nextConfig } });
+    }
     case 'SEND_REQUESTED': {
       if (state.openChat) {
         if (state.sending || state.firstSend?.uncertain) return result(state);
@@ -369,7 +374,11 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
     case 'SKILLS_SET':
       return state.panels.skills === action.open
         ? result(state)
-        : result({ ...state, panels: { ...state.panels, skills: action.open } });
+        : result({ ...state, panels: { ...state.panels, skills: action.open, ...(action.open ? { tools: false } : {}) } });
+    case 'TOOLS_SET':
+      return state.panels.tools === action.open
+        ? result(state)
+        : result({ ...state, panels: { ...state.panels, tools: action.open, ...(action.open ? { skills: false } : {}) } });
     case 'CONFIG_APPLY_STARTED':
       // One change at a time per chat.
       return isCurrent(state, action.tag) && state.openChat && !state.configApply

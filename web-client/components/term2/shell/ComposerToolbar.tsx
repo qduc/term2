@@ -1,17 +1,25 @@
 'use client';
 
-import { memo, useCallback, type RefObject } from 'react';
+import { memo, useCallback, useMemo, type RefObject } from 'react';
 import { ArrowUp, LoaderCircle, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
+import type { SessionToolToggleKey, SessionToolToggles } from '../../../lib/term2/types';
 import { ApprovalPicker } from '../ApprovalPicker';
 import { goalCommandText } from '../../../lib/term2/composer-text';
 import { CommandMenu } from '../CommandMenu';
 import { SkillsPopover } from '../ComposerPopovers';
 import { ModelPicker } from '../ModelPicker';
+import {
+  readDefaultToolToggles,
+  summarizeToolToggles,
+  ToolPickerPill,
+  ToolPickerPopover,
+  TOOLS_LOCKED_TOOLTIP,
+} from '../ToolPicker';
 import { UsagePopover } from '../UsagePopover';
 import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 
@@ -30,12 +38,16 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   const shell = useShell();
   const { dispatch, ops, session } = shell;
   const skillsOpen = useShellState((s) => s.panels.skills);
+  const toolsOpen = useShellState((s) => s.panels.tools);
+  const draftToolToggles = useShellState((s) => s.draft?.config.toolToggles);
   const armedSkill = useShellState((s) => s.composer.armedSkill);
   const hasContent = useShellState((s) => Boolean(s.composer.input.trim()) || s.composer.attachments.length > 0);
   const isGoalCommand = useShellState((s) => goalCommandText(s.composer.input) !== null);
   const f = useChatFacts(
     (facts) => ({
+      isDraft: facts.isDraft,
       hasSession: Boolean(facts.sessionId),
+      selectedWorkspaceId: facts.selectedWorkspaceId,
       composerDisabled: facts.composerDisabled,
       commandDisabled: facts.commandDisabled,
       commandPending: facts.commandPending,
@@ -54,8 +66,20 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   const skills = useStoreSelector(shell.data.skills, (s) => s);
   const models = useStoreSelector(shell.data.models, (s) => s);
   const settings = useStoreSelector(shell.data.settings, (s) => s.data);
+  const workspaces = useStoreSelector(shell.data.folders, (s) => s.data);
   const configBusy = useShellState((s) => s.configApply !== null);
   const { pickerConfig } = f;
+  const activeWorkspace = useMemo(
+    () => workspaces.find((item) => item.workspaceId === f.selectedWorkspaceId) ?? null,
+    [workspaces, f.selectedWorkspaceId],
+  );
+  const defaultToolToggles = useMemo(() => readDefaultToolToggles(settings), [settings]);
+  const effectiveToolToggles = pickerConfig?.toolToggles ?? defaultToolToggles;
+  const toolSummary = useMemo(
+    () => summarizeToolToggles(effectiveToolToggles, defaultToolToggles),
+    [effectiveToolToggles, defaultToolToggles],
+  );
+  const toolsReadOnly = !f.isDraft;
   const handleSelectModel = useCallback(
     (provider: string, model: string) => void ops.updateSessionConfig({ modelSelection: { provider, model } }),
     [ops],
@@ -65,6 +89,20 @@ export const ComposerToolbar = memo(function ComposerToolbar({
       void ops.updateSessionConfig({ reasoningEffort }),
     [ops],
   );
+  const handleToggleTool = useCallback(
+    (key: SessionToolToggleKey, enabled: boolean) => {
+      if (!f.isDraft) return;
+      const next: SessionToolToggles = { ...draftToolToggles };
+      if (enabled === defaultToolToggles[key]) delete next[key];
+      else next[key] = enabled;
+      void ops.updateSessionConfig({ toolToggles: Object.keys(next).length > 0 ? next : undefined });
+    },
+    [f.isDraft, draftToolToggles, defaultToolToggles, ops],
+  );
+  const handleResetTools = useCallback(() => {
+    if (!f.isDraft) return;
+    void ops.updateSessionConfig({ toolToggles: undefined });
+  }, [f.isDraft, ops]);
   const handleToggleFavorite = useCallback((key: string) => void ops.toggleFavorite(key), [ops]);
   const handleRefreshModels = useCallback(() => void shell.data.models.load(), [shell.data.models]);
   const handleOpenSettings = useCallback(() => openSettings(), []);
@@ -72,10 +110,12 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   return (
     <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5 pt-1 text-xs text-zinc-500 dark:text-zinc-400">
       <Popover
-        open={skillsOpen}
+        open={skillsOpen || toolsOpen}
         onOpenChange={(open) => {
-          if (open) ops.toggleSkills();
-          else dispatch({ type: 'SKILLS_SET', open: false });
+          if (!open) {
+            if (skillsOpen) dispatch({ type: 'SKILLS_SET', open: false });
+            if (toolsOpen) dispatch({ type: 'TOOLS_SET', open: false });
+          }
         }}
       >
         <PopoverAnchor asChild>
@@ -84,11 +124,14 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               composerDisabled={f.composerDisabled}
               commandsDisabled={f.commandDisabled}
               showSessionCommands={f.hasSession}
+              toolsDisabled={toolsReadOnly}
+              toolsDisabledReason={TOOLS_LOCKED_TOOLTIP}
               pending={f.commandPending}
               notice={f.commandNotice}
               onAttachImage={onAttachImage}
               onMentionFile={onMentionFile}
               onUseSkill={ops.toggleSkills}
+              onConfigureTools={pickerConfig ? ops.toggleTools : undefined}
               onCommand={(commandId) => void session.invokeCommand(commandId)}
               onHandoff={() => void ops.handoff()}
             />
@@ -97,10 +140,19 @@ export const ComposerToolbar = memo(function ComposerToolbar({
         <PopoverContent
           side="top"
           align="start"
-          aria-label="Choose a skill"
-          className="flex max-h-72 w-[min(22rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0"
+          aria-label={toolsOpen ? 'Configure tools' : 'Choose a skill'}
+          className={
+            toolsOpen
+              ? 'flex max-h-96 w-[min(24rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0'
+              : 'flex max-h-72 w-[min(22rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0'
+          }
           onEscapeKeyDown={() => {
-            skillPickedRef.current = true;
+            if (skillsOpen) skillPickedRef.current = true;
+          }}
+          onInteractOutside={(event) => {
+            if (toolsOpen && (event.target as HTMLElement | null)?.closest?.('[data-tool-picker-pill]')) {
+              event.preventDefault();
+            }
           }}
           onCloseAutoFocus={(event) => {
             // Selecting or pressing Escape returns to the composer without stealing focus from outside clicks.
@@ -110,18 +162,31 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             composerRef.current?.focus();
           }}
         >
-          <SkillsPopover
-            skills={skills.data}
-            loading={skills.loading}
-            failed={skills.error !== null}
-            selectedSkill={armedSkill}
-            onSelect={(skill) => {
-              dispatch({ type: 'COMPOSER_EDITED', patch: { armedSkill: skill ? skill.name : null } });
-              skillPickedRef.current = true;
-              dispatch({ type: 'SKILLS_SET', open: false });
-              composerRef.current?.focus();
-            }}
-          />
+          {toolsOpen ? (
+            <ToolPickerPopover
+              toolToggles={effectiveToolToggles}
+              defaults={defaultToolToggles}
+              readOnly={toolsReadOnly}
+              mode={pickerConfig?.mode}
+              workspace={activeWorkspace}
+              settings={settings}
+              onToggle={handleToggleTool}
+              onReset={handleResetTools}
+            />
+          ) : (
+            <SkillsPopover
+              skills={skills.data}
+              loading={skills.loading}
+              failed={skills.error !== null}
+              selectedSkill={armedSkill}
+              onSelect={(skill) => {
+                dispatch({ type: 'COMPOSER_EDITED', patch: { armedSkill: skill ? skill.name : null } });
+                skillPickedRef.current = true;
+                dispatch({ type: 'SKILLS_SET', open: false });
+                composerRef.current?.focus();
+              }}
+            />
+          )}
         </PopoverContent>
       </Popover>
 
@@ -150,6 +215,16 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             busy={configBusy}
             onSelect={(approvalMode) => void ops.updateSessionConfig({ approvalMode })}
           />
+          {toolSummary.customizedCount > 0 && (
+            <ToolPickerPill
+              enabledCount={toolSummary.enabledCount}
+              totalCount={toolSummary.totalCount}
+              readOnly={toolsReadOnly}
+              disabled={!toolsReadOnly && f.pickerDisabled}
+              open={toolsOpen}
+              onClick={ops.toggleTools}
+            />
+          )}
         </>
       )}
 

@@ -300,6 +300,22 @@ export type SessionMetadata = {
   earliestReplayableSequence: number | null;
 };
 export type SessionApprovalMode = 'off' | 'auto' | 'unattended' | 'always';
+export const SESSION_TOOL_TOGGLE_KEYS = [
+  'tools.shell.enabled',
+  'tools.web.enabled',
+  'tools.fileRead.enabled',
+  'tools.fileWrite.enabled',
+  'tools.memory.enabled',
+  'tools.sessions.enabled',
+  'tools.skills.enabled',
+  'tools.mentor.enabled',
+  'tools.subagents.enabled',
+  'tools.backgroundTasks.enabled',
+  'tools.userInteraction.enabled',
+  'tools.codeContext.enabled',
+] as const;
+export type SessionToolToggleKey = (typeof SESSION_TOOL_TOGGLE_KEYS)[number];
+export type SessionToolToggles = Partial<Record<SessionToolToggleKey, boolean>>;
 export type SessionConfiguration = {
   sessionId: string;
   providerId: string;
@@ -307,6 +323,7 @@ export type SessionConfiguration = {
   reasoningEffort: string;
   mode: string;
   approvalMode?: SessionApprovalMode;
+  toolToggles?: Record<SessionToolToggleKey, boolean>;
   toolPolicy: { allowWrite: boolean; autoApprove: boolean; allowUnsandboxed: boolean; sshEnabled: boolean };
   configRevision: string;
   defaultsRevision: string | number;
@@ -357,6 +374,13 @@ export interface ServerSessionPresentation {
     principal: Principal,
     snapshot: WireSnapshot,
     approvalMode: SessionApprovalMode,
+    operation: () => Promise<Result>,
+  ): Promise<Result>;
+  /** Scope session-local overrides (approval mode and/or initial tool toggles) to Session's atomic configure pipeline. */
+  withSessionOverrides?<Result>(
+    principal: Principal,
+    snapshot: WireSnapshot,
+    overrides: { readonly approvalMode?: SessionApprovalMode; readonly toolToggles?: SessionToolToggles },
     operation: () => Promise<Result>,
   ): Promise<Result>;
   /** Authorize the supplied logical snapshot cut and prepare the whole requested patch.
@@ -439,6 +463,7 @@ export type SessionUpdateBody = {
   reasoningEffort?: 'default' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   mode?: 'standard' | 'bare' | 'lite';
   approvalMode?: SessionApprovalMode;
+  toolToggles?: SessionToolToggles;
 };
 export type CommandBody = {
   commandId: string;

@@ -1,4 +1,11 @@
-import type { SessionConfigRecord, SettingsProjection, SettingsWriteResult, ShellSandboxNotice } from '../term2/types';
+import {
+  SESSION_TOOL_TOGGLE_KEYS,
+  type SessionConfigRecord,
+  type SessionToolToggleKey,
+  type SettingsProjection,
+  type SettingsWriteResult,
+  type ShellSandboxNotice,
+} from '../term2/types';
 import { Term2ApiError, object, only, text, id } from './term2-response';
 
 /** Mirrors the gateway's web settings policy: scalars, string lists, model pools, string maps. */
@@ -235,6 +242,7 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
     'reasoningEffort',
     'mode',
     'approvalMode',
+    'toolToggles',
     'defaultsRevision',
     'toolPolicy',
     'sessionId',
@@ -246,6 +254,17 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
     !['off', 'auto', 'unattended', 'always'].includes(String(input.approvalMode))
   )
     throw new Term2ApiError(503, 'Invalid agent response');
+  let toolToggles: Record<SessionToolToggleKey, boolean> | undefined;
+  if (input.toolToggles !== undefined) {
+    const raw = object(input.toolToggles);
+    only(raw, [...SESSION_TOOL_TOGGLE_KEYS]);
+    const parsed = {} as Record<SessionToolToggleKey, boolean>;
+    for (const key of SESSION_TOOL_TOGGLE_KEYS) {
+      if (typeof raw[key] !== 'boolean') throw new Term2ApiError(503, 'Invalid agent response');
+      parsed[key] = raw[key];
+    }
+    toolToggles = parsed;
+  }
   return {
     configRevision: text(input.configRevision, 256),
     providerId: text(input.providerId, 256),
@@ -253,6 +272,7 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
     reasoningEffort: text(input.reasoningEffort, 128),
     mode: input.mode as SessionConfigRecord['mode'],
     ...(input.approvalMode === undefined ? {} : { approvalMode: input.approvalMode as SessionConfigRecord['approvalMode'] }),
+    ...(toolToggles === undefined ? {} : { toolToggles }),
     defaultsRevision: typeof input.defaultsRevision === 'number' && Number.isSafeInteger(input.defaultsRevision) && input.defaultsRevision >= 0 ? input.defaultsRevision : text(input.defaultsRevision, 256),
     ...(input.sessionId === undefined ? {} : { sessionId: id(input.sessionId) }),
     ...(input.toolPolicy === undefined ? {} : { toolPolicy: input.toolPolicy as SessionConfigRecord['toolPolicy'] }),

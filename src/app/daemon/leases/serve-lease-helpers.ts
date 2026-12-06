@@ -238,6 +238,8 @@ export function wrapPresentationWithLease(
       run(() => presentation.prepareSkillText!(principal, snapshot, skillName, text)),
     withApprovalMode: (principal, snapshot, approvalMode, operation) =>
       run(() => presentation.withApprovalMode!(principal, snapshot, approvalMode, operation)),
+    withSessionOverrides: (principal, snapshot, overrides, operation) =>
+      run(() => presentation.withSessionOverrides!(principal, snapshot, overrides, operation)),
     prepareConfiguration: (principal, snapshot, body) =>
       run(() => presentation.prepareConfiguration(principal, snapshot, body)),
     setGoal: (principal, snapshot, action) => run(() => presentation.setGoal!(principal, snapshot, action)),

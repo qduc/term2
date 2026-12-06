@@ -11,6 +11,7 @@ import {
   type SettingValue,
 } from '../config/settings/settings-schema.js';
 import { ModelSelectionSchema } from '../config/settings/model-selection.js';
+import { TOOL_TOGGLE_KEYS, type ToolToggleKey } from '../config/tool-toggles.js';
 import { getProvider } from '../model/providers/index.js';
 import type { ISettingsService } from '../shared/service-interfaces.js';
 import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
@@ -22,12 +23,28 @@ export type DirectApprovalMode = Extract<
   'off' | 'auto' | 'unattended' | 'always'
 >;
 
+export type DirectToolToggles = Partial<Record<ToolToggleKey, boolean>>;
+
 export type DirectAppConfiguration = Omit<DirectCommandConfiguration, 'reasoning'> & {
   readonly reasoning?: SettingValue<'agent.reasoningEffort'>;
   readonly profileId?: string;
   /** App-only launch intent. Never accepted from a native wire configuration. */
   readonly approvalMode?: DirectApprovalMode;
+  /** Session-local per-tool-group overrides (accepted only before the first turn). */
+  readonly toolToggles?: DirectToolToggles;
 };
+
+const toolTogglesSchema = z
+  .object(
+    Object.fromEntries(TOOL_TOGGLE_KEYS.map((key) => [key, z.boolean().optional()])) as Record<
+      ToolToggleKey,
+      z.ZodOptional<z.ZodBoolean>
+    >,
+  )
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'toolToggles must include at least one tool group.',
+  });
 
 const sessionUpdate = z
   .object({
@@ -38,6 +55,7 @@ const sessionUpdate = z
     reasoningEffort: AgentSettingsSchema.out.shape.reasoningEffort.unwrap().optional(),
     mode: z.enum(['standard', 'bare', 'lite']).optional(),
     approvalMode: z.enum(['off', 'auto', 'unattended', 'always']).optional(),
+    toolToggles: toolTogglesSchema.optional(),
   })
   .strict();
 
@@ -54,16 +72,17 @@ export function prepareDirectSessionConfigurationCommand(
     value.modelSelection === undefined &&
     value.reasoningEffort === undefined &&
     value.mode === undefined &&
-    value.approvalMode === undefined
+    value.approvalMode === undefined &&
+    value.toolToggles === undefined
   ) {
     throw new Error('Session configuration mutation requires at least one selection field.');
   }
-  const needsModelForApprovalRebuild =
-    value.approvalMode !== undefined &&
+  const needsModelForSessionOverride =
+    (value.approvalMode !== undefined || value.toolToggles !== undefined) &&
     value.modelSelection === undefined &&
     value.reasoningEffort === undefined &&
     value.mode === undefined;
-  const model = value.modelSelection ?? (needsModelForApprovalRebuild ? currentModel : undefined);
+  const model = value.modelSelection ?? (needsModelForSessionOverride ? currentModel : undefined);
   const configuration: DirectAppConfiguration = {
     ...(model !== undefined ? { model } : {}),
     ...(value.reasoningEffort !== undefined ? { reasoning: value.reasoningEffort } : {}),
@@ -82,6 +101,7 @@ export type DirectConfigurationIntent = {
   readonly modelSelection: ReturnType<typeof ModelSelectionSchema.parse>;
   readonly reasoningEffort: 'default' | NonNullable<DirectCommandConfiguration['reasoning']>;
   readonly temperature?: number;
+  readonly toolToggles?: DirectToolToggles;
 };
 
 /**
@@ -155,6 +175,17 @@ export function createDirectConfigSettings(
     (snapshot.shell as Record<string, unknown>).autoApproveMode = patch.approvalMode;
     sources.set('shell.autoApproveMode', 'cli');
   }
+  if (patch.toolToggles !== undefined) {
+    const toolsSection = (snapshot.tools ?? {}) as Record<string, Record<string, unknown>>;
+    snapshot.tools = toolsSection;
+    for (const [key, enabled] of Object.entries(patch.toolToggles)) {
+      if (enabled === undefined) continue;
+      const [, group] = key.split('.');
+      if (!group) continue;
+      toolsSection[group] = { ...(toolsSection[group] ?? {}), enabled };
+      sources.set(key, 'cli');
+    }
+  }
   const data = SettingsSchema.parse(snapshot);
   const read = (key: string): unknown => {
     const value = key.split('.').reduce<unknown>((parent, part) => {
@@ -183,16 +214,23 @@ export function createDirectConfigSettings(
       modelSelection: settings.get('agent.modelSelection'),
       reasoningEffort: settings.get('agent.reasoningEffort'),
       ...(settings.get('agent.temperature') !== undefined ? { temperature: settings.get('agent.temperature') } : {}),
+      ...(patch.toolToggles && Object.keys(patch.toolToggles).length > 0
+        ? { toolToggles: { ...patch.toolToggles } }
+        : {}),
     },
   };
 }
 
-/** Carry accepted settings into later tool generations. Approval policy is live only. */
+/** Carry accepted settings into later tool generations. Approval policy and tool toggles are live only. */
 export function recordDirectConfigSettings(
   settings: ISettingsService,
   intent: DirectConfigurationIntent,
   profileId: string,
-  options: { readonly persist: boolean; readonly approvalMode?: DirectApprovalMode },
+  options: {
+    readonly persist: boolean;
+    readonly approvalMode?: DirectApprovalMode;
+    readonly toolToggles?: DirectToolToggles;
+  },
 ): void {
   const record = (key: string, value: unknown) =>
     settings.setDynamic(
@@ -203,6 +241,11 @@ export function recordDirectConfigSettings(
   record('app.activeProfileId', profileId);
   if (options.approvalMode !== undefined) {
     settings.set('shell.autoApproveMode', options.approvalMode, { persist: false });
+  }
+  if (options.toolToggles !== undefined) {
+    for (const [key, enabled] of Object.entries(options.toolToggles)) {
+      if (enabled !== undefined) settings.setDynamic(key, enabled, { persist: false });
+    }
   }
   record('agent.modelSelection', intent.modelSelection);
   record('agent.reasoningEffort', intent.reasoningEffort);

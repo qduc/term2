@@ -3,12 +3,13 @@
  * acceptance/receipt authority; this adapter never retries effects, caches outcomes or allocates IDs.
  */
 import type { WireCommand, WireCommandReceipt, WireCommandResult } from '../protocol/wire.js';
-import type {
-  CommandBody,
-  ServerHostDependencies,
-  ServerResult,
-  ServerSessionRequest,
-  SessionUpdateBody,
+import {
+  SESSION_TOOL_TOGGLE_KEYS,
+  type CommandBody,
+  type ServerHostDependencies,
+  type ServerResult,
+  type ServerSessionRequest,
+  type SessionUpdateBody,
 } from './server-contracts.js';
 import { commandFailure, publicError, unavailable } from './server-errors.js';
 import { AGENT_WIRE_V2_RUNTIME_AVAILABLE, encodeAgentConfigureResultV2 } from './server-wire-v2.js';
@@ -274,8 +275,27 @@ export async function configureSession(
       'canonical configuration mutation receipt contract unavailable',
       true,
     );
+  if (
+    body.toolToggles !== undefined &&
+    (connection.snapshot.messages.length > 0 ||
+      connection.snapshot.activeTurnId !== null ||
+      (connection.snapshot.previousSegments?.length ?? 0) > 0)
+  ) {
+    return publicError(409, 'tool_toggles_locked', 'Tools can only be changed before a chat starts.');
+  }
+  const hasSessionOverrides = body.approvalMode !== undefined || body.toolToggles !== undefined;
   const result =
-    body.approvalMode !== undefined && presentation.withApprovalMode
+    hasSessionOverrides && presentation.withSessionOverrides
+      ? await presentation.withSessionOverrides(
+          principal,
+          connection.snapshot,
+          {
+            ...(body.approvalMode !== undefined ? { approvalMode: body.approvalMode } : {}),
+            ...(body.toolToggles !== undefined ? { toolToggles: body.toolToggles } : {}),
+          },
+          () => connection.send(command),
+        )
+      : body.approvalMode !== undefined && presentation.withApprovalMode
       ? await presentation.withApprovalMode(principal, connection.snapshot, body.approvalMode, () =>
           connection.send(command),
         )
@@ -308,9 +328,10 @@ function requiresSessionUpdateKeys(body: unknown): boolean {
         'reasoningEffort',
         'mode',
         'approvalMode',
+        'toolToggles',
       ].includes(key),
     ) &&
-    keys.some((key) => ['modelSelection', 'reasoningEffort', 'mode', 'approvalMode'].includes(key)) &&
+    keys.some((key) => ['modelSelection', 'reasoningEffort', 'mode', 'approvalMode', 'toolToggles'].includes(key)) &&
     (!Object.prototype.hasOwnProperty.call(value, 'clientRequestId') ||
       !Object.prototype.hasOwnProperty.call(value, 'expectedRevision'))
   );
@@ -331,6 +352,7 @@ function isSessionUpdateBody(body: unknown): body is SessionUpdateBody {
           'reasoningEffort',
           'mode',
           'approvalMode',
+          'toolToggles',
         ].includes(key),
     ) ||
     typeof value.clientRequestId !== 'string' ||
@@ -341,7 +363,8 @@ function isSessionUpdateBody(body: unknown): body is SessionUpdateBody {
     (value.modelSelection === undefined &&
       value.reasoningEffort === undefined &&
       value.mode === undefined &&
-      value.approvalMode === undefined)
+      value.approvalMode === undefined &&
+      value.toolToggles === undefined)
   )
     return false;
   if (value.modelSelection !== undefined) {
@@ -367,6 +390,13 @@ function isSessionUpdateBody(body: unknown): body is SessionUpdateBody {
     (typeof value.approvalMode !== 'string' || !['off', 'auto', 'unattended', 'always'].includes(value.approvalMode))
   )
     return false;
+  if (value.toolToggles !== undefined) {
+    if (!value.toolToggles || typeof value.toolToggles !== 'object' || Array.isArray(value.toolToggles)) return false;
+    const entries = Object.entries(value.toolToggles as Record<string, unknown>);
+    if (entries.length === 0) return false;
+    const allowed = new Set<string>(SESSION_TOOL_TOGGLE_KEYS);
+    if (entries.some(([key, enabled]) => !allowed.has(key) || typeof enabled !== 'boolean')) return false;
+  }
   return (
     value.mode === undefined || (typeof value.mode === 'string' && ['standard', 'bare', 'lite'].includes(value.mode))
   );

@@ -1,4 +1,4 @@
-import { TERM2_WIRE_PROTOCOL } from '@/lib/term2/types';
+import { SESSION_TOOL_TOGGLE_KEYS, TERM2_WIRE_PROTOCOL } from '@/lib/term2/types';
 import { LOCAL_OWNER_USER_ID } from '@/lib/server/gateway-config.js';
 import { NextResponse } from 'next/server';
 import { term2GatewayClient } from '@/lib/server/term2-gateway-client.js';
@@ -22,13 +22,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
     if (new URL(request.url).searchParams.get('format') !== TERM2_WIRE_PROTOCOL) throw new LocalValidationError('agent-wire-v2 negotiation required');
     const body = await readJsonBody(request);
     const discovery = Object.keys(body).length === 0;
-    const allowedKeys = ['clientRequestId', 'expectedRevision', 'admission', 'modelSelection', 'reasoningEffort', 'mode', 'approvalMode'];
+    const allowedKeys = ['clientRequestId', 'expectedRevision', 'admission', 'modelSelection', 'reasoningEffort', 'mode', 'approvalMode', 'toolToggles'];
     if (!discovery) {
       if (Object.keys(body).some((key) => !allowedKeys.includes(key)) ||
           typeof body.clientRequestId !== 'string' || !body.clientRequestId ||
           typeof body.expectedRevision !== 'string' || !body.expectedRevision ||
           (body.admission !== undefined && body.admission !== 'idle') ||
-          !['modelSelection', 'reasoningEffort', 'mode', 'approvalMode'].some(key => key in body))
+          !['modelSelection', 'reasoningEffort', 'mode', 'approvalMode', 'toolToggles'].some(key => key in body))
         throw new LocalValidationError('Invalid keyed session configuration');
       if (body.modelSelection !== undefined) {
         const model = body.modelSelection as Record<string, unknown>;
@@ -41,6 +41,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
           (body.mode !== undefined && (typeof body.mode !== 'string' || !['standard','bare','lite','plan','mentor','orchestrator'].includes(body.mode))) ||
           (body.approvalMode !== undefined && (typeof body.approvalMode !== 'string' || !['off','auto','unattended','always'].includes(body.approvalMode))))
         throw new LocalValidationError('Invalid session selection');
+      if (body.toolToggles !== undefined) {
+        if (!body.toolToggles || typeof body.toolToggles !== 'object' || Array.isArray(body.toolToggles))
+          throw new LocalValidationError('Invalid tool toggles');
+        const entries = Object.entries(body.toolToggles as Record<string, unknown>);
+        const allowedTools = new Set<string>(SESSION_TOOL_TOGGLE_KEYS);
+        if (entries.length === 0 || entries.some(([key, enabled]) => !allowedTools.has(key) || typeof enabled !== 'boolean'))
+          throw new LocalValidationError('Invalid tool toggles');
+      }
     }
     const response = await term2GatewayClient.request({
       userId: LOCAL_OWNER_USER_ID,

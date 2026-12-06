@@ -35,10 +35,36 @@ const CAPABILITY_GROUPS: readonly CapabilityGroup[] = [
   { key: SETTING_KEYS.TOOLS_CODE_CONTEXT_ENABLED, capabilities: ['code-context'] },
 ];
 
+export const TOOL_TOGGLE_KEYS = [
+  SETTING_KEYS.TOOLS_SHELL_ENABLED,
+  SETTING_KEYS.TOOLS_WEB_ENABLED,
+  SETTING_KEYS.TOOLS_FILE_READ_ENABLED,
+  SETTING_KEYS.TOOLS_FILE_WRITE_ENABLED,
+  SETTING_KEYS.TOOLS_MEMORY_ENABLED,
+  SETTING_KEYS.TOOLS_SESSIONS_ENABLED,
+  SETTING_KEYS.TOOLS_SKILLS_ENABLED,
+  SETTING_KEYS.TOOLS_MENTOR_ENABLED,
+  SETTING_KEYS.TOOLS_SUBAGENTS_ENABLED,
+  SETTING_KEYS.TOOLS_BACKGROUND_TASKS_ENABLED,
+  SETTING_KEYS.TOOLS_USER_INTERACTION_ENABLED,
+  SETTING_KEYS.TOOLS_CODE_CONTEXT_ENABLED,
+] as const;
+
+export type ToolToggleKey = (typeof TOOL_TOGGLE_KEYS)[number];
+
 const CAPABILITY_GROUP_KEYS: ReadonlySet<string> = new Set(CAPABILITY_GROUPS.map((group) => group.key));
 
-export function isToolToggleKey(key: string): boolean {
+export function isToolToggleKey(key: string): key is ToolToggleKey {
   return CAPABILITY_GROUP_KEYS.has(key);
+}
+
+/** Read the effective boolean value of every tool-group toggle from settings. */
+export function readToolToggles(settings: SettingsReader): Record<ToolToggleKey, boolean> {
+  const result = {} as Record<ToolToggleKey, boolean>;
+  for (const key of TOOL_TOGGLE_KEYS) {
+    result[key] = settings.getDynamic(key) !== false;
+  }
+  return result;
 }
 
 /** Minimal read surface of ISettingsService, for testability without the full service. */

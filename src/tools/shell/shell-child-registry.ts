@@ -9,6 +9,12 @@ export function stopWindowsShellTree(child: ChildProcess): boolean {
   const managedResult = terminateWindowsShellJob(child);
   if (managedResult === true) return true;
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return false;
+  if (managedResult === false) {
+    // The bootstrap exit will close the job, but killing the bootstrap alone
+    // does not confirm that Windows already stopped its descendants.
+    child.kill('SIGKILL');
+    return false;
+  }
   const systemRoot = process.env.SystemRoot;
   if (systemRoot && path.isAbsolute(systemRoot)) {
     try {

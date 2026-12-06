@@ -43,7 +43,9 @@ export function Term2ShellProvider({
   env: ShellEnv;
   children: ReactNode;
 }) {
-  const [runtime] = useState(() => createShellRuntime({ localControlEnabled: env.localControlEnabled }));
+  const [runtime] = useState(() =>
+    createShellRuntime({ localControlEnabled: env.localControlEnabled, authUserId }),
+  );
   useEffect(() => {
     runtime.start();
     return () => runtime.stop();

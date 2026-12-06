@@ -85,8 +85,8 @@ export const Composer = memo(function Composer() {
     }
   }, [composerDisabled]);
 
-  // Grow with the text, up to 240px. Only when the text changes, not on mount: an empty box keeps its CSS height.
-  const sizedFor = useRef(input);
+  // Grow with the text, up to 240px. Starting from '' keeps an empty box at its CSS height while sizing restored drafts.
+  const sizedFor = useRef('');
   useEffect(() => {
     const el = composerRef.current;
     if (!el || sizedFor.current === input) return;

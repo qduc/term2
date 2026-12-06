@@ -149,6 +149,14 @@ export type ShellAction =
   | { readonly type: 'FIRST_MESSAGE_VISIBLE'; readonly sessionId: string }
   /** The user edits the message box. */
   | { readonly type: 'COMPOSER_EDITED'; readonly patch: Partial<Composer> }
+  /** Saved draft content restored for the current screen (sync on switch/load, or async for IndexedDB images). */
+  | {
+      readonly type: 'DRAFT_RESTORED';
+      readonly tag: Tag;
+      readonly input?: string;
+      readonly armedSkill?: string | null;
+      readonly attachments?: readonly ComposerImage[];
+    }
   /** Text put back into the message box after an await (a rewind that restores its prompt). */
   | { readonly type: 'TEXT_RESTORED'; readonly tag: Tag; readonly text: string }
   | { readonly type: 'ATTACHMENTS_ADDED'; readonly tag: Tag; readonly images: readonly ComposerImage[]; readonly error: string | null }

@@ -9,6 +9,12 @@ description: Install term2 and check the prerequisites for your first session.
 - **An interactive terminal** for model selection, chat, and approval prompts.
 - **Provider access:** an API key, an eligible OAuth account, or a configured local model endpoint. Hosted provider billing and account limits apply.
 
+## Windows: use WSL2 for the best experience
+
+Install Node.js and Term2 inside your WSL2 Linux distribution, then run the commands below from its terminal. Follow the Linux / WSL2 sandbox prerequisites.
+
+Native Windows support is best effort. Term2 runs in-process without the local daemon, so it does not share live sessions across clients through the daemon. The named control socket and local Discord bridge are not available natively.
+
 ## Install and verify
 
 ```bash

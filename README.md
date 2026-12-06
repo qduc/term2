@@ -32,6 +32,8 @@ Both runs use the same small invoicing API as a stand-in project, on a ChatGPT l
 
 You need Node.js **24 or newer** and access to a model provider.
 
+**On Windows, use WSL2 for the best experience.** Install Node.js and Term2 inside your WSL2 Linux distribution. Native Windows support is best effort and does not include the local daemon. See [installation](https://qduc.github.io/term2/getting-started/installation/) for details.
+
 ```bash
 npm install --global @qduc/term2
 term2 --version
@@ -90,7 +92,7 @@ Type `/` to browse commands, or type a name to narrow the list.
 
 A prompt on the command line runs non-interactively and never asks: anything that would wait for a person is refused. See the [scripting guide](https://qduc.github.io/term2/using-term2/non-interactive/), including the [migration notes for 1.x](https://qduc.github.io/term2/using-term2/non-interactive/#upgrading-from-1x).
 
-Sessions run in a per-user background daemon that starts on first use and exits after ten idle minutes. `term2 daemon status` and `term2 daemon stop` manage it; `--in-process` skips it. See the [daemon reference](docs/reference/local-daemon.md).
+On supported platforms, sessions default to a per-user background daemon that starts on first use and exits after ten idle minutes. `term2 daemon status` and `term2 daemon stop` manage it; `--in-process` skips it. See the [daemon reference](docs/reference/local-daemon.md).
 
 ## Safety defaults
 

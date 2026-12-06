@@ -8,10 +8,13 @@ An auto-started daemon exits after ten minutes with no attached client, session,
 turn or background task; one you start yourself with `term2 daemon` stays up
 until you stop it (or pass `--idle-exit-ms <ms>`).
 
+Native Windows does not run the daemon. Use Term2 inside WSL2 for the daemon
+and shared live sessions.
+
 To run a launch in-process instead, pass `--in-process` or set
 `TERM2_IN_PROCESS=1` (`TERM2_DAEMON_MODE=0` does the same). Some launches run
 in-process on their own and say why: SSH, a socket path longer than a Unix
-socket allows, Windows, `term2 serve` with a custom `--issuer` or `--audience`,
+socket allows, `term2 serve` with a custom `--issuer` or `--audience`,
 ACP v1 clients, and a terminal or headless launch with configured hooks (or a
 hook check that failed) when the running daemon is an older one without hook
 support (`requireDaemonHookSupport`). Configured hooks and terminal program

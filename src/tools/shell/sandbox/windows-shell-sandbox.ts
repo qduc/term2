@@ -29,11 +29,14 @@ export async function windowsSandboxPrograms() {
 /** The broker does not forward its spawn environment to the sandbox account. */
 export function windowsSandboxCommand(command: string, tmpDir: string, cacheDirectory?: string): string {
   const scratch = fs.realpathSync.native(tmpDir);
+  // Match the physical paths in the broker's policy. Git Bash tools may fail
+  // walking an 8.3 alias such as RUNNER~1 even when the real write root works.
+  const cache = cacheDirectory && fs.realpathSync.native(cacheDirectory);
   const env = {
     TMPDIR: scratch,
     TEMP: scratch,
     TMP: scratch,
-    ...(cacheDirectory ? sandboxPackageCacheEnvironment(cacheDirectory) : {}),
+    ...(cache ? sandboxPackageCacheEnvironment(cache) : {}),
   };
   const exports = Object.entries(env).map(([key, value]) => `${key}=${quoteShellArg(value.replaceAll('\\', '/'))}`);
   // This runs in Git Bash under the existing broker policy, not in the host.

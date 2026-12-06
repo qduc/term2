@@ -29,7 +29,7 @@ You can toggle the sandbox at any time with `/sandbox`, or configure policies vi
 
 These protections need the sandbox. With it off, a shell command is checked only by a path heuristic, which a determined command can get around.
 
-On native Windows, sandboxed commands run in Git Bash under a separate Windows account. Term2 sets `TMPDIR`, `TEMP`, and `TMP` to its workspace scratch directory. When Term2 can prepare a project cache for a writable session, npm, pnpm, and pip use that cache instead of your ordinary user caches.
+On native Windows, sandboxed commands run in Git Bash under a separate Windows account. Term2 sets `TMPDIR`, `TEMP`, and `TMP` to its workspace scratch directory. When Term2 can prepare a project cache for a writable session, it also sets cache-path variables for npm, pnpm 11, and pip.
 
 ### `strict` Policy
 - **Filesystem reads**: In addition to write restrictions, restricts read access exclusively to the active workspace directory and standard toolchain binaries.

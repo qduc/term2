@@ -213,17 +213,23 @@ try {
     descriptor: descriptor[0],
     inherit: 0,
   };
-  const bindFirstInstance = () => createPipe(name, 0x4008_0003, 0x8, 1, 4096, 4096, 0, securityAttributes);
+  const bindInstance = (first: boolean) =>
+    createPipe(name, first ? 0x4008_0003 : 0x4000_0003, 0x8, 2, 4096, 4096, 0, securityAttributes);
   // OVERLAPPED | FIRST_PIPE_INSTANCE | DUPLEX, REJECT_REMOTE_CLIENTS.
-  const pipe = bindFirstInstance();
+  const pipe = bindInstance(true);
   assert(validHandle(pipe), `CreateNamedPipeW: ${error()}`);
   handle = pipe;
-  const duplicate = bindFirstInstance();
+  const duplicate = bindInstance(true);
+  const collision = error();
   if (validHandle(duplicate)) {
     closeHandle(duplicate);
     assert.fail('A second first-instance bind unexpectedly succeeded');
   }
-  assert.equal(error(), 5, 'A competing first-instance bind must be denied');
+  assert([5, 231].includes(collision), `Unexpected first-instance bind error: ${collision}`);
+  // Prove the refusal was not merely because the instance limit was reached.
+  const companion = bindInstance(false);
+  assert(validHandle(companion), `An additional instance was unavailable: ${error()}`);
+  assert(closeHandle(companion), `CloseHandle on the extra instance: ${error()}`);
   assert(!accept(pipe, pending) && error() === 997, 'Expected a pending accept before opening the client');
   acceptPending = true;
   if (role) console.log(`READY ${identity.sid}`);
@@ -267,7 +273,7 @@ try {
   // No other owner was involved in this immediate handoff. The same name
   // must become available once both ends of the tested connection are closed.
   if (role === undefined) {
-    const rebound = bindFirstInstance();
+    const rebound = bindInstance(true);
     assert(validHandle(rebound), `The pipe name remained unavailable after close: ${error()}`);
     assert(closeHandle(rebound), `CloseHandle on the rebound pipe: ${error()}`);
     console.log('[windows-pipe-stream-probe] first-instance collision refused; name reusable after close');

@@ -1,3 +1,25 @@
+## [2.5.0] - 2026-12-06
+
+### Features
+
+- Edit assistant instructions for new web chats with restore/cancel, per-feature toggles (memory, goals, rollover) and browser-local named presets, and enable one-click Freehand mode from the new-chat menu for a short prompt and per-request numeric status line (request count, context tokens, elapsed time).
+- Pick enabled tool groups per chat from the web composer's tool picker (including All/None controls), composing the system prompt and skill catalog around the selected tools.
+- Persist web composer drafts across folder switches, thread switches and page reloads.
+- Set or replace a web chat's durable goal directly from the composer with `/goal <your goal>`.
+- Improve best-effort native Windows compatibility across the packaged CLI, Windows shell sandbox broker, Job Object timeout termination, in-process TUI restarts and `term2-web` loopback TLS launcher (WSL2 remains recommended on Windows).
+
+### Improvements
+
+- Keep the web chat viewport anchored at the sent exchange while replies stream and stop snapping to the bottom during manual scrolling.
+- Compact the web composer's usage indicator into a single sliding gauge showing the fullest metric and revealing the rest on hover or keyboard focus.
+- Allow resizing both web chat sidebars with saved widths, and polish web dialogs, popovers, settings, sidebar search, reading navigation and keyboard usability (including keyboard navigation in the skill picker).
+- Rewrite the README around core workflows with updated terminal and web demos, and document external subagent executors, the zero-config Exa web search default and Windows/WSL2 setup.
+
+### Bug Fixes
+
+- Project reopened session queue state from replay read-only.
+- Accept Windows drive paths in the web folder picker and run native Windows file searches with canonical workspace paths.
+
 ## [2.4.0] - 2026-12-04
 
 ### Features

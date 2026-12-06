@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { closeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect, Socket } from 'node:net';
+import { connectWindowsOwnedPipe, WindowsPipeOwnerMismatch } from '../src/shared/lib/windows-owned-pipe.js';
 
 assert.equal(process.platform, 'win32');
 assert.equal(process.arch, 'x64', 'The probe describes the x64 OVERLAPPED layout');
@@ -91,28 +92,7 @@ const decodeSddl = advapi.func('__stdcall', 'ConvertStringSecurityDescriptorToSe
   outPointer,
   'void *',
 ]);
-const convertSid = advapi.func('__stdcall', 'ConvertStringSidToSidW', 'int', ['str16', outPointer]);
-const equalSid = advapi.func('__stdcall', 'EqualSid', 'int', ['void *', 'void *']);
-const securityInfo = advapi.func('__stdcall', 'GetSecurityInfo', 'uint32_t', [
-  'void *',
-  'int',
-  'uint32_t',
-  outPointer,
-  'void *',
-  'void *',
-  'void *',
-  outPointer,
-]);
 const free = kernel.func('__stdcall', 'LocalFree', 'void *', ['void *']);
-const openPipe = kernel.func('__stdcall', 'CreateFileW', 'void *', [
-  'str16',
-  'uint32_t',
-  'uint32_t',
-  'void *',
-  'uint32_t',
-  'uint32_t',
-  'void *',
-]);
 const createPipe = kernel.func('__stdcall', 'CreateNamedPipeW', 'void *', [
   'str16',
   'uint32_t',
@@ -152,47 +132,21 @@ function adoptPipe(pipe: unknown): Socket {
   }
 }
 
-function hasExpectedOwner(pipe: unknown, sid: string): boolean {
-  const descriptor = [null];
-  const actual = [null];
-  const expected = [null];
-  try {
-    assert.equal(securityInfo(pipe, 6, 1, actual, null, null, null, descriptor), 0, 'Read owner from connected handle');
-    assert(actual[0], 'Pipe owner SID missing');
-    assert(convertSid(sid, expected), `ConvertStringSidToSidW: ${error()}`);
-    return Boolean(equalSid(actual[0], expected[0]));
-  } finally {
-    if (expected[0]) free(expected[0]);
-    if (descriptor[0]) free(descriptor[0]); // Also owns the actual SID pointer.
-  }
+if (role === '--client') {
+  await exchange(connectWindowsOwnedPipe(name));
+  console.log(`EXCHANGED ${identity.sid}`);
+  process.exit(0);
 }
-
-// Include FILE_READ_ATTRIBUTES in the client mask: CreateFileW adds it when
-// opening the pipe. Avoid generic write (which permits creating instances).
-const clientAccess = 0x0012_0083;
-if (role === '--client' || role === '--reject-peer') {
-  // FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION
-  let pipe = openPipe(name, clientAccess, 0, null, 3, 0x4011_0000, null);
-  assert(validHandle(pipe), `CreateFileW: ${error()}`);
-  try {
-    const trusted = hasExpectedOwner(pipe, identity.sid);
-    assert.equal(trusted, role === '--client', 'Unexpected connected pipe owner');
-    if (trusted) {
-      const authenticated = pipe;
-      pipe = undefined;
-      await exchange(adoptPipe(authenticated));
-    }
-    console.log(`${trusted ? 'EXCHANGED' : 'REJECTED'} ${identity.sid}`);
-  } finally {
-    if (pipe !== undefined) closeHandle(pipe);
-  }
+if (role === '--reject-peer') {
+  assert.throws(() => connectWindowsOwnedPipe(name), WindowsPipeOwnerMismatch);
+  console.log(`REJECTED ${identity.sid}`);
   process.exit(0);
 }
 
 const descriptor = [null];
 // Only the test's foreign-owner server deliberately lets another account open
 // it; we need a reachable fixture to prove client-side rejection independently.
-const foreignGrant = grantedSid ? `(A;;0x${clientAccess.toString(16)};;;${grantedSid})` : '';
+const foreignGrant = grantedSid ? `(A;;0x120083;;;${grantedSid})` : '';
 assert(
   decodeSddl(`O:${identity.sid}D:P(A;;GA;;;${identity.sid})${foreignGrant}`, 1, descriptor, null),
   `Security descriptor: ${error()}`,

@@ -7,6 +7,7 @@ on:
       - .github/workflows/windows-ipc-probe.yml
       - scripts/windows-pipe-account-probe.ps1
       - scripts/windows-pipe-stream-probe.ts
+      - src/shared/lib/windows-owned-pipe.ts
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ permissions:
 jobs:
   windows-ipc-probe:
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -26,6 +27,7 @@ jobs:
           version: 11.7.0
           run_install: false
       - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - name: Verify a Node stream can adopt a native ACL-configured pipe
         timeout-minutes: 1
         run: node --import tsx scripts/windows-pipe-stream-probe.ts

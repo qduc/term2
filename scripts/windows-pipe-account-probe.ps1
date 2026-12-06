@@ -20,7 +20,7 @@ function Start-ProbeProcess($account, [string]$role, [string]$id, [string]$grant
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = Join-Path $root 'node.exe'
     $info.WorkingDirectory = $root
-    $info.ArgumentList.Add((Join-Path $root 'probe.mts'))
+    $info.ArgumentList.Add((Join-Path $root 'scripts/probe.mts'))
     $info.ArgumentList.Add($role)
     $info.ArgumentList.Add($id)
     if ($grantSid) { $info.ArgumentList.Add($grantSid) }
@@ -76,7 +76,10 @@ $acl = @('*S-1-5-18:(OI)(CI)(F)', '*S-1-5-32-544:(OI)(CI)(F)', "*$($owner.Sid):(
 if ($LASTEXITCODE -ne 0) { throw 'Could not protect the pipe fixture directory' }
 
 Copy-Item -LiteralPath (Get-Command node.exe).Source -Destination (Join-Path $root 'node.exe')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'windows-pipe-stream-probe.ts') -Destination (Join-Path $root 'probe.mts')
+New-Item -ItemType Directory -Path (Join-Path $root 'scripts'), (Join-Path $root 'src/shared/lib') | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'windows-pipe-stream-probe.ts') -Destination (Join-Path $root 'scripts/probe.mts')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../dist/src/shared/lib/windows-owned-pipe.js') -Destination (Join-Path $root 'src/shared/lib')
+'{"type":"module"}' | Set-Content -LiteralPath (Join-Path $root 'package.json') -Encoding utf8
 $dependency = Split-Path -Parent (& node -p "require.resolve('koffi')")
 if ($LASTEXITCODE -ne 0) { throw 'Could not locate the Koffi fixture dependency' }
 $binding = Join-Path $root 'node_modules/koffi/build/koffi/win32_x64'

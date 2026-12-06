@@ -2,7 +2,6 @@ export {
   FREEHAND_PROMPT,
   isFreehand,
   assistantFeatureEnabled,
-  ASSISTANT_INSTRUCTION_FEATURE_KEYS,
   INHERITED_ASSISTANT_INSTRUCTIONS,
   isAssistantInstructions,
   isAssistantInstructionsPreviewRequest,

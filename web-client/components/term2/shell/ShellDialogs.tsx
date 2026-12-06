@@ -188,30 +188,29 @@ function AssistantInstructionsEditor({
     rollover: assistantFeatureEnabled(applied, 'rollover'),
   }));
   const [statusLine, setStatusLine] = useState(isFreehand(applied));
-  const [presets, setPresets] = useState<readonly InstructionPreset[]>([]);
+  // The dialog mounts only after a click, so reading browser storage in the initializer is safe.
+  const [presets, setPresets] = useState<readonly InstructionPreset[]>(readInstructionPresets);
   const [presetName, setPresetName] = useState('');
   const [presetError, setPresetError] = useState<string | null>(null);
-  useEffect(() => setPresets(readInstructionPresets()), []);
 
-  useEffect(() => {
-    if (!edited && mode === 'inherited' && defaultText !== null) setText(defaultText);
-  }, [defaultText, edited, mode]);
+  // Until the user types or loads a preset, the editor shows the current default; nothing is copied into state.
+  const shown = mode === 'custom' ? text : defaultText ?? '';
 
   const restore = () => {
     setMode('inherited');
     setEdited(false);
-    setText(defaultText ?? '');
+    setText('');
     setFeatures({ memory: true, goals: true, rollover: true });
     setStatusLine(false);
   };
   const allFeaturesOn = FEATURE_KEYS.every((key) => features[key]);
   const apply = () => {
-    const unchanged = allFeaturesOn && !statusLine && (mode === 'inherited' || (!edited && defaultText !== null && text === defaultText));
+    const unchanged = allFeaturesOn && !statusLine && (mode === 'inherited' || (!edited && defaultText !== null && shown === defaultText));
     const selection: AssistantInstructions = unchanged
       ? INHERITED_ASSISTANT_INSTRUCTIONS
       : {
           kind: 'custom',
-          text,
+          text: shown,
           ...(allFeaturesOn ? {} : { features: { ...features } }),
           ...(statusLine ? { statusLine: true } : {}),
         };
@@ -226,7 +225,7 @@ function AssistantInstructionsEditor({
     setPresetError(null);
   };
   const savePreset = () => {
-    const next = saveInstructionPreset(presetName, text);
+    const next = saveInstructionPreset(presetName, shown);
     if (!next) setPresetError('Could not save the preset. Use a name of up to 80 characters.');
     else {
       setPresets(next);
@@ -234,8 +233,7 @@ function AssistantInstructionsEditor({
     }
   };
 
-  const currentText = mode === 'custom' ? text : defaultText;
-  const emptyInstructions = preview !== null && currentText === '';
+  const emptyInstructions = preview !== null && shown === '';
   const stillAdded = FEATURE_KEYS.filter((key) => features[key]).map((key) => FEATURES[key].label.toLowerCase());
   const noText = defaultText === null;
 
@@ -262,7 +260,7 @@ function AssistantInstructionsEditor({
           Instructions
           <textarea
             id="assistant-instructions-editor"
-            value={text}
+            value={shown}
             maxLength={MAX_ASSISTANT_INSTRUCTIONS_LENGTH}
             disabled={noText}
             onChange={(event) => {

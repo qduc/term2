@@ -20,10 +20,6 @@
       "reason": "Pre-existing unused export \"buildToggleConflictNotice\" in config/tool-toggles.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
     },
     {
-      "export": "config/tool-toggles.ts isToolToggleKey",
-      "reason": "Pre-existing unused export \"isToolToggleKey\" in config/tool-toggles.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
-    },
-    {
       "export": "session/completion-verification/contracts.ts recordSchema",
       "reason": "Internal engine constant or variable \"recordSchema\" in session/completion-verification/contracts.ts used within its file; export keyword retained pending Phase 3 module cleanup."
     },
@@ -226,6 +222,14 @@
     {
       "export": "shared/lib/harness-input-idle.ts readHarnessAcked",
       "reason": "Consumed outside src/ only: the idle-file readers for the test helpers (tests/helpers/fail-fast.ts) and the provider black-box harness (scripts/provider-black-box/provider-test-harness.ts), like the neighbouring readHarnessIdleGeneration. The rule scans src/."
+    },
+    {
+      "export": "shared/contracts/assistant-instructions.ts MAX_ASSISTANT_INSTRUCTIONS_LENGTH",
+      "reason": "Consumed by web-client/ through lib/term2/assistant-instructions.ts, which this src-only analysis cannot see: the editor textarea and the preset store cap their input at the same length the gateway validator enforces. Remove this entry if the check ever learns to count web-client/ importers."
+    },
+    {
+      "export": "shared/contracts/assistant-instructions.ts FREEHAND_PROMPT",
+      "reason": "Consumed by web-client/ through lib/term2/assistant-instructions.ts, which this src-only analysis cannot see: the web composer stages it as the starting text of the Freehand toggle. Remove this entry if the check ever learns to count web-client/ importers."
     }
   ],
   "jobNameExceptions": [

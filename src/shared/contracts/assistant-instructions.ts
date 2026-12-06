@@ -39,7 +39,7 @@ export function isFreehand(instructions: AssistantInstructions | undefined): boo
   return instructions?.kind === 'custom' && instructions.statusLine === true;
 }
 
-export const ASSISTANT_INSTRUCTION_FEATURE_KEYS = ['memory', 'goals', 'rollover'] as const;
+const ASSISTANT_INSTRUCTION_FEATURE_KEYS = ['memory', 'goals', 'rollover'] as const;
 
 /** Whether a feature's prompt fragment is sent: always for inherited chats, unless opted out for custom ones. */
 export function assistantFeatureEnabled(

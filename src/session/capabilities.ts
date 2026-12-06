@@ -57,6 +57,8 @@ export type DirectContextCapabilities = {
   readonly warn?: import('../engine/index.js').TurnDeps['warn'];
   /** Model-facing rollover availability is distinct from native rollover control. */
   readonly modelRollover?: boolean;
+  /** Freehand: the status notice rides the milestone hook, so that hook must run even without rollover. */
+  readonly statusLine?: boolean;
   readonly automaticMemory?: (input: {
     readonly admissionId: string;
     readonly text: string;

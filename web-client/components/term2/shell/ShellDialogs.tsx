@@ -8,6 +8,7 @@ import { assistantInstructionsPreviewKey } from '../../../lib/term2/data/server-
 import {
   assistantFeatureEnabled,
   INHERITED_ASSISTANT_INSTRUCTIONS,
+  isFreehand,
   MAX_ASSISTANT_INSTRUCTIONS_LENGTH,
 } from '../../../lib/term2/assistant-instructions';
 import {
@@ -186,6 +187,7 @@ function AssistantInstructionsEditor({
     goals: assistantFeatureEnabled(applied, 'goals'),
     rollover: assistantFeatureEnabled(applied, 'rollover'),
   }));
+  const [statusLine, setStatusLine] = useState(isFreehand(applied));
   const [presets, setPresets] = useState<readonly InstructionPreset[]>([]);
   const [presetName, setPresetName] = useState('');
   const [presetError, setPresetError] = useState<string | null>(null);
@@ -200,16 +202,18 @@ function AssistantInstructionsEditor({
     setEdited(false);
     setText(defaultText ?? '');
     setFeatures({ memory: true, goals: true, rollover: true });
+    setStatusLine(false);
   };
   const allFeaturesOn = FEATURE_KEYS.every((key) => features[key]);
   const apply = () => {
-    const unchanged = allFeaturesOn && (mode === 'inherited' || (!edited && defaultText !== null && text === defaultText));
+    const unchanged = allFeaturesOn && !statusLine && (mode === 'inherited' || (!edited && defaultText !== null && text === defaultText));
     const selection: AssistantInstructions = unchanged
       ? INHERITED_ASSISTANT_INSTRUCTIONS
       : {
           kind: 'custom',
           text,
           ...(allFeaturesOn ? {} : { features: { ...features } }),
+          ...(statusLine ? { statusLine: true } : {}),
         };
     shell.dispatch({ type: 'DRAFT_ASSISTANT_INSTRUCTIONS_PICKED', selection });
     close();

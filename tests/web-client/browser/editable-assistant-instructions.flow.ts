@@ -165,3 +165,47 @@ test('assistant-instructions editor is draft-local, cancelable, supports presets
   expect(emptyRequest?.messages.map((message) => message.role)).not.toContain('system');
   expect(emptyRequest?.messages.map((message) => message.role)).not.toContain('developer');
 });
+
+test('Freehand mode is a one-click draft toggle that sends the short prompt and a status line', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'Reply in Freehand mode';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Freehand reply.' }] } });
+  await openDraftChat(page, app);
+  const plus = page.getByRole('button', { name: 'Add to message and session commands' });
+
+  await plus.click();
+  const item = page.getByRole('menuitemcheckbox', { name: /Freehand mode/ });
+  await expect(item).toHaveAttribute('aria-checked', 'false');
+  await item.click();
+  await plus.click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /Freehand mode/ })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+
+  const createBodies: Record<string, unknown>[] = [];
+  await page.route('**/api/agent/sessions', async (route) => {
+    if (route.request().method() === 'POST')
+      createBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fallback();
+  });
+  await send(page, prompt);
+  await expect(page.getByText('Freehand reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+
+  expect(createBodies[0]).toMatchObject({ assistantInstructions: { kind: 'custom', statusLine: true } });
+  const [request] = app.model.turn(prompt);
+  const system = request?.messages[0] as { role: string; content: string };
+  expect(system.role).toBe('system');
+  expect(system.content).toContain('observe, reason, act');
+  expect(JSON.stringify(request?.messages)).toMatch(/Status: request 1 · context .* · elapsed \d+m\d\ds/);
+  expect(app.model.unscripted()).toEqual([]);
+
+  // Off by default: a fresh chat is the unchanged current mode.
+  await page
+    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
+    .first()
+    .click();
+  await plus.click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /Freehand mode/ })).toHaveAttribute('aria-checked', 'false');
+});

@@ -38,7 +38,7 @@ import {
 import { readDirectInputPreviewConfiguration } from './input-preview.js';
 import { createDirectSessionMemory, directMainMemoryEnabled, previewDirectSessionMemory } from './memory.js';
 import { initialDirectContextState, planDirectInstructions } from '../session/context.js';
-import { contextMilestones, runPolicy } from './application-policy.js';
+import { contextMilestones, freehandReminders, runPolicy } from './application-policy.js';
 import { createDirectVerificationOperations } from './verifier.js';
 import { withGenerationGuard } from '../session/agent-runtime/generation-guard.js';
 import { createSessionSettings, inheritSessionSettings, type SettingRefusal } from './settings/settings.js';
@@ -49,7 +49,9 @@ import type { AgentSurface, ProfileSelection, ToolSurfaceOptions } from './tool-
 import {
   assistantFeatureEnabled,
   INHERITED_ASSISTANT_INSTRUCTIONS,
+  isFreehand,
 } from '../shared/contracts/assistant-instructions.js';
+import { createStatusLine } from '../session/prompts/status-line.js';
 
 /**
  * Capabilities every launcher must explicitly choose when wiring a session surface.
@@ -323,6 +325,7 @@ export function createDirectRuntimes(
       const interactive = surfaceOptions.interactive === true;
       // Background work may still hold an older graph, and these hold only local
       // listeners and policies, so each stays until the session shuts down.
+      const statusLine = createStatusLine();
       const generations: (() => void | Promise<void>)[] = [() => runtime.dispose?.()];
       let installed: {
         readonly context: DirectRuntimeContext;
@@ -445,6 +448,9 @@ export function createDirectRuntimes(
         );
         // The source prompt holds a marker; planDirectInstructions substitutes the
         // one real guidance/global context here instead of appending a duplicate.
+        const rolloverAvailable =
+          rolloverEnabled && surfaceOptions.sessionBrowser === true && surface.runtime.nativeToolSlots.sessions;
+        const milestones = rolloverEnabled ? contextMilestones(settings, () => port.backingSessionId) : undefined;
         const capabilities: DirectContextCapabilities = {
           ...sessionMemory,
           assistantInstructions,
@@ -473,9 +479,15 @@ export function createDirectRuntimes(
           // Only a client with a person behind it can answer these.
           unattended: !interactive,
           nativeToolSlots: surface.runtime.nativeToolSlots,
-          modelRollover:
-            rolloverEnabled && surfaceOptions.sessionBrowser === true && surface.runtime.nativeToolSlots.sessions,
-          ...(rolloverEnabled ? { contextMilestones: contextMilestones(settings, () => port.backingSessionId) } : {}),
+          modelRollover: rolloverAvailable,
+          ...(isFreehand(assistantInstructions)
+            ? {
+                statusLine: true,
+                contextMilestones: freehandReminders(statusLine, rolloverAvailable ? milestones : undefined),
+              }
+            : milestones
+            ? { contextMilestones: milestones }
+            : {}),
           warn: (message, fields) => logger.warn(message, fields),
         };
         installed = { ...installed, bound: { port, capabilities } };

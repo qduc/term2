@@ -38,8 +38,11 @@ Session-owned fragments are still added after that text: memory guidance and
 global context, durable-goal context with the goal tools and verifier, and the
 rollover tool with context reminders. A feature that is off adds nothing and its
 tools are omitted. Compaction stays on. Other tools and their authorization
-remain; helper-agent instructions are unchanged. Inherited mode retains the
-existing request behavior.
+remain; helper-agent instructions are unchanged. `statusLine: true` (the web
+Freehand toggle, which starts from the short `FREEHAND_PROMPT`) adds a
+numbers-only status notice before each request via the milestone hook, even
+where rollover is not offered. Inherited mode retains the existing request
+behavior.
 
 `DirectSession.acceptedSequence()` reports the current durable log head without
 consulting a projection. Observation transports use it for advisory replay bounds;

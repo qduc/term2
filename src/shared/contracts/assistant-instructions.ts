@@ -15,7 +15,29 @@ export type AssistantInstructionFeatures = {
 
 export type AssistantInstructions =
   | { readonly kind: 'inherited' }
-  | { readonly kind: 'custom'; readonly text: string; readonly features?: AssistantInstructionFeatures };
+  | {
+      readonly kind: 'custom';
+      readonly text: string;
+      readonly features?: AssistantInstructionFeatures;
+      /** Opt-in: a one-line numbers-only status notice (request count, context size, elapsed time) before each request. */
+      readonly statusLine?: boolean;
+    };
+
+/**
+ * The short prompt the one-click Freehand mode starts from. It is ordinary custom text: the user can edit it, and the
+ * status line it describes is the separate `statusLine` flag.
+ */
+export const FREEHAND_PROMPT = [
+  'You are a coding agent running in Term2. Work in a loop: observe, reason, act, then check the result.',
+  'The shell is your main tool: read, search, edit and test through commands, and use any other tool offered when it fits better.',
+  'Set timeout_ms on any command that may run long and wait for it instead of polling.',
+  'Before each model request a one-line status notice reports your request count, context size and elapsed time. It states numbers only; use them to decide when to wrap up or to carry less forward.',
+  'Keep answers short. When the task is done, reply without calling a tool.',
+].join('\n');
+
+export function isFreehand(instructions: AssistantInstructions | undefined): boolean {
+  return instructions?.kind === 'custom' && instructions.statusLine === true;
+}
 
 export const ASSISTANT_INSTRUCTION_FEATURE_KEYS = ['memory', 'goals', 'rollover'] as const;
 
@@ -46,7 +68,8 @@ export function isAssistantInstructions(value: unknown): value is AssistantInstr
   if (record.kind === 'inherited') return Object.keys(record).length === 1;
   if (
     record.kind !== 'custom' ||
-    Object.keys(record).some((key) => key !== 'kind' && key !== 'text' && key !== 'features') ||
+    Object.keys(record).some((key) => key !== 'kind' && key !== 'text' && key !== 'features' && key !== 'statusLine') ||
+    (record.statusLine !== undefined && typeof record.statusLine !== 'boolean') ||
     typeof record.text !== 'string' ||
     record.text.length > MAX_ASSISTANT_INSTRUCTIONS_LENGTH
   )

@@ -1,0 +1,70 @@
+name: Windows sandbox capability probe
+
+on:
+  push:
+    branches: [codex/windows-sandbox-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Set up the pinned sandbox runtime on the disposable runner
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'term2 sandbox runtime'
+          npm.cmd install --prefix $prefix --no-audit --no-fund @anthropic-ai/sandbox-runtime@0.0.83
+          "TERM2_SANDBOX_PROBE_PREFIX=$prefix" >> $env:GITHUB_ENV
+          & (Join-Path $prefix 'node_modules/.bin/srt.cmd') windows-install --skip-profile-grant
+
+      - name: Verify a sandboxed command and an out-of-workspace write refusal
+        shell: pwsh
+        run: |
+          @'
+          import { spawnSync } from 'node:child_process';
+          import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+
+          const entry = join(process.env.TERM2_SANDBOX_PROBE_PREFIX, 'node_modules/@anthropic-ai/sandbox-runtime/dist/index.js');
+          const { SandboxManager, VENDORED_SRT_WIN_EXE } = await import(pathToFileURL(entry).href);
+          const root = mkdtempSync(join(process.env.RUNNER_TEMP, 'term2 sandbox probe '));
+          const workspace = join(root, 'work space');
+          const outside = join(root, 'outside');
+          mkdirSync(workspace);
+          mkdirSync(outside);
+          const settings = {
+            windows: { srtWin: { path: VENDORED_SRT_WIN_EXE } },
+            network: { allowedDomains: [], deniedDomains: [], allowLocalBinding: false },
+            filesystem: { allowRead: [workspace], allowWrite: [workspace], denyRead: [], denyWrite: [outside] },
+          };
+          const bash = join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe');
+          if (!existsSync(bash)) throw new Error('Git for Windows Bash was not found');
+          await SandboxManager.initialize(settings);
+          try {
+            const run = async (command) => {
+              const { argv, env } = await SandboxManager.wrapWithSandboxArgv(command, bash, undefined, undefined, workspace);
+              const result = spawnSync(argv[0], argv.slice(1), { shell: false, cwd: workspace, env, encoding: 'utf8', timeout: 15_000 });
+              if (result.error) throw result.error;
+              console.log(`Sandboxed shell exited ${result.status}\n${result.stdout}${result.stderr}`);
+              return result.status;
+            };
+            if (await run("printf 'sandbox-ok' > allowed.txt") !== 0 || readFileSync(join(workspace, 'allowed.txt'), 'utf8') !== 'sandbox-ok') {
+              throw new Error('Sandboxed Bash could not write its allowed fixture');
+            }
+            if (await run("printf 'must be refused' > ../outside/blocked.txt") === 0 || existsSync(join(outside, 'blocked.txt'))) {
+              throw new Error('Sandboxed Bash wrote to the denied fixture');
+            }
+            console.log('Sandboxed Git Bash allowed the workspace write and refused the outside write.');
+          } finally {
+            await SandboxManager.reset();
+          }
+          '@ | node --input-type=module -

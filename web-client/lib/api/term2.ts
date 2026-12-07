@@ -1,7 +1,12 @@
 import { parseAgentConfigureResultV2, type AgentConfigureResultV2 } from '@qduc/agent-wire';
 import { httpClient, HttpError, type HttpResponse } from '../http';
 import { Term2ApiError, object, only, text, optionalText, OPAQUE_ID, id } from './term2-response';
-import { validateSettings, validateSettingsWrite, validateSessionConfigResponse } from './term2-settings-responses';
+import {
+  validateAssistantInstructionsPreview,
+  validateSettings,
+  validateSettingsWrite,
+  validateSessionConfigResponse,
+} from './term2-settings-responses';
 export { Term2ApiError } from './term2-response';
 export { validateSettings } from './term2-settings-responses';
 import type { EditRetryRequest } from '../term2/pending-edits';
@@ -11,7 +16,6 @@ import {
   isAssistantInstructionsPreviewRequest,
   type AssistantInstructions,
   type AssistantInstructionsPreviewRequest,
-  type AssistantInstructionsPreviewResult,
 } from '../term2/assistant-instructions';
 import { parseSessionFileContent, type SessionFileContent } from '../term2/file-links';
 import {
@@ -767,12 +771,7 @@ export const term2Client = {
     return postJson(
       `/agent/workspaces/${encodeURIComponent(id(workspaceId))}/assistant-instructions/preview`,
       request,
-      (value): AssistantInstructionsPreviewResult => {
-        const result = object(value);
-        if (typeof result.instructions === 'string' && typeof result.defaultText === 'string')
-          return { instructions: result.instructions, defaultText: result.defaultText };
-        throw new Term2ApiError(503, 'Invalid assistant-instructions preview response');
-      },
+      validateAssistantInstructionsPreview,
       signal,
     );
   },

@@ -37,6 +37,7 @@ import { LOCAL_PRINCIPAL, type DirectAuthority, type DirectAuthorityFactory } fr
 import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
 import type { DirectApprovalMode, DirectConfigurationIntent, DirectToolToggles } from './config-settings.js';
 import { createDirectInputPreview } from './input-preview.js';
+import { countAssistantContextTokens } from '../model/assistant-context-tokens.js';
 import { createDirectMcpRefresh } from './application-mcp.js';
 import type { DirectMcp } from './mcp/mcp.js';
 import { unreadableLog } from '../session/log.js';
@@ -99,6 +100,8 @@ export type DirectSessionConfiguration = {
   readonly assistantInstructions: AssistantInstructions;
   /** The system prompt the next request starts from, without goal text or per-message notices. */
   readonly systemPrompt: string;
+  readonly readOnlyShellUnavailable: boolean;
+  readonly unavailableProfileTools: readonly ToolToggleKey[];
   /** The access the live session's tools run with; can be narrower than the current grant. */
   readonly workspaceAccess: Workspace['access'];
 };
@@ -272,10 +275,17 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     };
     const runtime = await runtimes.create(context);
     try {
-      const instructions = runtimes.get(id)?.assistantInstructionsPreview;
-      if (typeof instructions !== 'string') throw new Error('Assistant-instructions preview is unavailable.');
+      const record = runtimes.get(id);
+      if (!record) throw new Error('Assistant-instructions preview is unavailable.');
+      const preview = record.previewAssistantContext();
       const defaultText = defaultInstructionText(resolveActiveProfile(selection.settings), model.model);
-      return { instructions, defaultText };
+      return {
+        instructions: preview.instructions,
+        defaultText,
+        tokenCount: await countAssistantContextTokens(model, preview),
+        readOnlyShellUnavailable: record.readOnlyShellUnavailable,
+        unavailableProfileTools: record.unavailableProfileTools,
+      };
     } finally {
       await runtime.dispose?.();
     }
@@ -438,6 +448,8 @@ export async function createDirectApplication(options: DirectApplicationOptions)
           toolToggles: readToolToggles(record.configurationSettings),
           assistantInstructions: store.metadata(session.id).assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
           systemPrompt: record.assistantInstructionsPreview,
+          readOnlyShellUnavailable: record.readOnlyShellUnavailable,
+          unavailableProfileTools: record.unavailableProfileTools,
           workspaceAccess: capture.state.workspace.access,
         };
       } finally {

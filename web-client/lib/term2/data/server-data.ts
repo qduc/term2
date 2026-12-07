@@ -104,6 +104,10 @@ export interface ServerData {
   readonly rewindTargets: Resource<RewindTargetSummary[]>;
   readonly providerCatalog: Resource<ProviderCatalog>;
   readonly assistantInstructionsPreview: Resource<AssistantInstructionsPreviewResult | null>;
+  fetchAssistantInstructionsPreview(
+    key: string | null,
+    signal?: AbortSignal,
+  ): Promise<AssistantInstructionsPreviewResult>;
   /**
    * Queued: one at a time, each against the revision held when its turn comes. Installs the returned projection, or
    * after a conflict the server's (and rejects). Throws when settings are not loaded.
@@ -181,23 +185,24 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
     initial: { presets: [], types: [] },
     fetch: () => client.listProviderPresets(),
   });
+  async function fetchAssistantInstructionsPreview(key: string | null, signal?: AbortSignal) {
+    if (!key) throw new Error('Choose a workspace and model to preview assistant instructions.');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(key);
+    } catch {
+      throw new Error('Assistant-instructions preview inputs are invalid.');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new Error('Assistant-instructions preview inputs are invalid.');
+    const input = parsed as Record<string, unknown>;
+    if (typeof input.workspaceId !== 'string' || !isAssistantInstructionsPreviewRequest(input.request))
+      throw new Error('Assistant-instructions preview inputs are invalid.');
+    return client.previewAssistantInstructions(input.workspaceId, input.request, signal);
+  }
   const assistantInstructionsPreview = createResource<AssistantInstructionsPreviewResult | null>({
     initial: null,
-    fetch: async (key) => {
-      if (!key) throw new Error('Choose a workspace and model to preview assistant instructions.');
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(key);
-      } catch {
-        throw new Error('Assistant-instructions preview inputs are invalid.');
-      }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-        throw new Error('Assistant-instructions preview inputs are invalid.');
-      const input = parsed as Record<string, unknown>;
-      if (typeof input.workspaceId !== 'string' || !isAssistantInstructionsPreviewRequest(input.request))
-        throw new Error('Assistant-instructions preview inputs are invalid.');
-      return client.previewAssistantInstructions(input.workspaceId, input.request);
-    },
+    fetch: fetchAssistantInstructionsPreview,
   });
   const writeSettings = createSettingsWriter({
     settings,
@@ -292,6 +297,7 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
     rewindTargets,
     providerCatalog,
     assistantInstructionsPreview,
+    fetchAssistantInstructionsPreview,
     writeSettings,
     providersChanged,
     providers: {

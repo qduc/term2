@@ -1,34 +1,35 @@
 'use client';
 
-import { useState } from 'react';
-import { Lock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CircleHelp, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useLoadOnOpen } from '../../hooks/useLoadOnOpen';
 import { useStoreSelector } from '../../hooks/useStoreSelector';
 import {
   MAX_ASSISTANT_INSTRUCTIONS_LENGTH,
-  MAX_PRESET_NAME_LENGTH,
+  type AssistantInstructionsPreviewResult,
   type PromptBlocks,
 } from '../../lib/term2/assistant-instructions';
 import {
   allPresets,
   changedToggles,
-  deletePreset,
+  changeSavedPreset,
   isBuiltinPreset,
   matchingPreset,
-  savePreset,
   toAssistantInstructions,
   toChoices,
   type ContextChoices,
 } from '../../lib/term2/context-presets';
 import { assistantInstructionsPreviewKey } from '../../lib/term2/data/server-data';
-import type { SessionToolToggleKey, SessionToolToggles } from '../../lib/term2/types';
+import type { SessionToolToggles } from '../../lib/term2/types';
+import { ContextPresetPanel } from './ContextPresetPanel';
+import { ContextToggleTokenImpact } from './ContextToggleTokenImpact';
 import { SetupDialog } from './SetupDialog';
 import { useChatFacts, useShell, useShellState } from './shell/ShellContext';
-import { constraintNoteFor, readDefaultToolToggles, TOOL_PICKER_ITEMS } from './tool-switches';
+import { readDefaultToolToggles, TOOL_PICKER_ITEMS, toolUnavailableReason } from './tool-switches';
 
 const BLOCKS: readonly { key: keyof PromptBlocks; label: string; detail: string }[] = [
   { key: 'environment', label: 'Environment', detail: 'OS, shell, folder, date and sandbox notes.' },
@@ -68,7 +69,9 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   const saved = readOnly ? config?.assistantInstructions : draft?.assistantInstructions;
   const savedName = saved?.kind === 'composed' ? saved.presetName : undefined;
 
-  const [edited, setEdited] = useState<ContextChoices>(() => toChoices(draft?.assistantInstructions, draft?.config.toolToggles));
+  const [edited, setEdited] = useState<ContextChoices>(() =>
+    toChoices(draft?.assistantInstructions, draft?.config.toolToggles),
+  );
   const choices = readOnly
     ? toChoices(config?.assistantInstructions, changedToggles(config?.toolToggles ?? {}, defaults))
     : edited;
@@ -76,47 +79,62 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   const [presets, setPresets] = useState(allPresets);
   const [picked, setPicked] = useState(savedName);
   const [view, setView] = useState<'edit' | 'prompt'>('edit');
-  const [naming, setNaming] = useState<string | null>(null);
-  const [presetError, setPresetError] = useState<string | null>(null);
+  const [forceCustom, setForceCustom] = useState(false);
+  const [openHelp, setOpenHelp] = useState<string | null>(null);
 
-  const preset = readOnly ? undefined : matchingPreset(choices, presets, defaults, picked);
-  const presetLabel = readOnly ? savedName ?? '' : preset?.name ?? 'Custom';
-
-  const showingPreview = view === 'prompt' && !readOnly;
-  const previewKey = assistantInstructionsPreviewKey(
-    workspaceId,
-    pickerConfig?.providerId && pickerConfig.modelId
-      ? {
-          modelSelection: { provider: pickerConfig.providerId, model: pickerConfig.modelId },
-          // The default text depends only on the model, so editing switches does not re-request it.
-          ...(showingPreview
-            ? {
-                assistantInstructions: toAssistantInstructions(choices),
-                ...(choices.toolToggles ? { toolToggles: choices.toolToggles } : {}),
-              }
-            : {}),
-        }
-      : null,
-    settings?.revision ?? null,
-  );
-  const opened = useLoadOnOpen(shell.data.assistantInstructionsPreview, previewKey);
-  const preview = opened.status === 'ready' ? opened.data : null;
-  // Kept while another preview loads, so the editor does not blank between views.
-  const [defaultText, setDefaultText] = useState<string | null>(null);
-  if (preview && preview.defaultText !== defaultText) setDefaultText(preview.defaultText);
+  const preset = readOnly || forceCustom ? undefined : matchingPreset(choices, presets, defaults, picked);
+  const keyFor = (draftChoices: ContextChoices) =>
+    assistantInstructionsPreviewKey(
+      workspaceId,
+      !readOnly && pickerConfig?.providerId && pickerConfig.modelId
+        ? {
+            modelSelection: { provider: pickerConfig.providerId, model: pickerConfig.modelId },
+            assistantInstructions: toAssistantInstructions(draftChoices),
+            toolToggles: draftChoices.toolToggles,
+          }
+        : null,
+      settings?.revision ?? null,
+    );
+  const previewKey = keyFor(choices);
+  // Keep keystrokes responsive and coalesce edits to a draft before assembling its prompt again.
+  const [requestedKey, setRequestedKey] = useState(previewKey);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setRequestedKey(previewKey), 150);
+    return () => window.clearTimeout(timeout);
+  }, [previewKey]);
+  const opened = useLoadOnOpen(shell.data.assistantInstructionsPreview, requestedKey);
+  const current = requestedKey === previewKey && previewKey !== null;
+  const preview = current && opened.status === 'ready' ? opened.data : null;
+  // Keep the editor defaults and availability visible while the next draft preview loads.
+  const [lastPreview, setLastPreview] = useState<AssistantInstructionsPreviewResult | null>(null);
+  if (preview && preview !== lastPreview) setLastPreview(preview);
+  const defaultText = (preview ?? lastPreview)?.defaultText ?? null;
+  const tokenCount = preview?.tokenCount;
+  const policy = config?.toolPolicy;
+  const availability = readOnly
+    ? policy && 'allowWrite' in policy
+      ? policy
+      : undefined
+    : preview ?? lastPreview ?? undefined;
+  const checkingAvailability = !readOnly && !lastPreview && !!previewKey && (!current || opened.status === 'loading');
+  const checkingShell = checkingAvailability && workspace?.kind !== 'ssh' && workspace?.access === 'read';
   const text = choices.text ?? defaultText ?? '';
   const fullPrompt = readOnly ? config?.systemPrompt ?? null : preview?.instructions ?? null;
 
   const effective = { ...defaults, ...choices.toolToggles };
   const change = (next: ContextChoices) => setEdited(next);
-  const setToggles = (toggles: SessionToolToggles) =>
-    change({ ...choices, toolToggles: changedToggles(toggles, defaults) });
   const setAll = (enabled: boolean) => {
-    const toggles = Object.fromEntries(TOOL_PICKER_ITEMS.map((item) => [item.key, enabled]));
+    const toggles: SessionToolToggles = { ...choices.toolToggles };
+    for (const item of TOOL_PICKER_ITEMS) {
+      if (!toolUnavailableReason(item.key, workspace, settings, availability)) toggles[item.key] = enabled;
+    }
     change({
       ...choices,
-      features: { goals: enabled, rollover: enabled },
-      toolToggles: changedToggles(toggles as SessionToolToggles, defaults),
+      features: {
+        goals: enabled,
+        rollover: workspace?.kind === 'ssh' ? choices.features?.rollover : enabled,
+      },
+      toolToggles: changedToggles(toggles, defaults),
     });
   };
 
@@ -125,26 +143,20 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
     if (!next) return;
     const { name: _name, toolToggles, ...rest } = next;
     setPicked(name);
-    setPresetError(null);
+    setForceCustom(false);
     change({ ...rest, ...(toolToggles ? { toolToggles: changedToggles(toolToggles, defaults) } : {}) });
   };
-  const save = () => {
-    const name = (naming ?? '').trim();
-    if (!savePreset(name, choices)) {
-      setPresetError(
-        isBuiltinPreset(name) ? `“${name}” is built in. Use another name.` : 'Could not save the preset.',
-      );
-      return;
+  const onPresetChange = (action: Parameters<typeof changeSavedPreset>[0]) => {
+    setPresets(allPresets());
+    if (action.kind === 'delete' && (preset?.name === action.name || picked === action.name)) {
+      setPicked(undefined);
+      setForceCustom(true);
+    } else if (action.kind === 'rename' && (preset?.name === action.name || picked === action.name)) {
+      setPicked(action.nextName);
+    } else if (action.kind === 'create' || action.kind === 'update') {
+      setPicked(action.name);
+      setForceCustom(false);
     }
-    setPresets(allPresets());
-    setPicked(name);
-    setNaming(null);
-    setPresetError(null);
-  };
-  const remove = (name: string) => {
-    if (!deletePreset(name)) return setPresetError('Could not delete the preset.');
-    setPresets(allPresets());
-    setPicked(undefined);
   };
   const apply = () => {
     shell.dispatch({
@@ -158,28 +170,80 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
     close();
   };
 
-  const row = (id: string, label: string, detail: string, checked: boolean, onChange: (on: boolean) => void, note?: string) => (
-    <label
-      key={id}
-      htmlFor={`context-${id}`}
-      title={detail}
-      className="flex items-start justify-between gap-3 rounded-md px-2 py-1.5 text-sm"
-    >
-      <span className="min-w-0">
-        <span className="block">{label}</span>
-        {note && <span className="block text-xs leading-4 text-muted-foreground">{note}</span>}
-      </span>
-      <Switch
-        id={`context-${id}`}
-        aria-label={label}
-        checked={checked}
-        disabled={readOnly}
-        onCheckedChange={onChange}
-        // A started chat is read here, so a switched-off row must stay as legible as a switched-on one.
-        className="mt-0.5 disabled:opacity-70 data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-700"
-      />
-    </label>
-  );
+  const row = (
+    id: string,
+    label: string,
+    detail: string,
+    checked: boolean,
+    withToggle: (on: boolean) => ContextChoices,
+    note?: string,
+    hasToolOutput = false,
+  ) => {
+    const showImpact = !readOnly && !note && openHelp === id;
+    const comparisonKey = showImpact && tokenCount ? keyFor(withToggle(!checked)) : null;
+    return (
+      <div key={id} className="flex items-start justify-between gap-3 rounded-md px-2 py-1.5 text-sm">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1">
+            <label htmlFor={`context-${id}`}>{label}</label>
+            <Popover
+              open={openHelp === id}
+              onOpenChange={(open) => setOpenHelp((previous) => (open ? id : previous === id ? null : previous))}
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`About ${label}`}
+                  className="text-muted-foreground"
+                >
+                  <CircleHelp aria-hidden />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent aria-label={label} side="top">
+                <p>{detail}</p>
+                {showImpact &&
+                  (comparisonKey && tokenCount ? (
+                    <ContextToggleTokenImpact
+                      key={comparisonKey}
+                      baseline={tokenCount}
+                      comparisonKey={comparisonKey}
+                      checked={checked}
+                      fetchPreview={shell.data.fetchAssistantInstructionsPreview}
+                    />
+                  ) : (
+                    <p role="status" className="text-muted-foreground">
+                      {previewKey && (!current || opened.status === 'loading')
+                        ? 'Counting token impact…'
+                        : 'Token impact unavailable.'}
+                    </p>
+                  ))}
+                {showImpact && hasToolOutput && (
+                  <p className="text-xs text-muted-foreground">Tool results can add tokens when the tool is used.</p>
+                )}
+              </PopoverContent>
+            </Popover>
+          </div>
+          {note && (
+            <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
+              {note}
+            </p>
+          )}
+        </div>
+        <Switch
+          id={`context-${id}`}
+          aria-label={label}
+          aria-describedby={note ? `context-${id}-reason` : undefined}
+          checked={checked && !note}
+          disabled={readOnly || !!note}
+          onCheckedChange={(on) => change(withToggle(on))}
+          // A started chat is read here, so a switched-off row must stay as legible as a switched-on one.
+          className="mt-0.5 disabled:opacity-70 data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-700"
+        />
+      </div>
+    );
+  };
 
   return (
     <SetupDialog title="Context" onClose={close} fixedHeight className="h-[min(44rem,90dvh)] sm:max-w-4xl">
@@ -193,66 +257,33 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
           ) : (
             <>
               <span id="context-preset-label">Preset</span>
-              <Select value={presetLabel} onValueChange={pick}>
+              <Select
+                value={preset ? `preset:${preset.name}` : 'custom'}
+                onValueChange={(value) => pick(value.slice(7))}
+              >
                 <SelectTrigger size="sm" aria-labelledby="context-preset-label" className="min-w-40">
-                  <SelectValue />
+                  <SelectValue>{preset?.name ?? 'Custom'}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {!preset && (
-                    <SelectItem value="Custom" disabled>
+                    <SelectItem value="custom" disabled>
                       Custom
                     </SelectItem>
                   )}
                   {presets.map((item) => (
-                    <SelectItem key={item.name} value={item.name}>
+                    <SelectItem key={item.name} value={`preset:${item.name}`}>
                       {item.name}
+                      {isBuiltinPreset(item.name) && ' (Built-in)'}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {naming === null ? (
-                !preset && (
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setNaming('')}>
-                    Save as preset
-                  </Button>
-                )
-              ) : (
-                <form
-                  className="flex items-center gap-1"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    save();
-                  }}
-                >
-                  <Input
-                    autoFocus
-                    aria-label="Preset name"
-                    placeholder="Preset name"
-                    value={naming}
-                    maxLength={MAX_PRESET_NAME_LENGTH}
-                    onChange={(event) => setNaming(event.currentTarget.value)}
-                    className="h-8 w-44"
-                  />
-                  <Button type="submit" size="sm" variant="outline" disabled={!naming.trim()}>
-                    Save
-                  </Button>
-                </form>
-              )}
-              {preset && !isBuiltinPreset(preset.name) && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => remove(preset.name)}>
-                  Delete preset
-                </Button>
-              )}
-              {presetError && (
-                <span role="alert" className="text-xs text-destructive">
-                  {presetError}
-                </span>
-              )}
+              <ContextPresetPanel presets={presets} choices={choices} onPick={pick} onChange={onPresetChange} />
             </>
           )}
         </div>
 
-        {opened.status === 'failed' && (
+        {current && opened.status === 'failed' && (
           <p role="alert" className="text-sm text-destructive">
             {opened.error || 'Could not load the default instructions.'}
           </p>
@@ -263,7 +294,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
             aria-label="Full system prompt"
             className="min-h-64 flex-1 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 font-mono text-xs leading-5 md:min-h-0"
           >
-            {fullPrompt ?? 'Loading…'}
+            {fullPrompt ?? (current && opened.status === 'failed' ? 'Prompt unavailable' : 'Loading…')}
           </pre>
         ) : (
           <div className="grid flex-1 gap-4 md:min-h-0 md:grid-cols-[minmax(0,1fr)_16rem]">
@@ -291,16 +322,17 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                 <legend className="text-sm font-medium">Added by Term2</legend>
                 <div className="mt-1 grid gap-x-4 sm:grid-cols-2">
                   {BLOCKS.map((block) =>
-                    row(block.key, block.label, block.detail, choices.blocks?.[block.key] !== false, (on) =>
-                      change({ ...choices, blocks: { ...choices.blocks, [block.key]: on } }),
-                    ),
+                    row(block.key, block.label, block.detail, choices.blocks?.[block.key] !== false, (on) => ({
+                      ...choices,
+                      blocks: { ...choices.blocks, [block.key]: on },
+                    })),
                   )}
                   {row(
                     'statusLine',
                     'Status line',
                     'Request count, context size and elapsed time before each request.',
                     !!choices.statusLine,
-                    (on) => change({ ...choices, statusLine: on }),
+                    (on) => ({ ...choices, statusLine: on }),
                   )}
                 </div>
               </fieldset>
@@ -310,7 +342,13 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                 <h3 className="font-medium">Tools</h3>
                 {!readOnly && (
                   <span>
-                    <Button type="button" variant="ghost" size="xs" onClick={() => setAll(true)}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={checkingAvailability}
+                      onClick={() => setAll(true)}
+                    >
                       All
                     </Button>
                     <Button type="button" variant="ghost" size="xs" onClick={() => setAll(false)}>
@@ -321,20 +359,34 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
               </div>
               <div className="mt-1 rounded-md border p-1 scrollbar-thin md:min-h-0 md:flex-1 md:overflow-y-auto">
                 {TOOL_PICKER_ITEMS.map((item) => {
-                  const checked = effective[item.key as SessionToolToggleKey] !== false;
-                  const note = constraintNoteFor(item.key, checked, { workspace, settings });
+                  const checked = effective[item.key] !== false;
+                  const note =
+                    checkingShell && item.key === 'tools.shell.enabled'
+                      ? 'Checking whether a shell sandbox is available.'
+                      : toolUnavailableReason(item.key, workspace, settings, availability);
                   return row(
                     item.key,
                     item.label,
                     item.description,
                     checked,
-                    (on) => setToggles({ ...choices.toolToggles, [item.key]: on }),
-                    note?.text,
+                    (on) => ({
+                      ...choices,
+                      toolToggles: changedToggles({ ...choices.toolToggles, [item.key]: on }, defaults),
+                    }),
+                    note,
+                    true,
                   );
                 })}
                 {FEATURES.map((feature) =>
-                  row(feature.key, feature.label, feature.detail, choices.features?.[feature.key] !== false, (on) =>
-                    change({ ...choices, features: { ...choices.features, [feature.key]: on } }),
+                  row(
+                    feature.key,
+                    feature.label,
+                    feature.detail,
+                    choices.features?.[feature.key] !== false,
+                    (on) => ({ ...choices, features: { ...choices.features, [feature.key]: on } }),
+                    feature.key === 'rollover' && (workspace?.kind === 'ssh' || !effective['tools.sessions.enabled'])
+                      ? 'Requires the Past chats tool.'
+                      : undefined,
                   ),
                 )}
               </div>
@@ -343,9 +395,33 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-          <Button type="button" variant="link" size="sm" className="px-0" onClick={() => setView(view === 'edit' ? 'prompt' : 'edit')}>
-            {view === 'edit' ? 'View full prompt' : readOnly ? 'Back' : 'Back to editing'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="px-0"
+              onClick={() => setView(view === 'edit' ? 'prompt' : 'edit')}
+            >
+              {view === 'edit' ? 'View full prompt' : readOnly ? 'Back' : 'Back to editing'}
+            </Button>
+            {!readOnly && (
+              <span
+                className="text-xs text-muted-foreground tabular-nums"
+                title={
+                  tokenCount?.estimated
+                    ? 'Estimated with a fallback tokenizer. Provider counts can differ.'
+                    : 'Includes instructions and tool definitions. Provider counts can differ.'
+                }
+              >
+                {tokenCount
+                  ? `${tokenCount.estimated ? 'About ' : ''}${tokenCount.total.toLocaleString()} tokens`
+                  : !previewKey || (current && opened.status !== 'loading')
+                  ? 'Token count unavailable'
+                  : 'Counting tokens…'}
+              </span>
+            )}
+          </div>
           {readOnly ? (
             <Button type="button" variant="outline" onClick={close}>
               Close

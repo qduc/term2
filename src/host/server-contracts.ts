@@ -331,7 +331,14 @@ export type SessionConfiguration = {
   toolToggles?: Record<SessionToolToggleKey, boolean>;
   assistantInstructions?: AssistantInstructions;
   systemPrompt?: string;
-  toolPolicy: { allowWrite: boolean; autoApprove: boolean; allowUnsandboxed: boolean; sshEnabled: boolean };
+  toolPolicy: {
+    allowWrite: boolean;
+    autoApprove: boolean;
+    allowUnsandboxed: boolean;
+    sshEnabled: boolean;
+    readOnlyShellUnavailable?: boolean;
+    unavailableProfileTools?: readonly SessionToolToggleKey[];
+  };
   configRevision: string;
   defaultsRevision: string | number;
 };

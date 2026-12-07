@@ -1,5 +1,13 @@
-import type { AssistantInstructions } from './assistant-instructions';
 import type { Term2SessionFacts } from './present';
+import type { SessionConfigRecord } from './session-config';
+export { SESSION_TOOL_TOGGLE_KEYS } from './session-config';
+export type {
+  SessionApprovalMode,
+  SessionConfigRecord,
+  SessionConfigUpdate,
+  SessionToolToggleKey,
+  SessionToolToggles,
+} from './session-config';
 export const TERM2_CONTRACT_VERSION = 2 as const;
 /**
  * Digest of the immutable v1 (P105) identity choices. The M4 event additions
@@ -335,56 +343,6 @@ export interface SettingsWriteResult {
   revision: string;
   projection: SettingsProjection;
 }
-export type SessionApprovalMode = 'off' | 'auto' | 'unattended' | 'always';
-export const SESSION_TOOL_TOGGLE_KEYS = [
-  'tools.shell.enabled',
-  'tools.web.enabled',
-  'tools.fileRead.enabled',
-  'tools.fileWrite.enabled',
-  'tools.memory.enabled',
-  'tools.sessions.enabled',
-  'tools.skills.enabled',
-  'tools.mentor.enabled',
-  'tools.subagents.enabled',
-  'tools.backgroundTasks.enabled',
-  'tools.userInteraction.enabled',
-  'tools.codeContext.enabled',
-] as const;
-export type SessionToolToggleKey = (typeof SESSION_TOOL_TOGGLE_KEYS)[number];
-export type SessionToolToggles = Partial<Record<SessionToolToggleKey, boolean>>;
-export interface SessionConfigRecord {
-  sessionId?: string;
-  configRevision: string;
-  providerId: string;
-  modelId: string;
-  reasoningEffort: string;
-  mode: 'standard' | 'bare' | 'pair' | 'lite' | 'plan' | 'mentor' | 'orchestrator';
-  approvalMode?: SessionApprovalMode;
-  toolToggles?: Record<SessionToolToggleKey, boolean>;
-  /** What the chat was started with, and the system prompt its next request starts from. */
-  assistantInstructions?: AssistantInstructions;
-  systemPrompt?: string;
-  defaultsRevision: string | number;
-  toolPolicy?: { allowWrite: boolean; autoApprove: boolean; allowUnsandboxed: boolean; sshEnabled: boolean } | {
-    sandbox?: 'enabled' | 'disabled';
-    approval?: 'off' | 'advisory' | 'auto';
-    maxParallelToolCalls?: number;
-    runBudget?: Record<string, number | string>;
-    compaction?: Record<string, boolean | number | string | null>;
-  };
-}
-/** Stable caller-owned admission; retain this exact object on ambiguous retries. */
-export interface SessionConfigUpdate {
-  clientRequestId: string;
-  expectedRevision: string;
-  admission?: 'idle';
-  modelSelection?: { model: string; provider: string };
-  reasoningEffort?: 'default' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
-  mode?: SessionConfigRecord['mode'];
-  approvalMode?: SessionApprovalMode;
-  toolToggles?: SessionToolToggles;
-}
-
 export interface MessageAdmission {
   sessionId: string;
   clientRequestId: string;

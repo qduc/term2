@@ -1,7 +1,13 @@
 /** Pure shared public-state reducer; clients and snapshots use this same fold.
  * Local UI scroll/menu/composer state belongs to the client, not this projection.
  */
-import { historyReplacedMessage, nestedPresentation, replace, withToolTracking } from './reducer-nested.js';
+import {
+  appendTaskProgress,
+  historyReplacedMessage,
+  nestedPresentation,
+  replace,
+  withToolTracking,
+} from './reducer-nested.js';
 import { historyObservation, settledTurn } from './lifecycle.js';
 import {
   appendedNotice,
@@ -420,7 +426,7 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
                 ...task,
                 lastActivityAt: event.payload.at,
                 ...(event.payload.observation ? { lastObservation: event.payload.observation } : {}),
-                progress: (task.progress ?? '') + event.payload.chunk,
+                progress: appendTaskProgress(task.progress, event.payload.chunk),
                 ...(event.payload.kind === 'text' ? { text: (task.text ?? '') + event.payload.chunk } : {}),
               }
             : task,

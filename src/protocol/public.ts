@@ -23,6 +23,46 @@ export function publicJson(value: unknown): JsonValue {
   return copy;
 }
 const publicJsonCopies = new WeakMap<object, JsonValue>();
+const publicDisplayCopies = new WeakMap<object, { readonly output: string | undefined; readonly value: JsonValue }>();
+
+function isJsonObject(value: JsonValue): value is { readonly [key: string]: JsonValue } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stripDuplicateCommandOutput(entry: JsonValue, output: string): JsonValue {
+  if (!isJsonObject(entry)) return entry;
+  if (entry['sender'] !== 'command' || entry['output'] !== output) return entry;
+  const { output: _duplicate, ...rest } = entry;
+  return rest;
+}
+
+/** Copy tool presentation data while omitting command-message `output` when it duplicates `tool.output`. */
+export function publicToolDisplay(display: unknown, output: string | undefined): JsonValue {
+  const copy = publicJson(display);
+  if (typeof output !== 'string' || !display || typeof display !== 'object') return copy;
+  const cached = publicDisplayCopies.get(display);
+  if (cached && cached.output === output) return cached.value;
+  let result: JsonValue = copy;
+  if (Array.isArray(copy)) {
+    let changed = false;
+    const mapped = copy.map((entry) => {
+      const next = stripDuplicateCommandOutput(entry, output);
+      if (next !== entry) changed = true;
+      return next;
+    });
+    if (changed) result = mapped;
+  } else if (isJsonObject(copy) && Array.isArray(copy['messages'])) {
+    let changed = false;
+    const mapped = copy['messages'].map((entry) => {
+      const next = stripDuplicateCommandOutput(entry, output);
+      if (next !== entry) changed = true;
+      return next;
+    });
+    if (changed) result = { ...copy, messages: mapped };
+  }
+  publicDisplayCopies.set(display, { output, value: result });
+  return result;
+}
 const finalWindowCopies = new WeakMap<object, unknown>();
 function finalWindowCopy<T extends object>(window: T): T {
   let copy = finalWindowCopies.get(window) as T | undefined;

@@ -558,6 +558,8 @@ end and could not attach again. Frames over 16 MiB were skipped without an error
   left running across a daemon upgrade, on a session that large, could reconnect and be dropped again and
   again until it is restarted (inferred from its reconnect logic, not reproduced). Before, the frame was
   skipped and the connection stayed up with stale state.
-- Open: the snapshot itself grows with the conversation. In the observed session about 4 MiB was task
-  progress history and each branch tool output appeared twice (about 2 MiB per copy).
+- Slimmed in follow-up: live `task.progress` is now bounded to an 8 KiB tail (`MAX_TASK_PROGRESS_CHARS` in
+  `src/protocol/fold/reducer-nested.ts`) and dropped when a task settles (`task_finished`), and
+  `publicToolDisplay()` (`src/protocol/public.ts`) omits `output` from command-message `display` entries when
+  it duplicates `tool.output` (`ToolCall` already falls back to `tool.detail`).
 

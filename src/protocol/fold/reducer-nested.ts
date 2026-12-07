@@ -2,6 +2,14 @@
 import { appendedNotice } from './reducer-notices.js';
 import type { WireEvent, WireSnapshot, WireTask } from './wire-types.js';
 
+/** Bound live task progress to a recent tail so long-running tasks cannot bloat snapshots. */
+const MAX_TASK_PROGRESS_CHARS = 8_192;
+
+export function appendTaskProgress(current: string | undefined, chunk: string): string {
+  const combined = (current ?? '') + chunk;
+  return combined.length <= MAX_TASK_PROGRESS_CHARS ? combined : combined.slice(-MAX_TASK_PROGRESS_CHARS);
+}
+
 type Identified = { readonly id: string };
 export function replace<T extends Identified>(items: readonly T[], next: T): readonly T[] {
   return items.some((item) => item.id === next.id)
@@ -31,7 +39,7 @@ export function nestedPresentation(
       task = { ...task, text: child.payload.message.text };
       break;
     case 'tool_progress':
-      task = { ...task, progress: (task.progress ?? '') + child.payload.chunk };
+      task = { ...task, progress: appendTaskProgress(task.progress, child.payload.chunk) };
       break;
     case 'tool_started': {
       // Legacy's registry counts each start by name; its panel shows the newest call's label.
@@ -54,7 +62,7 @@ export function nestedPresentation(
       const label = typeof message?.command === 'string' ? message.command : task.lastTool?.label ?? '';
       task = {
         ...task,
-        progress: (task.progress ?? '') + child.payload.output,
+        progress: appendTaskProgress(task.progress, child.payload.output),
         ...(label ? { lastTool: { label, state: failed(message, child.payload.isError) ? 'failed' : 'success' } } : {}),
       };
       break;
@@ -76,14 +84,14 @@ export function nestedPresentation(
 
 /** A lifecycle change keeps live tracking and progress from earlier events; a (re)start begins
  * them afresh. Active lifecycle changes can omit text that was already folded. A finish takes
- * its own text (including an empty result), never the provisional text of the previous task.
+ * its own text (including an empty result) and drops live progress history, which is only for active tasks.
  */
 export function withToolTracking(state: WireSnapshot, change: string, next: WireTask): WireTask {
   const previous = change === 'task_started' ? undefined : state.tasks.find((task) => task.id === next.id);
   const { lastTool, lastToolName, toolCounts, progress, text } = previous ?? {};
   return {
     ...next,
-    ...(progress !== undefined && next.progress === undefined ? { progress } : {}),
+    ...(change !== 'task_finished' && progress !== undefined && next.progress === undefined ? { progress } : {}),
     ...(change !== 'task_finished' && text !== undefined && next.text === undefined ? { text } : {}),
     ...(lastTool ? { lastTool } : {}),
     ...(lastToolName ? { lastToolName } : {}),

@@ -58,7 +58,7 @@ export class UnixRpcClient {
       onLine: (line) => this.#handleLine(line),
       onOverflow: () => {
         this.#failClose(
-          new ClientApiRpcError('internal_error', 'Daemon frame exceeded 16 MiB outbound limit.', {
+          new ClientApiRpcError('internal_error', 'Daemon frame exceeded the outbound frame limit.', {
             retryable: false,
           }),
         );

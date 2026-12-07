@@ -182,8 +182,16 @@ async function openDaemonTuiSession(
           store.replaceHost(host);
           await previousHost.dispose().catch(() => undefined);
           await store.hydrateGlobal();
-          const attached = await reattachDaemonTuiSession(hookAwareHost(), root, sessionId, last, retained.seq);
-          if (!attached) throw new Error('Could not reattach to the Term2 daemon session.');
+          let cause: unknown;
+          const attached = await reattachDaemonTuiSession(
+            hookAwareHost(),
+            root,
+            sessionId,
+            last,
+            retained.seq,
+            (error) => (cause = error),
+          );
+          if (!attached) throw cause ?? new Error('Could not reattach to the Term2 daemon session.');
           await prepareSession(sessionId);
           // A control socket leased on the old connection was released with it.
           await onReconnected(sessionId).catch(() => undefined);

@@ -41,7 +41,7 @@ Every accepted connection on `daemon.sock` is authenticated as the local `owner`
 All frames are UTF-8 JSON objects terminated by a single newline (`\n`, `0x0A`). Literal newlines inside JSON strings MUST be escaped (`\\n`).
 
 - **Inbound frame cap (incremental):** `4 MiB` (`4_194_304` bytes) for `C -> H` frames. The Host MUST count bytes incrementally as chunks arrive BEFORE `\n` and immediately close the connection if an unterminated line exceeds `4 MiB`.
-- **Outbound frame cap:** `16 MiB` (`16_777_216` bytes) for `H -> C` frames.
+- **Outbound frame cap:** `256 MiB` (`268_435_456` bytes) for `H -> C` frames, a sanity bound: one frame carries a whole session snapshot. A Host that cannot send a frame within it MUST close the connection rather than skip the frame. (Was `16 MiB` with the frame skipped; amended by D019.)
 - **In-flight caps:** Host MAY bound concurrent in-flight requests per connection (default `64`) and concurrent active subscriptions per connection (default `32`), rejecting excess calls with `busy`.
 
 ### 2.1 Frame Envelopes
@@ -113,7 +113,7 @@ All frames are UTF-8 JSON objects terminated by a single newline (`\n`, `0x0A`).
 1. **Per-stream queue (`MAX_BUFFERED_EVENTS = 256`):** When a `session.attach` stream approaches capacity, Host SHOULD shed/coalesce transient `session.live` frames first while preserving `session.accepted`. If accepted frames still overflow, Host emits terminal `session.resync_required { reason: "slow_consumer", ... }` (or `session.list.resync_required { reason: "slow_consumer" }` for list streams) and retires only that `streamId`.
    On `taskText: "delta"` attachments the Host also preserves task text deltas like state synchronizations: if they cannot fit, the stream resyncs instead of quietly dropping text that compact lifecycle events omit.
    An observation failure is not overflow: the Host queues `session.resync_required` with `cause: "observation_failed"` after the already queued prefix, even when the per-stream queue is full. The usual connection-wide socket limits still apply.
-2. **Connection-level outbound cap:** Host MUST enforce a bounded per-connection outbound byte buffer (e.g., `8 MiB`) and write drain timeout (`DRAIN_TIMEOUT_MS = 10_000 ms`). If a stalled client stops reading from the socket past the cap/timeout, Host MUST close that client's entire socket and clean up all its subscriptions so it cannot OOM the daemon or starve other clients.
+2. **Connection-level outbound cap:** Host MUST enforce a bounded per-connection outbound byte buffer (`8 MiB` beyond the largest frame still being sent, so that one large frame to a reading client is never taken for a backlog; D019) and write drain timeout (`DRAIN_TIMEOUT_MS = 10_000 ms`). If a stalled client stops reading from the socket past the cap/timeout, Host MUST close that client's entire socket and clean up all its subscriptions so it cannot OOM the daemon or starve other clients. The Host logs which guard closed it.
 
 ### 4.3 Race-Safe Auto-Start (Client Bootstrap Contract)
 When a local CLI launches in default daemon mode (without `--in-process` / `TERM2_IN_PROCESS=1`):

@@ -89,6 +89,7 @@ export async function reattachDaemonTuiSession(
   sessionId: string,
   last: { getDynamic(key: string): unknown } | null,
   fromSeq: number | null,
+  onFailure?: (error: unknown) => void,
 ): Promise<DirectConnection | DirectReplayConnection | null> {
   const attempts: (() => Promise<DirectConnection | DirectReplayConnection>)[] = [
     ...(fromSeq !== null ? [() => host.connect(LOCAL_PRINCIPAL, sessionId, fromSeq)] : []),
@@ -100,6 +101,7 @@ export async function reattachDaemonTuiSession(
       return await attach();
     } catch (error) {
       if (isLaunchRefusal(error)) throw error;
+      onFailure?.(error);
       // A replay the daemon cannot serve falls back to a snapshot attach; anything else ends with null.
     }
   }

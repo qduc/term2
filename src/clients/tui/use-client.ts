@@ -23,7 +23,7 @@ export function useClient(
   onSnapshot?: (state: WireSnapshot) => void,
   onLiveEvent?: (event: WireEvent) => void,
   options?: {
-    readonly onConnectionLost?: (reason: string, info?: { readonly terminal?: boolean }) => void;
+    readonly onConnectionLost?: (reason: string, info?: { readonly terminal?: boolean }) => void | Promise<void>;
   },
 ): {
   state: TuiState;
@@ -107,6 +107,14 @@ export function useClient(
       publish();
       if (live) liveCallback.current?.(event);
     };
+    const lose = (message: string, terminal: boolean) => {
+      const show = (error: string) =>
+        setCurrent((previous) => (previous.connection === connection ? { ...previous, error } : previous));
+      show(message);
+      void lostCallback.current?.(message, { terminal })?.catch((cause: unknown) => {
+        if (active) show(`${message} Could not reconnect: ${cause instanceof Error ? cause.message : String(cause)}`);
+      });
+    };
     void (async () => {
       try {
         if (connection.batches) {
@@ -129,16 +137,14 @@ export function useClient(
           const reason = connection.closeReason?.() ?? null;
           const terminal = reason === 'closed' || reason === 'workspace_revoked';
           const message = reason === 'closed' ? 'Session closed.' : 'Connection closed.';
-          setCurrent((previous) => (previous.connection === connection ? { ...previous, error: message } : previous));
-          lostCallback.current?.(message, { terminal });
+          lose(message, terminal);
         }
       } catch (error) {
         if (active) {
           const message = `Connection failed: ${error instanceof Error ? error.message : String(error)}`;
           const terminal =
             error instanceof DirectProtocolError && (error.code === 'closed' || error.code === 'forbidden');
-          setCurrent((previous) => (previous.connection === connection ? { ...previous, error: message } : previous));
-          lostCallback.current?.(message, { terminal });
+          lose(message, terminal);
         }
       }
     })();

@@ -75,8 +75,18 @@ type ClientConnection = {
   handshakeTimer: ReturnType<typeof setTimeout> | null;
   drainTimer: ReturnType<typeof setTimeout> | null;
   backpressured: boolean;
+  /** The largest frame written since the socket's buffer was last empty. */
+  largestUnsentBytes: number;
   /** Test-only outbound delay (`unix-jitter.ts`); null in production. */
   readonly jitter: FrameJitter | null;
+};
+
+/** `limit` and `measured` are bytes, except for `drain_timeout`, whose `limit` is milliseconds. */
+export type DaemonClientDrop = {
+  readonly reason: 'inbound_frame_too_large' | 'outbound_frame_too_large' | 'outbound_backlog' | 'drain_timeout';
+  readonly connectionId: string;
+  readonly limit: number;
+  readonly measured?: number;
 };
 
 export type DaemonUnixServerOptions = {
@@ -92,6 +102,7 @@ export type DaemonUnixServerOptions = {
   readonly maxInboundLineBytes?: number;
   readonly maxOutboundBufferBytes?: number;
   readonly drainTimeoutMs?: number;
+  readonly onClientDropped?: (drop: DaemonClientDrop) => void;
   readonly maxStreamQueue?: number;
 };
 
@@ -176,6 +187,7 @@ export class DaemonUnixServer {
       handshakeTimer: null,
       drainTimer: null,
       backpressured: false,
+      largestUnsentBytes: 0,
       jitter: createFrameJitter(this.#nextConnectionSeq),
     };
     this.#clients.add(client);
@@ -189,10 +201,7 @@ export class DaemonUnixServer {
     client.stopReader = attachIncrementalLineReader(socket, {
       maxLineBytes: this.#maxInboundLineBytes,
       onLine: (line) => void this.#handleLine(client, line),
-      onOverflow: () => {
-        this.#cleanupClient(client);
-        socket.destroy();
-      },
+      onOverflow: () => this.#dropClient(client, 'inbound_frame_too_large', { limit: this.#maxInboundLineBytes }),
     });
     socket.on('drain', () => {
       if (client.closed) return;
@@ -494,7 +503,14 @@ export class DaemonUnixServer {
     if (client.closed || client.socket.destroyed) return;
     const encoded = `${JSON.stringify(frame)}\n`;
     const byteLen = Buffer.byteLength(encoded, 'utf8');
-    if (byteLen > UNIX_MAX_OUTBOUND_FRAME_BYTES) return;
+    // Skipping the frame instead would leave the client waiting for it, or reading a stream with a hole.
+    if (byteLen > UNIX_MAX_OUTBOUND_FRAME_BYTES) {
+      this.#dropClient(client, 'outbound_frame_too_large', {
+        limit: UNIX_MAX_OUTBOUND_FRAME_BYTES,
+        measured: byteLen,
+      });
+      return;
+    }
     if (client.jitter) {
       client.jitter.enqueue(() => {
         if (!client.socket.destroyed) this.#flushFrame(client, encoded, byteLen);
@@ -505,21 +521,40 @@ export class DaemonUnixServer {
   }
 
   #flushFrame(client: ClientConnection, encoded: string, byteLen: number): void {
-    if (client.socket.writableLength + byteLen > this.#maxOutboundBufferBytes) {
-      this.#cleanupClient(client);
-      client.socket.destroy();
+    // The cap is evidence of a reader that stopped, so it counts what piles up, not the size of one message:
+    // a snapshot larger than the cap must reach a client that is reading, with whatever is sent behind it.
+    const unsent = client.socket.writableLength;
+    if (unsent === 0) client.largestUnsentBytes = 0;
+    const limit = this.#maxOutboundBufferBytes + client.largestUnsentBytes;
+    if (unsent > limit) {
+      this.#dropClient(client, 'outbound_backlog', { limit, measured: unsent });
       return;
     }
+    client.largestUnsentBytes = Math.max(client.largestUnsentBytes, byteLen);
     const ok = client.socket.write(encoded, 'utf8');
     if (!ok && !client.backpressured) {
       client.backpressured = true;
       client.drainTimer = setTimeout(() => {
         if (!client.closed && client.backpressured) {
-          this.#cleanupClient(client);
-          client.socket.destroy();
+          this.#dropClient(client, 'drain_timeout', {
+            limit: this.#drainTimeoutMs,
+            measured: client.socket.writableLength,
+          });
         }
       }, this.#drainTimeoutMs);
       client.drainTimer.unref?.();
     }
+  }
+
+  /** A guard closed this connection. The client only sees its socket close, so the reason is reported here. */
+  #dropClient(
+    client: ClientConnection,
+    reason: DaemonClientDrop['reason'],
+    sizes: Omit<DaemonClientDrop, 'reason' | 'connectionId'>,
+  ): void {
+    if (client.closed) return;
+    this.#cleanupClient(client);
+    client.socket.destroy();
+    this.options.onClientDropped?.({ reason, connectionId: client.connectionId, ...sizes });
   }
 }

@@ -541,3 +541,23 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   can only end by deadline; callers skip the wait for those results.
 - **Informative note:** `spec/client-api.md` section 6.2 notes that `session.accepted` facts carry the request ids above.
 
+## D019 — A large frame is not a stalled reader (2026-12-07)
+
+A session snapshot is one frame, and the Host publishes it on attach, at the end of a replay, and after
+every submit, command and turn. The Host closed a client when `unsent + this frame > 8 MiB`, while the
+frame cap allowed 16 MiB: any frame between the two always disconnected a healthy client. A TUI session
+with delegated workers reached a 9.9 MiB snapshot in about half an hour, lost its connection at a turn's
+end and could not attach again. Frames over 16 MiB were skipped without an error.
+
+- The buffer cap now counts what is queued beyond the largest frame still being sent. Memory held for a
+  client that stops reading stays bounded, and the 10 s drain timeout is unchanged.
+- The outbound frame cap is 256 MiB on both ends. Exceeding it closes the connection.
+- Splitting snapshots into chunks was considered and not done: the whole snapshot is built and held in
+  memory on both ends either way, so chunking would add a protocol feature without removing a cost.
+- Compatibility: a client from before this change still refuses frames over 16 MiB and closes. A terminal
+  left running across a daemon upgrade, on a session that large, could reconnect and be dropped again and
+  again until it is restarted (inferred from its reconnect logic, not reproduced). Before, the frame was
+  skipped and the connection stayed up with stale state.
+- Open: the snapshot itself grows with the conversation. In the observed session about 4 MiB was task
+  progress history and each branch tool output appeared twice (about 2 MiB per copy).
+

@@ -456,6 +456,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       capabilities: advertisedCapabilities,
       activeTurnCount: () => getCounts().activeTurnCount,
       checkLaunchEnvironment: captureLaunchEnvironmentCheck(effectiveEnv, paths.conversationsDir),
+      onClientDropped: (drop) => selection.logger.warn('Daemon disconnected a client', drop),
     });
     await unixServer.listen(paths.socketPath);
     socketBound = true;

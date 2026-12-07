@@ -375,7 +375,7 @@ export interface TuiIntegration {
   /** Attach a returned direct session ID; do not reuse the previous connection. */
   switchSession?(sessionId: string): Promise<void | { readonly message?: string }>;
   /** Called when the underlying event stream drops or closes while mounted; lets the app reconnect unless terminal. */
-  readonly onConnectionLost?: (reason: string, info?: { readonly terminal?: boolean }) => void;
+  readonly onConnectionLost?: (reason: string, info?: { readonly terminal?: boolean }) => void | Promise<void>;
 }
 
 /** A finished `!` command, as legacy's ShellInteractionSession hands it to addShellMessage. */

@@ -127,24 +127,30 @@ function DirectTuiSession({
   const approvalNotices = useMemo(() => createApprovalNotices(() => notifier.approvalNeeded()), [notifier]);
   const observedConnection = useMemo(() => approvalNotices.observe(connection), [approvalNotices, connection]);
   const handleConnectionLost = useCallback(
-    (_reason: string, info?: { readonly terminal?: boolean }) => {
+    (reason: string, info?: { readonly terminal?: boolean }) => {
       if (info?.terminal || !backend.reconnectSession || reconnecting.current) return;
       reconnecting.current = true;
       const snap = latest.current;
-      void backend
+      logger.warn('Lost the session connection; reconnecting', { reason, sessionId: snap.sessionId });
+      return backend
         .reconnectSession(snap.sessionId, snap)
         .then((next) => {
           if (next.snapshot) latest.current = next.snapshot;
           onConnectionChange(next, next.snapshot ? undefined : snap);
         })
-        .catch(() => {
-          // Leave the visible connection error from useClient in place when reconnect fails.
+        .catch((error: unknown) => {
+          logger.warn('Could not reconnect to the session', {
+            error: error instanceof Error ? error.message : String(error),
+            sessionId: snap.sessionId,
+          });
+          // useClient adds it to the connection error that stays on screen.
+          throw error;
         })
         .finally(() => {
           reconnecting.current = false;
         });
     },
-    [backend, onConnectionChange],
+    [backend, onConnectionChange, logger],
   );
   const integration: TuiIntegration = useMemo(
     () => ({

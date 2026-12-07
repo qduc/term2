@@ -5,7 +5,12 @@
 import type net from 'node:net';
 
 export const UNIX_MAX_INBOUND_LINE_BYTES = 4 * 1024 * 1024;
-export const UNIX_MAX_OUTBOUND_FRAME_BYTES = 16 * 1024 * 1024;
+/**
+ * A sanity bound, not a working limit: one frame carries a whole session snapshot, which grows with the
+ * conversation (about 10 MiB after half an hour with a few delegated workers).
+ */
+export const UNIX_MAX_OUTBOUND_FRAME_BYTES = 256 * 1024 * 1024;
+/** What may pile up unread behind the largest frame still being sent, before the reader counts as stalled. */
 export const UNIX_MAX_OUTBOUND_BUFFER_BYTES = 8 * 1024 * 1024;
 export const UNIX_DRAIN_TIMEOUT_MS = 10_000;
 

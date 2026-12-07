@@ -13,40 +13,73 @@ export type AssistantInstructionFeatures = {
   readonly rollover?: boolean;
 };
 
+/** Term2-built parts of the prompt a chat can leave out. An absent flag means the part is sent. */
+export type PromptBlocks = {
+  /** OS, shell, folder, date and the sandbox / read-only notes. */
+  readonly environment?: boolean;
+  /** Global and workspace AGENTS.md. */
+  readonly projectInstructions?: boolean;
+  /** The tool list, tool rules and model-specific guidance. */
+  readonly guidance?: boolean;
+};
+
+/** What the prompt builder needs from a composed chat. `text` absent means Term2's current default instructions. */
+export type PromptSelection = PromptBlocks & { readonly text?: string };
+
 export type AssistantInstructions =
   | { readonly kind: 'inherited' }
+  /**
+   * Literal text that replaces the whole assembled prompt. The web client no longer writes it; chats saved with it
+   * keep sending exactly what they did, which is why composed choices are a separate kind.
+   */
   | {
       readonly kind: 'custom';
       readonly text: string;
       readonly features?: AssistantInstructionFeatures;
-      /** Opt-in: a one-line numbers-only status notice (request count, context size, elapsed time) before each request. */
       readonly statusLine?: boolean;
+    }
+  /** The user's own instructions (or the default) with Term2's parts built fresh around them. */
+  | {
+      readonly kind: 'composed';
+      readonly text?: string;
+      readonly blocks?: PromptBlocks;
+      readonly features?: Pick<AssistantInstructionFeatures, 'goals' | 'rollover'>;
+      /** A one-line numbers-only status notice (request count, context size, elapsed time) before each request. */
+      readonly statusLine?: boolean;
+      /** Label only: the preset these choices came from, if still unchanged. */
+      readonly presetName?: string;
     };
 
-/**
- * The short prompt the one-click Freehand mode starts from. It is ordinary custom text: the user can edit it, and the
- * status line it describes is the separate `statusLine` flag.
- */
+/** The built-in Freehand preset's instructions. */
 export const FREEHAND_PROMPT = [
   'You are a coding agent running in Term2. Work in a loop: observe, reason, act, then check the result.',
   'The shell is your main tool: read, search, edit and test through commands, and use any other tool offered when it fits better.',
   'Set timeout_ms on any command that may run long and wait for it instead of polling.',
-  'Before each model request a one-line status notice reports your request count, context size and elapsed time. It states numbers only; use them to decide when to wrap up or to carry less forward.',
   'Keep answers short. When the task is done, reply without calling a tool.',
 ].join('\n');
 
-export function isFreehand(instructions: AssistantInstructions | undefined): boolean {
-  return instructions?.kind === 'custom' && instructions.statusLine === true;
+/** Sent with the status line, so the explanation exists exactly when the notice does. */
+export const STATUS_LINE_GUIDANCE =
+  'Before each model request a one-line status notice reports your request count, context size and elapsed time. It states numbers only; use them to decide when to wrap up or to carry less forward.';
+
+export function statusLineEnabled(instructions: AssistantInstructions | undefined): boolean {
+  return instructions !== undefined && instructions.kind !== 'inherited' && instructions.statusLine === true;
+}
+
+export function promptSelectionOf(instructions: AssistantInstructions | undefined): PromptSelection | undefined {
+  if (instructions?.kind !== 'composed') return undefined;
+  return { ...instructions.blocks, ...(instructions.text === undefined ? {} : { text: instructions.text }) };
 }
 
 const ASSISTANT_INSTRUCTION_FEATURE_KEYS = ['memory', 'goals', 'rollover'] as const;
 
-/** Whether a feature's prompt fragment is sent: always for inherited chats, unless opted out for custom ones. */
+/** Whether a feature is on: always for inherited chats, unless a chat opted it out. */
 export function assistantFeatureEnabled(
   instructions: AssistantInstructions | undefined,
   feature: (typeof ASSISTANT_INSTRUCTION_FEATURE_KEYS)[number],
 ): boolean {
-  return instructions?.kind !== 'custom' || instructions.features?.[feature] !== false;
+  if (instructions === undefined || instructions.kind === 'inherited') return true;
+  return (instructions.features as AssistantInstructionFeatures | undefined)?.[feature] !== false;
 }
 
 export type AssistantInstructionsCreateOptions = {
@@ -56,56 +89,71 @@ export type AssistantInstructionsCreateOptions = {
 export type AssistantInstructionsPreviewRequest = {
   readonly modelSelection: { readonly provider: string; readonly model: string };
   readonly toolToggles?: Readonly<Record<string, boolean>>;
+  /** The choices to preview; absent previews the default. */
+  readonly assistantInstructions?: AssistantInstructions;
 };
 
-export type AssistantInstructionsPreviewResult = { readonly instructions: string };
+export type AssistantInstructionsPreviewResult = {
+  /** The system prompt those choices produce now. */
+  readonly instructions: string;
+  /** What the instructions editor starts from. */
+  readonly defaultText: string;
+};
 
 export const INHERITED_ASSISTANT_INSTRUCTIONS: AssistantInstructions = Object.freeze({ kind: 'inherited' });
 
+export const MAX_PRESET_NAME_LENGTH = 80;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+const hasOnly = (record: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(record).every((key) => keys.includes(key));
+const isFlags = (value: unknown, keys: readonly string[]): boolean =>
+  value === undefined ||
+  (isRecord(value) && hasOnly(value, keys) && Object.values(value).every((flag) => typeof flag === 'boolean'));
+const isText = (value: unknown): boolean =>
+  typeof value === 'string' && value.length <= MAX_ASSISTANT_INSTRUCTIONS_LENGTH;
+
 export function isAssistantInstructions(value: unknown): value is AssistantInstructions {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  if (record.kind === 'inherited') return Object.keys(record).length === 1;
-  if (
-    record.kind !== 'custom' ||
-    Object.keys(record).some((key) => key !== 'kind' && key !== 'text' && key !== 'features' && key !== 'statusLine') ||
-    (record.statusLine !== undefined && typeof record.statusLine !== 'boolean') ||
-    typeof record.text !== 'string' ||
-    record.text.length > MAX_ASSISTANT_INSTRUCTIONS_LENGTH
-  )
-    return false;
-  if (record.features === undefined) return true;
-  const features = record.features as Record<string, unknown> | null;
-  if (!features || typeof features !== 'object' || Array.isArray(features)) return false;
-  return Object.entries(features).every(
-    ([key, value]) =>
-      (ASSISTANT_INSTRUCTION_FEATURE_KEYS as readonly string[]).includes(key) && typeof value === 'boolean',
+  if (!isRecord(value)) return false;
+  if (value.kind === 'inherited') return Object.keys(value).length === 1;
+  if (value.statusLine !== undefined && typeof value.statusLine !== 'boolean') return false;
+  if (value.kind === 'custom')
+    return (
+      hasOnly(value, ['kind', 'text', 'features', 'statusLine']) &&
+      isText(value.text) &&
+      isFlags(value.features, ASSISTANT_INSTRUCTION_FEATURE_KEYS)
+    );
+  return (
+    value.kind === 'composed' &&
+    hasOnly(value, ['kind', 'text', 'blocks', 'features', 'statusLine', 'presetName']) &&
+    (value.text === undefined || isText(value.text)) &&
+    isFlags(value.blocks, ['environment', 'projectInstructions', 'guidance']) &&
+    isFlags(value.features, ['goals', 'rollover']) &&
+    (value.presetName === undefined ||
+      (typeof value.presetName === 'string' &&
+        value.presetName.length > 0 &&
+        value.presetName.length <= MAX_PRESET_NAME_LENGTH))
   );
 }
 
 export function isAssistantInstructionsPreviewRequest(value: unknown): value is AssistantInstructionsPreviewRequest {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
+  if (!isRecord(value) || !hasOnly(value, ['modelSelection', 'toolToggles', 'assistantInstructions'])) return false;
+  const selection = value.modelSelection;
   if (
-    Object.keys(record).some((key) => key !== 'modelSelection' && key !== 'toolToggles') ||
-    !record.modelSelection ||
-    typeof record.modelSelection !== 'object' ||
-    Array.isArray(record.modelSelection)
-  )
-    return false;
-  const selection = record.modelSelection as Record<string, unknown>;
-  if (
+    !isRecord(selection) ||
     Object.keys(selection).length !== 2 ||
-    typeof selection.provider !== 'string' ||
-    selection.provider.length === 0 ||
-    selection.provider.length > 256 ||
-    typeof selection.model !== 'string' ||
-    selection.model.length === 0 ||
-    selection.model.length > 256
+    [selection.provider, selection.model].some(
+      (part) => typeof part !== 'string' || part.length === 0 || part.length > 256,
+    )
   )
     return false;
-  if (record.toolToggles === undefined) return true;
-  if (!record.toolToggles || typeof record.toolToggles !== 'object' || Array.isArray(record.toolToggles)) return false;
-  const toggles = record.toolToggles as Record<string, unknown>;
-  return Object.keys(toggles).length <= 32 && Object.values(toggles).every((enabled) => typeof enabled === 'boolean');
+  if (value.assistantInstructions !== undefined && !isAssistantInstructions(value.assistantInstructions)) return false;
+  if (value.toolToggles === undefined) return true;
+  const toggles = value.toolToggles;
+  return (
+    isRecord(toggles) &&
+    Object.keys(toggles).length <= 32 &&
+    Object.values(toggles).every((enabled) => typeof enabled === 'boolean')
+  );
 }

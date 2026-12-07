@@ -1,4 +1,5 @@
 /** Private HTTP transport contracts. These DTOs do not carry runtime handles or credentials into Session. */
+import type { AssistantInstructions } from '../shared/contracts/assistant-instructions.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DirectHost, DirectConnection, Principal, WorkspaceGrant } from './in-process-direct-types.js';
 export type { Principal } from './in-process-direct-types.js';
@@ -325,6 +326,8 @@ export type SessionConfiguration = {
   mode: string;
   approvalMode?: SessionApprovalMode;
   toolToggles?: Record<SessionToolToggleKey, boolean>;
+  assistantInstructions?: AssistantInstructions;
+  systemPrompt?: string;
   toolPolicy: { allowWrite: boolean; autoApprove: boolean; allowUnsandboxed: boolean; sshEnabled: boolean };
   configRevision: string;
   defaultsRevision: string | number;

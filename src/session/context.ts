@@ -31,7 +31,12 @@ import {
   type DirectMemoryFact,
   type DirectMemoryState,
 } from './memory.js';
-import { assistantFeatureEnabled, type AssistantInstructions } from '../shared/contracts/assistant-instructions.js';
+import {
+  assistantFeatureEnabled,
+  STATUS_LINE_GUIDANCE,
+  statusLineEnabled,
+  type AssistantInstructions,
+} from '../shared/contracts/assistant-instructions.js';
 
 export type DirectContextFact =
   | DirectGoalFact
@@ -227,9 +232,15 @@ export function planDirectInstructions(
   const instructions = base.includes(DIRECT_MEMORY_GUIDANCE_MARKER)
     ? base.replace(DIRECT_MEMORY_GUIDANCE_MARKER, () => suffix)
     : base + (suffix ? `\n\n${suffix}` : '');
+  const explained = statusLineEnabled(assistantInstructions)
+    ? [instructions, STATUS_LINE_GUIDANCE].filter(Boolean).join('\n\n')
+    : instructions;
   return {
     // A session that never had a goal carries neither goal_check nor its notice.
-    instructions: goalEverSet(goal) ? instructions + renderDurableGoalContext(goal.goal) : instructions,
+    instructions:
+      assistantFeatureEnabled(assistantInstructions, 'goals') && goalEverSet(goal)
+        ? explained + renderDurableGoalContext(goal.goal)
+        : explained,
     requestGoal: goal,
   };
 }

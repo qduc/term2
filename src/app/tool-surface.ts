@@ -174,6 +174,7 @@ export function createToolSurface(selection: ProfileSelection, options: ToolSurf
     includeMemory: !remote && options.includeMemory !== false,
     promptMemoryEnabled: !remote && options.promptMemoryEnabled === true,
     projectInstructions: options.projectInstructions,
+    promptSelection: options.promptSelection,
     withToolInvocation: (name, context, operation) =>
       shell.withInvocation(name, context, () => delegation.withInvocation(name, context, operation)),
     // Session owns the live goal tool and applicability context.

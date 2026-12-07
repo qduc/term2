@@ -1,3 +1,4 @@
+import type { PromptSelection } from '../../shared/contracts/assistant-instructions.js';
 import { buildModelSettings, getProviderCapabilities } from './agent-model-settings.js';
 import type { NestedModelBinding } from '../../tools/nested-run-driver.js';
 import type { DiscordSend } from '../../clients/discord/discord-outbound.js';
@@ -106,6 +107,7 @@ export interface AgentFactoryDeps {
   promptMemoryEnabled?: boolean;
   /** Project text already loaded from the execution target; profile gates still apply. */
   projectInstructions?: string;
+  promptSelection?: PromptSelection;
   /** Bind policy callbacks and physical bodies to their actual source leaf and invocation. */
   withToolInvocation?: <T>(toolName: string, context: unknown, operation: () => Promise<T>) => Promise<T>;
   /** Optional lazy bridge to the production one-shot agent runtime. */
@@ -463,6 +465,7 @@ export function buildAgent(
       promptMemoryEnabled: deps.promptMemoryEnabled,
       onNativeToolSlots: deps.onNativeToolSlots,
       projectInstructions: deps.projectInstructions,
+      promptSelection: deps.promptSelection,
       agentRuntime: deps.getAgentRuntime?.() ?? null,
       postExecuteDeniedRead: Boolean(deps.postExecutePauseCapability),
       sessionAccess: deps.sessionAccess,

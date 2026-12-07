@@ -1,3 +1,4 @@
+import type { PromptSelection } from '../shared/contracts/assistant-instructions.js';
 import { ProfileResolutionError, resolveActiveProfile } from '../config/profiles/index.js';
 import { resolveDisabledCapabilities } from '../config/tool-toggles.js';
 import { shouldPreferPatchEditingModel } from '../model/tool-selection-policy.js';
@@ -9,6 +10,7 @@ export interface SessionToolPostureInput {
   readonly settingsService: ISettingsService;
   readonly loggingService: ILoggingService;
   readonly resolvedModel: string;
+  readonly promptSelection?: PromptSelection;
   readonly executionContext?: ExecutionContext;
   readonly readOnly: boolean;
   readonly readSession: boolean;
@@ -136,6 +138,7 @@ export function resolveSessionToolPosture(input: SessionToolPostureInput): Sessi
   const promptSpec = buildPromptSpec({
     profile,
     model: resolvedModel,
+    selection: input.promptSelection,
     sandboxEnabled,
     executionContext,
     runCodeEnabled: hasCapability('shell'),

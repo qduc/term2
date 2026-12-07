@@ -49,7 +49,8 @@ import type { AgentSurface, ProfileSelection, ToolSurfaceOptions } from './tool-
 import {
   assistantFeatureEnabled,
   INHERITED_ASSISTANT_INSTRUCTIONS,
-  isFreehand,
+  promptSelectionOf,
+  statusLineEnabled,
 } from '../shared/contracts/assistant-instructions.js';
 import { createStatusLine } from '../session/prompts/status-line.js';
 
@@ -227,6 +228,8 @@ export function createDirectRuntimes(
         ...prepared?.surface,
         trimConfig: () => trimConfig,
         sandboxAvailable,
+        // Every surface built for this chat, here and on each reconfiguration, keeps its choices.
+        promptSelection: promptSelectionOf(assistantInstructions),
       };
       const surfaceOptions = {
         ...suppliedSurfaceOptions,
@@ -305,8 +308,12 @@ export function createDirectRuntimes(
           configurationSettings,
           sessionAccount,
           profile: { id: profile.id, version: profile.version, digest: profile.digest },
-          assistantInstructionsPreview: planDirectInstructions(published.instructions, previewState, previewMemory)
-            .instructions,
+          assistantInstructionsPreview: planDirectInstructions(
+            published.instructions,
+            previewState,
+            previewMemory,
+            assistantInstructions,
+          ).instructions,
           rebuilt,
           tasks: () => tasks,
           ...(prepared?.trackMcpCatalog ? { trackMcpCatalog: prepared.trackMcpCatalog } : {}),
@@ -480,7 +487,7 @@ export function createDirectRuntimes(
           unattended: !interactive,
           nativeToolSlots: surface.runtime.nativeToolSlots,
           modelRollover: rolloverAvailable,
-          ...(isFreehand(assistantInstructions)
+          ...(statusLineEnabled(assistantInstructions)
             ? {
                 statusLine: true,
                 contextMilestones: freehandReminders(statusLine, rolloverAvailable ? milestones : undefined),

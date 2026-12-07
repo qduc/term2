@@ -1,3 +1,4 @@
+import type { PromptSelection } from '../shared/contracts/assistant-instructions.js';
 import type { ApprovalReviewResult } from '../shared/contracts/approval-review.js';
 import type { ISessionContextService } from '../shared/service-interfaces.js';
 import type { ToolContextSeed } from '../tools/index.js';
@@ -52,6 +53,7 @@ export type ToolSurfaceOptions = {
   readonly remote?: DirectRemoteWorkspace;
   /** Already-loaded target instructions. Source profile gates remain authoritative. */
   readonly projectInstructions?: string;
+  readonly promptSelection?: PromptSelection;
   /** False when native Session context owns memory; always false over SSH. */
   readonly includeMemory?: boolean;
   /** Prompt-only memory description when Session owns the actual memory tools.

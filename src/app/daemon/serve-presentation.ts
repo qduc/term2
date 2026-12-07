@@ -79,6 +79,8 @@ export function createServePresentation(options: ServePresentationOptions): Dire
         mode: getProfileLabel(current.profileId),
         approvalMode: current.approvalMode,
         toolToggles: current.toolToggles,
+        assistantInstructions: current.assistantInstructions,
+        systemPrompt: current.systemPrompt,
         toolPolicy: directServeToolPosture(
           workspace.access === 'read_write' && current.workspaceAccess === 'read_write' && allowWrite,
           current.approvalMode !== 'off',

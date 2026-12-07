@@ -31,7 +31,7 @@ export interface SettledStreamingSpeed {
 }
 
 /** Average characters per token heuristic for English/code text when provider does not stream token counts. */
-export const DEFAULT_CHARS_PER_TOKEN = 3.8;
+const DEFAULT_CHARS_PER_TOKEN = 3.8;
 
 /** Live speed is computed over a trailing window so it tracks current throughput, not the whole-request average. */
 const LIVE_WINDOW_MS = 3000;

@@ -2,7 +2,7 @@ import React, { type FC } from 'react';
 import { Box, Text } from 'ink';
 import { useTheme } from '../../components/theme.js';
 import { useTerminalColumns } from '../../hooks/use-terminal-columns.js';
-import { formatTokensPerSecond } from '../../utils/streaming/streaming-speed-tracker.js';
+import { formatTokensPerSecond } from '../../../../../shared/utils/streaming/streaming-speed-tracker.js';
 import { BRAILLE_SPINNER, useSpinnerFrame } from '../shared/spinner.js';
 import type { HintsProps, InputFrameProps, PromptMarkerProps, WorkingIndicatorView } from '../types.js';
 import { Hairline, cells } from './parts.js';

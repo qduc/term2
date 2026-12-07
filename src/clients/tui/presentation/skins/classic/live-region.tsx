@@ -2,7 +2,7 @@ import React, { type FC } from 'react';
 import { Box, Text } from 'ink';
 import Divider from '../../components/common/Divider.js';
 import { GLYPH_SEPARATOR, useTheme } from '../../components/theme.js';
-import { formatTokensPerSecond } from '../../utils/streaming/streaming-speed-tracker.js';
+import { formatTokensPerSecond } from '../../../../../shared/utils/streaming/streaming-speed-tracker.js';
 import type {
   HintsProps,
   ShellActivityProps,

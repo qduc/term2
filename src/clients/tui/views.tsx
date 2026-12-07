@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { StreamingSpeedTracker } from './presentation/utils/streaming/streaming-speed-tracker.js';
+import { StreamingSpeedTracker } from '../../shared/utils/streaming/streaming-speed-tracker.js';
 import { Box, Text } from 'ink';
 import { useTheme } from './presentation/components/theme.js';
 import MarkdownRenderer from './presentation/components/MarkdownRenderer.js';

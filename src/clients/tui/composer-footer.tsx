@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { formatTokensPerSecond } from './presentation/utils/streaming/streaming-speed-tracker.js';
+import { formatTokensPerSecond } from '../../shared/utils/streaming/streaming-speed-tracker.js';
 import { Text } from 'ink';
 import { useSkin } from './presentation/skins/SkinContext.js';
 import { GLYPH_WARNING, useTheme } from './presentation/components/theme.js';

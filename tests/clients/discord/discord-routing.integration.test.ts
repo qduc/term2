@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { DiscordBridge } from '../../../src/clients/discord/discord-bridge.js';
-import { ControlSocketServer } from '../../../src/clients/control-socket/control-socket.js';
+import { ControlSocketServer } from '../../../src/clients/control/transport.js';
 
 it('rejects other authors and wrong-channel responses at the real bridge ingress', async () => {
   const root = mkdtempSync(join(tmpdir(), 'term2-discord-routing-'));

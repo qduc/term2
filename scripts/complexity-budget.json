@@ -61,10 +61,6 @@
       "lines": 1042,
       "reason": "Verbatim port of legacy source/components/prompt/ApprovalPrompt.tsx (every approval and ask_user layout and key path); only its data access changed, so it matches legacy by construction. The apply_patch preview is the one exception: its parsing, escaping and paging live in presentation/utils/apply-patch-display.ts and presentation/components/prompt/ApplyPatchPreview.tsx."
     },
-    "src/clients/control-socket/control-socket.ts": {
-      "lines": 889,
-      "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."
-    },
     "src/clients/discord/discord-bridge.ts": {
       "lines": 1275,
       "reason": "Moved unchanged from source/ in the #87 tree move; not yet split."

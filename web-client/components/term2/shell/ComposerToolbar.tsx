@@ -1,15 +1,12 @@
 'use client';
 
-import { Lock, SlidersHorizontal } from 'lucide-react';
-
 import { memo, useCallback, useMemo, type RefObject } from 'react';
-import { ArrowUp, LoaderCircle, Square } from 'lucide-react';
+import { ArrowUp, LoaderCircle, Lock, SlidersHorizontal, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
-import { SESSION_TOOL_TOGGLE_KEYS, type SessionToolToggleKey, type SessionToolToggles } from '../../../lib/term2/types';
 import { ApprovalPicker } from '../ApprovalPicker';
 import { goalCommandText } from '../../../lib/term2/composer-text';
 import { CommandMenu } from '../CommandMenu';
@@ -143,7 +140,8 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             if (!skillPickedRef.current) return;
             skillPickedRef.current = false;
             event.preventDefault();
-            composerRef.current?.focus();
+            // This runs a moment after the picker closed. If it was reopened meanwhile, taking focus would shut the new one.
+            if (!shell.store.get().panels.skills) composerRef.current?.focus();
           }}
         >
           <SkillsPopover

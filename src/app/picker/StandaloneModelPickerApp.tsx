@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { Box, Text, useInput } from 'ink';
-import ModelSelectionMenu from '../../clients/tui/menus/ModelSelectionMenu.js';
+import { ModelSelectionMenu } from '../../clients/tui/menus/model-picker/index.js';
 import { useStandaloneModelPicker } from './use-standalone-model-picker.js';
 import type { SettingsService } from '../settings/settings-service.js';
 import type { ILoggingService } from '../../shared/service-interfaces.js';

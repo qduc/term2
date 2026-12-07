@@ -24,8 +24,7 @@ import {
   type ModelTab,
 } from '../../model/models/model-tabs.js';
 import { filterUnifiedModels, mergeUnifiedModels } from '../../model/models/unified-model-catalog.js';
-import { useModelNicknameDraft } from '../../clients/tui/menus/use-model-nickname-draft.js';
-import { isCatalogUnavailable } from '../../clients/tui/menus/use-model-catalog.js';
+import { isCatalogUnavailable, useModelNicknameDraft } from '../../clients/tui/menus/model-picker/index.js';
 
 /**
  * Drives `ModelSelectionMenu` outside the composer's autocomplete machinery

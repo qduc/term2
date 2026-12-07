@@ -9,9 +9,9 @@
  * session handle as their first argument, since the client cannot reach the
  * process-wide registry.
  */
-import type { MenuModelCatalog, MenuModelInfo as ModelInfo, TuiModelSettings } from '../integration.js';
+import type { MenuModelCatalog, MenuModelInfo as ModelInfo, TuiModelSettings } from '../../integration.js';
 
-export type { MenuModelInfo as ModelInfo } from '../integration.js';
+export type { MenuModelInfo as ModelInfo } from '../../integration.js';
 export type ModelSettings = TuiModelSettings;
 
 // --- src/model/models/model-favorites.ts (pure part)

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useInputContext } from './input-context.js';
-import { isCatalogUnavailable, useModelCatalog } from './use-model-catalog.js';
-import { useModelNicknameDraft } from './use-model-nickname-draft.js';
+import { isCatalogUnavailable, useModelCatalog, useModelNicknameDraft } from './model-picker/index.js';
 import { getModelSettingConfigForInput } from './model-settings.js';
 import {
   ModelCatalogSession,
@@ -24,7 +23,7 @@ import {
   toggleFavoriteModel,
   type ModelSettings,
   type ModelTab,
-} from './model-catalog.js';
+} from './model-picker/model-catalog.js';
 
 const SETTING_KEYS = {
   AGENT_FAVORITE_MODELS: 'agent.favoriteModels',

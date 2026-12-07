@@ -9,11 +9,11 @@ import {
   type ModelSettings as SettingsService,
   type ModelTab,
 } from './model-catalog.js';
-import { useSetting } from './use-setting.js';
+import { useModelCredentialSetting } from './use-model-credential-setting.js';
 import type { NicknameDraftState } from './use-model-nickname-draft.js';
-import { MenuContainer, MenuFooter, SelectionMarker } from './MenuContainer.js';
-import { ScrollableTabBar } from './ScrollableTabBar.js';
-import { GLYPH_FAVORITE, GLYPH_WARNING, useTheme } from '../presentation/components/theme.js';
+import { MenuContainer, MenuFooter, SelectionMarker } from '../MenuContainer.js';
+import { ScrollableTabBar } from '../ScrollableTabBar.js';
+import { GLYPH_FAVORITE, GLYPH_WARNING, useTheme } from '../../presentation/components/theme.js';
 import {
   MODEL_MENU_NICKNAME_DRAFT_BINDINGS,
   MODEL_MENU_NICKNAME_EDIT_BINDINGS,
@@ -21,7 +21,7 @@ import {
   MODEL_MENU_PROVIDER_FALLBACK_BINDINGS,
   bindingHints,
   modelMenuFooterBindings,
-} from './menu-bindings.js';
+} from '../menu-bindings.js';
 
 const EMPTY_FAVORITE_KEYS = new Set<string>();
 
@@ -111,8 +111,8 @@ const ModelSelectionMenu: FC<Props> = ({
         providerDimension: !isUnified,
         nicknameAvailable: isFavoritesTab || isNicknamesTab || isUnified,
       });
-  const openAIApiKey = useSetting(settingsService, 'agent.openai.apiKey');
-  const openRouterApiKey = useSetting(settingsService, 'agent.openrouter.apiKey');
+  const openAIApiKey = useModelCredentialSetting(settingsService, 'agent.openai.apiKey');
+  const openRouterApiKey = useModelCredentialSetting(settingsService, 'agent.openrouter.apiKey');
   const tabItems = useMemo(() => {
     const sorted = settingsService.providers();
     const availableIds = new Set(settingsService.availableProviderIds(sorted.map((p) => p.id)));

@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Box, Text } from 'ink';
-import ModelSelectionMenu from './ModelSelectionMenu.js';
+import { ModelSelectionMenu } from './model-picker/index.js';
 import { computeModelInsertion } from './insertions.js';
 import type { useModelSelection } from './use-model-selection.js';
 import type { MenuComponentProps } from './menu-registry.js';
@@ -10,7 +10,7 @@ import {
   resolveProviderCredentials,
   serializeFavorite,
   type ModelSettings as SettingsService,
-} from './model-catalog.js';
+} from './model-picker/model-catalog.js';
 import { useTheme } from '../presentation/components/theme.js';
 import { useMenuInteraction } from './use-menu-interaction.js';
 

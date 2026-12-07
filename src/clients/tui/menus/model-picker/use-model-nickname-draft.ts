@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { MenuModelInfo, MenuNicknameConflict, TuiModelSettings } from '../integration.js';
+import type { MenuModelInfo, MenuNicknameConflict, TuiModelSettings } from '../../integration.js';
 import { serializeFavorite } from './model-catalog.js';
 
 /** A nickname edit is bound to one visible row and never borrows the filter buffer. */

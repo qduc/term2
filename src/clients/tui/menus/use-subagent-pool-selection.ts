@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
-import { isCatalogUnavailable, useModelCatalog } from './use-model-catalog.js';
+import { isCatalogUnavailable, useModelCatalog } from './model-picker/index.js';
 import { useInputContext } from './input-context.js';
 import type { MenuProviderSelectionItem as ProviderSelectionItem } from '../integration.js';
 import { useSelection } from './use-selection.js';
@@ -22,7 +22,7 @@ import {
   serializeFavorite,
   type ModelInfo,
   type ModelSettings as SettingsService,
-} from './model-catalog.js';
+} from './model-picker/model-catalog.js';
 
 const SETTING_KEYS = { AGENT_MODEL_SELECTION: 'agent.modelSelection' } as const;
 const SUBAGENT_POOL_REASONING_EFFORTS = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;

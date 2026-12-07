@@ -660,14 +660,6 @@
       "reason": "Terminal UI skin slot implementation for zen skin conforming to the Skin interface (docs/plans/terminal-ui/theme-system.md)."
     },
     {
-      "file": "clients/tui/menus/use-setting.ts",
-      "reason": "Specialized hook synchronizing setting state in interactive menu pickers."
-    },
-    {
-      "file": "clients/tui/presentation/hooks/use-setting.ts",
-      "reason": "General React hook subscribing to configuration setting updates in the TUI."
-    },
-    {
       "file": "tools/languages/utils.ts",
       "reason": "Language tool execution helpers for AST traversal and syntax error extraction."
     },

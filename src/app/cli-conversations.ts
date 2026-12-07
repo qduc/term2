@@ -6,6 +6,7 @@ import { readDirectListDetails } from '../session/listing/index.js';
 import { withNativeCatalogue, type NativeCatalogueEntry } from './native-catalogue.js';
 import { resolveDirectRemoteConnection } from './remote/remote-config.js';
 import type { SessionOptions } from './cli-args.js';
+import type { SessionActivity } from '../session/activity.js';
 import { formatResumeList } from '../session/resume-list.js';
 import { displaySessionId, storedSessionId } from '../protocol/session-id.js';
 
@@ -123,15 +124,21 @@ export async function resolveNativeResume(directory: string, options: SessionOpt
 }
 
 /** Rows for legacy's `--resume ls` listing (src/shared/utils/resume-list.ts formats them), from the native catalogue. */
-export async function listNativeConversations(directory: string, options: SessionOptions) {
+export async function listNativeConversations(
+  directory: string,
+  options: SessionOptions,
+  live: ReadonlyMap<string, SessionActivity> = new Map(),
+) {
   const found = recentWithUnreadable(directory, await selection(options));
-  const conversations = found.entries.slice(0, 10);
+  // Sessions still being worked on come first, so none of them falls off the end of the list.
+  const conversations = [...found.entries].sort((a, b) => Number(live.has(b.id)) - Number(live.has(a.id))).slice(0, 10);
   const details = readDirectListDetails(
     directory,
     conversations.map((lineage) => lineage.id),
   );
   const rows = conversations.map((lineage) => ({
     id: displaySessionId(lineage.id),
+    ...(live.has(lineage.id) ? { activity: live.get(lineage.id) } : {}),
     updatedAt: lineage.updated,
     ...details.get(lineage.id),
     ...(lineage.target === 'local' ? {} : { sshHost: lineage.target, projectPath: lineage.workspace }),

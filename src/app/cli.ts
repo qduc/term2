@@ -416,9 +416,11 @@ async function main(args: readonly string[]): Promise<number> {
       return runLogin(command.provider);
     case 'list-models':
       return runListModelsCommand(command.search, command.refresh);
-    case 'list-conversations':
-      stdout.write(`${listingText(await listNativeConversations(conversationsDirectory(), command.options))}\n`);
+    case 'list-conversations': {
+      const live = await (await import('./daemon/live-sessions.js')).readLiveSessionActivity();
+      stdout.write(`${listingText(await listNativeConversations(conversationsDirectory(), command.options, live))}\n`);
       return 0;
+    }
     case 'interactive': {
       if (command.refused) throw refused(command.refused);
       const windowsTui =

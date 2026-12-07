@@ -43,6 +43,8 @@ export type TuiWorkspaceSessionItem = {
   readonly updatedAt?: string;
   readonly messageCount?: number;
   readonly model: { readonly provider: string; readonly model: string };
+  /** Set for a session the daemon is still working on. */
+  readonly activity?: 'waiting' | 'running';
 };
 
 export type TuiSkillEntry = {

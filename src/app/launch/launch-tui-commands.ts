@@ -111,6 +111,7 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
         firstUserMessage: session.title,
         messageCount: session.messageCount,
         model: `${session.model.provider}/${session.model.model}`,
+        activity: session.activity,
       }))
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   };
@@ -138,6 +139,7 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
         displaySessionId(session.id),
         session.updatedAt ? localMinute(session.updatedAt) : undefined,
         session.title ?? '(no messages yet)',
+        session.activity === 'waiting' ? '(waiting for you)' : session.activity ? '(running)' : undefined,
       ]
         .filter(Boolean)
         .join('  '),
@@ -376,6 +378,10 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
           return { message: helpText() };
         case 'quit':
           return { exit: true };
+        case 'detach':
+          return backend.mode === 'daemon'
+            ? { exit: true }
+            : { message: 'This session runs inside this terminal, so leaving would stop it. Use /quit to exit.' };
         case 'resume':
           return resume(argument);
         case 'model':

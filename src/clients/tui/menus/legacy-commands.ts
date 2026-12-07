@@ -79,6 +79,7 @@ export const COMMAND_SECTIONS: readonly (readonly [string, readonly Entry[]])[] 
       { name: 'help', description: 'Show commands and keyboard shortcuts' },
       { name: 'bridge', description: 'Connect or disconnect this session from the Discord bridge' },
       { name: 'restart', description: 'Reload Term2 (use /restart stop to stop background work)' },
+      { name: 'detach', description: 'Leave this session running and exit' },
       { name: 'quit', description: 'Exit the application' },
     ],
   ],

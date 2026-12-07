@@ -5,6 +5,7 @@
  * `DaemonTuiSettingsStore`, and supports bounded reconnect on dropped connections / `resync_required`.
  */
 import fs from 'node:fs';
+import { sessionActivity, type SessionActivity } from '../../session/activity.js';
 import { holdSigintDuringTeardown } from '../../shared/lib/exit-after-drain.js';
 import { stderr, stdout } from 'node:process';
 import type { MenuModelInfo, MenuPathEntry } from '../../clients/tui/integration.js';
@@ -256,12 +257,15 @@ async function openDaemonTuiSession(
           updatedAt?: string;
           messageCount?: number;
           model: { provider: string; model: string };
+          activity?: SessionActivity;
         }> = [];
         let cursor: string | undefined;
         for (let page = 0; page < 5; page += 1) {
           const res = await host.listSessionsByCwd(workspaceRoot, { limit: 100, ...(cursor ? { cursor } : {}) });
           for (const item of res.sessions) {
+            const activity = sessionActivity(item);
             sessions.push({
+              ...(activity ? { activity } : {}),
               id: item.id,
               ...(item.title ? { title: item.title } : {}),
               updatedAt: item.updatedAt,

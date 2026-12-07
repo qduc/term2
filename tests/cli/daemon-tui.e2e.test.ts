@@ -398,6 +398,97 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
   );
 
   it(
+    'leaves a running turn behind with /detach, lists it as running, and comes back to its answer',
+    async () => {
+      const provider = await startProvider(['finished while you were away'], 1);
+      cleanups.push(() => provider.close());
+      const fixture = createFixture(provider.baseUrl, 'term2-detach');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+      const launch = (args: readonly string[]) => {
+        const session = spawnTerminal(process.execPath, [builtCli, ...args], {
+          cwd: fixture.workspace,
+          env: fixture.env,
+          cols: 100,
+          rows: 30,
+        });
+        cleanups.push(() => session.dispose());
+        return session;
+      };
+      const listing = async () =>
+        (
+          await execFileAsync(process.execPath, [builtCli, '--resume', 'ls'], {
+            cwd: fixture.workspace,
+            env: fixture.env,
+          })
+        ).stdout;
+
+      const first = launch([]);
+      await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
+      await submitLine(first, fixture.idlePath, 'start the long job');
+      await expect.poll(() => provider.requests().length, { timeout: 30_000 }).toBe(1);
+      await submitLine(first, fixture.idlePath, '/detach');
+      expect((await first.waitForExit(30_000)).exitCode).toBe(0);
+      expect(first.getVisibleOutput()).toContain('Still running in the background: a turn.');
+      const id = /term2 --resume (\S+)/.exec(first.getVisibleOutput())?.[1];
+      expect(id).toBeTruthy();
+      expect(await listing()).toMatch(new RegExp(`${id}.*● running`));
+
+      // A new terminal's resume menu marks it too.
+      const other = launch([]);
+      await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
+      other.write('/resume ');
+      await other.waitForOutput('● running · start the long job', 30_000);
+      other.dispose();
+
+      // The model answers with no terminal attached.
+      provider.release();
+      await expect.poll(listing, { timeout: 30_000 }).not.toContain('● running');
+      const second = launch(['--resume', id!]);
+      await second.waitForOutput('finished while you were away', 30_000);
+      expect(provider.requests()).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'names the approval mode that gets back into a detached session running wider than the saved one',
+    async () => {
+      const provider = await startProvider(['wide-session-done'], 1);
+      cleanups.push(() => provider.close());
+      const fixture = createFixture(provider.baseUrl, 'term2-detach-wide');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+      const launch = (args: readonly string[]) => {
+        const session = spawnTerminal(process.execPath, [builtCli, ...args], {
+          cwd: fixture.workspace,
+          env: fixture.env,
+          cols: 100,
+          rows: 30,
+        });
+        cleanups.push(() => session.dispose());
+        return session;
+      };
+
+      const first = launch(['--approval-mode', 'always']);
+      await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
+      await submitLine(first, fixture.idlePath, 'start the wide job');
+      await expect.poll(() => provider.requests().length, { timeout: 30_000 }).toBe(1);
+      await submitLine(first, fixture.idlePath, '/detach');
+      expect((await first.waitForExit(30_000)).exitCode).toBe(0);
+      const id = /term2 --resume (\S+) --approval-mode always/.exec(first.getVisibleOutput())?.[1];
+      expect(id).toBeTruthy();
+
+      // The saved mode asks first, so a plain resume must not join; the refusal says what would.
+      const plain = launch(['--resume', id!]);
+      await plain.waitForOutput('resume with --approval-mode always', 30_000);
+
+      const back = launch(['--resume', id!, '--approval-mode', 'always']);
+      provider.release();
+      await back.waitForOutput('wide-session-done', 30_000);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'keeps delayed terminal probe replies out of the composer',
     async () => {
       const fixture = createFixture('http://127.0.0.1:1/v1', 'term2-late-terminal-reply');
@@ -1038,7 +1129,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       // terminal asks for, and it cannot be reopened: the resume is refused instead of joining that policy (item 18).
       const beforeRefusal = await waitForHarnessIdleGeneration(fixture.idlePath);
       await resume();
-      await tui.waitForOutput('open elsewhere with a wider approval posture', 30_000);
+      await tui.waitForOutput('still live with a wider approval posture', 30_000);
       await waitForHarnessIdleGeneration(fixture.idlePath, { after: beforeRefusal });
       expect(tui.getOutput()).not.toContain('seed-done');
       // The terminal's own fresh session and the held one.

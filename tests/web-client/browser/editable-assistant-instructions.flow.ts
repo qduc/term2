@@ -202,6 +202,11 @@ test('a context changed after a failed first send reaches the chat that is actua
   await send(page, prompt);
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
   expect(failed).toBe(true);
+  // New chat in the same folder reuses that chat, so it keeps the tool switches with the instructions.
+  await newChat(page, app);
+  await openEditor(page);
+  await expect(panel(page).getByRole('switch', { name: 'Skills' })).toHaveAttribute('aria-checked', 'false');
+  await panel(page).getByRole('button', { name: 'Cancel' }).click();
   // The failed send already created a Freehand chat; Default must not be sent into it.
   await pickPreset(page, 'Default');
   await send(page, prompt);

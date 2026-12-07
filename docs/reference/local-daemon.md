@@ -29,6 +29,31 @@ daemon cannot be reached, the error names `--in-process` as the way out.
 | Web and gateway | `term2-web` passes the environment to `term2 serve`. The daemon hosts the gateway listener while the serve client holds its lease. Serve with a custom issuer or audience uses the in-process host. |
 | ACP | `term2 acp` uses the daemon for ACP v2 clients. ACP v1 clients, which choose Assisted or Unattended approval mode, run in-process. |
 
+## Leave a session and come back
+
+The daemon owns the session, so leaving the terminal UI does not stop its work.
+`/detach`, `/quit`, a second Ctrl+C and closing the terminal all leave the
+running turn and background tasks going, and their results still reach the
+agent. To stop work, cancel it first (Ctrl+C with an empty input stops the
+running turn, so it is not a way to leave one running; use `/detach`).
+
+On the way out the terminal says what is still running and prints the command
+to come back. `term2 --resume ls` and the `/resume` menu list sessions the
+daemon is working on first, marked `● running` or `⏸ waiting for you`. An
+approval or question stays open until you resume and answer it; nothing
+notifies you meanwhile, and hooks run by the terminal do not fire while no
+terminal is attached.
+
+A session whose approval mode differs from your saved one stays open in the
+daemon. A resume that would join a wider session is refused. The command printed
+on exit carries the session's `--approval-mode`, and `SANDBOX_ENABLED=false`
+when it ran without the sandbox you normally use; a refusal names the approval
+mode when that alone would get in. While an approval
+prompt is open you cannot type `/detach`: close the terminal instead.
+
+An `--in-process` session lives in its terminal: leaving stops it, and
+`/detach` says so.
+
 ## Inspect and stop the daemon
 
 Run these from a host terminal as the same user and with the same store and

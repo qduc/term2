@@ -121,6 +121,7 @@ function modelOf(
 
 interface ResumeListEntry {
   id: string;
+  activity?: 'waiting' | 'running';
   shortRef?: string;
   updatedAt: string;
   projectPath?: string;
@@ -184,7 +185,13 @@ export function formatResumeList(
       metaParts.push(`model: ${entry.model}`);
     }
     const metaLine = `   Updated: ${chalk.yellow(dateStr)} (${chalk.dim(metaParts.join(', '))})`;
-    lines.push(`${chalk.green(num)} ${idStr}`);
+    const activity =
+      entry.activity === 'waiting'
+        ? chalk.yellow.bold('  ⏸ waiting for you')
+        : entry.activity
+        ? chalk.green.bold('  ● running')
+        : '';
+    lines.push(`${chalk.green(num)} ${idStr}${activity}`);
     lines.push(metaLine);
 
     if (entry.firstUserMessage) {

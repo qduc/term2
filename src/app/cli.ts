@@ -30,7 +30,13 @@ import { isControlSocketName } from '../clients/control-socket/control-socket.js
 import { createSettingsService, type SettingsService, type AppSettingsOptions } from './settings/settings.js';
 import { runSandboxNetworkCommand } from './lib/cli-sandbox-network.js';
 import { runLogin, runListModelsCommand } from './cli-account-commands.js';
-import { listingText, listNativeConversations, resolveNativeResume, ResumeRefusal } from './cli-conversations.js';
+import {
+  listingText,
+  listNativeConversations,
+  readLiveSessionActivity,
+  resolveNativeResume,
+  ResumeRefusal,
+} from './cli-conversations.js';
 import {
   launchDirect,
   INTERACTIVE_TERMINAL_REQUIRED,
@@ -416,9 +422,11 @@ async function main(args: readonly string[]): Promise<number> {
       return runLogin(command.provider);
     case 'list-models':
       return runListModelsCommand(command.search, command.refresh);
-    case 'list-conversations':
-      stdout.write(`${listingText(await listNativeConversations(conversationsDirectory(), command.options))}\n`);
+    case 'list-conversations': {
+      const live = await readLiveSessionActivity();
+      stdout.write(`${listingText(await listNativeConversations(conversationsDirectory(), command.options, live))}\n`);
       return 0;
+    }
     case 'interactive': {
       if (command.refused) throw refused(command.refused);
       const windowsTui =

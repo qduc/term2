@@ -20,3 +20,15 @@ export function dormantSessionStatus(
     ? 'interrupted'
     : 'idle';
 }
+
+/** What a listed session is doing that its owner may want to come back to; undefined when nothing is. */
+export type SessionActivity = 'waiting' | 'running';
+
+/** Only a live session reports these: a dormant one is listed idle, interrupted or closed with no tasks. */
+export function sessionActivity(session: {
+  readonly status?: unknown;
+  readonly activeBackgroundTaskCount?: unknown;
+}): SessionActivity | undefined {
+  if (session.status === 'awaiting_interaction') return 'waiting';
+  return session.status === 'running' || Number(session.activeBackgroundTaskCount) > 0 ? 'running' : undefined;
+}

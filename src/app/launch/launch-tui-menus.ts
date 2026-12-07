@@ -296,7 +296,12 @@ export function createDirectTuiMenus(options: MenuOptions): TuiMenus {
       // been saved yet, as legacy writes it at launch), then hides it; the hook drops zero-message entries.
       async list(sessionId) {
         const { sessions } = await backend.listWorkspaceSessions(root);
-        const ranked = [...sessions].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+        // Sessions still being worked on come first, however long ago they last changed.
+        const ranked = [...sessions].sort(
+          (a, b) =>
+            Number(Boolean(b.activity)) - Number(Boolean(a.activity)) ||
+            (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
+        );
         const recent = ranked.some((session) => session.id === sessionId)
           ? ranked.slice(0, RECENT_CONVERSATIONS)
           : ranked.slice(0, RECENT_CONVERSATIONS - 1);
@@ -310,6 +315,7 @@ export function createDirectTuiMenus(options: MenuOptions): TuiMenus {
               ...(session.messageCount !== undefined ? { messageCount: session.messageCount } : {}),
               model: session.model.model,
               provider: session.model.provider,
+              ...(session.activity ? { activity: session.activity } : {}),
             }),
           );
       },

@@ -56,11 +56,13 @@ function wider(live: Posture, asked: Posture): boolean {
   );
 }
 
-function refusal(): ClientApiRpcError {
+/** `joinMode`: the approval mode that, asked for, would admit this launch. Absent when none would. */
+function refusal(joinMode: string | undefined): ClientApiRpcError {
   return new ClientApiRpcError(
     'busy',
-    'This session is open elsewhere with a wider approval posture than this launch asked for. ' +
-      'Close it there, or wait until it is idle, and resume again.',
+    'This session is still live with a wider approval posture than this launch asked for. ' +
+      (joinMode ? `To join it as it is, resume with --approval-mode ${joinMode}. Otherwise wait` : 'Wait') +
+      ' until it is idle, closing it first if it is open elsewhere, and resume again.',
     { retryable: true },
   );
 }
@@ -147,7 +149,8 @@ export function createDaemonLaunchGate(deps: {
     const supervisionDiffers =
       Boolean(app.enforcedSettings(sessionId)) &&
       (launches.recordsOf(sessionId).flags?.supervised === true) !== (values.flags?.supervised === true);
-    if (!live) return { differs: supervisionDiffers, wider: false, loosens: false, supervisionDiffers };
+    if (!live)
+      return { differs: supervisionDiffers, wider: false, loosens: false, supervisionDiffers, joinMode: undefined };
     const requireSandbox = values.flags?.requireSandbox === true;
     const asked: Posture = {
       headless: values.policy?.mode === 'headless' || values.flags?.clientMode === 'headless',
@@ -174,6 +177,12 @@ export function createDaemonLaunchGate(deps: {
       wider: wider(live, asked),
       loosens: wider(applied, live),
       supervisionDiffers,
+      joinMode:
+        typeof live.approvalMode === 'string' &&
+        live.approvalMode !== 'off' &&
+        !wider(live, { ...asked, approvalMode: live.approvalMode })
+          ? live.approvalMode
+          : undefined,
     };
   };
 
@@ -202,7 +211,7 @@ export function createDaemonLaunchGate(deps: {
         (app.host.connectionCount?.(sessionId) ?? 0) > 1 || launches.awaitedByAnother(sessionId, own);
       if (after.supervisionDiffers || (gated && (after.wider || (after.loosens && shared())))) {
         conn.close();
-        throw after.supervisionDiffers ? supervisionConflict() : after.wider ? refusal() : loosening();
+        throw after.supervisionDiffers ? supervisionConflict() : after.wider ? refusal(after.joinMode) : loosening();
       }
       return conn;
     },
@@ -286,7 +295,7 @@ export function createDaemonLaunchGate(deps: {
       const posture = compare(sessionId, values, false);
       if (posture.wider || posture.supervisionDiffers) {
         conn.close();
-        throw posture.supervisionDiffers ? supervisionConflict() : refusal();
+        throw posture.supervisionDiffers ? supervisionConflict() : refusal(posture.joinMode);
       }
       return conn;
     },

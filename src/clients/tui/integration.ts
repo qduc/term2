@@ -203,6 +203,8 @@ export interface MenuSettingsService {
 /** Legacy `ConversationListEntry` (src/session/conversation/conversation-persistence.ts). */
 export type MenuConversationEntry = {
   id: string;
+  /** Set for a session the daemon is still working on. */
+  activity?: 'waiting' | 'running';
   shortRef?: string;
   updatedAt: string;
   projectPath?: string;

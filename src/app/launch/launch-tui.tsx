@@ -1,4 +1,5 @@
 import { executeShellCommand } from '../../tools/shell/execute-shell.js';
+import { leftRunningNotice, rejoinCommand } from './left-running.js';
 import { formatShellExecutionOutput } from '../../shared/utils/shell/shell-output.js';
 /** The interactive terminal client on the direct host. The app owns the connection and replaces it across sessions. */
 import fs from 'node:fs';
@@ -328,8 +329,15 @@ async function renderMountedTui(options: {
       if (remote.port && remote.port !== 22) args.push('--ssh-port', String(remote.port));
     }
     args.push('--resume', displaySessionId(exitedSnapshot.sessionId));
+    let leftRunning: string | undefined;
+    if (backend.mode === 'daemon') {
+      leftRunning = leftRunningNotice(exitedSnapshot);
+      const live = backend.liveSettings(exitedSnapshot.sessionId);
+      if (live) args.splice(0, args.length, ...rejoinCommand(args, live, backend.persistentSettings));
+    }
     stdout.write(
-      `\nSession: ${displaySessionId(exitedSnapshot.sessionId)}\nTo resume this conversation: ${args.join(' ')}\n`,
+      `\nSession: ${displaySessionId(exitedSnapshot.sessionId)}\n${leftRunning ? `${leftRunning}\n` : ''}` +
+        `To resume this conversation: ${args.join(' ')}\n`,
     );
   }
   return options.getExitCode();

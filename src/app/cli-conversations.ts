@@ -6,6 +6,7 @@ import { readDirectListDetails } from '../session/listing/index.js';
 import { withNativeCatalogue, type NativeCatalogueEntry } from './native-catalogue.js';
 import { resolveDirectRemoteConnection } from './remote/remote-config.js';
 import type { SessionOptions } from './cli-args.js';
+import { sessionActivity, type SessionActivity } from '../session/activity.js';
 import { formatResumeList } from '../session/resume-list.js';
 import { displaySessionId, storedSessionId } from '../protocol/session-id.js';
 
@@ -122,16 +123,65 @@ export async function resolveNativeResume(directory: string, options: SessionOpt
   return { ...options, resumeId: lineage.logicalSessionId };
 }
 
+/**
+ * What the running daemon is working on, to label `--resume ls`. The list itself comes from disk, so no
+ * daemon, or one that cannot answer, leaves it unlabelled. This never starts a daemon.
+ */
+export async function readLiveSessionActivity(): Promise<ReadonlyMap<string, SessionActivity>> {
+  const live = new Map<string, SessionActivity>();
+  try {
+    // Loaded here so that other launches do not pay for the daemon client.
+    const { connectRemoteDirectHost } = await import('./daemon/connect-daemon-host.js');
+    const { host } = await connectRemoteDirectHost({
+      clientKind: 'resume_list',
+      allowAutoStart: false,
+      allowIdleUpgrade: false,
+    });
+    try {
+      let cursor: string | undefined;
+      // The same bound as the terminal's own session list.
+      for (let page = 0; page < 5; page += 1) {
+        const result = await host.rpc.request<{
+          readonly sessions: readonly { readonly id: string; readonly status: string }[];
+          readonly nextCursor?: string | null;
+        }>(
+          'session.list',
+          { limit: 100, ...(cursor ? { cursor } : {}) },
+          // A label is not worth waiting out a stuck daemon for.
+          2_000,
+        );
+        for (const session of result.sessions) {
+          const activity = sessionActivity(session);
+          if (activity) live.set(session.id, activity);
+        }
+        if (!result.nextCursor) break;
+        cursor = result.nextCursor;
+      }
+    } finally {
+      await host.dispose();
+    }
+  } catch {
+    // Unlabelled.
+  }
+  return live;
+}
+
 /** Rows for legacy's `--resume ls` listing (src/shared/utils/resume-list.ts formats them), from the native catalogue. */
-export async function listNativeConversations(directory: string, options: SessionOptions) {
+export async function listNativeConversations(
+  directory: string,
+  options: SessionOptions,
+  live: ReadonlyMap<string, SessionActivity> = new Map(),
+) {
   const found = recentWithUnreadable(directory, await selection(options));
-  const conversations = found.entries.slice(0, 10);
+  // Sessions still being worked on come first, so none of them falls off the end of the list.
+  const conversations = [...found.entries].sort((a, b) => Number(live.has(b.id)) - Number(live.has(a.id))).slice(0, 10);
   const details = readDirectListDetails(
     directory,
     conversations.map((lineage) => lineage.id),
   );
   const rows = conversations.map((lineage) => ({
     id: displaySessionId(lineage.id),
+    ...(live.has(lineage.id) ? { activity: live.get(lineage.id) } : {}),
     updatedAt: lineage.updated,
     ...details.get(lineage.id),
     ...(lineage.target === 'local' ? {} : { sshHost: lineage.target, projectPath: lineage.workspace }),

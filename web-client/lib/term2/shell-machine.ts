@@ -61,11 +61,6 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
 };
 
 /**
- * Panels that belong to the chat on screen close when it changes: the rewind dialog (it rewinds that chat) and
- * the skills picker (it arms a skill in that chat's message). The running tasks panel and the sidebar stay as
- * the user left them.
- */
-/**
  * A chat that a failed first send already created keeps the context it was created with, and tool switches already
  * applied to it. So once the draft's context changes, the next send creates a new chat instead of reusing that one.
  */
@@ -76,6 +71,11 @@ function withContext<Draft extends NonNullable<ShellState['draft']>>(before: Dra
   return fresh as Draft;
 }
 
+/**
+ * Panels that belong to the chat on screen close when it changes: the rewind dialog (it rewinds that chat) and
+ * the skills picker (it arms a skill in that chat's message). The running tasks panel and the sidebar stay as
+ * the user left them.
+ */
 const panelsLeaving = (panels: Panels): Panels => {
   const chatDialog = panels.dialog === 'rewind' || panels.dialog === 'context';
   return chatDialog || panels.skills ? { ...panels, dialog: chatDialog ? null : panels.dialog, skills: false } : panels;
@@ -163,7 +163,9 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           pageError: null,
           draft: {
             workspaceId: action.workspaceId,
-            config: {},
+            // The reused chat's context is its instructions and its tool switches together.
+            config:
+              created && state.draft?.config.toolToggles ? { toolToggles: state.draft.config.toolToggles } : {},
             assistantInstructions:
               created && state.draft ? state.draft.assistantInstructions : INHERITED_ASSISTANT_INSTRUCTIONS,
             ...(created ? { createdSessionId: created } : {}),

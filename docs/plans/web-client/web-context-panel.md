@@ -11,6 +11,15 @@ screenshots before a PR is opened. Differences from the plan below:
 - A started chat gets `assistantInstructions` and `systemPrompt` from the
   configuration read; there is no new route.
 - A preset name is kept even when its choices equal the default prompt.
+- Handoff and reset successors record the chat's tool switches in their own log
+  (`successor` in `src/app/application.ts`); without that a reopen turned them
+  back on, already so before this branch.
+- Changing a draft's context after a failed first send creates a new chat. The
+  chat that send created stays in the list, empty.
+- An imported preset is not an exact replay: the Skills switch also removes the
+  skill search tool, and surrounding blank space in the text is trimmed. Exact
+  replay would need a second panel mode for presets that are days old.
+- Not changed: picking another folder for a draft resets its context to Default.
 
 ## Goal
 
@@ -120,7 +129,7 @@ on; Tool guidance off; Skills off; status line on; other tools follow Settings.
 | Each switch removes exactly its block | integration against the mock provider, one case per block |
 | `AGENTS.md` edits reach composed chats on reopen | integration |
 | Omitted blocks stay omitted after model switch, tool change, reopen, successor | integration |
-| Old `custom` chats and presets send the same bytes | integration; browser flow for preset import |
+| Old `custom` chats send the same bytes; imported presets send their text alone | integration; browser flow for preset import |
 | Panel, pill, presets, read-only view | browser flows (`editable-assistant-instructions.flow.ts`, `composer.flow.ts`) |
 | Provider behaviour | `pnpm test:provider-black-box` |
 

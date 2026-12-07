@@ -5,14 +5,18 @@
  *
  * Crosses real boundaries: Unix domain socket, persisted session and a loopback mock provider.
  */
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LOCAL_PRINCIPAL, localGrant } from '../../src/app/application-workspaces.js';
 import { connectRemoteDirectHost } from '../../src/app/daemon/connect-daemon-host.js';
 import { startTerm2Daemon } from '../../src/app/daemon/daemon.js';
+import type { DaemonRpc } from '../../src/host/daemon/daemon-rpc.js';
+import { DaemonUnixServer, type DaemonClientDrop } from '../../src/host/daemon/daemon-unix.js';
 
 // The snapshot holds a message several times over (message, turn result, submission record), so two
 // large pastes put it past both limits that used to apply: the 8 MiB send buffer and the 16 MiB frame.
@@ -108,3 +112,31 @@ it('keeps an attached client and admits a new one when the session snapshot is l
   // The first client's connection survived those publications and still answers on the same socket.
   expect((await first.status()).attachedClientCount).toBe(2);
 }, 30_000);
+
+it('still drops, and reports, a client that lets responses pile up unread', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 't2-stall-'));
+  cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));
+  const socketPath = path.join(root, 's');
+  const drops: DaemonClientDrop[] = [];
+  const server = new DaemonUnixServer({
+    // Every line below is refused by the transport itself, so no request reaches a router.
+    rpc: {} as DaemonRpc,
+    localOwnerPrincipal: LOCAL_PRINCIPAL,
+    daemonId: 'dmn_stall',
+    daemonVersion: '0.0.0',
+    pid: process.pid,
+    capabilities: [],
+    activeTurnCount: () => 0,
+    maxOutboundBufferBytes: 64 * 1024,
+    onClientDropped: (drop) => drops.push(drop),
+  });
+  await server.listen(socketPath);
+  cleanups.push(() => server.close());
+  const client = net.connect(socketPath);
+  client.on('error', () => undefined);
+  cleanups.push(() => void client.destroy());
+  await once(client, 'connect');
+  client.pause();
+  client.write('not json\n'.repeat(20_000));
+  await expect.poll(() => drops.map((drop) => drop.reason)).toEqual(['outbound_backlog']);
+});

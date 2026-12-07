@@ -554,8 +554,10 @@ end and could not attach again. Frames over 16 MiB were skipped without an error
 - The outbound frame cap is 256 MiB on both ends. Exceeding it closes the connection.
 - Splitting snapshots into chunks was considered and not done: the whole snapshot is built and held in
   memory on both ends either way, so chunking would add a protocol feature without removing a cost.
-- Compatibility: a client from before this change still refuses frames over 16 MiB, now with an error
-  instead of waiting for a frame that was never sent.
+- Compatibility: a client from before this change still refuses frames over 16 MiB and closes. A terminal
+  left running across a daemon upgrade, on a session that large, could reconnect and be dropped again and
+  again until it is restarted (inferred from its reconnect logic, not reproduced). Before, the frame was
+  skipped and the connection stayed up with stale state.
 - Open: the snapshot itself grows with the conversation. In the observed session about 4 MiB was task
   progress history and each branch tool output appeared twice (about 2 MiB per copy).
 

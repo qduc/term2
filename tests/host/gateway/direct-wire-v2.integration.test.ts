@@ -590,7 +590,11 @@ const SUBAGENT_SCRIPT: typeof SCRIPT = [
         type: 'tool_finished',
         turnId: 'child-1',
         executionId: 'child-exec-1',
-        result: { output: 'a.txt', isError: false },
+        result: {
+          output: 'a.txt',
+          isError: false,
+          display: [{ sender: 'command', command: 'ls', output: 'a.txt', success: true }],
+        },
       },
     }),
   },
@@ -1120,8 +1124,8 @@ it.each([false, true])('a background subagent folds and settles (compact task te
   const backgrounded = fold(frames.slice(0, -2)).tasks[0];
   expect(backgrounded?.mode).toBe('background');
   expect(backgrounded?.text === activeText, 'backgrounding preserves exact text').toBe(true);
-  expect(backgrounded?.progress === output, 'backgrounding preserves exact progress').toBe(true);
-  expect(client.tasks[0]?.progress === output, 'settlement preserves exact progress').toBe(true);
+  expect(backgrounded?.progress === output.slice(-8_192), 'backgrounding keeps bounded 8 KiB progress tail').toBe(true);
+  expect(client.tasks[0]?.progress, 'settlement drops transient progress history').toBeUndefined();
   expect(client.tasks[0]).toMatchObject({
     status: 'completed',
     completedAt: 5,
@@ -1137,6 +1141,7 @@ it.each([false, true])('a background subagent folds and settles (compact task te
   expect(branch!.tools.map((tool) => [tool.executionId, tool.status, tool.output])).toEqual([
     ['child-exec-1', 'completed', 'a.txt'],
   ]);
+  expect(branch!.tools[0]?.display).toEqual([{ sender: 'command', command: 'ls', success: true }]);
   expect(branch!.terminal).toMatchObject({ turnId: 'child-1', outcome: 'completed' });
   // Branch events never reach the root transcript.
   expect(client.messages.map((message) => message.id)).toEqual(['user-1']);

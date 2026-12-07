@@ -26,6 +26,7 @@ import {
   publicJson,
   publicMessage,
   publicToolContent,
+  publicToolDisplay,
   publicTerminal,
 } from './public.js';
 import { emptyWireSnapshot, snapshotDirectState } from './state.js';
@@ -396,7 +397,9 @@ export class DirectProjection {
               ...this.#toolIdentity(fact.executionId),
               output: fact.result.output,
               isError: fact.result.isError,
-              ...(fact.result.display !== undefined ? { display: publicJson(fact.result.display) } : {}),
+              ...(fact.result.display !== undefined
+                ? { display: publicToolDisplay(fact.result.display, fact.result.output) }
+                : {}),
               ...(fact.result.providerOutput ? { content: publicToolContent(fact.result.providerOutput) } : {}),
             },
             seq,

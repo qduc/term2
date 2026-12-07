@@ -6,7 +6,7 @@ import { DIRECT_PROTOCOL_VERSION, type WireEvent, type WireSnapshot } from './wi
 import { publicCommandReceipt } from './command-receipts.js';
 import { publicQueue } from './queue.js';
 import { withInterruptedTasks } from './tasks.js';
-import { contentText, publicContent, publicJson, publicToolContent } from './public.js';
+import { contentText, publicContent, publicJson, publicToolContent, publicToolDisplay } from './public.js';
 
 function toolStatus(tool: DirectToolDisplay & Partial<Pick<DirectDisplayTool, 'phase'>>) {
   return tool.phase ?? tool.status;
@@ -116,7 +116,7 @@ export function snapshotDirectState(state: DirectSessionState, folded: WireSnaps
         callId: tool.callId,
         ...(tool.parentExecutionId ? { parentExecutionId: tool.parentExecutionId } : {}),
         ...(tool.isError !== undefined ? { isError: tool.isError } : {}),
-        ...(tool.display !== undefined ? { display: publicJson(tool.display) } : {}),
+        ...(tool.display !== undefined ? { display: publicToolDisplay(tool.display, tool.output) } : {}),
         ...(tool.providerOutput ? { content: publicToolContent(tool.providerOutput) } : {}),
         input: publicJson(tool.input),
         status: toolStatus(tool),

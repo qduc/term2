@@ -1,7 +1,6 @@
 /** The tool switches a chat can set, with their Settings labels and the reasons one may have no effect. */
 import {
   SESSION_TOOL_TOGGLE_KEYS,
-  type SessionConfigRecord,
   type SessionToolToggleKey,
   type SettingsProjection,
   type WorkspaceAlias,
@@ -52,23 +51,28 @@ function hasMentorModels(settings: SettingsProjection | null): boolean {
   return Array.isArray(pool) && pool.length > 0;
 }
 
-export function constraintNoteFor(
+const LOCAL_ONLY_TOOL_GROUPS: ReadonlySet<SessionToolToggleKey> = new Set([
+  'tools.codeContext.enabled',
+  'tools.memory.enabled',
+  'tools.sessions.enabled',
+  'tools.skills.enabled',
+]);
+
+export function toolUnavailableReason(
   key: SessionToolToggleKey,
-  enabled: boolean,
-  context: {
-    mode?: SessionConfigRecord['mode'];
-    workspace?: WorkspaceAlias | null;
-    settings: SettingsProjection | null;
-  },
-): { tone: 'warning' | 'muted'; text: string } | null {
-  if (key === 'tools.fileWrite.enabled' && context.workspace?.access === 'read') {
-    return { tone: 'muted', text: 'Folder is read-only; file edits are disabled.' };
+  workspace: WorkspaceAlias | null,
+  settings: SettingsProjection | null,
+  availability?: { readonly readOnlyShellUnavailable?: boolean; readonly unavailableProfileTools?: readonly string[] },
+): string | undefined {
+  if (key === 'tools.fileWrite.enabled' && workspace?.access === 'read') return 'Folder is read-only.';
+  if (workspace?.kind === 'ssh') {
+    if (LOCAL_ONLY_TOOL_GROUPS.has(key)) return 'Unavailable on remote SSH workspaces.';
+    if (key === 'tools.shell.enabled' && workspace.access === 'read') return 'SSH has no read-only shell sandbox.';
   }
-  if (key === 'tools.codeContext.enabled' && context.workspace?.kind === 'ssh') {
-    return { tone: 'muted', text: 'Unavailable on remote SSH workspaces.' };
-  }
-  if (key === 'tools.mentor.enabled' && enabled && context.settings && !hasMentorModels(context.settings)) {
-    return { tone: 'muted', text: 'No mentor models configured in Settings.' };
-  }
-  return null;
+  if (key === 'tools.shell.enabled' && availability?.readOnlyShellUnavailable)
+    return 'No sandbox is available for this read-only folder.';
+  if (key === 'tools.mentor.enabled' && settings && !hasMentorModels(settings))
+    return 'No mentor models configured in Settings.';
+  if (availability?.unavailableProfileTools?.includes(key)) return 'Unavailable in the current profile.';
+  return undefined;
 }

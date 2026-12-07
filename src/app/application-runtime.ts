@@ -2,12 +2,18 @@ import * as oauthAccounts from '../model/providers/oauth-session-account.js';
 /** Assembles one Session's runtime from the real tool surface. Runs no provider and no tool. */
 import { LocalExecutionContext } from './tool-contract.js';
 import { installationVersion } from '../model/providers/fetch/logging-middleware.js';
-import { getProfileMetadata } from '../config/profiles/active-profile.js';
+import { getProfileMetadata, resolveActiveProfile } from '../config/profiles/active-profile.js';
+import { unavailableProfileToolToggles, type ToolToggleKey } from '../config/tool-toggles.js';
 import { SettingsService } from './settings/settings-service.js';
-import type { ModelRef } from '../model/index.js';
+import type { ModelRef, ModelRequest } from '../model/index.js';
 import { createProviderRegistry } from '../model/provider.js';
 import type { DirectBackgroundTasks } from '../session/background/background.js';
-import type { DirectContextCapabilities, DirectContextFactory, DirectContextPort } from '../session/capabilities.js';
+import {
+  bindDirectCapabilities,
+  type DirectContextCapabilities,
+  type DirectContextFactory,
+  type DirectContextPort,
+} from '../session/capabilities.js';
 import type { DirectBinding, DirectSession } from '../session/facade-types.js';
 import type { DirectPreparedConfiguration } from '../session/configuration.js';
 import type { DirectRolloverPreparer } from '../session/session-rotation.js';
@@ -124,6 +130,9 @@ export type DirectRuntimeRecord = {
   /** The profile the session runs: its id, with the version and digest it was built from. */
   readonly profile: { readonly id: string; readonly version: string; readonly digest: string };
   readonly assistantInstructionsPreview: string;
+  readonly previewAssistantContext: () => Pick<ModelRequest, 'instructions' | 'tools'>;
+  readonly readOnlyShellUnavailable: boolean;
+  readonly unavailableProfileTools: readonly ToolToggleKey[];
   /** Its tools read a copy of `settings`, so a change needs a rebuild to reach them. */
   readonly rebuilt: boolean;
   /** Set once the Session has replayed, which is before any client can reach it. */
@@ -301,7 +310,32 @@ export function createDirectRuntimes(
           },
           previewState.memory,
         );
+        const rolloverAvailable =
+          rolloverEnabled && surfaceOptions.sessionBrowser === true && published.runtime.nativeToolSlots.sessions;
         records.set(context.id, {
+          readOnlyShellUnavailable: context.workspace.access === 'read' && sandboxAvailable !== true,
+          unavailableProfileTools: unavailableProfileToolToggles(
+            resolveActiveProfile(configurationSettings).tools.capabilities,
+          ),
+          previewAssistantContext: () =>
+            bindDirectCapabilities({
+              sessionId: context.id,
+              read: () => previewState,
+              facts: () => [],
+              commit: () => false,
+              validTurn: () => false,
+              canRollover: () => rolloverAvailable,
+              capabilities: {
+                assistantInstructions,
+                memory: previewMemory,
+                nativeToolSlots: published.runtime.nativeToolSlots,
+              },
+            }).previewRequest({
+              model: context.model,
+              instructions: published.instructions,
+              input: [],
+              tools: published.tools,
+            }),
           surface: published,
           scope,
           settings,

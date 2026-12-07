@@ -365,7 +365,14 @@ export interface SessionConfigRecord {
   assistantInstructions?: AssistantInstructions;
   systemPrompt?: string;
   defaultsRevision: string | number;
-  toolPolicy?: { allowWrite: boolean; autoApprove: boolean; allowUnsandboxed: boolean; sshEnabled: boolean } | {
+  toolPolicy?: {
+    allowWrite: boolean;
+    autoApprove: boolean;
+    allowUnsandboxed: boolean;
+    sshEnabled: boolean;
+    readOnlyShellUnavailable?: boolean;
+    unavailableProfileTools?: readonly SessionToolToggleKey[];
+  } | {
     sandbox?: 'enabled' | 'disabled';
     approval?: 'off' | 'advisory' | 'auto';
     maxParallelToolCalls?: number;

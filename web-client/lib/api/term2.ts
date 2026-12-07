@@ -769,8 +769,22 @@ export const term2Client = {
       request,
       (value): AssistantInstructionsPreviewResult => {
         const result = object(value);
-        if (typeof result.instructions === 'string' && typeof result.defaultText === 'string')
-          return { instructions: result.instructions, defaultText: result.defaultText };
+        if (typeof result.instructions === 'string' && typeof result.defaultText === 'string') {
+          const count = result.tokenCount as AssistantInstructionsPreviewResult['tokenCount'];
+          const tokenCount =
+            count && Number.isSafeInteger(count.total) && count.total >= 0 && typeof count.estimated === 'boolean'
+              ? { total: count.total, estimated: count.estimated }
+              : undefined;
+          return {
+            instructions: result.instructions,
+            defaultText: result.defaultText,
+            tokenCount,
+            readOnlyShellUnavailable: result.readOnlyShellUnavailable === true,
+            unavailableProfileTools: Array.isArray(result.unavailableProfileTools)
+              ? result.unavailableProfileTools.filter((key): key is string => typeof key === 'string')
+              : undefined,
+          };
+        }
         throw new Term2ApiError(503, 'Invalid assistant-instructions preview response');
       },
       signal,

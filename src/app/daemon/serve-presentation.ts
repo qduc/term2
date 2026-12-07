@@ -81,11 +81,15 @@ export function createServePresentation(options: ServePresentationOptions): Dire
         toolToggles: current.toolToggles,
         assistantInstructions: current.assistantInstructions,
         systemPrompt: current.systemPrompt,
-        toolPolicy: directServeToolPosture(
-          workspace.access === 'read_write' && current.workspaceAccess === 'read_write' && allowWrite,
-          current.approvalMode !== 'off',
-          { allowUnsandboxed: kind !== 'directory', sshEnabled: kind === 'ssh' },
-        ),
+        toolPolicy: {
+          ...directServeToolPosture(
+            workspace.access === 'read_write' && current.workspaceAccess === 'read_write' && allowWrite,
+            current.approvalMode !== 'off',
+            { allowUnsandboxed: kind !== 'directory', sshEnabled: kind === 'ssh' },
+          ),
+          readOnlyShellUnavailable: current.readOnlyShellUnavailable,
+          unavailableProfileTools: current.unavailableProfileTools,
+        },
         configRevision: current.commandRevision,
         defaultsRevision,
       };

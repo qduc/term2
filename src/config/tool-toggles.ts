@@ -11,7 +11,7 @@ import { SETTING_KEYS } from './settings/settings-schema.js';
  */
 
 type CapabilityGroup = {
-  key: string;
+  key: ToolToggleKey;
   capabilities: readonly string[];
 };
 
@@ -56,6 +56,13 @@ const CAPABILITY_GROUP_KEYS: ReadonlySet<string> = new Set(CAPABILITY_GROUPS.map
 
 export function isToolToggleKey(key: string): key is ToolToggleKey {
   return CAPABILITY_GROUP_KEYS.has(key);
+}
+
+/** A per-chat switch can mask a capability, but it cannot add one to the profile. */
+export function unavailableProfileToolToggles(capabilities: ReadonlySet<string>): readonly ToolToggleKey[] {
+  return CAPABILITY_GROUPS.filter(
+    (group) => !group.capabilities.some((capability) => capabilities.has(capability)),
+  ).map(({ key }) => key);
 }
 
 /** Read the effective boolean value of every tool-group toggle from settings. */

@@ -98,6 +98,12 @@ export type AssistantInstructionsPreviewResult = {
   readonly instructions: string;
   /** What the instructions editor starts from. */
   readonly defaultText: string;
+  /** Local count of the system prompt and upfront definitions, excluding provider request framing. */
+  readonly tokenCount?: { readonly total: number; readonly estimated: boolean };
+  /** Read-only workspaces offer shell only when the host can run it in a sandbox. */
+  readonly readOnlyShellUnavailable?: boolean;
+  /** Tool toggle keys whose capabilities are absent from the resolved profile. */
+  readonly unavailableProfileTools?: readonly string[];
 };
 
 export const INHERITED_ASSISTANT_INSTRUCTIONS: AssistantInstructions = Object.freeze({ kind: 'inherited' });

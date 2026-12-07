@@ -109,9 +109,7 @@ export function toChoices(
       blocks: { environment: false, projectInstructions: false, guidance: false },
       features: { goals: features?.goals, rollover: features?.rollover },
       // A literal chat could switch memory off by itself; the panel shows that on the one Memory switch.
-      ...(features?.memory === false
-        ? { toolToggles: { ...toolToggles, 'tools.memory.enabled': false } }
-        : tools),
+      ...(features?.memory === false ? { toolToggles: { ...toolToggles, 'tools.memory.enabled': false } } : tools),
     });
   }
   const { presetName: _presetName, ...composed } = rest as Extract<AssistantInstructions, { kind: 'composed' }>;
@@ -138,7 +136,9 @@ function isPreset(value: unknown): value is ContextPreset {
     validName(name) &&
     isAssistantInstructions({ kind: 'composed', ...prompt }) &&
     (toolToggles === undefined ||
-      (!!toolToggles && typeof toolToggles === 'object' && Object.values(toolToggles).every((v) => typeof v === 'boolean')))
+      (!!toolToggles &&
+        typeof toolToggles === 'object' &&
+        Object.values(toolToggles).every((v) => typeof v === 'boolean')))
   );
 }
 
@@ -189,16 +189,34 @@ function write(presets: readonly ContextPreset[]): boolean {
   }
 }
 
-/** Saves under `name`, replacing a saved preset of that name. False for a bad or built-in name, or full storage. */
-export function savePreset(name: string, choices: ContextChoices): boolean {
-  const trimmed = name.trim();
-  if (!validName(trimmed) || isBuiltinPreset(trimmed)) return false;
-  const others = readSavedPresets().filter((preset) => preset.name !== trimmed);
-  if (others.length >= MAX_PRESETS) return false;
-  const next = [...others, { name: trimmed, ...normalizeChoices(choices) }];
-  return write(next.sort((a, b) => a.name.localeCompare(b.name)));
-}
+type PresetChange =
+  | { readonly kind: 'create'; readonly name: string; readonly choices: ContextChoices }
+  | { readonly kind: 'update'; readonly name: string; readonly choices: ContextChoices }
+  | { readonly kind: 'rename'; readonly name: string; readonly nextName: string }
+  | { readonly kind: 'delete'; readonly name: string };
 
-export function deletePreset(name: string): boolean {
-  return write(readSavedPresets().filter((preset) => preset.name !== name));
+/** Validate and write one complete list so renaming cannot lose the original on a failed write. */
+export function changeSavedPreset(change: PresetChange): string | null {
+  const presets = readSavedPresets();
+  const name = change.kind === 'create' ? change.name.trim() : change.name;
+  const index = presets.findIndex((preset) => preset.name === name);
+  const nextName = change.kind === 'rename' ? change.nextName.trim() : name;
+  if ((change.kind === 'create' || change.kind === 'rename') && (!validName(nextName) || isBuiltinPreset(nextName)))
+    return 'Use a name that is not built in.';
+  if (change.kind === 'create' || (change.kind === 'rename' && nextName !== name)) {
+    if (presets.some((preset) => preset.name === nextName)) return 'A preset with that name already exists.';
+  }
+  if (change.kind === 'create') {
+    if (presets.length >= MAX_PRESETS) return 'Delete a preset before saving another.';
+    presets.push({ name, ...normalizeChoices(change.choices) });
+  } else {
+    const previous = presets[index];
+    if (!previous || isBuiltinPreset(name)) return 'This preset is no longer available to edit.';
+    if (change.kind === 'delete') presets.splice(index, 1);
+    else if (change.kind === 'rename') presets[index] = { ...previous, name: nextName };
+    else presets[index] = { name, ...normalizeChoices(change.choices) };
+  }
+  return write(presets.sort((left, right) => left.name.localeCompare(right.name)))
+    ? null
+    : 'Could not save the preset change.';
 }

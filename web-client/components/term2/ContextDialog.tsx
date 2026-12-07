@@ -79,7 +79,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   const [naming, setNaming] = useState<string | null>(null);
   const [presetError, setPresetError] = useState<string | null>(null);
 
-  const preset = readOnly ? undefined : matchingPreset(choices, presets, picked);
+  const preset = readOnly ? undefined : matchingPreset(choices, presets, defaults, picked);
   const presetLabel = readOnly ? savedName ?? '' : preset?.name ?? 'Custom';
 
   const showingPreview = view === 'prompt' && !readOnly;

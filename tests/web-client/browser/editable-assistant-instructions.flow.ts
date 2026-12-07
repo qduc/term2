@@ -177,3 +177,77 @@ test('Freehand is a built-in preset, and presets saved before this panel still s
   expect(app.model.turn(old)[0]?.messages[0]).toEqual({ role: 'system', content: 'OLD PROMPT' });
   expect(app.model.unscripted()).toEqual([]);
 });
+
+test('a context changed after a failed first send reaches the chat that is actually sent to', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'Reply after changing my mind';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Default reply.' }] } });
+  await openDraftChat(page, app);
+  const bodies = await captureCreates(page);
+  let failed = false;
+  await page.route(/\/sessions\/[^/]+\/config\?/, async (route) => {
+    const body = route.request().postDataJSON() as { toolToggles?: unknown };
+    if (failed || !body.toolToggles) return route.fallback();
+    failed = true;
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'gateway_unavailable', message: 'Injected config failure' } }),
+    });
+  });
+
+  await pickPreset(page, 'Freehand');
+  await send(page, prompt);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
+  expect(failed).toBe(true);
+  // The failed send already created a Freehand chat; Default must not be sent into it.
+  await pickPreset(page, 'Default');
+  await send(page, prompt);
+  await expect(page.getByText('Default reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(bodies).toHaveLength(2);
+  const system = (app.model.turn(prompt)[0]?.messages[0] as { content: string }).content;
+  expect(system).toContain('<tools>');
+  expect(system).not.toContain('observe, reason, act');
+});
+
+test('the panel reports what is in effect when Settings or an older chat already switched a tool off', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'Reply as an older chat';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Older reply.' }] } });
+  await openDraftChat(page, app);
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('skills');
+  const skills = page.getByRole('switch', { name: 'Skills' });
+  await skills.click();
+  await expect(skills).toHaveAttribute('aria-checked', 'false');
+  await page.goBack();
+
+  await pickPreset(page, 'Freehand');
+  await openEditor(page);
+  await expect(panel(page).getByRole('combobox', { name: 'Preset' })).toHaveText('Freehand');
+  await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await expect(pill(page)).toHaveText('Freehand');
+
+  // This client no longer writes literal chats, so the create request is rewritten into one.
+  await page.route('**/api/agent/sessions', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    await route.continue({
+      postData: JSON.stringify({
+        ...body,
+        assistantInstructions: { kind: 'custom', text: 'OLDER PROMPT', features: { memory: false } },
+      }),
+    });
+  });
+  await send(page, prompt);
+  await expect(page.getByText('Older reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  await page.reload();
+  await pill(page).click();
+  await expect(panel(page).getByRole('switch', { name: 'Memory' })).toHaveAttribute('aria-checked', 'false');
+});

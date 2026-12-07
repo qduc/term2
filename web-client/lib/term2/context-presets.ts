@@ -75,10 +75,14 @@ const fingerprint = (choices: ContextChoices): string => {
 export function matchingPreset(
   choices: ContextChoices,
   presets: readonly ContextPreset[],
+  defaults: Record<SessionToolToggleKey, boolean>,
   preferred?: string,
 ): ContextPreset | undefined {
   const wanted = fingerprint(choices);
-  const matches = presets.filter((preset) => fingerprint(preset) === wanted);
+  // A preset's switch that Settings already has that way is not a difference, as in the choices themselves.
+  const matches = presets.filter(
+    (preset) => fingerprint({ ...preset, toolToggles: changedToggles(preset.toolToggles ?? {}, defaults) }) === wanted,
+  );
   return matches.find((preset) => preset.name === preferred) ?? matches[0];
 }
 
@@ -104,7 +108,10 @@ export function toChoices(
       ...custom,
       blocks: { environment: false, projectInstructions: false, guidance: false },
       features: { goals: features?.goals, rollover: features?.rollover },
-      ...tools,
+      // A literal chat could switch memory off by itself; the panel shows that on the one Memory switch.
+      ...(features?.memory === false
+        ? { toolToggles: { ...toolToggles, 'tools.memory.enabled': false } }
+        : tools),
     });
   }
   const { presetName: _presetName, ...composed } = rest as Extract<AssistantInstructions, { kind: 'composed' }>;
@@ -135,7 +142,10 @@ function isPreset(value: unknown): value is ContextPreset {
   );
 }
 
-/** Sends what the old preset sent: its text alone, with the skills list (now a tool switch) off. */
+/**
+ * Sends the old preset's text alone. The skills list is now part of the Skills switch, so that goes off, which also
+ * removes the skill search tool; surrounding blank space in the text is trimmed.
+ */
 function fromLegacy(value: unknown): ContextPreset | null {
   const { name, text } = (value ?? {}) as Record<string, unknown>;
   if (!validName(name) || typeof text !== 'string' || text.length > MAX_ASSISTANT_INSTRUCTIONS_LENGTH) return null;

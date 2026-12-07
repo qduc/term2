@@ -1356,7 +1356,14 @@ async function startContextHarness() {
     await stop();
     await start();
   };
-  return { home, rules, workspaceId, rpc, open, chat, say, readConfig, restart };
+  /** Waits for a turn the server started by itself, such as a handoff's first one. */
+  const settled = async (sessionId: string) => {
+    const stream = openEventStream(socketPath, sessionId);
+    disposables.push(stream.close);
+    await stream.waitFor((event) => event.type === 'turn_ended', 45_000);
+    stream.close();
+  };
+  return { home, rules, workspaceId, rpc, open, chat, say, settled, readConfig, restart };
 }
 
 describe('web chat context selection (child process)', () => {
@@ -1443,5 +1450,22 @@ describe('web chat context selection (child process)', () => {
     expect(reopened.system).toContain('PROJECT_RULE_V2');
     expect(sentParts(reopened.system)).toEqual([SKILLS]);
     expect(reopened.tools).not.toContain('session_rollover');
+  }, 180_000);
+
+  it('gives a handed-off chat the same parts and tool switches, also after a restart', async () => {
+    const h = await startContextHarness();
+    const source = await h.chat(
+      { kind: 'composed', blocks: { environment: false } },
+      { toolToggles: { 'tools.skills.enabled': false } },
+    );
+    const { sessionId } = await h.rpc(`/sessions/${source.id}/handoff`, {}, 'session_handoff', {
+      sessionId: source.id,
+    });
+    await h.settled(sessionId);
+    await h.restart();
+    const reopened = await h.say(sessionId);
+    expect(reopened.system).toBe(source.system);
+    expect(reopened.system).not.toContain('<available_skills>');
+    expect(reopened.tools).toEqual(source.tools);
   }, 180_000);
 });

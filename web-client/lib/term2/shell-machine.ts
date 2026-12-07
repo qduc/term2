@@ -65,6 +65,17 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
  * the skills picker (it arms a skill in that chat's message). The running tasks panel and the sidebar stay as
  * the user left them.
  */
+/**
+ * A chat that a failed first send already created keeps the context it was created with, and tool switches already
+ * applied to it. So once the draft's context changes, the next send creates a new chat instead of reusing that one.
+ */
+function withContext<Draft extends NonNullable<ShellState['draft']>>(before: Draft, after: Draft): Draft {
+  const context = (draft: Draft) => JSON.stringify([draft.assistantInstructions, draft.config.toolToggles ?? {}]);
+  if (context(before) === context(after)) return after;
+  const { createdSessionId: _createdSessionId, ...fresh } = after;
+  return fresh as Draft;
+}
+
 const panelsLeaving = (panels: Panels): Panels => {
   const chatDialog = panels.dialog === 'rewind' || panels.dialog === 'context';
   return chatDialog || panels.skills ? { ...panels, dialog: chatDialog ? null : panels.dialog, skills: false } : panels;
@@ -183,11 +194,14 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       if ('toolToggles' in action.selection && (!action.selection.toolToggles || Object.keys(action.selection.toolToggles).length === 0)) {
         delete nextConfig.toolToggles;
       }
-      return result({ ...state, draft: { ...state.draft, config: nextConfig } });
+      return result({ ...state, draft: withContext(state.draft, { ...state.draft, config: nextConfig }) });
     }
     case 'DRAFT_ASSISTANT_INSTRUCTIONS_PICKED':
       return state.draft
-        ? result({ ...state, draft: { ...state.draft, assistantInstructions: action.selection } })
+        ? result({
+            ...state,
+            draft: withContext(state.draft, { ...state.draft, assistantInstructions: action.selection }),
+          })
         : result(state);
     case 'SEND_REQUESTED': {
       if (state.openChat) {

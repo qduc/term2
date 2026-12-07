@@ -10,7 +10,7 @@ import {
   type ModelTab,
 } from './model-catalog.js';
 import { useSetting } from './use-setting.js';
-import type { NicknameDraftState } from './use-model-selection.js';
+import type { NicknameDraftState } from './use-model-nickname-draft.js';
 import { MenuContainer, MenuFooter, SelectionMarker } from './MenuContainer.js';
 import { ScrollableTabBar } from './ScrollableTabBar.js';
 import { GLYPH_FAVORITE, GLYPH_WARNING, useTheme } from '../presentation/components/theme.js';

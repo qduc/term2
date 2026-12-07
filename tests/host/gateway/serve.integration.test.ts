@@ -1269,11 +1269,10 @@ async function startContextHarness() {
     let stderr = '';
     child.stderr!.on('data', (chunk: Buffer | string) => (stderr += String(chunk)));
     const closed = new Promise<void>((resolve) => child.on('close', () => resolve()));
-    const deadline = Date.now() + 60_000;
-    while (!stderr.includes('GATEWAY_READY')) {
-      if (Date.now() > deadline || child.exitCode !== null) throw new Error(`serve not ready\n${stderr}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    await expect
+      .poll(() => stderr.includes('GATEWAY_READY') || child.exitCode !== null, { timeout: 60_000 })
+      .toBe(true);
+    expect(stderr).toContain('GATEWAY_READY');
     return async () => {
       child.kill('SIGTERM');
       await closed;

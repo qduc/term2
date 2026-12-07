@@ -229,7 +229,11 @@
     },
     {
       "export": "shared/contracts/assistant-instructions.ts FREEHAND_PROMPT",
-      "reason": "Consumed by web-client/ through lib/term2/assistant-instructions.ts, which this src-only analysis cannot see: the web composer stages it as the starting text of the Freehand toggle. Remove this entry if the check ever learns to count web-client/ importers."
+      "reason": "Consumed by web-client/ through lib/term2/assistant-instructions.ts, which this src-only analysis cannot see: the text of the built-in Freehand preset. Remove this entry if the check ever learns to count web-client/ importers."
+    },
+    {
+      "export": "shared/contracts/assistant-instructions.ts MAX_PRESET_NAME_LENGTH",
+      "reason": "Consumed by web-client/ through lib/term2/assistant-instructions.ts, which this src-only analysis cannot see: the preset store and its name field cap at the length the gateway accepts for a chat's presetName. Remove this entry if the check ever learns to count web-client/ importers."
     }
   ],
   "jobNameExceptions": [

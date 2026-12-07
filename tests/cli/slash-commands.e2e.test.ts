@@ -193,10 +193,17 @@ async function runCommand(
   if (standalonePicker) {
     await session.waitForOutput('mock-beta', 30_000);
     await expect.poll(() => session!.getVisibleOutput()).toMatch(/❯\s+★\s+mock-alpha/);
-    const step = async (keys: string, expected: string) => {
+    const step = async (keys: string, expected: string | RegExp) => {
       const offset = session!.getVisibleOutput().length;
       session!.write(keys);
-      await expect.poll(() => session!.getVisibleOutput().slice(offset), { timeout: 30_000 }).toContain(expected);
+      await session!.waitFor(
+        () => {
+          const fresh = session!.getVisibleOutput().slice(offset);
+          return typeof expected === 'string' ? fresh.includes(expected) : expected.test(fresh);
+        },
+        `new picker output matching ${expected}`,
+        30_000,
+      );
     };
     await step('\x1b[B', '❯   mock-beta');
     await step('\x0e', 'Nickname for mock-beta:');
@@ -204,7 +211,9 @@ async function runCommand(
     await step('\x1b', 'ctrl+n nickname');
     await step('\x0e', 'Nickname for mock-beta:');
     await step('nova', 'Nickname for mock-beta: nova');
-    await step('\r', 'mock-beta — aka "nova"');
+    // Saving can paint the nickname before the list-change effect resets the
+    // cursor. Wait for the reset frame before navigating back to beta.
+    await step('\r', /❯ ★ mock-alpha[^\r\n]*\r?\n[^\r\n]*mock-beta — aka "nova"/);
     await step('\x1b[B', '❯   mock-beta — aka "nova"');
     session.write('\r');
     await session.waitForOutput('/ commands', 30_000);

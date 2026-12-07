@@ -3,10 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect } from 'node:net';
 import { expect, it } from 'vitest';
-import {
-  ControlSocketServer,
-  type ControlMutationReceipt,
-} from '../../../src/clients/control-socket/control-socket.js';
+import { ControlSocketServer, type ControlMutationReceipt } from '../../../src/clients/control/transport.js';
 
 it('pauses real socket mutations at the existing admission FIFO, drains entered receipts and keeps reads available', async () => {
   const runtimeDir = await mkdtemp(join(tmpdir(), 'term2-restart-socket-'));

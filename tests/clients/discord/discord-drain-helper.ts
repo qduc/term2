@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createServer, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { ControlSocketServer } from '../../../src/clients/control-socket/control-socket.js';
+import { ControlSocketServer } from '../../../src/clients/control/transport.js';
 import { sendDiscord } from '../../../src/clients/discord/discord-outbound.js';
 
 export const READINESS_MS = 40_000;

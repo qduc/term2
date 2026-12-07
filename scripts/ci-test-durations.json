@@ -240,5 +240,23 @@
     "scripts/provider-black-box/tool-retries.blackbox.ts": 30.9,
     "scripts/provider-black-box/turn-decisions.blackbox.ts": 0,
     "scripts/provider-black-box/websocket-recorder.test.ts": 8.5
+  },
+  "web-browser": {
+    "tests/web-client/browser/bff-guards.flow.ts": 7,
+    "tests/web-client/browser/composer.flow.ts": 34.5,
+    "tests/web-client/browser/docker-remember.flow.ts": 7.6,
+    "tests/web-client/browser/editable-assistant-instructions.flow.ts": 46.5,
+    "tests/web-client/browser/file-links.flow.ts": 5.7,
+    "tests/web-client/browser/image-presentation.flow.ts": 5.9,
+    "tests/web-client/browser/images.flow.ts": 108.9,
+    "tests/web-client/browser/landing.flow.ts": 5.8,
+    "tests/web-client/browser/markdown-wrap.flow.ts": 5.2,
+    "tests/web-client/browser/model-default.flow.ts": 5.2,
+    "tests/web-client/browser/notifications.flow.ts": 5.2,
+    "tests/web-client/browser/settings.flow.ts": 49.8,
+    "tests/web-client/browser/shell-hazards.flow.ts": 103.4,
+    "tests/web-client/browser/sidebar.flow.ts": 19.4,
+    "tests/web-client/browser/skills.flow.ts": 6.3,
+    "tests/web-client/browser/transcript.flow.ts": 121.8
   }
 }

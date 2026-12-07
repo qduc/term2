@@ -720,6 +720,7 @@ fs.createWriteStream = (filename, options) => {
         TERM2_CACHE_DIR: path.join(home, '.cache', 'term2'),
         TERM2_CONVERSATIONS_DIR: conversationsDir,
         TZ: process.env.TZ,
+        DISABLE_LOGGING: '0',
         LOG_LEVEL: 'debug',
         NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require=${JSON.stringify(preload)}`,
       });

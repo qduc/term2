@@ -273,10 +273,11 @@ export type OAuthLoginResult =
   | { status: 'not_completed' };
 
 export interface ServerConfiguration {
-  read?(): SettingsProjection | Promise<SettingsProjection>;
+  read?(includeDefaults?: boolean): SettingsProjection | Promise<SettingsProjection>;
   write?(
     expectedRevision: string,
     changes: readonly { key: string; value: SafeSettingValue }[],
+    includeDefaults?: boolean,
   ): Promise<SettingsProjection>;
   setCredential?(id: string, value: string): Promise<{ status: 'saved'; configured: boolean; source: string }>;
   deleteCredential?(

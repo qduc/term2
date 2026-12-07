@@ -277,7 +277,14 @@ export function SettingsPage({
 
   const isModified = (item: SettingItem): boolean => {
     if (item.source === 'local') return localValue(item.id) !== LOCAL_DEFAULTS[item.id];
-    return itemKeys(item).some((key) => differsFromDefault(stored(key), defaultValue(key)));
+    return itemKeys(item).some((key) => {
+      const fallback = defaultValue(key);
+      // On older gateways, still offer a reset of configured safety controls.
+      if (fallback === undefined && (LOOSENING[key] || key === 'shell.autoApproveMode')) {
+        return projection?.settings.safeDefaults[key]?.source === 'config';
+      }
+      return differsFromDefault(stored(key), fallback);
+    });
   };
 
   const lockedReason = (item: SettingItem): string | undefined => {
@@ -334,7 +341,8 @@ export function SettingsPage({
     const setting = projection?.settings.safeDefaults[changes[0]?.key ?? ''];
     if (!setting) return;
     const target = (change: Change) => change.value === null ? defaultValue(change.key) : change.value;
-    if (changes.some((change) => change.key === 'shell.autoApproveMode' && target(change) === 'always')) {
+    if (changes.some((change) => change.key === 'shell.autoApproveMode' &&
+      (target(change) === 'always' || (change.value === null && target(change) === undefined)))) {
       setConfirm({
         title: 'Approve everything by default?',
         description: 'New chats will run every command and file edit without asking. Use this only in trusted folders.',
@@ -348,7 +356,9 @@ export function SettingsPage({
     const loosening = changes
       .map((change) => {
         const next = target(change);
-        return LOOSENING[change.key]?.value === next && stored(change.key) !== next ? LOOSENING[change.key] : undefined;
+        const risk = LOOSENING[change.key];
+        if (!risk || stored(change.key) === risk.value) return undefined;
+        return next === risk.value || (change.value === null && next === undefined) ? risk : undefined;
       })
       .find(Boolean);
     if (loosening) {
@@ -534,8 +544,10 @@ export function SettingsPage({
           models={models}
           providerLabel={providerLabel}
           disabled={disabled}
-          // An empty pool is stored as unset, so the tier falls back to the chat's model.
-          onChange={(next) => save(next.length === 0 && defaultValue(item.id) === null ? null : next)}
+          // Legacy gateways omit defaults. Tier pools were optional there; the mentor pool was not.
+          onChange={(next) => save(next.length === 0 &&
+            (defaultValue(item.id) === null || (defaultValue(item.id) === undefined && item.kind === 'model-tier'))
+            ? null : next)}
         />
       );
     if (item.kind === 'favorites')

@@ -84,16 +84,31 @@ export class ServerGlobalRoutes {
           ? { status: 200, body: { models: await this.dependencies.models() } }
           : publicError(503, 'model_catalog_unavailable', 'model catalog unavailable', true);
       case 'settings_read':
-        return config?.read ? { status: 200, body: await config.read() } : settingsMissing();
+        return config?.read
+          ? { status: 200, body: await config.read(url.searchParams.get('includeDefaults') === '1') }
+          : settingsMissing();
       case 'settings_write':
         if (!config?.write) return settingsMissing();
         if (!validate.isSettingsWriteBody(body)) return invalid('settings');
         return this.#serialize('settings', async () => {
+          const includeDefaults = url.searchParams.get('includeDefaults') === '1';
           const projection = await config.write!(
             body.expectedRevision,
             body.changes as { key: string; value: SafeSettingValue }[],
+            includeDefaults,
           );
-          this.#mutations.publishSettings(projection);
+          if (includeDefaults) {
+            // The opt-in belongs to this response, not to subscribers.
+            const safeDefaults = Object.fromEntries(
+              Object.entries(projection.settings.safeDefaults).map(([key, { defaultValue: _, ...entry }]) => [
+                key,
+                entry,
+              ]),
+            );
+            this.#mutations.publishSettings({ ...projection, settings: { ...projection.settings, safeDefaults } });
+          } else {
+            this.#mutations.publishSettings(projection);
+          }
           return { status: 200, body: { committed: true, revision: projection.revision, projection } };
         });
       case 'credential_write':

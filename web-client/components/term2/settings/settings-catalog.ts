@@ -120,7 +120,7 @@ const SEARCH_PROVIDERS = ['exa', 'tavily', 'firecrawl', 'searxng'];
 function effectiveSearchProvider(projection: SettingsProjection) {
   const provider = projection.settings.safeDefaults['webSearch.provider'];
   const value = provider?.value;
-  return typeof value === 'string' && SEARCH_PROVIDERS.includes(value) ? value : provider?.defaultValue;
+  return typeof value === 'string' && SEARCH_PROVIDERS.includes(value) ? value : provider?.defaultValue ?? 'exa';
 }
 
 const searchProviderIs = (id: string) => (projection: SettingsProjection) => effectiveSearchProvider(projection) === id;

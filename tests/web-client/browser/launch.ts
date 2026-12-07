@@ -12,7 +12,8 @@ import { createWorld, removeWorld, writeWorldSettings, type World } from '../../
  */
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const webLauncher = path.join(repoRoot, 'dist', 'web.js');
+// A staged distribution can pair a historical browser build with a different gateway build.
+const webLauncher = process.env.TERM2_WEB_FLOW_LAUNCHER ?? path.join(repoRoot, 'dist', 'web.js');
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 
@@ -278,7 +279,10 @@ export async function launchWebApp(options: {
   /** More folders to create beside the workspace, under the launch's HOME, for flows that switch folders. */
   readonly folders?: readonly string[];
 }): Promise<WebApp> {
-  if (!fs.existsSync(webLauncher) || !fs.existsSync(path.join(repoRoot, 'dist', 'web-client', '.next', 'BUILD_ID'))) {
+  if (
+    !fs.existsSync(webLauncher) ||
+    !fs.existsSync(path.join(path.dirname(webLauncher), 'web-client', '.next', 'BUILD_ID'))
+  ) {
     throw new Error('The built web UI is missing. Run `pnpm build && node scripts/build-web.mjs` first.');
   }
   const model = await startModelDouble(options.scripts);

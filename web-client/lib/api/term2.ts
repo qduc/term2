@@ -617,7 +617,7 @@ export const term2Client = {
     return getJson('/term2/models', validateModels, signal);
   },
   readSettings(signal?: AbortSignal) {
-    return getJson('/term2/settings', validateSettings, signal);
+    return getJson('/term2/settings?includeDefaults=1', validateSettings, signal);
   },
   async writeSettings(
     input: { expectedRevision: string; changes: Array<{ key: string; value: unknown }> },
@@ -636,7 +636,7 @@ export const term2Client = {
     });
     try {
       return await putJson(
-        '/term2/settings',
+        '/term2/settings?includeDefaults=1',
         { expectedRevision: input.expectedRevision, changes },
         validateSettingsWrite,
         signal,

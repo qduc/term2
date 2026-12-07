@@ -11,17 +11,18 @@ description: >-
 
 ## Objective
 
-When a new setting is added to `src/config/settings/settings-schema.ts`, it
-must be wired through six mandatory touchpoints and up to four optional ones to
-appear correctly in the interactive `/settings` UI menu. A setting that is only
-added to the Zod schema and `DEFAULT_SETTINGS` will be invisible or
-undifferentiated in the UI. This skill is the complete checklist.
+When a new setting is added to `src/config/settings/settings-schema.ts`, wire it
+through the touchpoints below so it appears properly in `/settings`.
+`scripts/check-rules.mjs` (`setting-wiring`) mechanically enforces that every
+non-hidden `SETTING_KEYS` entry has a label in `SETTING_LABELS`, is not both
+hidden and tabbed, and is not duplicated across tabs; `pnpm typecheck` enforces
+`SettingsWithSources`. This skill covers the remaining wiring and UX judgment.
 
 ## Mandatory touchpoints
 
 ### 1. `SETTING_KEYS`
 
-**File:** `src/config/settings/settings-schema.ts` (~line 747)
+**File:** `src/config/settings/settings-schema.ts` (`SETTING_KEYS`)
 
 Add `MY_SETTING: 'section.mySetting'` to the constant object. Every downstream
 consumer imports from this set. Forgetting this entry makes the setting
@@ -36,7 +37,7 @@ export const SETTING_KEYS = {
 
 ### 2. `DEFAULT_SETTINGS`
 
-**File:** `src/config/settings/settings-schema.ts` (~line 1021)
+**File:** `src/config/settings/settings-schema.ts` (`DEFAULT_SETTINGS`)
 
 Add the default value under the appropriate section object. Missing this causes
 the setting to be `undefined` until explicitly set.
@@ -49,7 +50,7 @@ the setting to be `undefined` until explicitly set.
 
 ### 3. `SettingsWithSources` interface
 
-**File:** `src/config/settings/settings-schema.ts` (~line 586)
+**File:** `src/config/settings/settings-schema.ts` (`SettingsWithSources`)
 
 Add `mySetting: SettingWithSource<T>` to the matching section. Missing this
 causes TypeScript build errors in `formatSettingsSummary` and related tests.
@@ -79,7 +80,7 @@ human units.
 
 ### 5. Visibility: a tab or advanced
 
-**File:** `src/app/settings-completion-config.ts`
+**File:** `src/app/settings/settings-completion-config.ts` (`CATEGORY_KEYS`)
 
 A setting listed in a `CATEGORY_KEYS` array (`models`, `providers`, `context`,
 `safety`, `tools`, `ui`, `hooks`) appears in that browse tab, at that position
@@ -99,7 +100,7 @@ explain why; timeouts, caps, thresholds, and transport details stay advanced.
 
 ### 6. `RUNTIME_MODIFIABLE_SETTINGS`
 
-**File:** `src/config/settings/settings-schema.ts` (~line 879)
+**File:** `src/config/settings/settings-schema.ts` (`RUNTIME_MODIFIABLE_SETTINGS`)
 
 Add `SETTING_KEYS.MY_SETTING` to this Set if the setting should be changeable
 without restart. Omit it if the setting is startup-only. The UI will still
@@ -130,12 +131,12 @@ export const RUNTIME_MODIFIABLE_SETTINGS = new Set<string>([
   `buildEnvOverrides`, so the menu can name what overrides a saved value.
 
 - **Live side effects** — there is no per-key runtime router any more.
-  `/settings` writes go through `src/app/launch-tui-settings.ts`, and the
+  `/settings` writes go through `src/app/launch/launch-tui-settings.ts`, and the
   session rebuilds its tools from the saved settings (see that file's header).
   Add per-key handling there only if a change needs more than that rebuild.
   Many settings don't — they take effect on the next LLM request or next session.
 
-- **`formatSettingsSummary`** — `src/app/settings-command.ts` (~line 62).
+- **`formatSettingsSummary`** — `src/app/settings/settings-command.ts` (`formatSettingsSummary`).
   Add an entry to the `entries` array only if the setting should appear in the
   plain-text `/settings` slash-command summary. The interactive menu
   (touchpoints 4–6) is the primary surface.

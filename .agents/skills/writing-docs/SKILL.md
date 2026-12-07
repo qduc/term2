@@ -7,7 +7,9 @@ description: How to write documentation in this repo so it stays true as the cod
 
 Docs in this repo are read by agents as authoritative before they touch code. A false statement here does not merely mislead — it gets acted on. Write for the reader who will change behavior based on the sentence.
 
-The companion rule for *reading* these docs is in `AGENTS.md` under "How to read the docs in this repo". This skill is the write-side counterpart: how to produce a doc that degrades gracefully instead of becoming a trap.
+The companion rule for *reading* these docs is in `AGENTS.md` under "Evidence and institutional knowledge". This skill is the write-side counterpart: how to produce a doc that degrades gracefully instead of becoming a trap.
+
+`scripts/check-rules.mjs` (`agent-docs-integrity`) mechanically checks relative markdown links, backticked repo paths, and `~line` anchors across `AGENTS.md`, `CONTEXT.md`, and `.agents/skills/`.
 
 The last full-repo docs verification sweep was `f1f9199d` (2026-08-29); it covered AGENTS.md, CONTEXT.md, README.md, ROADMAP.md, the skills, the contract docs, and plan status headers. Anything added or edited since has not been checked against the code.
 

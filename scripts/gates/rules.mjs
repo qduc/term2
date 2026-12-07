@@ -352,6 +352,56 @@ export const RULES = {
     avoid: 'Do not copy the history write into another module or call window.history from a component.',
     exceptions: null,
   },
+  'setting-wiring': {
+    title: 'Every visible setting key is wired with a UI label and consistent tab visibility',
+    why:
+      'A setting added to SETTING_KEYS without a SETTING_LABELS entry falls back to a humanized key name in ' +
+      '/settings, and listing a key in both HIDDEN_SETTINGS and CATEGORY_KEYS (or in two tabs) makes visibility ' +
+      'contradictory. This replaces the mechanical checklist previously maintained only as prose in setting-wiring.',
+    fix:
+      'Add a human-readable label to SETTING_LABELS in src/config/settings/settings-ui-metadata.ts (or add internal ' +
+      'plumbing keys to HIDDEN_SETTINGS in src/app/settings/settings-completion-config.ts), and keep each key in at ' +
+      'most one CATEGORY_KEYS tab.',
+    avoid: 'Do not omit keys from SETTING_KEYS to dodge the check; downstream consumers rely on SETTING_KEYS.',
+    exceptions: null,
+  },
+  'harness-waits-import': {
+    title: 'Tests import fail-fast harness waits from tests/helpers/harness-waits.ts',
+    why:
+      'The raw waitForHarnessIdleGeneration and waitForHarnessComposerValue functions in ' +
+      'src/shared/lib/harness-input-idle.ts do not watch child exit or fatal markers, so a broken child hangs for ' +
+      'the full 30-60s timeout instead of failing fast.',
+    fix: 'Import waitForHarnessIdleGeneration and waitForHarnessComposerValue from tests/helpers/harness-waits.ts.',
+    avoid: 'Do not re-export or wrap src/shared/lib/harness-input-idle.ts in a second helper without fail-fast.',
+    exceptions: null,
+  },
+  'no-async-dist-copy': {
+    title: 'Tests copy dist/ with copyBuiltCli() instead of fs.promises.cp()',
+    why:
+      'fs.promises.cp() schedules each of dist/ thousands of entries as separate thread-pool work, taking 1.15-3s ' +
+      'under load versus ~0.1s for copyBuiltCli() (synchronous fs.cpSync skipping maps and declarations).',
+    fix: 'Use copyBuiltCli() from tests/helpers/copy-built-cli.ts (or fs.cpSync for small fixtures).',
+    avoid: 'Do not alias fs.promises.cp to bypass the check.',
+    exceptions: null,
+  },
+  'provider-contract-registry': {
+    title: 'provider-contract.test.ts obtains models through src/model/providers/registry.ts',
+    why:
+      'Constructing provider transport classes directly in provider-contract.test.ts bypasses provider registration, ' +
+      'option normalization, and capability wiring, letting registry regressions slip past the black-box suite.',
+    fix: 'Resolve the provider via getProvider() from src/model/providers/registry.ts.',
+    avoid: 'Do not re-export a transport class through another helper to bypass the registry.',
+    exceptions: null,
+  },
+  'agent-docs-integrity': {
+    title: 'Agent instructions and skills only cite existing files, valid links, and symbols',
+    why:
+      'Agents treat AGENTS.md, CONTEXT.md, and .agents/skills/ as authoritative before touching code. Broken paths, ' +
+      'dead relative links, and drifting ~line anchors waste turns and send agents to deleted or moved modules.',
+    fix: 'Update moved file paths, fix relative links, and cite greppable symbol names instead of ~line numbers.',
+    avoid: 'Do not drop backticks around a broken path to hide it from the checker.',
+    exceptions: null,
+  },
   'surface-parity': {
     title: 'Terminal and web surfaces stay in parity unless a gap is recorded',
     why:

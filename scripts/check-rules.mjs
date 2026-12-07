@@ -34,6 +34,9 @@ import { findInferredAbsence, inferredAbsenceFiles } from './gates/inferred-abse
 import { findRawSubmits } from './gates/raw-submits.mjs';
 import { checkArchitecture } from './gates/architecture-rules.mjs';
 import { checkWebShell } from './gates/web-shell-rules.mjs';
+import { checkSettingWiring } from './gates/setting-wiring.mjs';
+import { checkTestHygiene } from './gates/test-hygiene.mjs';
+import { checkAgentDocs } from './gates/agent-docs.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(scripts, '..');
@@ -351,6 +354,15 @@ checkArchitecture(repo, (rule) => add(rule));
 
 // 11-13. The web client's components (scripts/gates/web-shell-rules.mjs).
 checkWebShell(repo, (rule) => add(rule), baseline);
+
+// 14. Setting wiring completeness (scripts/gates/setting-wiring.mjs).
+checkSettingWiring(repo, (rule) => add(rule));
+
+// 15. Mechanically enforceable test-hygiene rules (scripts/gates/test-hygiene.mjs).
+checkTestHygiene(repo, (rule) => add(rule));
+
+// 16. Agent instructions and skill path/link/symbol integrity (scripts/gates/agent-docs.mjs).
+checkAgentDocs(repo, (rule) => add(rule));
 
 reportAndExit(
   failures,

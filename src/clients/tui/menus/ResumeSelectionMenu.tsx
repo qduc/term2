@@ -131,7 +131,7 @@ const ResumeSelectionMenu: FC<Props> = ({ items, selectedIndex, scrollOffset = 0
                       <Text color={isSelected ? theme.accent : undefined} bold={isSelected} wrap="truncate">
                         {entry.activity ? (
                           <Text color={entry.activity === 'waiting' ? theme.warning : theme.success}>
-                            {entry.activity === 'waiting' ? '⏸ waiting for you · ' : '● running · '}
+                            {entry.activity === 'waiting' ? '⏸ waiting · ' : '● running · '}
                           </Text>
                         ) : null}
                         {entry.firstUserMessage?.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Untitled conversation'}

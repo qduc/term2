@@ -45,8 +45,10 @@ notifies you meanwhile, and hooks run by the terminal do not fire while no
 terminal is attached.
 
 A session whose approval mode differs from your saved one stays open in the
-daemon. A resume that would join a wider session is refused; the exit message
-and the refusal name the `--approval-mode` that gets in. While an approval
+daemon. A resume that would join a wider session is refused. The command printed
+on exit carries the session's `--approval-mode`, and `SANDBOX_ENABLED=false`
+when it ran without the sandbox you normally use; a refusal names the approval
+mode when that alone would get in. While an approval
 prompt is open you cannot type `/detach`: close the terminal instead.
 
 An `--in-process` session lives in its terminal: leaving stops it, and

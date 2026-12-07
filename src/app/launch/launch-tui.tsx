@@ -1,5 +1,5 @@
 import { executeShellCommand } from '../../tools/shell/execute-shell.js';
-import { leftRunningNotice } from './left-running.js';
+import { leftRunningNotice, rejoinCommand } from './left-running.js';
 import { formatShellExecutionOutput } from '../../shared/utils/shell/shell-output.js';
 /** The interactive terminal client on the direct host. The app owns the connection and replaces it across sessions. */
 import fs from 'node:fs';
@@ -332,11 +332,8 @@ async function renderMountedTui(options: {
     let leftRunning: string | undefined;
     if (backend.mode === 'daemon') {
       leftRunning = leftRunningNotice(exitedSnapshot);
-      // A session whose approval mode differs from the saved one stays live, and a plain resume of a wider
-      // one is refused: name the mode that gets back in.
-      const live = backend.liveSettings(exitedSnapshot.sessionId)?.get('shell.autoApproveMode');
-      if (live && live !== 'off' && live !== backend.persistentSettings.get('shell.autoApproveMode'))
-        args.push('--approval-mode', live);
+      const live = backend.liveSettings(exitedSnapshot.sessionId);
+      if (live) args.splice(0, args.length, ...rejoinCommand(args, live, backend.persistentSettings));
     }
     stdout.write(
       `\nSession: ${displaySessionId(exitedSnapshot.sessionId)}\n${leftRunning ? `${leftRunning}\n` : ''}` +

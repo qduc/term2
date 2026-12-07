@@ -61,8 +61,8 @@ function refusal(joinMode: string | undefined): ClientApiRpcError {
   return new ClientApiRpcError(
     'busy',
     'This session is still live with a wider approval posture than this launch asked for. ' +
-      (joinMode ? `To join it as it is, resume with --approval-mode ${joinMode}. Otherwise close it` : 'Close it') +
-      ' where it is open, or wait until it is idle, and resume again.',
+      (joinMode ? `To join it as it is, resume with --approval-mode ${joinMode}. Otherwise wait` : 'Wait') +
+      ' until it is idle, closing it first if it is open elsewhere, and resume again.',
     { retryable: true },
   );
 }

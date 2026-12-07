@@ -144,7 +144,12 @@ export async function readLiveSessionActivity(): Promise<ReadonlyMap<string, Ses
         const result = await host.rpc.request<{
           readonly sessions: readonly { readonly id: string; readonly status: string }[];
           readonly nextCursor?: string | null;
-        }>('session.list', { limit: 100, ...(cursor ? { cursor } : {}) });
+        }>(
+          'session.list',
+          { limit: 100, ...(cursor ? { cursor } : {}) },
+          // A label is not worth waiting out a stuck daemon for.
+          2_000,
+        );
         for (const session of result.sessions) {
           const activity = sessionActivity(session);
           if (activity) live.set(session.id, activity);

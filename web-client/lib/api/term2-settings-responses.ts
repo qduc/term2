@@ -1,3 +1,4 @@
+import { isAssistantInstructions } from '../term2/assistant-instructions';
 import {
   SESSION_TOOL_TOGGLE_KEYS,
   type SessionConfigRecord,
@@ -243,6 +244,8 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
     'mode',
     'approvalMode',
     'toolToggles',
+    'assistantInstructions',
+    'systemPrompt',
     'defaultsRevision',
     'toolPolicy',
     'sessionId',
@@ -265,7 +268,14 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
     }
     toolToggles = parsed;
   }
+  if (
+    (input.assistantInstructions !== undefined && !isAssistantInstructions(input.assistantInstructions)) ||
+    (input.systemPrompt !== undefined && typeof input.systemPrompt !== 'string')
+  )
+    throw new Term2ApiError(503, 'Invalid agent response');
   return {
+    ...(input.assistantInstructions === undefined ? {} : { assistantInstructions: input.assistantInstructions }),
+    ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt as string }),
     configRevision: text(input.configRevision, 256),
     providerId: text(input.providerId, 256),
     modelId: text(input.modelId, 512),

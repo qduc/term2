@@ -105,48 +105,38 @@ test('the composer surfaces context fill at the warning threshold', async ({ pag
   await expect(details.getByRole('button', { name: 'Compact context to free space' })).toBeVisible();
 });
 
-test('the tool picker customizes tools on a new chat and locks them after start', async ({ page, launch }) => {
+test('the context panel sets tools on a new chat and shows them locked after start', async ({ page, launch }) => {
   const prompt = 'Summarize this folder without editing';
   const app = await launch({ scripts: { [prompt]: [{ text: 'Summary ready.' }] } });
   await openDraftChat(page, app);
 
   const plusButton = page.getByRole('button', { name: 'Add to message and session commands' });
-  const toolsPill = page.getByRole('button', { name: /^Tools:/ });
-  await expect(toolsPill).toHaveCount(0);
+  const pill = page.getByRole('button', { name: /^Context:/ });
+  await expect(pill).toHaveCount(0);
 
-  // Open Tools from the "+" menu and toggle two groups off on the draft.
-  await plusButton.click();
-  await page.getByRole('menuitem', { name: 'Tools…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Configure tools' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('12/12 on')).toBeVisible();
-
+  const dialog = page.getByRole('dialog', { name: 'Context' });
   const shellSwitch = dialog.getByRole('switch', { name: 'Shell commands' });
   const editSwitch = dialog.getByRole('switch', { name: 'Editing files' });
+  await plusButton.click();
+  await page.getByRole('menuitem', { name: 'Context' }).click();
+  await page.getByRole('menuitem', { name: 'Edit…' }).click();
   await shellSwitch.click();
   await editSwitch.click();
-  await expect(dialog.getByText('10/12 on')).toBeVisible();
-  await expect(toolsPill).toHaveText('10/12 tools');
+  await dialog.getByRole('button', { name: 'Use for this chat' }).click();
+  await expect(pill).toHaveText('Custom');
   expect(await sessionIds(page, app)).toEqual([]);
 
-  // Reset to defaults clears the pill.
-  await dialog.getByRole('button', { name: 'Reset to defaults' }).click();
-  await expect(dialog.getByText('12/12 on')).toBeVisible();
-  await expect(toolsPill).toHaveCount(0);
-
-  // None disables all 12 tools; All re-enables them.
+  // None turns every switch off; All turns them back on, which is the default again.
+  await pill.click();
   await dialog.getByRole('button', { name: 'None', exact: true }).click();
-  await expect(dialog.getByText('0/12 on')).toBeVisible();
-  await expect(toolsPill).toHaveText('0/12 tools');
+  await expect(shellSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(dialog.getByRole('switch', { name: 'Rollover' })).toHaveAttribute('aria-checked', 'false');
   await dialog.getByRole('button', { name: 'All', exact: true }).click();
-  await expect(dialog.getByText('12/12 on')).toBeVisible();
-  await expect(toolsPill).toHaveCount(0);
-
-  // Customize again and start the chat.
+  await expect(dialog.getByRole('combobox', { name: 'Preset' })).toHaveText('Default');
   await shellSwitch.click();
   await editSwitch.click();
-  await expect(toolsPill).toHaveText('10/12 tools');
-  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Use for this chat' }).click();
+  await expect(pill).toHaveText('Custom');
 
   await send(page, prompt);
   await expect(page.getByText('Summary ready.', { exact: true })).toBeVisible();
@@ -167,27 +157,22 @@ test('the tool picker customizes tools on a new chat and locks them after start'
   const settingsRes = await page.request.get(`${origin}/api/term2/settings`);
   const settingsBody = await settingsRes.json();
   expect(settingsBody.settings.safeDefaults['tools.shell.enabled'].value).toBe(true);
-  await expect(toolsPill).toHaveText('10/12 tools');
+  await expect(pill).toHaveText('Custom');
 
-  // Reloading preserves the chat's customized tools, and Tools is now locked.
+  // Reloading preserves the chat's customized tools, and the panel is read-only.
   await page.reload();
   await expect(page.getByText('Summary ready.', { exact: true })).toBeVisible();
-  await expect(toolsPill).toHaveText('10/12 tools');
+  await expect(pill).toHaveText('Custom');
 
   await plusButton.click();
-  const toolsMenuItem = page.getByRole('menuitem', { name: 'Tools…' });
-  await expect(toolsMenuItem).toHaveAttribute('aria-disabled', 'true');
-  await page.keyboard.press('Escape');
-
-  await toolsPill.click();
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/preserve the prompt cache/i)).toBeVisible();
+  await page.getByRole('menuitem', { name: 'View context…' }).click();
+  await expect(dialog.getByText(/keep the prompt cache/i)).toBeVisible();
   await expect(shellSwitch).toBeDisabled();
   await expect(shellSwitch).toHaveAttribute('aria-checked', 'false');
   await expect(editSwitch).toBeDisabled();
   await expect(editSwitch).toHaveAttribute('aria-checked', 'false');
   await expect(dialog.getByRole('switch', { name: 'Reading files' })).toHaveAttribute('aria-checked', 'true');
-  await expect(dialog.getByRole('button', { name: 'Reset to defaults' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Use for this chat' })).toHaveCount(0);
 
   // Backend enforces the prompt-cache lock on started sessions.
   const revision = configBody.configRevision ?? configBody.config?.configRevision;

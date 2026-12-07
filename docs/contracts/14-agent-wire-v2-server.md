@@ -87,25 +87,27 @@ dynamic grants; restarting clears those, not any static inputs.
 
 `POST /private/agent/v1/workspaces/:workspaceId/assistant-instructions/preview`
 uses assertion purpose `assistant_instructions_preview`, bound to that workspace
-and no session. Its body contains a validated model selection and optional tool
-toggles; it never accepts a workspace path. The gateway resolves the current
-grant before invoking the app's read-only prompt composer. The composer uses the
-same resolver as a new Session, creates no session and dispatches no model
-request. It returns the exact inherited text for the selected model and tools,
-on any provider.
+and no session. Its body contains a validated model selection, optional tool
+toggles and an optional `assistantInstructions` value; it never accepts a
+workspace path. The gateway resolves the current grant before invoking the app's
+read-only prompt composer, which creates no session and dispatches no model
+request. It returns `instructions` (the system prompt those choices produce) and
+`defaultText` (what the instructions editor starts from).
 
 `POST /private/agent/v1/sessions` accepts the optional tagged
 `assistantInstructions` value alongside `workspaceId`. The BFF and gateway both
 validate it; omission is interpreted as `{ kind: 'inherited' }` for older
-clients. New roots persist the value in `session_started`. Custom selections are
-read at every main-agent dispatch on every provider. A custom value may carry
-`features` (`memory`, `goals`, `rollover`); an absent flag means on. A feature
-that is on adds its own prompt text after the user's text, and one that is off
-adds nothing and disables its tools: goals off rejects goal writes and omits the
-goal tools and verifier; rollover off omits the rollover tool and context
-reminders. Compaction stays on. Custom mode does not change other tool
-definitions, filesystem authority, approval policy or helper-agent instructions.
-Provider request bodies and prompt text are not added to production logs.
+clients. New roots persist the value in `session_started`. The kinds and their
+prompt behaviour are described in `src/session/README.md`. A Term2 build that
+does not know `composed` cannot open a log that carries it.
+
+The configuration read (`POST .../sessions/:id/config` with an empty body) also
+returns `assistantInstructions` and `systemPrompt`, the prompt the next request
+starts from, without goal text or per-message notices.
+
+No choice changes filesystem authority, approval policy or helper-agent
+instructions. Provider request bodies and prompt text are not added to
+production logs.
 
 ## Negotiation
 

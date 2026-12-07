@@ -65,15 +65,10 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
  * the skills picker (it arms a skill in that chat's message). The running tasks panel and the sidebar stay as
  * the user left them.
  */
-const panelsLeaving = (panels: Panels): Panels =>
-  panels.dialog === 'rewind' || panels.dialog === 'assistant-instructions' || panels.skills || panels.tools
-    ? {
-        ...panels,
-        dialog: panels.dialog === 'rewind' || panels.dialog === 'assistant-instructions' ? null : panels.dialog,
-        skills: false,
-        tools: false,
-      }
-    : panels;
+const panelsLeaving = (panels: Panels): Panels => {
+  const chatDialog = panels.dialog === 'rewind' || panels.dialog === 'context';
+  return chatDialog || panels.skills ? { ...panels, dialog: chatDialog ? null : panels.dialog, skills: false } : panels;
+};
 
 /** The message a send carries, fixed now; null when there is nothing to send. */
 function outgoing(
@@ -413,11 +408,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
     case 'SKILLS_SET':
       return state.panels.skills === action.open
         ? result(state)
-        : result({ ...state, panels: { ...state.panels, skills: action.open, ...(action.open ? { tools: false } : {}) } });
-    case 'TOOLS_SET':
-      return state.panels.tools === action.open
-        ? result(state)
-        : result({ ...state, panels: { ...state.panels, tools: action.open, ...(action.open ? { skills: false } : {}) } });
+        : result({ ...state, panels: { ...state.panels, skills: action.open } });
     case 'CONFIG_APPLY_STARTED':
       // One change at a time per chat.
       return isCurrent(state, action.tag) && state.openChat && !state.configApply

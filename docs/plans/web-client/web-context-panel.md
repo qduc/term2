@@ -1,6 +1,16 @@
 # Web context panel
 
-Status: plan. Waiting on the owner's approval. Written against `c2de96da2` (v2.5.0).
+Status: in progress. Written against `c2de96da2` (v2.5.0).
+
+## Resume here
+
+Implemented on `feat/web-context-panel`; waiting for the owner to approve the
+screenshots before a PR is opened. Differences from the plan below:
+
+- The selection travels in `surfaceOptions`, which covers both build paths.
+- A started chat gets `assistantInstructions` and `systemPrompt` from the
+  configuration read; there is no new route.
+- A preset name is kept even when its choices equal the default prompt.
 
 ## Goal
 

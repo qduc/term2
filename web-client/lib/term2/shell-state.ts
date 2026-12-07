@@ -41,7 +41,7 @@ export type Notices = {
 };
 export type NoticeKey = keyof Notices;
 
-export type Dialog = 'folder' | 'help' | 'rewind' | 'provider' | 'assistant-instructions';
+export type Dialog = 'folder' | 'help' | 'rewind' | 'provider' | 'context';
 
 export type Panels = {
   /** The running tasks panel: only the user opens or closes it (#394, #396). */
@@ -53,7 +53,6 @@ export type Panels = {
   readonly sidebar: boolean | null;
   readonly dialog: Dialog | null;
   readonly skills: boolean;
-  readonly tools: boolean;
 };
 
 /** One message as the user sent it, fixed when Send was pressed. */
@@ -181,7 +180,6 @@ export type ShellAction =
   | { readonly type: 'DIALOG_OPENED'; readonly dialog: Dialog }
   | { readonly type: 'DIALOG_CLOSED' }
   | { readonly type: 'SKILLS_SET'; readonly open: boolean }
-  | { readonly type: 'TOOLS_SET'; readonly open: boolean }
   | { readonly type: 'CONFIG_APPLY_STARTED'; readonly tag: Tag; readonly requestId: string }
   | { readonly type: 'CONFIG_APPLY_SETTLED'; readonly tag: Tag; readonly requestId: string }
   | { readonly type: 'RETRY_ERROR'; readonly tag: Tag; readonly error: RetryError | null }
@@ -216,7 +214,7 @@ export type ShellCommand =
 
 export const EMPTY_COMPOSER: Composer = { input: '', attachments: [], armedSkill: null, historyIndex: null, paletteOpen: false };
 export const NO_NOTICES: Notices = { resend: null, config: null, attachment: null, goal: null };
-export const CLOSED_PANELS: Panels = { tasks: false, sidebar: false, dialog: null, skills: false, tools: false };
+export const CLOSED_PANELS: Panels = { tasks: false, sidebar: false, dialog: null, skills: false };
 
 export const initialShellState = (openChat: string | null): ShellState => ({
   openChat,

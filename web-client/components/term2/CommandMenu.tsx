@@ -6,15 +6,13 @@ import {
   ArrowRightLeft,
   AtSign,
   ImagePlus,
-  Check,
-  Pencil,
-  Zap,
   Loader2,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
+  Wrench,
   RotateCcw,
   Wand2,
-  Wrench,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +20,11 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
@@ -54,22 +57,26 @@ const COMMAND_ICONS: Record<Term2CommandId, typeof Archive> = {
  * The composer's single "+" menu: add-to-message actions (image, file mention,
  * skill) and session commands, so they don't crowd the input as separate buttons.
  */
+export type ContextMenuEntry = {
+  readOnly: boolean;
+  /** Read when the menu opens, so a preset saved a moment ago is listed. */
+  presets: () => string[];
+  active: string | null;
+  onPick: (name: string) => void;
+  onOpen: () => void;
+};
+
 export function CommandMenu({
   composerDisabled,
   commandsDisabled,
   showSessionCommands = true,
   side = 'top',
-  toolsDisabled = false,
-  toolsDisabledReason,
   pending,
   notice,
   onAttachImage,
   onMentionFile,
   onUseSkill,
-  onConfigureTools,
-  onEditAssistantInstructions,
-  freehand,
-  onToggleFreehand,
+  context,
   onCommand,
   onHandoff,
 }: {
@@ -79,22 +86,14 @@ export function CommandMenu({
   showSessionCommands?: boolean;
   /** Preferred side for the menu; Radix flips automatically when space is tight. */
   side?: 'top' | 'bottom';
-  /** Disable the Tools item once a chat has started (locked to preserve prompt cache). */
-  toolsDisabled?: boolean;
-  toolsDisabledReason?: string;
   pending: boolean;
   notice: { tone: 'neutral' | 'error'; message: string } | null;
   onAttachImage: () => void;
   onMentionFile: () => void;
   /** Opens the skill picker; called after the menu has closed so the picker can take focus. */
   onUseSkill: () => void;
-  /** Opens the tool picker; called after the menu has closed so the picker can take focus. */
-  onConfigureTools?: () => void;
-  /** Opens the draft-only assistant-instructions editor. */
-  onEditAssistantInstructions?: () => void;
-  /** Draft-only one-click Freehand mode: whether it is on, and the toggle. Hidden when no toggle is given. */
-  freehand?: boolean;
-  onToggleFreehand?: () => void;
+  /** The chat's context: preset quick picks and the editor on a new chat, a read-only view on a started one. */
+  context?: ContextMenuEntry;
   onCommand: (commandId: Term2CommandId) => void;
   onHandoff?: () => void;
 }) {
@@ -153,52 +152,36 @@ export function CommandMenu({
               <Wand2 aria-hidden strokeWidth={1.75} />
               Use a skill…
             </DropdownMenuItem>
-            {onConfigureTools && (
-              <span
-                title={toolsDisabled ? toolsDisabledReason : undefined}
-                className={toolsDisabled ? 'block cursor-not-allowed' : undefined}
-              >
-                <DropdownMenuItem
-                  disabled={composerDisabled || toolsDisabled}
-                  onSelect={select(() => {
-                    window.setTimeout(onConfigureTools, 0);
-                  })}
-                >
-                  <Wrench aria-hidden strokeWidth={1.75} />
-                  Tools…
-                </DropdownMenuItem>
-              </span>
-            )}
           </DropdownMenuGroup>
-          {!showSessionCommands && onEditAssistantInstructions && (
+          {context && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                <DropdownMenuItem
-                  disabled={composerDisabled}
-                  onSelect={select(() => window.setTimeout(onEditAssistantInstructions, 0), false)}
-                  className="items-start"
-                >
-                  <Pencil aria-hidden className="mt-0.5" strokeWidth={1.75} />
-                  <span className="min-w-0">Edit assistant instructions…</span>
-                </DropdownMenuItem>
-                {onToggleFreehand && (
-                  <DropdownMenuItem
-                    role="menuitemcheckbox"
-                    aria-checked={freehand === true}
-                    disabled={composerDisabled}
-                    onSelect={select(onToggleFreehand, false)}
-                    className="items-start"
-                  >
-                    <Zap aria-hidden className="mt-0.5" strokeWidth={1.75} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block">Freehand mode</span>
-                      <span className="block text-xs text-muted-foreground">
-                        Short prompt and a status line before each request.
-                      </span>
-                    </span>
-                    {freehand === true && <Check aria-hidden className="mt-0.5" strokeWidth={1.75} />}
+                {context.readOnly ? (
+                  <DropdownMenuItem onSelect={select(() => window.setTimeout(context.onOpen, 0), false)}>
+                    <SlidersHorizontal aria-hidden strokeWidth={1.75} />
+                    View context…
                   </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger disabled={composerDisabled}>
+                      <SlidersHorizontal aria-hidden strokeWidth={1.75} />
+                      Context
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup value={context.active ?? ''} onValueChange={context.onPick}>
+                        {context.presets().map((name) => (
+                          <DropdownMenuRadioItem key={name} value={name}>
+                            {name}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={select(() => window.setTimeout(context.onOpen, 0), false)}>
+                        Edit…
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
                 )}
               </DropdownMenuGroup>
             </>

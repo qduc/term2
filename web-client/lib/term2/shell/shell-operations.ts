@@ -54,7 +54,6 @@ export interface ShellOperations {
   rewind(target: RewindTargetSummary, restoreText: boolean): Promise<void>;
   handoff(): Promise<void>;
   toggleSkills(): void;
-  toggleTools(): void;
   openProviderSetup(): void;
   providerChosen(model: ModelSummary): void;
   dismissNotices(): void;
@@ -479,11 +478,6 @@ export function createShellOperations(runtime: {
       const next = !store.get().panels.skills;
       dispatch({ type: 'SKILLS_SET', open: next });
       if (next) data.skills.ensure(facts.get().selectedWorkspaceId ?? '');
-    },
-
-    toggleTools() {
-      const next = !store.get().panels.tools;
-      dispatch({ type: 'TOOLS_SET', open: next });
     },
 
     openProviderSetup() {

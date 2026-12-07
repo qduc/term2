@@ -9,12 +9,12 @@ import { SettingsRegion } from './shell/SettingsRegion';
 import { FilePreviewProvider } from './FilePreview';
 import { Term2ShellProvider, type ShellEnv } from './shell/ShellContext';
 import {
-  AssistantInstructionsDialog,
   FolderDialog,
   HelpDialog,
   ProviderDialog,
   RewindDialog,
 } from './shell/ShellDialogs';
+import { ContextDialog } from './ContextDialog';
 import { TasksPanelRegion } from './shell/TasksPanelRegion';
 
 /**
@@ -66,7 +66,7 @@ export function SessionShell({
           <SidebarScrim />
           <HelpDialog />
           <RewindDialog />
-          <AssistantInstructionsDialog />
+          <ContextDialog />
         </main>
       </FilePreviewProvider>
     </Term2ShellProvider>

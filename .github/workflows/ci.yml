@@ -495,7 +495,7 @@ jobs:
       - name: Run browser flows
         env:
           TERM2_WEB_FLOW_OUTPUT: ${{ runner.temp }}/term2-web-flows
-        run: /usr/bin/time -v pnpm test:web-browser --shard=${{ matrix.shard }}/2 --workers=3
+        run: /usr/bin/time -v node scripts/run-web-browser-lane.mjs --shard=${{ matrix.shard }}/2 --workers=4
       - name: Upload failure screenshots
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7

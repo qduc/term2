@@ -37,7 +37,7 @@ import { LOCAL_PRINCIPAL, type DirectAuthority, type DirectAuthorityFactory } fr
 import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
 import type { DirectApprovalMode, DirectConfigurationIntent, DirectToolToggles } from './config-settings.js';
 import { createDirectInputPreview } from './input-preview.js';
-import { countAssistantContextTokens } from './assistant-context-tokens.js';
+import { countAssistantContextTokens } from '../model/assistant-context-tokens.js';
 import { createDirectMcpRefresh } from './application-mcp.js';
 import type { DirectMcp } from './mcp/mcp.js';
 import { unreadableLog } from '../session/log.js';

@@ -1,5 +1,5 @@
 import type { Tiktoken, TiktokenEncoding } from 'js-tiktoken';
-import type { ModelRef, ModelRequest } from '../model/index.js';
+import type { ModelRef, ModelRequest } from './index.js';
 
 const encoders = new Map<TiktokenEncoding, Tiktoken>();
 

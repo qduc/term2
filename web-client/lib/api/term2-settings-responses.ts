@@ -1,4 +1,4 @@
-import { isAssistantInstructions } from '../term2/assistant-instructions';
+import { isAssistantInstructions, type AssistantInstructionsPreviewResult } from '../term2/assistant-instructions';
 import {
   SESSION_TOOL_TOGGLE_KEYS,
   type SessionConfigRecord,
@@ -304,4 +304,25 @@ export function validateSettingsWrite(value: unknown): SettingsWriteResult {
     revision: text(input.revision, 256),
     projection: validateSettings(input.projection),
   };
+}
+
+export function validateAssistantInstructionsPreview(value: unknown): AssistantInstructionsPreviewResult {
+  const result = object(value);
+  if (typeof result.instructions === 'string' && typeof result.defaultText === 'string') {
+    const count = result.tokenCount as AssistantInstructionsPreviewResult['tokenCount'];
+    const tokenCount =
+      count && Number.isSafeInteger(count.total) && count.total >= 0 && typeof count.estimated === 'boolean'
+        ? { total: count.total, estimated: count.estimated }
+        : undefined;
+    return {
+      instructions: result.instructions,
+      defaultText: result.defaultText,
+      tokenCount,
+      readOnlyShellUnavailable: result.readOnlyShellUnavailable === true,
+      unavailableProfileTools: Array.isArray(result.unavailableProfileTools)
+        ? result.unavailableProfileTools.filter((key): key is string => typeof key === 'string')
+        : undefined,
+    };
+  }
+  throw new Term2ApiError(503, 'Invalid assistant-instructions preview response');
 }

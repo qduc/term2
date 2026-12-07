@@ -110,18 +110,21 @@ export function validateSettings(value: unknown): SettingsProjection {
   const safeDefaults: SettingsProjection['settings']['safeDefaults'] = {};
   for (const [key, raw] of Object.entries(settings.safeDefaults)) {
     const item = object(raw);
-    only(item, ['value', 'source', 'scope', 'confirmRequired', 'persistable']);
+    only(item, ['value', 'defaultValue', 'source', 'scope', 'confirmRequired', 'persistable']);
     const normalizedSource = item.source === 'env' ? 'environment' : item.source;
+    const validValue = key === 'agent.modelSelection' ? modelSelectionValue : safeValue;
     if (
       !['default', 'config', 'cli', 'environment', 'computed'].includes(String(normalizedSource)) ||
       !['global', 'session'].includes(String(item.scope)) ||
       typeof item.confirmRequired !== 'boolean' ||
       typeof item.persistable !== 'boolean' ||
-      (item.value !== undefined && !(key === 'agent.modelSelection' ? modelSelectionValue(item.value) : safeValue(item.value)))
+      (item.value !== undefined && !validValue(item.value)) ||
+      (item.defaultValue !== undefined && item.defaultValue !== null && !validValue(item.defaultValue))
     )
       throw new Term2ApiError(503, 'Invalid agent response');
     safeDefaults[key] = {
       ...(item.value === undefined ? {} : { value: item.value as never }),
+      ...(item.defaultValue === undefined ? {} : { defaultValue: item.defaultValue as never }),
       source: normalizedSource as never,
       scope: item.scope as never,
       confirmRequired: item.confirmRequired,

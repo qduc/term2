@@ -275,22 +275,22 @@ export interface ModelPrices {
   cacheReadPerMTok?: number;
   cacheWritePerMTok?: number;
 }
+interface SafeDefaultEntry {
+  value?: SettingValue;
+  /** Built-in reset target. Null means unset; omission means unknown. */
+  defaultValue?: SettingValue;
+  source: SettingSource;
+  scope: 'global' | 'session';
+  confirmRequired: boolean;
+  /** Whether the browser may persist this key; non-persistable rows are read-only. */
+  persistable: boolean;
+}
 export interface SettingsProjection {
   schemaVersion: number;
   revision: string;
   defaultsRevision: string;
   settings: {
-    safeDefaults: Record<
-      string,
-      {
-        value?: SettingValue;
-        source: SettingSource;
-        scope: 'global' | 'session';
-        confirmRequired: boolean;
-        /** Whether the browser may persist this key; non-persistable rows are read-only. */
-        persistable: boolean;
-      }
-    >;
+    safeDefaults: Record<string, SafeDefaultEntry>;
     credentials: Record<string, SecretFreeCredential>;
     providers: Array<{
       id: string;

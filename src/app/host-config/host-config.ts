@@ -62,6 +62,7 @@ export function createDirectProductPorts(
     service,
     settings: {
       get: (key) => service.getDynamic(key),
+      getDefault: (key) => service.getDefault(key),
       getSource: (key) => service.getSource(key),
       setPersistent: (key, value) => service.setPersistentDynamic(key, value),
       setPersistentTransaction: (changes) => service.setPersistentDynamicTransaction(changes),

@@ -21,6 +21,7 @@ import { useTheme } from '../../../contexts/ThemeContext';
 import { useLoadOnOpen } from '../../../hooks/useLoadOnOpen';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { errorStatus, isSettingsConflict } from '../../../lib/term2/data/server-data';
+import type { SettingsChange } from '../../../lib/term2/data/settings-writer';
 import type { ModelSummary, ProviderPresetEntry, SettingsProjection } from '../../../lib/term2/types';
 import { useServerData } from '../shell/ShellContext';
 import { CredentialField } from './CredentialField';
@@ -31,7 +32,6 @@ import { NumberField, SettingRow, controlId, type CommitResult, type RowStatus }
 import {
   LOCAL_DEFAULTS,
   SECTION_KEYWORDS,
-  SERVER_DEFAULTS,
   SETTINGS_SECTIONS,
   differsFromDefault,
   itemKeys,
@@ -43,9 +43,9 @@ import {
   type SettingsSectionId,
 } from './settings-catalog';
 import { groupSettingItems, settingGroupLabel } from './settings-groups';
+import { isSafetyResetKey, safetyChangeConfirmation } from './safety-change-policy';
 
 type DisplayMode = 'concise' | 'standard';
-type Change = { key: string; value: unknown };
 
 /** Kinds edited as a list under the description instead of a control on the right. */
 const LIST_KINDS = new Set<SettingItem['kind']>(['model-pool', 'model-tier', 'favorites', 'nicknames', 'revoke-list']);
@@ -59,35 +59,6 @@ const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   'web-search': 'How the assistant looks things up online.',
   appearance: 'How the web app looks and behaves. Saved in this browser.',
   advanced: 'Model, tool, and shell limits, plus diagnostics. Most people never change these.',
-};
-
-/**
- * Sandbox changes that widen what commands can do, with what to tell the user first.
- * Changes the other way save without asking.
- */
-const LOOSENING: Record<string, { value: unknown; title: string; description: string }> = {
-  'sandbox.enabled': {
-    value: false,
-    title: 'Turn off the sandbox?',
-    description:
-      'Shell commands in read & write folders will run with your full user access, outside any sandbox. Read-only folders keep using it.',
-  },
-  'sandbox.readPolicy': {
-    value: 'standard',
-    title: 'Let sandboxed commands read more?',
-    description: 'Sandboxed commands will be able to read your home folder and system settings, except credential files.',
-  },
-  'sandbox.allowNetworking': {
-    value: true,
-    title: 'Allow network access from the sandbox?',
-    description: 'term2 will offer to let a sandboxed command reach a new network address after you confirm.',
-  },
-  'shell.unattendedEscapeReview': {
-    value: true,
-    title: 'Let commands leave the sandbox in Unattended mode?',
-    description:
-      'In Unattended mode the safety reviewer will be able to approve a command that runs outside the sandbox, without asking you.',
-  },
 };
 
 /** A model request limit needs a value when "No limit" is turned off; ten minutes is a safe start. */
@@ -259,6 +230,7 @@ export function SettingsPage({
 
   const items = useMemo(() => (projection ? visibleItems(projection) : []), [projection]);
   const stored = (key: string): unknown => projection?.settings.safeDefaults[key]?.value;
+  const defaultValue = (key: string) => projection?.settings.safeDefaults[key]?.defaultValue;
 
   const localValue = (id: string): unknown => {
     switch (id) {
@@ -277,7 +249,14 @@ export function SettingsPage({
 
   const isModified = (item: SettingItem): boolean => {
     if (item.source === 'local') return localValue(item.id) !== LOCAL_DEFAULTS[item.id];
-    return itemKeys(item).some((key) => differsFromDefault(key, stored(key)));
+    return itemKeys(item).some((key) => {
+      const fallback = defaultValue(key);
+      // On older gateways, still offer a reset of configured safety controls.
+      if (fallback === undefined && isSafetyResetKey(key)) {
+        return projection?.settings.safeDefaults[key]?.source === 'config';
+      }
+      return differsFromDefault(stored(key), fallback);
+    });
   };
 
   const lockedReason = (item: SettingItem): string | undefined => {
@@ -299,12 +278,12 @@ export function SettingsPage({
    * Saves one row's keys in a single settings write. Writes queue in the data layer, each against the newest
    * revision, so a second change made while the first is saving is not rejected as a conflict.
    */
-  const saveServer = (statusId: string, changes: Change[]): Promise<void> => {
+  const saveServer = (statusId: string, changes: SettingsChange[]): Promise<void> => {
     setStatus(statusId, { state: 'saving' });
     return writeOne(statusId, changes);
   };
 
-  const writeOne = async (statusId: string, changes: Change[]) => {
+  const writeOne = async (statusId: string, changes: SettingsChange[]) => {
     try {
       await data.writeSettings(changes);
       setStatus(statusId, { state: 'saved' });
@@ -330,31 +309,13 @@ export function SettingsPage({
   };
 
   /** Saves a server change, first asking only for changes that loosen safety. */
-  const requestServer = (item: SettingItem, changes: Change[]): CommitResult => {
+  const requestServer = (item: SettingItem, changes: SettingsChange[]): CommitResult => {
     const setting = projection?.settings.safeDefaults[changes[0]?.key ?? ''];
     if (!setting) return;
-    if (changes.some((change) => change.key === 'shell.autoApproveMode' && change.value === 'always')) {
+    const confirmation = safetyChangeConfirmation(changes, stored, defaultValue);
+    if (confirmation) {
       setConfirm({
-        title: 'Approve everything by default?',
-        description: 'New chats will run every command and file edit without asking. Use this only in trusted folders.',
-        confirmLabel: 'Approve everything',
-        destructive: true,
-        action: () => void saveServer(item.id, changes),
-      });
-      return 'confirming';
-    }
-    // A reset (null) stores the default, which for these keys can be the looser side.
-    const loosening = changes
-      .map((change) => {
-        const next = change.value === null ? SERVER_DEFAULTS[change.key] : change.value;
-        return LOOSENING[change.key]?.value === next && stored(change.key) !== next ? LOOSENING[change.key] : undefined;
-      })
-      .find(Boolean);
-    if (loosening) {
-      setConfirm({
-        title: loosening.title,
-        description: loosening.description,
-        confirmLabel: 'Change setting',
+        ...confirmation,
         destructive: true,
         action: () => void saveServer(item.id, changes),
       });
@@ -533,8 +494,10 @@ export function SettingsPage({
           models={models}
           providerLabel={providerLabel}
           disabled={disabled}
-          // An empty pool is stored as unset, so the tier falls back to the chat's model.
-          onChange={(next) => save(next.length === 0 && SERVER_DEFAULTS[item.id] === undefined ? null : next)}
+          // Legacy gateways omit defaults. Tier pools were optional there; the mentor pool was not.
+          onChange={(next) => save(next.length === 0 &&
+            (defaultValue(item.id) === null || (defaultValue(item.id) === undefined && item.kind === 'model-tier'))
+            ? null : next)}
         />
       );
     if (item.kind === 'favorites')

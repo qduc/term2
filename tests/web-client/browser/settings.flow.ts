@@ -1,6 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { openDraftChat, test } from './flow-helpers.js';
 
+const settingsRequest = (url: URL) => url.pathname === '/api/term2/settings';
+
 /**
  * The settings page reads and writes the page's one settings projection (web-client/lib/term2/data/server-data.ts):
  * writes queue, each against the newest revision, so a change made while another is saving is not refused as a
@@ -12,6 +14,178 @@ const section = (page: Page, label: string) =>
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('button', { name: new RegExp(`^${label}`) })
     .click();
+
+// Also run unchanged with either historical build paired with the current other side.
+test('settings compatibility: startup, mutation, unset helper pool and local theme', async ({ page, launch }) => {
+  const app = await launch({ scripts: {} });
+  const api = `${app.origin}/api/term2/settings`;
+  const read = async () => {
+    const response = await page.request.get(api);
+    expect(response.ok()).toBe(true);
+    const projection = await response.json();
+    expect(
+      Object.values(projection.settings.safeDefaults).every((entry) => !Object.hasOwn(entry as object, 'defaultValue')),
+    ).toBe(true);
+    return projection;
+  };
+  const initial = await read();
+  const seed = await page.request.put(api, {
+    data: {
+      expectedRevision: initial.revision,
+      changes: [
+        { key: 'agent.smartModel', value: [{ provider: 'openai', model: 'mock-alpha' }] },
+        { key: 'sandbox.allowNetworking', value: false },
+      ],
+    },
+  });
+  expect(seed.ok()).toBe(true);
+  expect((await seed.json()).projection.settings.safeDefaults['agent.smartModel']).not.toHaveProperty('defaultValue');
+  await page.goto(`${app.origin}/?settings=safety`);
+  const network = page.getByRole('switch', { name: 'Network access from the sandbox' });
+  await expect(network).toHaveAttribute('aria-checked', 'false');
+  const networkRow = page.getByText('Network access from the sandbox', { exact: true }).locator('xpath=../../..');
+  await networkRow.getByRole('button', { name: 'Reset to default' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Allow network access from the sandbox?');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await section(page, 'Models');
+  const smart = page.getByRole('button', { name: /^Smart\b/ });
+  await smart.click();
+  const remove = page.getByRole('button', { name: /^Remove .*mock-alpha$/ });
+  await expect(remove).toBeVisible();
+  const write = page.waitForResponse(
+    (response) => settingsRequest(new URL(response.url())) && response.request().method() === 'PUT',
+  );
+  await remove.click();
+  const saved = await write;
+  expect(saved.ok()).toBe(true);
+  expect(saved.request().postDataJSON().changes).toEqual([{ key: 'agent.smartModel', value: null }]);
+  await page.reload();
+  await expect(smart).toContainText('Same as the chat');
+  await expect(remove).toHaveCount(0);
+  const after = await read();
+  expect(after.settings.safeDefaults['agent.smartModel']).not.toHaveProperty('value');
+  expect(after.settings.safeDefaults['sandbox.allowNetworking'].value).toBe(false);
+  await section(page, 'Appearance');
+  const theme = page.getByRole('combobox', { name: 'Color theme' });
+  await theme.click();
+  await page.getByRole('option', { name: 'Dark', exact: true }).click();
+  await page.reload();
+  await expect(theme).toHaveText('Dark');
+  expect((await read()).revision).toBe(after.revision);
+});
+
+test('settings reset to the gateway defaults, including an unset value, without sending browser preferences', async ({
+  page,
+  launch,
+}) => {
+  const app = await launch({ scripts: {} });
+  const api = `${app.origin}/api/term2/settings`;
+  const read = async () => {
+    const response = await page.request.get(`${api}?includeDefaults=1`);
+    expect(response.ok()).toBe(true);
+    return response.json();
+  };
+
+  await page.goto(`${app.origin}/?settings=advanced`);
+  const initial = await read();
+  const defaults = initial.settings.safeDefaults;
+  expect(defaults['agent.retryAttempts']).toMatchObject({ value: 0, defaultValue: expect.any(Number) });
+  expect(defaults['agent.retryAttempts'].defaultValue).not.toBe(0);
+  expect(defaults['agent.contextCompaction.threshold']).toMatchObject({ defaultValue: expect.any(Number) });
+  expect(defaults['agent.contextCompaction.threshold'].defaultValue).toBe(
+    defaults['agent.contextCompaction.threshold'].value,
+  );
+  expect(defaults['webSearch.firecrawl.baseUrl']).toMatchObject({ defaultValue: null });
+  expect(defaults['memory.directory']).not.toHaveProperty('defaultValue');
+  expect(defaults['providers']).toBeUndefined();
+  expect(JSON.stringify(initial)).not.toContain('test-key');
+  const legacy = await (await page.request.get(api)).json();
+  expect(legacy.revision).toBe(initial.revision);
+  for (const query of ['', '?includeDefaults=1']) {
+    const conflict = await page.request.put(`${api}${query}`, {
+      data: { expectedRevision: 'stale', changes: [{ key: 'agent.retryAttempts', value: null }] },
+    });
+    expect(conflict.status()).toBe(409);
+    const { projection } = (await conflict.json()).error.details;
+    expect(projection.revision).toBe(initial.revision);
+    expect(projection.settings.safeDefaults['agent.retryAttempts'].defaultValue).toBe(
+      query ? defaults['agent.retryAttempts'].defaultValue : undefined,
+    );
+  }
+
+  const retry = page.getByRole('spinbutton', { name: 'Retries after network errors' });
+  const reset = page.getByRole('button', { name: 'Reset to default' });
+  // This row previously used a stale one-hour copy instead of the server's default.
+  await expect(page.getByRole('spinbutton', { name: 'Background shell timeout' })).toHaveValue(
+    String(defaults['shell.backgroundTimeout'].defaultValue / 60_000),
+  );
+  await expect(reset).toHaveCount(1);
+  await expect(retry).toHaveValue('0');
+  await expect(page.getByText('Modified', { exact: true })).toBeVisible();
+  await reset.click();
+  await expect(retry).toHaveValue(String(defaults['agent.retryAttempts'].defaultValue));
+  await page.reload();
+  await expect(retry).toHaveValue(String(defaults['agent.retryAttempts'].defaultValue));
+  await expect(reset).toHaveCount(0);
+
+  await section(page, 'Web search');
+  await page.getByRole('combobox', { name: 'Search provider' }).click();
+  await page.getByRole('option', { name: 'Firecrawl', exact: true }).click();
+  const address = page.getByRole('textbox', { name: 'Firecrawl server address' });
+  await expect(address).toHaveValue('');
+  await address.fill('https://firecrawl.example');
+  await address.press('Enter');
+  const addressReset = page
+    .getByText('Firecrawl server address', { exact: true })
+    .locator('xpath=../../..')
+    .getByRole('button', { name: 'Reset to default' });
+  await expect(addressReset).toBeEnabled();
+  await page.reload();
+  await expect(address).toHaveValue('https://firecrawl.example');
+  await addressReset.click();
+  await expect(address).toHaveValue('');
+  await page.reload();
+  await expect(address).toHaveValue('');
+  await expect(addressReset).toHaveCount(0);
+
+  await section(page, 'Appearance');
+  const theme = page.getByRole('combobox', { name: 'Color theme' });
+  const beforeLocal = await read();
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (settingsRequest(new URL(request.url())) && request.method() === 'PUT') writes.push(request.url());
+  });
+  await theme.click();
+  await page.getByRole('option', { name: 'Dark', exact: true }).click();
+  await page.reload();
+  await expect(theme).toHaveText('Dark');
+  await reset.click();
+  await expect(theme).toHaveText('System');
+  await page.reload();
+  await expect(theme).toHaveText('System');
+  expect(writes).toEqual([]);
+  expect((await read()).revision).toBe(beforeLocal.revision);
+  const denied = await page.request.put(api, {
+    data: { expectedRevision: beforeLocal.revision, changes: [{ key: 'local:theme', value: 'dark' }] },
+  });
+  expect(denied.status()).toBe(400);
+});
+
+test('resetting a stricter sandbox setting still asks for confirmation', async ({ page, launch }) => {
+  const app = await launch({ scripts: {} });
+  await page.goto(`${app.origin}/?settings=safety`);
+  const network = page.getByRole('switch', { name: 'Network access from the sandbox' });
+  await expect(network).toHaveAttribute('aria-checked', 'true');
+  await network.click();
+  await expect(network).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('button', { name: 'Reset to default' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Allow network access from the sandbox?');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.reload();
+  await expect(network).toHaveAttribute('aria-checked', 'false');
+});
 
 test('settings lives in the sidebar and remains reachable when the sidebar closes', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
@@ -70,7 +244,7 @@ test('two settings changed one after the other on the settings page are both sav
   let seen!: () => void;
   const arrived = new Promise<void>((resolve) => (seen = resolve));
   let held = false;
-  await page.route('**/api/term2/settings', async (route) => {
+  await page.route(settingsRequest, async (route) => {
     if (!held && route.request().method() === 'PUT') {
       held = true;
       seen();
@@ -119,7 +293,7 @@ test('a settings page whose own read answered still saves when the start-up read
   const app = await launch({ scripts: {} });
   // On a direct load the page's own read goes first and the start-up read second; the second fails.
   let gets = 0;
-  await page.route('**/api/term2/settings', async (route) => {
+  await page.route(settingsRequest, async (route) => {
     if (route.request().method() === 'GET' && ++gets === 2) {
       await route.fulfill({
         status: 500,
@@ -227,7 +401,7 @@ test('a start-up read that arrives after a saved change does not put the old val
   const released = new Promise<void>((resolve) => (release = resolve));
   let delivered!: () => void;
   const lateRead = new Promise<void>((resolve) => (delivered = resolve));
-  await page.route('**/api/term2/settings', async (route) => {
+  await page.route(settingsRequest, async (route) => {
     if (route.request().method() === 'GET' && ++gets === 2) {
       const response = await route.fetch();
       await released;

@@ -3,7 +3,6 @@ import {
   CONTEXT_ITEMS,
   LIMIT_ITEMS,
   MODEL_ITEMS,
-  PARITY_DEFAULTS,
   PERMISSION_ITEMS,
   TOOL_ITEMS,
 } from './settings-catalog-parity';
@@ -88,36 +87,8 @@ export interface SettingItem {
   visibleWhen?: (projection: SettingsProjection) => boolean;
 }
 
-/**
- * Built-in defaults, copied from `src/config/settings/settings-schema.ts`. The settings file
- * stores every value once term2 has run, so a setting's source cannot tell a changed value from a
- * default; the page compares against these instead.
- */
-export const SERVER_DEFAULTS: Record<string, unknown> = {
-  'shell.autoApproveMode': 'off',
-  'shell.showReview': false,
-  'agent.contextCompaction.enabled': true,
-  'agent.contextCompaction.threshold': 0.8,
-  'memory.enabled': true,
-  'agent.maxTurns': 100,
-  'agent.maxParallelToolCalls': 3,
-  'agent.retryAttempts': 2,
-  'shell.timeout': 120000,
-  'shell.maxOutputLines': 1000,
-  'tools.maxOutputChars': 20000,
-  'agent.maxOutputTokens': 32000,
-  'agent.maxStreamOutputChars': 100000,
-  'agent.maxModelRequestDurationMs': 0,
-  'webSearch.provider': 'exa',
-  'webSearch.searxng.baseUrl': undefined,
-  'webSearch.firecrawl.baseUrl': undefined,
-  'logging.logLevel': 'info',
-  ...PARITY_DEFAULTS,
-};
-
-export function differsFromDefault(key: string, value: unknown): boolean {
-  if (!(key in SERVER_DEFAULTS)) return false;
-  const fallback = SERVER_DEFAULTS[key];
+export function differsFromDefault(value: unknown, fallback: unknown): boolean {
+  if (fallback === undefined) return false;
   const empty = (candidate: unknown) =>
     candidate === undefined ||
     candidate === null ||
@@ -145,10 +116,11 @@ export const NEVER_SHOWN_KEYS = new Set([
 
 const SEARCH_PROVIDERS = ['exa', 'tavily', 'firecrawl', 'searxng'];
 
-/** The search provider in effect: the gateway falls back to Exa for any unknown value. */
-export function effectiveSearchProvider(projection: SettingsProjection): string {
-  const value = projection.settings.safeDefaults['webSearch.provider']?.value;
-  return typeof value === 'string' && SEARCH_PROVIDERS.includes(value) ? value : 'exa';
+/** The search provider in effect, falling back to the gateway's built-in choice. */
+function effectiveSearchProvider(projection: SettingsProjection) {
+  const provider = projection.settings.safeDefaults['webSearch.provider'];
+  const value = provider?.value;
+  return typeof value === 'string' && SEARCH_PROVIDERS.includes(value) ? value : provider?.defaultValue ?? 'exa';
 }
 
 const searchProviderIs = (id: string) => (projection: SettingsProjection) => effectiveSearchProvider(projection) === id;

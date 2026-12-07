@@ -80,6 +80,11 @@ who may use them and what they own.
 The settings catalogs assign semantic `groupId`s to rows; `settings-groups.ts`
 defines those IDs and their display copy. Settings and Models render grouped rows
 in first-appearance order, using the IDs rather than heading text as identity.
+For server rows, the browser opts in to built-in reset metadata on settings
+reads and writes; the gateway projects each allowed reset target from
+the settings owner alongside the effective value. `defaultValue: null` means
+unset; omission means no target was projected. The browser uses that target
+for modification and reset UI, and keeps appearance defaults browser-owned.
 
 ### Entry points and caller responsibilities
 

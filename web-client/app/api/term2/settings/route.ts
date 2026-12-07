@@ -3,12 +3,18 @@ import { errorResponse, forward, readJsonBody, rpc } from '@/lib/server/proxy';
 
 export const runtime = 'nodejs';
 
-export async function GET() {
+// Keep legacy browsers on the original response shape, even with an updated BFF.
+function settingsQuery(request: Request) {
+  return new URL(request.url).searchParams.get('includeDefaults') === '1' ? '?includeDefaults=1' : '';
+}
+
+export async function GET(request: Request) {
   try {
     return await forward(term2GatewayClient, {
       purpose: 'settings_read',
       method: 'GET',
       rpcPath: rpc.settings,
+      query: settingsQuery(request),
     });
   } catch (error) {
     return errorResponse(error);
@@ -22,6 +28,7 @@ export async function PUT(request: Request) {
       purpose: 'settings_write',
       method: 'PUT',
       rpcPath: rpc.settings,
+      query: settingsQuery(request),
       body,
     });
   } catch (error) {

@@ -27,6 +27,7 @@ export type { SettingsProjection } from '../../host/server-contracts.js';
 
 export type DirectSettingsBackend = {
   get(key: string): unknown;
+  getDefault(key: string): unknown;
   getSource(key: string): string | undefined;
   setPersistent(key: string, value: unknown): { status?: string } | undefined;
   setPersistentTransaction(changes: readonly { key: string; value: unknown }[]): { status?: string } | undefined;
@@ -104,8 +105,8 @@ export class DirectGlobalConfiguration {
     }
   }
 
-  async read(): Promise<SettingsProjection> {
-    return this.#withSandboxNotice(this.#projection());
+  async read(includeDefaults = false): Promise<SettingsProjection> {
+    return this.#withSandboxNotice(this.#projection(includeDefaults));
   }
 
   /**
@@ -125,9 +126,10 @@ export class DirectGlobalConfiguration {
   async write(
     expectedRevision: string,
     changes: readonly { key: string; value: unknown }[],
+    includeDefaults = false,
   ): Promise<SettingsProjection> {
     if (!Array.isArray(changes) || changes.length > 100) throw new DirectHostConfigError('validation_error', 'config');
-    const current = this.#projection();
+    const current = this.#projection(includeDefaults);
     if (current.revision !== expectedRevision) {
       throw new DirectHostConfigError('settings_conflict', 'config', {
         currentRevision: current.revision,
@@ -174,7 +176,7 @@ export class DirectGlobalConfiguration {
       }
       throw error;
     }
-    return this.#withSandboxNotice(this.#projection());
+    return this.#withSandboxNotice(this.#projection(includeDefaults));
   }
 
   listProviderPresets() {
@@ -296,7 +298,7 @@ export class DirectGlobalConfiguration {
       throw new DirectHostConfigError('model_unavailable', 'config');
   }
 
-  #projection(): SettingsProjection {
+  #projection(includeDefaults = false): SettingsProjection {
     const safeDefaults: SettingsProjection['settings']['safeDefaults'] = {};
     for (const [key, rule] of Object.entries(WEB_SETTINGS)) {
       const actual = rule.storedAs ?? key;
@@ -352,6 +354,15 @@ export class DirectGlobalConfiguration {
       },
     };
     const revision = createHash('sha256').update(JSON.stringify(settingsOnly)).digest('hex');
+    // Optional response metadata is not part of the compare-and-swap state.
+    if (includeDefaults) {
+      for (const [key, rule] of Object.entries(WEB_SETTINGS)) {
+        if (rule.privateDefault) continue;
+        const builtIn = this.settings.getDefault(rule.storedAs ?? key);
+        const value = builtIn === undefined ? null : webSettingValue(builtIn);
+        if (value !== undefined) safeDefaults[key].defaultValue = value;
+      }
+    }
     return {
       schemaVersion: 1,
       revision,

@@ -65,7 +65,12 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
  * applied to it. So once the draft's context changes, the next send creates a new chat instead of reusing that one.
  */
 function withContext<Draft extends NonNullable<ShellState['draft']>>(before: Draft, after: Draft): Draft {
-  const context = (draft: Draft) => JSON.stringify([draft.assistantInstructions, draft.config.toolToggles ?? {}]);
+  // Compared with sorted keys: the same switches picked in another order are the same context.
+  const sorted = (_key: string, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+      : value;
+  const context = (draft: Draft) => JSON.stringify([draft.assistantInstructions, draft.config.toolToggles ?? {}], sorted);
   if (context(before) === context(after)) return after;
   const { createdSessionId: _createdSessionId, ...fresh } = after;
   return fresh as Draft;

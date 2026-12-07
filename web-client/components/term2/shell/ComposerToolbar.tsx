@@ -194,7 +194,8 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               className="max-w-48 rounded-full"
               aria-haspopup="dialog"
               aria-label={`Context: ${contextName}${contextReadOnly ? ' (fixed for this chat)' : ''}`}
-              disabled={contextReadOnly && !chatInstructions}
+              // Like the other pickers, a draft's context is fixed while its first send is creating the chat.
+              disabled={contextReadOnly ? !chatInstructions : f.pickerDisabled}
               onClick={openContext}
             >
               <SlidersHorizontal aria-hidden />

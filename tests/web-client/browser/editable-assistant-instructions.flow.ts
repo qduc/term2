@@ -40,6 +40,22 @@ function captureCreates(page: Page, failFirst = false): Promise<Record<string, u
     .then(() => bodies);
 }
 
+/** The first request that applies a draft's tool switches fails; says whether that has happened. */
+async function failFirstToolApply(page: Page): Promise<() => boolean> {
+  let failed = false;
+  await page.route(/\/sessions\/[^/]+\/config\?/, async (route) => {
+    const body = route.request().postDataJSON() as { toolToggles?: unknown };
+    if (failed || !body.toolToggles) return route.fallback();
+    failed = true;
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'gateway_unavailable', message: 'Injected config failure' } }),
+    });
+  });
+  return () => failed;
+}
+
 test('the context panel is draft-local, carried on first send, and read-only once the chat starts', async ({
   page,
   launch,
@@ -186,22 +202,12 @@ test('a context changed after a failed first send reaches the chat that is actua
   const app = await launch({ scripts: { [prompt]: [{ text: 'Default reply.' }] } });
   await openDraftChat(page, app);
   const bodies = await captureCreates(page);
-  let failed = false;
-  await page.route(/\/sessions\/[^/]+\/config\?/, async (route) => {
-    const body = route.request().postDataJSON() as { toolToggles?: unknown };
-    if (failed || !body.toolToggles) return route.fallback();
-    failed = true;
-    await route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: { code: 'gateway_unavailable', message: 'Injected config failure' } }),
-    });
-  });
+  const applyFailed = await failFirstToolApply(page);
 
   await pickPreset(page, 'Freehand');
   await send(page, prompt);
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
-  expect(failed).toBe(true);
+  expect(applyFailed()).toBe(true);
   // New chat in the same folder reuses that chat, so it keeps the tool switches with the instructions.
   await newChat(page, app);
   await openEditor(page);
@@ -255,4 +261,36 @@ test('the panel reports what is in effect when Settings or an older chat already
   await page.reload();
   await pill(page).click();
   await expect(panel(page).getByRole('switch', { name: 'Memory' })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('a context holds while its chat starts, and applying it unchanged reuses that chat', async ({ page, launch }) => {
+  const prompt = 'Reply after applying the same context';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Same reply.' }] } });
+  await openDraftChat(page, app);
+  const bodies = await captureCreates(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/agent/sessions', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  const applyFailed = await failFirstToolApply(page);
+
+  await openEditor(page);
+  // Switched off out of alphabetical order, which the panel does not keep when it is reopened.
+  await panel(page).getByRole('switch', { name: 'Skills' }).click();
+  await panel(page).getByRole('switch', { name: 'Memory' }).click();
+  await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await send(page, prompt);
+  await expect(pill(page)).toBeDisabled();
+  release();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
+  expect(applyFailed()).toBe(true);
+
+  await pill(page).click();
+  await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await send(page, prompt);
+  await expect(page.getByText('Same reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(bodies).toHaveLength(1);
 });

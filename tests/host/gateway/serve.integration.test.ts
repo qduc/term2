@@ -1278,7 +1278,7 @@ async function startContextHarness() {
       await closed;
     };
   };
-  const stop = await start();
+  let stop = await start();
 
   const rpc = async (
     requestPath: string,
@@ -1354,7 +1354,7 @@ async function startContextHarness() {
   };
   const restart = async () => {
     await stop();
-    await start();
+    stop = await start();
   };
   /** Waits for a turn the server started by itself, such as a handoff's first one. */
   const settled = async (sessionId: string) => {

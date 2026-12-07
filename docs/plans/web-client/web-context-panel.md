@@ -20,6 +20,13 @@ screenshots before a PR is opened. Differences from the plan below:
   skill search tool, and surrounding blank space in the text is trimmed. Exact
   replay would need a second panel mode for presets that are days old.
 - Not changed: picking another folder for a draft resets its context to Default.
+- Handoff or reset of a chat that has tool switches fails if the chat's provider
+  was removed, and leaves an empty chat: recording the switches validates the
+  model. Failing is preferred to bringing switched-off tools back on reopen.
+  Switching the chat's model first works.
+- A draft stores a preset's tool switches as differences from Settings. Changing
+  Settings after picking one can leave the pill naming a preset that no longer
+  matches.
 
 ## Goal
 

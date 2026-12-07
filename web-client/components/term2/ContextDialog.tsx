@@ -26,6 +26,7 @@ import {
 import { assistantInstructionsPreviewKey } from '../../lib/term2/data/server-data';
 import type { SessionToolToggles } from '../../lib/term2/types';
 import { ContextPresetPanel } from './ContextPresetPanel';
+import { ContextToggleTokenImpact } from './ContextToggleTokenImpact';
 import { SetupDialog } from './SetupDialog';
 import { useChatFacts, useShell, useShellState } from './shell/ShellContext';
 import { readDefaultToolToggles, TOOL_PICKER_ITEMS, toolUnavailableReason } from './tool-switches';
@@ -79,19 +80,22 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   const [picked, setPicked] = useState(savedName);
   const [view, setView] = useState<'edit' | 'prompt'>('edit');
   const [forceCustom, setForceCustom] = useState(false);
+  const [openHelp, setOpenHelp] = useState<string | null>(null);
 
   const preset = readOnly || forceCustom ? undefined : matchingPreset(choices, presets, defaults, picked);
-  const previewKey = assistantInstructionsPreviewKey(
-    workspaceId,
-    !readOnly && pickerConfig?.providerId && pickerConfig.modelId
-      ? {
-          modelSelection: { provider: pickerConfig.providerId, model: pickerConfig.modelId },
-          assistantInstructions: toAssistantInstructions(choices),
-          toolToggles: choices.toolToggles,
-        }
-      : null,
-    settings?.revision ?? null,
-  );
+  const keyFor = (draftChoices: ContextChoices) =>
+    assistantInstructionsPreviewKey(
+      workspaceId,
+      !readOnly && pickerConfig?.providerId && pickerConfig.modelId
+        ? {
+            modelSelection: { provider: pickerConfig.providerId, model: pickerConfig.modelId },
+            assistantInstructions: toAssistantInstructions(draftChoices),
+            toolToggles: draftChoices.toolToggles,
+          }
+        : null,
+      settings?.revision ?? null,
+    );
+  const previewKey = keyFor(choices);
   // Keep keystrokes responsive and coalesce edits to a draft before assembling its prompt again.
   const [requestedKey, setRequestedKey] = useState(previewKey);
   useEffect(() => {
@@ -119,8 +123,6 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
 
   const effective = { ...defaults, ...choices.toolToggles };
   const change = (next: ContextChoices) => setEdited(next);
-  const setToggles = (toggles: SessionToolToggles) =>
-    change({ ...choices, toolToggles: changedToggles(toggles, defaults) });
   const setAll = (enabled: boolean) => {
     const toggles: SessionToolToggles = { ...choices.toolToggles };
     for (const item of TOOL_PICKER_ITEMS) {
@@ -173,48 +175,75 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
     label: string,
     detail: string,
     checked: boolean,
-    onChange: (on: boolean) => void,
+    withToggle: (on: boolean) => ContextChoices,
     note?: string,
-  ) => (
-    <div key={id} className="flex items-start justify-between gap-3 rounded-md px-2 py-1.5 text-sm">
-      <div className="min-w-0">
-        <div className="flex items-center gap-1">
-          <label htmlFor={`context-${id}`}>{label}</label>
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`About ${label}`}
-                className="text-muted-foreground"
-              >
-                <CircleHelp aria-hidden />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent aria-label={label} side="top">
-              {detail}
-            </PopoverContent>
-          </Popover>
+    hasToolOutput = false,
+  ) => {
+    const showImpact = !readOnly && !note && openHelp === id;
+    const comparisonKey = showImpact && tokenCount ? keyFor(withToggle(!checked)) : null;
+    return (
+      <div key={id} className="flex items-start justify-between gap-3 rounded-md px-2 py-1.5 text-sm">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1">
+            <label htmlFor={`context-${id}`}>{label}</label>
+            <Popover
+              open={openHelp === id}
+              onOpenChange={(open) => setOpenHelp((previous) => (open ? id : previous === id ? null : previous))}
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`About ${label}`}
+                  className="text-muted-foreground"
+                >
+                  <CircleHelp aria-hidden />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent aria-label={label} side="top">
+                <p>{detail}</p>
+                {showImpact &&
+                  (comparisonKey && tokenCount ? (
+                    <ContextToggleTokenImpact
+                      key={comparisonKey}
+                      baseline={tokenCount}
+                      comparisonKey={comparisonKey}
+                      checked={checked}
+                      fetchPreview={shell.data.fetchAssistantInstructionsPreview}
+                    />
+                  ) : (
+                    <p role="status" className="text-muted-foreground">
+                      {previewKey && (!current || opened.status === 'loading')
+                        ? 'Counting token impact…'
+                        : 'Token impact unavailable.'}
+                    </p>
+                  ))}
+                {showImpact && hasToolOutput && (
+                  <p className="text-xs text-muted-foreground">Tool results can add tokens when the tool is used.</p>
+                )}
+              </PopoverContent>
+            </Popover>
+          </div>
+          {note && (
+            <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
+              {note}
+            </p>
+          )}
         </div>
-        {note && (
-          <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
-            {note}
-          </p>
-        )}
+        <Switch
+          id={`context-${id}`}
+          aria-label={label}
+          aria-describedby={note ? `context-${id}-reason` : undefined}
+          checked={checked && !note}
+          disabled={readOnly || !!note}
+          onCheckedChange={(on) => change(withToggle(on))}
+          // A started chat is read here, so a switched-off row must stay as legible as a switched-on one.
+          className="mt-0.5 disabled:opacity-70 data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-700"
+        />
       </div>
-      <Switch
-        id={`context-${id}`}
-        aria-label={label}
-        aria-describedby={note ? `context-${id}-reason` : undefined}
-        checked={checked && !note}
-        disabled={readOnly || !!note}
-        onCheckedChange={onChange}
-        // A started chat is read here, so a switched-off row must stay as legible as a switched-on one.
-        className="mt-0.5 disabled:opacity-70 data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-700"
-      />
-    </div>
-  );
+    );
+  };
 
   return (
     <SetupDialog title="Context" onClose={close} fixedHeight className="h-[min(44rem,90dvh)] sm:max-w-4xl">
@@ -293,16 +322,17 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                 <legend className="text-sm font-medium">Added by Term2</legend>
                 <div className="mt-1 grid gap-x-4 sm:grid-cols-2">
                   {BLOCKS.map((block) =>
-                    row(block.key, block.label, block.detail, choices.blocks?.[block.key] !== false, (on) =>
-                      change({ ...choices, blocks: { ...choices.blocks, [block.key]: on } }),
-                    ),
+                    row(block.key, block.label, block.detail, choices.blocks?.[block.key] !== false, (on) => ({
+                      ...choices,
+                      blocks: { ...choices.blocks, [block.key]: on },
+                    })),
                   )}
                   {row(
                     'statusLine',
                     'Status line',
                     'Request count, context size and elapsed time before each request.',
                     !!choices.statusLine,
-                    (on) => change({ ...choices, statusLine: on }),
+                    (on) => ({ ...choices, statusLine: on }),
                   )}
                 </div>
               </fieldset>
@@ -339,8 +369,12 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                     item.label,
                     item.description,
                     checked,
-                    (on) => setToggles({ ...choices.toolToggles, [item.key]: on }),
+                    (on) => ({
+                      ...choices,
+                      toolToggles: changedToggles({ ...choices.toolToggles, [item.key]: on }, defaults),
+                    }),
                     note,
+                    true,
                   );
                 })}
                 {FEATURES.map((feature) =>
@@ -349,7 +383,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                     feature.label,
                     feature.detail,
                     choices.features?.[feature.key] !== false,
-                    (on) => change({ ...choices, features: { ...choices.features, [feature.key]: on } }),
+                    (on) => ({ ...choices, features: { ...choices.features, [feature.key]: on } }),
                     feature.key === 'rollover' && (workspace?.kind === 'ssh' || !effective['tools.sessions.enabled'])
                       ? 'Requires the Past chats tool.'
                       : undefined,

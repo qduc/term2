@@ -1,0 +1,53 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { AssistantInstructionsPreviewResult } from '../../lib/term2/assistant-instructions';
+import type { ServerData } from '../../lib/term2/data/server-data';
+
+type TokenCount = NonNullable<AssistantInstructionsPreviewResult['tokenCount']>;
+
+export function ContextToggleTokenImpact({
+  baseline,
+  comparisonKey,
+  checked,
+  fetchPreview,
+}: {
+  baseline: TokenCount;
+  comparisonKey: string;
+  checked: boolean;
+  fetchPreview: ServerData['fetchAssistantInstructionsPreview'];
+}) {
+  const [comparison, setComparison] = useState<TokenCount | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchPreview(comparisonKey, controller.signal).then(
+      (preview) => {
+        if (!controller.signal.aborted) setComparison(preview.tokenCount ?? null);
+      },
+      () => {
+        if (!controller.signal.aborted) setComparison(null);
+      },
+    );
+    return () => controller.abort();
+  }, [comparisonKey, fetchPreview]);
+
+  let message = 'Counting token impact…';
+  if (comparison === null) message = 'Token impact unavailable.';
+  if (comparison) {
+    const difference = checked ? baseline.total - comparison.total : comparison.total - baseline.total;
+    if (difference === 0) {
+      message = 'No change to upfront tokens.';
+    } else {
+      const estimate = baseline.estimated || comparison.estimated ? ' about' : '';
+      const count = Math.abs(difference);
+      message = `${difference > 0 ? 'Adds' : 'Saves'}${estimate} ${count.toLocaleString()} upfront ${
+        count === 1 ? 'token' : 'tokens'
+      } when enabled.`;
+    }
+  }
+  return (
+    <p role="status" className="text-muted-foreground">
+      {message}
+    </p>
+  );
+}

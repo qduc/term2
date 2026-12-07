@@ -192,6 +192,25 @@ test('the draft count follows the preview and excludes unavailable mentor tools'
 
   const count = dialog.getByText(/^About [\d,.]+ tokens$/);
   await expect(count).toBeVisible();
+  const initialCount = await count.textContent();
+  await dialog.getByRole('button', { name: 'About Status line' }).click();
+  const cost = page.getByRole('dialog', { name: 'Status line' }).getByRole('status');
+  await expect(cost).toHaveText(/^Adds about [\d,.]+ upfront tokens? when enabled\.$/);
+  const displayedCost = await cost.textContent();
+  await page.keyboard.press('Escape');
+
+  const statusLine = dialog.getByRole('switch', { name: 'Status line' });
+  await expect(statusLine).not.toBeChecked();
+  await statusLine.click();
+  await expect(count).not.toHaveText(initialCount!);
+  await expect(count).toBeVisible();
+  const tokensIn = (label: string | null) => Number(label?.match(/[\d,.]+/)?.[0].replaceAll(',', ''));
+  expect(tokensIn(await count.textContent()) - tokensIn(initialCount)).toEqual(tokensIn(displayedCost));
+  await dialog.getByRole('button', { name: 'About Status line' }).click();
+  await expect(cost).toHaveText(displayedCost!);
+  await page.keyboard.press('Escape');
+  await statusLine.click();
+
   const codeContext = dialog.getByRole('switch', { name: 'Code context' });
   await expect(codeContext).toBeDisabled();
   await expect(codeContext).toHaveAccessibleDescription('Unavailable in the current profile.');

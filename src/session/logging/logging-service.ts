@@ -94,8 +94,9 @@ export class LoggingService {
       suppressConsoleOutput = true,
     } = config;
 
+    const inTestRunner = Boolean(process.env.AVA) || Boolean(process.env.VITEST);
     const resolvedDisableLogging =
-      disableLogging ?? (parseBooleanEnv(process.env.DISABLE_LOGGING) || Boolean(process.env.AVA));
+      disableLogging ?? (parseBooleanEnv(process.env.DISABLE_LOGGING) || (inTestRunner && !logDir));
 
     this.debugLogging = debugLogging;
     this.suppressConsoleOutput = suppressConsoleOutput;

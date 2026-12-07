@@ -592,14 +592,6 @@
       "reason": "Terminal UI skin slot implementation for zen skin conforming to the Skin interface (docs/plans/terminal-ui/theme-system.md)."
     },
     {
-      "file": "clients/tui/presentation/utils/streaming/streaming-speed-tracker.ts",
-      "reason": "Presentation component tracking smoothed tokens-per-second display rates."
-    },
-    {
-      "file": "shared/utils/streaming/streaming-speed-tracker.ts",
-      "reason": "Moving-window token emission speed calculation and rate measurement algorithm."
-    },
-    {
       "file": "config/settings/subagent-pool-config.ts",
       "reason": "Settings schema and validation rules for subagent concurrency and pool allocation."
     },

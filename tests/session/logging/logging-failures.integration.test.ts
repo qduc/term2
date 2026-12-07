@@ -190,3 +190,28 @@ it('continues measuring sibling traffic entries when one subdirectory is unreada
     await chmod(unreadableDir, 0o700);
   }
 });
+
+it('does not write into the default user log directory when running under Vitest without an explicit logDir', async () => {
+  const stateDir = await temporaryDirectory();
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      `import { LoggingService } from './src/session/logging/logging-service.ts';
+       const logger = new LoggingService();
+       logger.info('should-not-write-to-default-log');`,
+    ],
+    {
+      cwd: process.cwd(),
+      env: { ...process.env, VITEST: 'true', XDG_STATE_HOME: stateDir, DISABLE_LOGGING: undefined },
+      encoding: 'utf8',
+      timeout: 10_000,
+    },
+  );
+  expect(child.error).toBeUndefined();
+  expect(child.status, child.stderr).toBe(0);
+  expect(existsSync(join(stateDir, 'term2-nodejs'))).toBe(false);
+});

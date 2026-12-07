@@ -176,6 +176,42 @@ test('presets keep the choices, survive reload, and name the chat that uses them
   await expect(page.getByRole('option', { name: 'Quiet' })).toHaveCount(0);
 });
 
+for (const width of [1280, 390]) {
+  test(`Context help switches directly between neighboring tools at ${width}px`, async ({ page, launch }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const app = await launch({ scripts: {} });
+    await openDraftChat(page, app);
+    await openEditor(page);
+    const dialog = panel(page);
+    const shellButton = dialog.getByRole('button', { name: 'About Shell commands' });
+    const filesButton = dialog.getByRole('button', { name: 'About Reading files' });
+    const shellHelp = page.getByRole('dialog', { name: 'Shell commands' });
+    const filesHelp = page.getByRole('dialog', { name: 'Reading files' });
+
+    await shellButton.click();
+    await expect(shellHelp).toBeVisible();
+    await filesButton.click();
+    await expect(shellHelp).toBeHidden();
+    await expect(filesHelp).toBeVisible();
+    await shellButton.click();
+    await expect(filesHelp).toBeHidden();
+    await expect(shellHelp).toBeVisible();
+
+    // Moving through the dialog by keyboard keeps the help and switch controls reachable.
+    await shellButton.focus();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('switch', { name: 'Shell commands' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(filesButton).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(filesHelp).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(filesHelp).toBeHidden();
+    await expect(filesButton).toBeFocused();
+    await expect(dialog).toBeVisible();
+  });
+}
+
 test('the draft count follows the preview and excludes unavailable mentor tools', async ({ page, launch }) => {
   const prompt = 'Check the offered tool definitions';
   const app = await launch({ scripts: { [prompt]: [{ text: 'Tools received.' }] } });
@@ -199,9 +235,31 @@ test('the draft count follows the preview and excludes unavailable mentor tools'
   );
   await page.keyboard.press('Escape');
 
-  await dialog.getByRole('button', { name: 'About Status line' }).click();
-  const cost = page.getByRole('dialog', { name: 'Status line' }).getByRole('status');
+  let releaseResponse!: () => void;
+  const response = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  await page.route(
+    '**/assistant-instructions/preview',
+    async (route) => {
+      await response;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const statusHelp = page.getByRole('dialog', { name: 'Status line' });
+  const cost = statusHelp.getByRole('status');
+  const helpSize = () => statusHelp.evaluate((element) => [element.clientWidth, element.clientHeight]);
+  let loadingSize: number[];
+  try {
+    await dialog.getByRole('button', { name: 'About Status line' }).click();
+    await expect(cost).toHaveText('Counting token impact…');
+    loadingSize = await helpSize();
+  } finally {
+    releaseResponse();
+  }
   await expect(cost).toHaveText(/^Adds about [\d,.]+ upfront tokens? when enabled\.$/);
+  expect(await helpSize()).toEqual(loadingSize);
   const displayedCost = await cost.textContent();
   await page.keyboard.press('Escape');
 

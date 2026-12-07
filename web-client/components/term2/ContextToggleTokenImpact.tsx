@@ -46,9 +46,18 @@ export function ContextToggleTokenImpact({
       } when enabled.`;
     }
   }
+  return <ContextTokenImpactStatus>{message}</ContextTokenImpactStatus>;
+}
+
+export function ContextTokenImpactStatus({ children }: { children: string }) {
   return (
-    <p role="status" className="text-muted-foreground">
-      {message}
+    <p className="grid text-muted-foreground tabular-nums">
+      <span aria-hidden className="invisible col-start-1 row-start-1">
+        Saves about 999,999 upfront tokens when enabled.
+      </span>
+      <span role="status" className="col-start-1 row-start-1">
+        {children}
+      </span>
     </p>
   );
 }

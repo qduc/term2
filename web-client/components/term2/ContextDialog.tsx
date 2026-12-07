@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { CircleHelp, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useLoadOnOpen } from '../../hooks/useLoadOnOpen';
@@ -26,7 +26,7 @@ import {
 import { assistantInstructionsPreviewKey } from '../../lib/term2/data/server-data';
 import type { SessionToolToggles } from '../../lib/term2/types';
 import { ContextPresetPanel } from './ContextPresetPanel';
-import { ContextToggleTokenImpact } from './ContextToggleTokenImpact';
+import { ContextToggleTokenImpact, ContextTokenImpactStatus } from './ContextToggleTokenImpact';
 import { SetupDialog } from './SetupDialog';
 import { useChatFacts, useShell, useShellState } from './shell/ShellContext';
 import { readDefaultToolToggles, TOOL_PICKER_ITEMS, toolUnavailableReason } from './tool-switches';
@@ -179,69 +179,81 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
     note?: string,
     hasToolOutput = false,
   ) => {
-    const showImpact = !readOnly && !note && openHelp === id;
+    const helpOpen = openHelp === id;
+    const descriptionId = `context-${id}-help`;
+    const showImpact = !readOnly && !note && helpOpen;
     const comparisonKey = showImpact && tokenCount ? keyFor(withToggle(!checked)) : null;
     return (
-      <div key={id} className="flex items-start justify-between gap-3 rounded-md px-2 py-1.5 text-sm">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1">
-            <label htmlFor={`context-${id}`}>{label}</label>
-            <Popover
-              open={openHelp === id}
-              onOpenChange={(open) => setOpenHelp((previous) => (open ? id : previous === id ? null : previous))}
+      <Popover
+        key={id}
+        open={helpOpen}
+        onOpenChange={(open) => setOpenHelp((previous) => (open ? id : previous === id ? null : previous))}
+      >
+        <div className="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm">
+          <PopoverAnchor asChild>
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`context-${id}`}>{label}</label>
+              {note && (
+                <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
+                  {note}
+                </p>
+              )}
+            </div>
+          </PopoverAnchor>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`About ${label}`}
+              aria-describedby={helpOpen ? descriptionId : undefined}
+              className="shrink-0 text-muted-foreground"
             >
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`About ${label}`}
-                  className="text-muted-foreground"
-                >
-                  <CircleHelp aria-hidden />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent aria-label={label} side="top">
-                <p>{detail}</p>
-                {showImpact &&
-                  (comparisonKey && tokenCount ? (
-                    <ContextToggleTokenImpact
-                      key={comparisonKey}
-                      baseline={tokenCount}
-                      comparisonKey={comparisonKey}
-                      checked={checked}
-                      fetchPreview={shell.data.fetchAssistantInstructionsPreview}
-                    />
-                  ) : (
-                    <p role="status" className="text-muted-foreground">
-                      {previewKey && (!current || opened.status === 'loading')
-                        ? 'Counting token impact…'
-                        : 'Token impact unavailable.'}
-                    </p>
-                  ))}
-                {showImpact && hasToolOutput && (
-                  <p className="text-xs text-muted-foreground">Tool results can add tokens when the tool is used.</p>
-                )}
-              </PopoverContent>
-            </Popover>
-          </div>
-          {note && (
-            <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
-              {note}
-            </p>
-          )}
+              <CircleHelp aria-hidden />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            aria-label={label}
+            side="top"
+            align="start"
+            className="max-w-[var(--radix-popover-trigger-width)]"
+            // This text-only popover leaves focus on the help button so another button can take it.
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            <p id={descriptionId}>{detail}</p>
+            {showImpact &&
+              (comparisonKey && tokenCount ? (
+                <ContextToggleTokenImpact
+                  key={comparisonKey}
+                  baseline={tokenCount}
+                  comparisonKey={comparisonKey}
+                  checked={checked}
+                  fetchPreview={shell.data.fetchAssistantInstructionsPreview}
+                />
+              ) : (
+                <ContextTokenImpactStatus>
+                  {previewKey && (!current || opened.status === 'loading')
+                    ? 'Counting token impact…'
+                    : 'Token impact unavailable.'}
+                </ContextTokenImpactStatus>
+              ))}
+            {showImpact && hasToolOutput && (
+              <p className="text-xs text-muted-foreground">Tool results can add tokens when the tool is used.</p>
+            )}
+          </PopoverContent>
+          <Switch
+            id={`context-${id}`}
+            aria-label={label}
+            aria-describedby={note ? `context-${id}-reason` : undefined}
+            checked={checked && !note}
+            disabled={readOnly || !!note}
+            onCheckedChange={(on) => change(withToggle(on))}
+            // A started chat is read here, so a switched-off row must stay as legible as a switched-on one.
+            className="mt-0.5 shrink-0 disabled:opacity-70 data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-700"
+          />
         </div>
-        <Switch
-          id={`context-${id}`}
-          aria-label={label}
-          aria-describedby={note ? `context-${id}-reason` : undefined}
-          checked={checked && !note}
-          disabled={readOnly || !!note}
-          onCheckedChange={(on) => change(withToggle(on))}
-          // A started chat is read here, so a switched-off row must stay as legible as a switched-on one.
-          className="mt-0.5 disabled:opacity-70 data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-700"
-        />
-      </div>
+      </Popover>
     );
   };
 

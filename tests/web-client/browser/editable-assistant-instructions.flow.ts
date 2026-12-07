@@ -190,6 +190,15 @@ for (const width of [1280, 390]) {
 
     await shellButton.click();
     await expect(shellHelp).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [button, help] = await Promise.all([shellButton.boundingBox(), shellHelp.boundingBox()]);
+        if (!button || !help) return false;
+        const gap = button.x - (help.x + help.width);
+        const buttonCenter = button.y + button.height / 2;
+        return gap >= 0 && gap <= 8 && help.y <= buttonCenter && help.y + help.height >= buttonCenter;
+      })
+      .toBe(true);
     await filesButton.click();
     await expect(shellHelp).toBeHidden();
     await expect(filesHelp).toBeVisible();

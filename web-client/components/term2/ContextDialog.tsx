@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleHelp, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useLoadOnOpen } from '../../hooks/useLoadOnOpen';
@@ -81,6 +81,18 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   const [view, setView] = useState<'edit' | 'prompt'>('edit');
   const [forceCustom, setForceCustom] = useState(false);
   const [openHelp, setOpenHelp] = useState<string | null>(null);
+  const openHelpLabel = useRef<HTMLDivElement>(null);
+  const [helpWidth, setHelpWidth] = useState<number>();
+  useLayoutEffect(() => {
+    const label = openHelpLabel.current;
+    if (!label) return;
+    // Keep the flyout within the label column so neighboring help buttons stay reachable.
+    const measure = () => setHelpWidth(label.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [openHelp]);
 
   const preset = readOnly || forceCustom ? undefined : matchingPreset(choices, presets, defaults, picked);
   const keyFor = (draftChoices: ContextChoices) =>
@@ -190,16 +202,14 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
         onOpenChange={(open) => setOpenHelp((previous) => (open ? id : previous === id ? null : previous))}
       >
         <div className="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm">
-          <PopoverAnchor asChild>
-            <div className="min-w-0 flex-1">
-              <label htmlFor={`context-${id}`}>{label}</label>
-              {note && (
-                <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
-                  {note}
-                </p>
-              )}
-            </div>
-          </PopoverAnchor>
+          <div ref={helpOpen ? openHelpLabel : undefined} className="min-w-0 flex-1">
+            <label htmlFor={`context-${id}`}>{label}</label>
+            {note && (
+              <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
+                {note}
+              </p>
+            )}
+          </div>
           <PopoverTrigger asChild>
             <Button
               type="button"
@@ -214,9 +224,8 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
           </PopoverTrigger>
           <PopoverContent
             aria-label={label}
-            side="top"
-            align="start"
-            className="max-w-[var(--radix-popover-trigger-width)]"
+            side="left"
+            style={{ maxWidth: helpWidth }}
             // This text-only popover leaves focus on the help button so another button can take it.
             onOpenAutoFocus={(event) => event.preventDefault()}
             onCloseAutoFocus={(event) => event.preventDefault()}

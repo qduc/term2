@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useInputContext } from './input-context.js';
-import { isCatalogUnavailable, useModelCatalog } from './use-model-catalog.js';
+import { isCatalogUnavailable, useModelCatalog, useModelNicknameDraft } from './model-picker/index.js';
 import { getModelSettingConfigForInput } from './model-settings.js';
 import {
   ModelCatalogSession,
-  commitNicknameEdit,
   filterUnifiedModels,
   getFavoriteModelInfos,
-  getNicknameEntries,
   getNicknameLabels,
   getNicknameModelInfos,
   getProviderCredentialSettingKey,
@@ -19,38 +17,18 @@ import {
   parseModelProviderArg,
   pinnedModelsForTab,
   previousModelTab,
-  removeNicknameTarget,
   resolveProviderCredentials,
   selectModelsForTab,
   serializeFavorite,
   toggleFavoriteModel,
   type ModelSettings,
   type ModelTab,
-} from './model-catalog.js';
+} from './model-picker/model-catalog.js';
 
 const SETTING_KEYS = {
   AGENT_FAVORITE_MODELS: 'agent.favoriteModels',
   AGENT_MODEL_NICKNAMES: 'agent.modelNicknames',
 } as const;
-
-/**
- * Authoritative state of a model row's inline nickname editor. The
- * draft is bound to one visible row identity (provider + model id) and owns its own
- * text buffer — the filter query is never borrowed for naming, so cancelling
- * restores the previous filter text and cursor by construction.
- */
-export type NicknameDraftState = Readonly<{
-  provider: string;
-  modelId: string;
-  text: string;
-  existingNickname: boolean;
-  error: string | null;
-  /**
-   * Set when the typed name already belongs to another model. Enter commits
-   * only while the text still matches this name; any edit clears it.
-   */
-  pendingReplace?: { nickname: string; provider: string; modelId: string } | null;
-}>;
 
 export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
   const { settingsService } = deps;
@@ -65,7 +43,7 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
   const [credentialRevision, setCredentialRevision] = useState(0);
   const [favoritesRevision, setFavoritesRevision] = useState(0);
   const [nicknamesRevision, setNicknamesRevision] = useState(0);
-  const [nicknameDraft, setNicknameDraft] = useState<NicknameDraftState | null>(null);
+  const bumpNicknames = useCallback(() => setNicknamesRevision((revision) => revision + 1), []);
   const shouldPreselectRef = useRef(false);
 
   // Favorites render purely from settings: no catalog fetch, no credential
@@ -149,11 +127,11 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
       } else if (changedKey === SETTING_KEYS.AGENT_FAVORITE_MODELS) {
         setFavoritesRevision((revision) => revision + 1);
       } else if (changedKey === SETTING_KEYS.AGENT_MODEL_NICKNAMES) {
-        setNicknamesRevision((revision) => revision + 1);
+        bumpNicknames();
       }
     });
     return unsubscribe;
-  }, [settingsService, catalogSession]);
+  }, [settingsService, catalogSession, bumpNicknames]);
 
   // While the model graph is controller-owned, the binding is the source of
   // truth for both the query and the replacement start. Keep the legacy
@@ -280,24 +258,6 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
     }
   }, [selectedIndex, scrollOffset]);
 
-  // Keep an editor open only while its model remains visible in the current tab.
-  useEffect(() => {
-    if (!nicknameDraft) return;
-    const modelKey = serializeFavorite(nicknameDraft.provider, nicknameDraft.modelId);
-    const stillEligible = !nicknameDraft.existingNickname || nicknameKeys.has(modelKey);
-    const stillListed =
-      stillEligible &&
-      filteredModels.some(
-        (m) => m.provider.toLowerCase() === nicknameDraft.provider.toLowerCase() && m.id === nicknameDraft.modelId,
-      );
-    if (!stillListed) setNicknameDraft(null); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [filteredModels, nicknameDraft, nicknameKeys]);
-
-  // Never leak an open editor into the next menu session.
-  useEffect(() => {
-    if (!isOpen && nicknameDraft) setNicknameDraft(null); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [isOpen, nicknameDraft]);
-
   const open = useCallback(
     (startIndex: number) => {
       if (mode === 'model_selection') return;
@@ -375,59 +335,18 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
     setFavoritesRevision((revision) => revision + 1);
   }, [getSelectedItem, settingsService]);
 
-  const startNicknameEdit = useCallback(() => {
-    const selected = getSelectedItem();
-    if (!selected) return;
-    const existing = getNicknameEntries(settingsService).find(
-      (entry) => entry.provider.toLowerCase() === selected.provider.toLowerCase() && entry.modelId === selected.id,
-    );
-    setNicknameDraft({
-      provider: selected.provider,
-      modelId: selected.id,
-      text: existing?.nickname ?? '',
-      existingNickname: existing != null,
-      error: null,
-      pendingReplace: null,
-    });
-  }, [getSelectedItem, settingsService]);
-
-  // The draft keeps its cursor at the end of the text: it names one row, so
-  // mid-string cursor movement (and the arrows that would provide it) is not
-  // part of this editor.
-  const typeNicknameDraft = useCallback((text: string) => {
-    if (!text) return;
-    setNicknameDraft((draft) =>
-      draft ? { ...draft, text: draft.text + text, error: null, pendingReplace: null } : draft,
-    );
-  }, []);
-
-  const backspaceNicknameDraft = useCallback(() => {
-    setNicknameDraft((draft) =>
-      draft ? { ...draft, text: draft.text.slice(0, -1), error: null, pendingReplace: null } : draft,
-    );
-  }, []);
-
-  const commitNicknameDraft = useCallback(() => {
-    if (!nicknameDraft) return;
-    const result = commitNicknameEdit(settingsService, nicknameDraft, getProviderIds(settingsService));
-    if (!result.saved) {
-      // Rejected input keeps the user in the editor with the reason shown.
-      // A name owned by another model stays uncommitted until the next Enter.
-      setNicknameDraft({ ...nicknameDraft, error: result.error, pendingReplace: result.pendingReplace });
-      return;
-    }
-    setNicknameDraft(null);
-    setNicknamesRevision((revision) => revision + 1);
-  }, [nicknameDraft, settingsService]);
-
-  const cancelNicknameDraft = useCallback(() => setNicknameDraft(null), []);
-
-  const removeNicknameDraft = useCallback(() => {
-    if (!nicknameDraft?.existingNickname) return;
-    removeNicknameTarget(settingsService, nicknameDraft);
-    setNicknameDraft(null);
-    setNicknamesRevision((revision) => revision + 1);
-  }, [nicknameDraft, settingsService]);
+  const nicknameEditor = useModelNicknameDraft(
+    settingsService,
+    filteredModels,
+    nicknameKeys,
+    getSelectedItem,
+    bumpNicknames,
+  );
+  const { nicknameDraft, cancelNicknameDraft } = nicknameEditor;
+  // Never leak an open editor into the next menu session.
+  useEffect(() => {
+    if (!isOpen && nicknameDraft) cancelNicknameDraft();
+  }, [isOpen, nicknameDraft, cancelNicknameDraft]);
 
   return {
     isOpen,
@@ -454,14 +373,8 @@ export const useModelSelection = (deps: { settingsService: ModelSettings }) => {
     getSelectedItem,
     toggleFavorite,
     favoriteKeys,
-    nicknameDraft,
+    ...nicknameEditor,
     nicknameLabels,
-    startNicknameEdit,
-    typeNicknameDraft,
-    backspaceNicknameDraft,
-    commitNicknameDraft,
-    cancelNicknameDraft,
-    removeNicknameDraft,
     refresh,
     modelSettingConfig,
     credentialRevision,

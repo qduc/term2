@@ -129,7 +129,8 @@ async function runCommand(
     | 'command-clear-regression'
     | 'prefix-enter'
     | 'pick-enter'
-    | 'model-picker' = false,
+    | 'model-picker'
+    | 'standalone-model-picker' = false,
   expectedDraft?: string,
   forbiddenOutput: readonly string[] = [],
 ): Promise<void> {
@@ -141,6 +142,7 @@ async function runCommand(
 
   const baseUrl = await startProvider([{ text: 'unused' }]);
   const idlePath = path.join(home, 'input-idle');
+  const standalonePicker = exerciseMenu === 'standalone-model-picker';
   const env = {
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
@@ -153,7 +155,8 @@ async function runCommand(
     TERM2_CONVERSATIONS_DIR: path.join(root, 'conversations'),
     DISABLE_LOGGING: '1',
     TERM2_EXIT_CONFIRM_WINDOW_MS: EXIT_CONFIRM_WINDOW_MS,
-    [HARNESS_IDLE_ENV]: idlePath,
+    // The composer idle harness deliberately disables the pre-app picker.
+    ...(standalonePicker ? {} : { [HARNESS_IDLE_ENV]: idlePath }),
     CI: 'false',
     NODE_ENV: 'test',
   };
@@ -180,12 +183,43 @@ async function runCommand(
     }),
   );
 
-  session = spawnTerminal('node', [builtCli], {
+  const pickerSize = standalonePicker || exerciseMenu === 'model-picker';
+  session = spawnTerminal('node', standalonePicker ? [builtCli, '-m'] : [builtCli], {
     cwd: workspace,
     env,
-    cols: exerciseMenu === 'model-picker' ? 100 : 80,
-    ...(exerciseMenu === 'model-picker' ? { rows: 35 } : {}),
+    cols: pickerSize ? 100 : 80,
+    ...(pickerSize ? { rows: 35 } : {}),
   });
+  if (standalonePicker) {
+    await session.waitForOutput('mock-beta', 30_000);
+    await expect.poll(() => session!.getVisibleOutput()).toMatch(/❯\s+★\s+mock-alpha/);
+    const step = async (keys: string, expected: string | RegExp) => {
+      const offset = session!.getVisibleOutput().length;
+      session!.write(keys);
+      await session!.waitFor(
+        () => {
+          const fresh = session!.getVisibleOutput().slice(offset);
+          return typeof expected === 'string' ? fresh.includes(expected) : expected.test(fresh);
+        },
+        `new picker output matching ${expected}`,
+        30_000,
+      );
+    };
+    await step('\x1b[B', '❯   mock-beta');
+    await step('\x0e', 'Nickname for mock-beta:');
+    await step('discarded', 'Nickname for mock-beta: discarded');
+    await step('\x1b', 'ctrl+n nickname');
+    await step('\x0e', 'Nickname for mock-beta:');
+    await step('nova', 'Nickname for mock-beta: nova');
+    // Saving can paint the nickname before the list-change effect resets the
+    // cursor. Wait for the reset frame before navigating back to beta.
+    await step('\r', /❯ ★ mock-alpha[^\r\n]*\r?\n[^\r\n]*mock-beta — aka "nova"/);
+    await step('\x1b[B', '❯   mock-beta — aka "nova"');
+    session.write('\r');
+    await session.waitForOutput('/ commands', 30_000);
+    expect(session.getVisibleOutput()).toContain('mockprov/mock-beta');
+    return;
+  }
   const idle = await waitForHarnessIdleGeneration(idlePath, { timeoutMs: 60_000 });
 
   const identity = JSON.parse(
@@ -420,6 +454,12 @@ it(
   async () => {
     await runCommand('/model', 'Select model', undefined, 'model-picker');
   },
+);
+
+it(
+  'standalone -m picker cancels and saves nickname drafts before launching the composer',
+  { timeout: TIMEOUT_MS },
+  () => runCommand('', '', undefined, 'standalone-model-picker'),
 );
 
 it('/model <provider>/<model> confirms the new model by name', { timeout: TIMEOUT_MS }, () =>

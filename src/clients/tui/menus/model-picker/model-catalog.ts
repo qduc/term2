@@ -9,9 +9,9 @@
  * session handle as their first argument, since the client cannot reach the
  * process-wide registry.
  */
-import type { MenuModelCatalog, MenuModelInfo as ModelInfo, TuiModelSettings } from '../integration.js';
+import type { MenuModelCatalog, MenuModelInfo as ModelInfo, TuiModelSettings } from '../../integration.js';
 
-export type { MenuModelInfo as ModelInfo } from '../integration.js';
+export type { MenuModelInfo as ModelInfo } from '../../integration.js';
 export type ModelSettings = TuiModelSettings;
 
 // --- src/model/models/model-favorites.ts (pure part)
@@ -25,15 +25,8 @@ export const toggleFavoriteModel = (settingsService: ModelSettings, provider: st
   settingsService.toggleFavorite(provider, modelId);
 
 // --- src/model/models/model-nicknames.ts
-export const getNicknameEntries = (settingsService: ModelSettings) => settingsService.nicknameEntries();
 export const getNicknameLabels = (settingsService: ModelSettings) => settingsService.nicknameLabels();
 export const getNicknameModelInfos = (settingsService: ModelSettings) => settingsService.nicknameModelInfos();
-export const commitNicknameEdit = (
-  settingsService: ModelSettings,
-  ...args: Parameters<ModelSettings['commitNickname']>
-) => settingsService.commitNickname(...args);
-export const removeNicknameTarget = (settingsService: ModelSettings, target: { provider: string; modelId: string }) =>
-  settingsService.removeNickname(target);
 
 // --- src/model/models/model-tabs.ts
 export const MODEL_TABS = ['favorites', 'nicknames', 'all'] as const;

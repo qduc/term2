@@ -24,8 +24,7 @@ import {
   type ModelTab,
 } from '../../model/models/model-tabs.js';
 import { filterUnifiedModels, mergeUnifiedModels } from '../../model/models/unified-model-catalog.js';
-import type { NicknameDraftState } from '../../clients/tui/menus/use-model-selection.js';
-import { isCatalogUnavailable } from '../../clients/tui/menus/use-model-catalog.js';
+import { isCatalogUnavailable, useModelNicknameDraft } from '../../clients/tui/menus/model-picker/index.js';
 
 /**
  * Drives `ModelSelectionMenu` outside the composer's autocomplete machinery
@@ -72,7 +71,16 @@ export const useStandaloneModelPicker = (deps: {
   const [refreshKey, setRefreshKey] = useState(0);
   const [favoritesRevision, setFavoritesRevision] = useState(0);
   const [nicknamesRevision, setNicknamesRevision] = useState(0);
-  const [nicknameDraft, setNicknameDraft] = useState<NicknameDraftState | null>(null);
+  const bumpNicknames = useCallback(() => setNicknamesRevision((revision) => revision + 1), []);
+  const nicknameStore = useMemo(
+    () => ({
+      providerIds: getProviderIds,
+      nicknameEntries: () => getNicknameEntries(settingsService),
+      commitNickname: commitNicknameEdit.bind(null, settingsService),
+      removeNickname: removeNicknameTarget.bind(null, settingsService),
+    }),
+    [settingsService],
+  );
   const shouldPreselectRef = useRef(true);
 
   const favoriteModelInfos = useMemo(
@@ -253,18 +261,6 @@ export const useStandaloneModelPicker = (deps: {
     }
   }, [selectedIndex, scrollOffset]);
 
-  useEffect(() => {
-    if (!nicknameDraft) return;
-    const modelKey = serializeFavorite(nicknameDraft.provider, nicknameDraft.modelId);
-    const stillEligible = !nicknameDraft.existingNickname || nicknameKeys.has(modelKey);
-    const stillListed =
-      stillEligible &&
-      filteredModels.some(
-        (m) => m.provider.toLowerCase() === nicknameDraft.provider.toLowerCase() && m.id === nicknameDraft.modelId,
-      );
-    if (!stillListed) setNicknameDraft(null); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [filteredModels, nicknameDraft, nicknameKeys]);
-
   const typeQuery = useCallback((text: string) => {
     if (!text) return;
     setQuery((prev) => prev + text);
@@ -335,54 +331,13 @@ export const useStandaloneModelPicker = (deps: {
     setFavoritesRevision((revision) => revision + 1);
   }, [getSelectedItem, settingsService]);
 
-  const startNicknameEdit = useCallback(() => {
-    const selected = getSelectedItem();
-    if (!selected) return;
-    const existing = getNicknameEntries(settingsService).find(
-      (entry) => entry.provider.toLowerCase() === selected.provider.toLowerCase() && entry.modelId === selected.id,
-    );
-    setNicknameDraft({
-      provider: selected.provider,
-      modelId: selected.id,
-      text: existing?.nickname ?? '',
-      existingNickname: existing != null,
-      error: null,
-      pendingReplace: null,
-    });
-  }, [getSelectedItem, settingsService]);
-
-  const typeNicknameDraft = useCallback((text: string) => {
-    if (!text) return;
-    setNicknameDraft((draft) =>
-      draft ? { ...draft, text: draft.text + text, error: null, pendingReplace: null } : draft,
-    );
-  }, []);
-
-  const backspaceNicknameDraft = useCallback(() => {
-    setNicknameDraft((draft) =>
-      draft ? { ...draft, text: draft.text.slice(0, -1), error: null, pendingReplace: null } : draft,
-    );
-  }, []);
-
-  const commitNicknameDraft = useCallback(() => {
-    if (!nicknameDraft) return;
-    const result = commitNicknameEdit(settingsService, nicknameDraft, getProviderIds());
-    if (!result.saved) {
-      setNicknameDraft({ ...nicknameDraft, error: result.error, pendingReplace: result.pendingReplace });
-      return;
-    }
-    setNicknameDraft(null);
-    setNicknamesRevision((revision) => revision + 1);
-  }, [nicknameDraft, settingsService]);
-
-  const cancelNicknameDraft = useCallback(() => setNicknameDraft(null), []);
-
-  const removeNicknameDraft = useCallback(() => {
-    if (!nicknameDraft?.existingNickname) return;
-    removeNicknameTarget(settingsService, nicknameDraft);
-    setNicknameDraft(null);
-    setNicknamesRevision((revision) => revision + 1);
-  }, [nicknameDraft, settingsService]);
+  const nicknameEditor = useModelNicknameDraft(
+    nicknameStore,
+    filteredModels,
+    nicknameKeys,
+    getSelectedItem,
+    bumpNicknames,
+  );
 
   return {
     query,
@@ -407,14 +362,8 @@ export const useStandaloneModelPicker = (deps: {
     getSelectedItem,
     toggleFavorite,
     favoriteKeys,
-    nicknameDraft,
+    ...nicknameEditor,
     nicknameLabels,
-    startNicknameEdit,
-    typeNicknameDraft,
-    backspaceNicknameDraft,
-    commitNicknameDraft,
-    cancelNicknameDraft,
-    removeNicknameDraft,
     refresh,
     providerScope: lockProvider,
   };

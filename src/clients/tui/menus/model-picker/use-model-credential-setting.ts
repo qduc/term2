@@ -7,7 +7,10 @@ import type { ModelSettings } from './model-catalog.js';
  * Hook to subscribe to a specific setting value.
  * Updates the component whenever the setting changes.
  */
-export function useSetting(settingsService: Pick<ModelSettings, 'get' | 'onChange'>, key: string): unknown {
+export function useModelCredentialSetting(
+  settingsService: Pick<ModelSettings, 'get' | 'onChange'>,
+  key: string,
+): unknown {
   const [value, setValue] = useState<unknown>(() => settingsService.get(key));
 
   useEffect(() => {

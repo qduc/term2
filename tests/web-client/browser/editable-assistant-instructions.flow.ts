@@ -193,6 +193,12 @@ test('the draft count follows the preview and excludes unavailable mentor tools'
   const count = dialog.getByText(/^About [\d,.]+ tokens$/);
   await expect(count).toBeVisible();
   const initialCount = await count.textContent();
+  await dialog.getByRole('button', { name: 'About Goals' }).click();
+  await expect(page.getByRole('dialog', { name: 'Goals' }).getByRole('status')).toHaveText(
+    'No estimated change to upfront tokens.',
+  );
+  await page.keyboard.press('Escape');
+
   await dialog.getByRole('button', { name: 'About Status line' }).click();
   const cost = page.getByRole('dialog', { name: 'Status line' }).getByRole('status');
   await expect(cost).toHaveText(/^Adds about [\d,.]+ upfront tokens? when enabled\.$/);

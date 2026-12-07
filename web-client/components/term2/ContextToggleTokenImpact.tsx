@@ -35,10 +35,11 @@ export function ContextToggleTokenImpact({
   if (comparison === null) message = 'Token impact unavailable.';
   if (comparison) {
     const difference = checked ? baseline.total - comparison.total : comparison.total - baseline.total;
+    const estimated = baseline.estimated || comparison.estimated;
     if (difference === 0) {
-      message = 'No change to upfront tokens.';
+      message = estimated ? 'No estimated change to upfront tokens.' : 'No change to upfront tokens.';
     } else {
-      const estimate = baseline.estimated || comparison.estimated ? ' about' : '';
+      const estimate = estimated ? ' about' : '';
       const count = Math.abs(difference);
       message = `${difference > 0 ? 'Adds' : 'Saves'}${estimate} ${count.toLocaleString()} upfront ${
         count === 1 ? 'token' : 'tokens'

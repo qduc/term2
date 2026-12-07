@@ -10,12 +10,15 @@ export function SetupDialog({
   onClose,
   wide = false,
   fixedHeight = false,
+  className,
   children,
 }: {
   title: string;
   onClose: () => void;
   wide?: boolean;
   fixedHeight?: boolean;
+  /** Overrides the size classes, for a dialog neither preset width fits. */
+  className?: string;
   children: ReactNode;
 }) {
   // There is no DialogTrigger, so Radix has nothing to refocus on close; return focus to the opener.
@@ -43,6 +46,7 @@ export function SetupDialog({
           'flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0',
           fixedHeight && 'h-[min(36rem,90dvh)]',
           wide ? 'sm:max-w-2xl' : 'sm:max-w-xl',
+          className,
         )}
       >
         <DialogHeader className="shrink-0 border-b px-5 py-4">

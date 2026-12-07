@@ -1,3 +1,4 @@
+import type { AssistantInstructions } from './assistant-instructions';
 import type { Term2SessionFacts } from './present';
 export const TERM2_CONTRACT_VERSION = 2 as const;
 /**
@@ -360,6 +361,9 @@ export interface SessionConfigRecord {
   mode: 'standard' | 'bare' | 'pair' | 'lite' | 'plan' | 'mentor' | 'orchestrator';
   approvalMode?: SessionApprovalMode;
   toolToggles?: Record<SessionToolToggleKey, boolean>;
+  /** What the chat was started with, and the system prompt its next request starts from. */
+  assistantInstructions?: AssistantInstructions;
+  systemPrompt?: string;
   defaultsRevision: string | number;
   toolPolicy?: { allowWrite: boolean; autoApprove: boolean; allowUnsandboxed: boolean; sshEnabled: boolean } | {
     sandbox?: 'enabled' | 'disabled';

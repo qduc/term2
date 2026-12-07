@@ -1,6 +1,11 @@
 import type { ExecutionContext } from '../../tools/execution-context.js';
 import type { ResolvedProfile } from '../../config/profiles/index.js';
-import { renderBareToolGuidance } from './tool-surface-guidance.js';
+import {
+  bareInstructionTemplate,
+  renderBareToolGuidance,
+  renderBareToolGuidanceOnly,
+} from './tool-surface-guidance.js';
+import type { PromptSelection } from '../../shared/contracts/assistant-instructions.js';
 import type { ScriptEditorSurface } from './tool-surface-guidance.js';
 import { adaptBasePromptForModel, followThroughGuidanceFor } from './model-follow-through.js';
 
@@ -19,6 +24,8 @@ type PromptConstructorBaseOptions = {
   hasAdditionalTools?: boolean;
   /** The resolved model id; selects model-specific guidance such as GPT-6.2 follow-through. */
   model?: string;
+  /** A composed chat's choices; absent builds the default prompt. */
+  selection?: PromptSelection;
 };
 
 export type PromptConstructorOptions = PromptConstructorBaseOptions &
@@ -50,20 +57,24 @@ export function buildPromptSpec(options: PromptConstructorOptions): PromptSpec {
     backgroundShellEnabled = false,
     hasAdditionalTools = true,
     model,
+    selection,
   } = options;
+  const environment = selection?.environment !== false;
+  const guidance = selection?.guidance !== false;
   const shellOffered = runCodeEnabled && !shellWithheld;
   const inlineSections: string[] = [];
-  if (sandboxEnabled && shellOffered && !executionContext?.isRemote()) {
+  // The sandbox and read-only notes describe the environment, so they leave with it.
+  if (environment && sandboxEnabled && shellOffered && !executionContext?.isRemote()) {
     inlineSections.push(
       workspaceWritable
         ? 'Sandboxed shell writes are allowed only inside the workspace and $TMPDIR. Use $TMPDIR for scratch files.'
         : 'Sandboxed shell writes are allowed only inside $TMPDIR; the workspace is read-only. Use $TMPDIR for scratch files.',
     );
   }
-  if (shellWithheld && fileReadEnabled) {
+  if (environment && shellWithheld && fileReadEnabled) {
     inlineSections.push(READ_ONLY_SHELL_UNAVAILABLE_INSTRUCTION);
   }
-  const followThrough = followThroughGuidanceFor(model);
+  const followThrough = guidance ? followThroughGuidanceFor(model) : undefined;
   if (followThrough) {
     inlineSections.push(followThrough);
   }
@@ -72,14 +83,32 @@ export function buildPromptSpec(options: PromptConstructorOptions): PromptSpec {
   if (profile.instructions.identity.kind !== 'markdown') {
     throw new Error(`Profile '${profile.identity.id}' has no prompt: only markdown identities are supported.`);
   }
+  const content = profile.instructions.identity.content;
+  const surface = {
+    fileReadEnabled,
+    shellEnabled: shellOffered,
+    backgroundShellEnabled: shellOffered && backgroundShellEnabled,
+    editorSurface,
+    hasAdditionalTools,
+  };
+  let basePromptContent: string;
+  if (selection?.text !== undefined) {
+    basePromptContent = [selection.text, guidance ? renderBareToolGuidanceOnly(content, surface) : '']
+      .filter(Boolean)
+      .join('\n\n');
+  } else if (guidance) {
+    basePromptContent = renderBareToolGuidance(adaptBasePromptForModel(content, model), surface);
+  } else {
+    basePromptContent = adaptBasePromptForModel(bareInstructionTemplate(content), model);
+  }
   return {
-    basePromptContent: renderBareToolGuidance(adaptBasePromptForModel(profile.instructions.identity.content, model), {
-      fileReadEnabled,
-      shellEnabled: shellOffered,
-      backgroundShellEnabled: shellOffered && backgroundShellEnabled,
-      editorSurface,
-      hasAdditionalTools,
-    }),
+    basePromptContent,
     inlineSections,
   };
+}
+
+/** What the instructions editor starts from: Bare's own words, without the parts Term2 builds around them. */
+export function defaultInstructionText(profile: ResolvedProfile, model: string): string {
+  if (profile.instructions.identity.kind !== 'markdown') return '';
+  return adaptBasePromptForModel(bareInstructionTemplate(profile.instructions.identity.content), model).trim();
 }

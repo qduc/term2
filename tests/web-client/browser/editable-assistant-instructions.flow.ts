@@ -1,211 +1,296 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { expectNoRunningTurn, openDraftChat, send, sessionIds, test } from './flow-helpers.js';
+import type { WebApp } from './launch.js';
 
-test('assistant-instructions editor is draft-local, cancelable, supports presets, and is carried on first send', async ({
-  page,
-  launch,
-}) => {
-  const baselinePrompt = 'Reply with a short baseline answer';
-  const customPrompt = 'Reply after custom instructions';
-  const emptyPrompt = 'Reply after empty custom instructions';
-  const app = await launch({
-    scripts: {
-      [baselinePrompt]: [{ text: 'Baseline reply.' }],
-      [customPrompt]: [{ text: 'Custom reply.' }],
-      [emptyPrompt]: [{ text: 'Empty reply.' }],
-    },
-  });
-  await openDraftChat(page, app);
-  await send(page, baselinePrompt);
-  await expect(page.getByText('Baseline reply.', { exact: true })).toBeVisible();
-  await expectNoRunningTurn(page);
-  const baseline = app.model.turn(baselinePrompt)[0];
-  expect(baseline).toBeDefined();
+const plus = (page: Page) => page.getByRole('button', { name: 'Add to message and session commands' });
+const pill = (page: Page) => page.getByRole('button', { name: /^Context:/ });
+const panel = (page: Page) => page.getByRole('dialog', { name: 'Context' });
 
-  const plus = page.getByRole('button', { name: 'Add to message and session commands' });
-  await plus.click();
-  await expect(page.getByRole('menuitem', { name: /Edit assistant instructions/ })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-
-  await page
+async function openEditor(page: Page): Promise<void> {
+  await plus(page).click();
+  await page.getByRole('menuitem', { name: 'Context' }).click();
+  await page.getByRole('menuitem', { name: 'Edit…' }).click();
+}
+async function pickPreset(page: Page, name: string): Promise<void> {
+  await plus(page).click();
+  await page.getByRole('menuitem', { name: 'Context' }).click();
+  await page.getByRole('menuitemradio', { name, exact: true }).click();
+}
+const newChat = (page: Page, app: WebApp) =>
+  page
     .getByRole('button', { name: `New chat in ${app.workspaceName}` })
     .first()
     .click();
-  const existingSessions = await sessionIds(page, app);
-  expect(existingSessions).toHaveLength(1);
 
-  const defaultText = 'Default preview\nfrom the server.';
-  await page.route('**/api/agent/workspaces/*/assistant-instructions/preview', async (route) => {
+function captureCreates(page: Page, failFirst = false): Promise<Record<string, unknown>[]> {
+  const bodies: Record<string, unknown>[] = [];
+  let fail = failFirst;
+  return page
+    .route('**/api/agent/sessions', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      bodies.push(route.request().postDataJSON() as Record<string, unknown>);
+      if (!fail) return route.fallback();
+      fail = false;
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'gateway_unavailable', message: 'Injected create failure' } }),
+      });
+    })
+    .then(() => bodies);
+}
+
+/** The first request that applies a draft's tool switches fails; says whether that has happened. */
+async function failFirstToolApply(page: Page): Promise<() => boolean> {
+  let failed = false;
+  await page.route(/\/sessions\/[^/]+\/config\?/, async (route) => {
+    const body = route.request().postDataJSON() as { toolToggles?: unknown };
+    if (failed || !body.toolToggles) return route.fallback();
+    failed = true;
     await route.fulfill({
-      status: 200,
+      status: 503,
       contentType: 'application/json',
-      body: JSON.stringify({ instructions: defaultText }),
+      body: JSON.stringify({ error: { code: 'gateway_unavailable', message: 'Injected config failure' } }),
     });
   });
-  await plus.click();
-  await page.getByRole('menuitem', { name: 'Edit assistant instructions…' }).click();
-  const editor = page.getByRole('dialog', { name: 'Assistant instructions' });
-  const instructions = editor.getByRole('textbox', { name: 'Instructions' });
-  await expect(instructions).toHaveValue(defaultText);
+  return () => failed;
+}
 
-  const customText = '  Keep this exact.\n\tUnicode stays: \u2603  ';
-  await instructions.fill(customText);
-  await editor.getByRole('button', { name: 'Use for this chat' }).click();
-  expect(await sessionIds(page, app)).toEqual(existingSessions);
-
-  await plus.click();
-  await page.getByRole('menuitem', { name: 'Edit assistant instructions…' }).click();
-  const stagedRestore = page.getByRole('dialog', { name: 'Assistant instructions' });
-  await expect(stagedRestore.getByRole('textbox', { name: 'Instructions' })).toHaveValue(customText);
-  await stagedRestore.getByRole('button', { name: 'Restore defaults' }).click();
-  await expect(stagedRestore.getByRole('textbox', { name: 'Instructions' })).toHaveValue(defaultText);
-  await stagedRestore.getByRole('button', { name: 'Cancel' }).click();
-
-  await plus.click();
-  await page.getByRole('menuitem', { name: 'Edit assistant instructions…' }).click();
-  const canceledRestore = page.getByRole('dialog', { name: 'Assistant instructions' });
-  await expect(canceledRestore.getByRole('textbox', { name: 'Instructions' })).toHaveValue(customText);
-  await canceledRestore.getByRole('button', { name: 'Cancel' }).click();
-
-  await plus.click();
-  await page.getByRole('menuitem', { name: 'Edit assistant instructions…' }).click();
-  const appliedRestore = page.getByRole('dialog', { name: 'Assistant instructions' });
-  await appliedRestore.getByRole('button', { name: 'Restore defaults' }).click();
-  await appliedRestore.getByRole('button', { name: 'Use for this chat' }).click();
-  await plus.click();
-  await page.getByRole('menuitem', { name: 'Edit assistant instructions…' }).click();
-  const inheritedAgain = page.getByRole('dialog', { name: 'Assistant instructions' });
-  await expect(inheritedAgain.getByRole('textbox', { name: 'Instructions' })).toHaveValue(defaultText);
-  await inheritedAgain.getByRole('textbox', { name: 'Instructions' }).fill(customText);
-  await inheritedAgain.getByRole('button', { name: 'Use for this chat' }).click();
-
-  const createBodies: Record<string, unknown>[] = [];
-  let failCreate = true;
-  await page.route('**/api/agent/sessions', async (route) => {
-    if (route.request().method() === 'POST') {
-      createBodies.push(route.request().postDataJSON() as Record<string, unknown>);
-      if (failCreate) {
-        failCreate = false;
-        await route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: { code: 'gateway_unavailable', message: 'Injected create failure' } }),
-        });
-        return;
-      }
-    }
-    await route.fallback();
-  });
-  const createFailure = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === '/api/agent/sessions' && response.request().method() === 'POST',
-  );
-  await send(page, customPrompt);
-  expect((await createFailure).status()).toBe(503);
-  expect(await sessionIds(page, app)).toEqual(existingSessions);
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(customPrompt);
-
-  const submit = page.waitForResponse(
-    (response) => new URL(response.url()).pathname.includes('/messages') && response.request().method() === 'POST',
-  );
-  await send(page, customPrompt);
-  expect((await submit).status()).toBe(202);
-  expect(createBodies).toEqual([
-    {
-      workspaceId: expect.any(String),
-      assistantInstructions: { kind: 'custom', text: customText },
-    },
-    {
-      workspaceId: expect.any(String),
-      assistantInstructions: { kind: 'custom', text: customText },
-    },
-  ]);
-  await expect.poll(() => sessionIds(page, app)).toHaveLength(2);
-  await expect(page.getByText('Custom reply.', { exact: true })).toBeVisible();
-  await expectNoRunningTurn(page);
-  const [customRequest] = app.model.turn(customPrompt);
-  expect(customRequest?.messages[0]).toEqual({ role: 'system', content: customText });
-  expect(customRequest?.tools).toEqual(baseline?.tools);
-
-  await page
-    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
-    .first()
-    .click();
-  await plus.click();
-  await page.getByRole('menuitem', { name: 'Edit assistant instructions…' }).click();
-  const emptyEditor = page.getByRole('dialog', { name: 'Assistant instructions' });
-  await emptyEditor.getByRole('textbox', { name: 'Instructions' }).fill('');
-  await expect(emptyEditor.getByText(/Term2 will still add: memory, goals, rollover/)).toBeVisible();
-  for (const feature of ['Memory', 'Goals', 'Rollover'])
-    await emptyEditor.getByRole('checkbox', { name: new RegExp(feature) }).uncheck();
-  await expect(emptyEditor.getByText('No instructions from Term2 will be sent.')).toBeVisible();
-
-  await emptyEditor.getByRole('textbox', { name: 'Preset name' }).fill('Terse');
-  await emptyEditor.getByRole('button', { name: 'Save as preset' }).click();
-  await expect(emptyEditor.getByRole('button', { name: 'Load Terse' })).toBeVisible();
-  await emptyEditor.getByRole('textbox', { name: 'Instructions' }).fill('Be terse.');
-  await emptyEditor.getByRole('button', { name: 'Load Terse' }).click();
-  await expect(emptyEditor.getByRole('textbox', { name: 'Instructions' })).toHaveValue('');
-  await emptyEditor.getByRole('button', { name: 'Delete Terse' }).click();
-  await expect(emptyEditor.getByRole('button', { name: 'Load Terse' })).toHaveCount(0);
-  await emptyEditor.getByRole('button', { name: 'Use for this chat' }).click();
-  expect(await sessionIds(page, app)).toHaveLength(2);
-
-  const emptySubmit = page.waitForResponse(
-    (response) => new URL(response.url()).pathname.includes('/messages') && response.request().method() === 'POST',
-  );
-  await send(page, emptyPrompt);
-  expect((await emptySubmit).status()).toBe(202);
-  expect(createBodies[2]).toMatchObject({
-    assistantInstructions: { kind: 'custom', text: '', features: { memory: false, goals: false, rollover: false } },
-  });
-  await expect.poll(() => sessionIds(page, app)).toHaveLength(3);
-  await expectNoRunningTurn(page);
-  await expect(page.getByText('Empty reply.', { exact: true })).toBeVisible();
-  const [emptyRequest] = app.model.turn(emptyPrompt);
-  expect(emptyRequest?.messages.map((message) => message.role)).not.toContain('system');
-  expect(emptyRequest?.messages.map((message) => message.role)).not.toContain('developer');
-});
-
-test('Freehand mode is a one-click draft toggle that sends the short prompt and a status line', async ({
+test('the context panel is draft-local, carried on first send, and read-only once the chat starts', async ({
   page,
   launch,
 }) => {
-  const prompt = 'Reply in Freehand mode';
-  const app = await launch({ scripts: { [prompt]: [{ text: 'Freehand reply.' }] } });
+  const prompt = 'Reply after custom context';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Custom reply.' }] } });
   await openDraftChat(page, app);
-  const plus = page.getByRole('button', { name: 'Add to message and session commands' });
+  await expect(pill(page)).toHaveCount(0);
 
-  await plus.click();
-  const item = page.getByRole('menuitemcheckbox', { name: /Freehand mode/ });
-  await expect(item).toHaveAttribute('aria-checked', 'false');
-  await item.click();
-  await plus.click();
-  await expect(page.getByRole('menuitemcheckbox', { name: /Freehand mode/ })).toHaveAttribute('aria-checked', 'true');
-  await page.keyboard.press('Escape');
+  await openEditor(page);
+  const editor = panel(page).getByRole('textbox', { name: 'Instructions' });
+  // The editor starts from Bare's own words, not the assembled prompt.
+  await expect(editor).toHaveValue(/You are a coding assistant running inside Term2/);
+  await expect(editor).not.toHaveValue(/<tools>|Environment:|available_skills/);
 
-  const createBodies: Record<string, unknown>[] = [];
-  await page.route('**/api/agent/sessions', async (route) => {
-    if (route.request().method() === 'POST')
-      createBodies.push(route.request().postDataJSON() as Record<string, unknown>);
-    await route.fallback();
-  });
+  const own = 'Keep this exact.\n\tUnicode stays: ☃';
+  await editor.fill(own);
+  await panel(page).getByRole('switch', { name: 'Environment' }).click();
+  await panel(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(pill(page)).toHaveCount(0);
+
+  await openEditor(page);
+  await editor.fill(own);
+  await panel(page).getByRole('switch', { name: 'Environment' }).click();
+  await panel(page).getByRole('button', { name: 'View full prompt' }).click();
+  const full = panel(page).getByLabel('Full system prompt');
+  await expect(full).toContainText('<tools>');
+  await expect(full).toContainText('Keep this exact.');
+  await expect(full).not.toContainText("cwd (you're already here");
+  await panel(page).getByRole('button', { name: 'Back to editing' }).click();
+  await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await expect(pill(page)).toHaveText('Custom');
+  expect(await sessionIds(page, app)).toEqual([]);
+
+  const bodies = await captureCreates(page, true);
   await send(page, prompt);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
+  await expect(pill(page)).toHaveText('Custom');
+  await send(page, prompt);
+  await expect(page.getByText('Custom reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const chosen = { kind: 'composed', text: own, blocks: { environment: false } };
+  expect(bodies.map((body) => body.assistantInstructions)).toEqual([chosen, chosen]);
+  const [request] = app.model.turn(prompt);
+  const system = (request?.messages[0] as { content: string }).content;
+  expect(system.startsWith(`${own}\n\n<tools>`)).toBe(true);
+  expect(system).not.toContain("cwd (you're already here");
+
+  await pill(page).click();
+  await expect(editor).toHaveValue(own);
+  await expect(editor).not.toBeEditable();
+  await expect(panel(page).getByRole('switch', { name: 'Environment' })).toBeDisabled();
+  await panel(page).getByRole('button', { name: 'View full prompt' }).click();
+  await expect(panel(page).getByLabel('Full system prompt')).toHaveText(system);
+});
+
+test('presets keep the choices, survive reload, and name the chat that uses them', async ({ page, launch }) => {
+  const prompt = 'Reply using the saved preset';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Preset reply.' }] } });
+  await openDraftChat(page, app);
+  await openEditor(page);
+  await panel(page).getByRole('switch', { name: 'Project instructions' }).click();
+  await panel(page).getByRole('switch', { name: 'Web search and fetch' }).click();
+  await panel(page).getByRole('button', { name: 'Save as preset' }).click();
+  await panel(page).getByRole('textbox', { name: 'Preset name' }).fill('Freehand');
+  await panel(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(panel(page).getByRole('alert')).toContainText('built in');
+  await panel(page).getByRole('textbox', { name: 'Preset name' }).fill('Quiet');
+  await panel(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(panel(page).getByRole('combobox', { name: 'Preset' })).toHaveText('Quiet');
+  await panel(page).getByRole('button', { name: 'Cancel' }).click();
+
+  await page.reload();
+  await newChat(page, app);
+  const bodies = await captureCreates(page);
+  await pickPreset(page, 'Quiet');
+  await expect(pill(page)).toHaveText('Quiet');
+  await send(page, prompt);
+  await expect(page.getByText('Preset reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(bodies[0]?.assistantInstructions).toEqual({
+    kind: 'composed',
+    blocks: { projectInstructions: false },
+    presetName: 'Quiet',
+  });
+  await page.reload();
+  await expect(pill(page)).toHaveText('Quiet');
+  await pill(page).click();
+  await expect(panel(page).getByRole('switch', { name: 'Web search and fetch' })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+  await panel(page).getByRole('button', { name: 'Close' }).last().click();
+
+  await newChat(page, app);
+  await openEditor(page);
+  await panel(page).getByRole('combobox', { name: 'Preset' }).click();
+  await page.getByRole('option', { name: 'Quiet' }).click();
+  await panel(page).getByRole('button', { name: 'Delete preset' }).click();
+  await panel(page).getByRole('combobox', { name: 'Preset' }).click();
+  await expect(page.getByRole('option', { name: 'Quiet' })).toHaveCount(0);
+});
+
+test('Freehand is a built-in preset, and presets saved before this panel still send their text alone', async ({
+  page,
+  launch,
+}) => {
+  const freehand = 'Reply in Freehand';
+  const old = 'Reply with the old preset';
+  const app = await launch({ scripts: { [freehand]: [{ text: 'Freehand reply.' }], [old]: [{ text: 'Old reply.' }] } });
+  await page.addInitScript(() =>
+    window.localStorage.setItem('term2.web.instructionPresets', JSON.stringify([{ name: 'Old', text: 'OLD PROMPT' }])),
+  );
+  await openDraftChat(page, app);
+
+  await pickPreset(page, 'Freehand');
+  await expect(pill(page)).toHaveText('Freehand');
+  await send(page, freehand);
   await expect(page.getByText('Freehand reply.', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
-
-  expect(createBodies[0]).toMatchObject({ assistantInstructions: { kind: 'custom', statusLine: true } });
-  const [request] = app.model.turn(prompt);
-  const system = request?.messages[0] as { role: string; content: string };
-  expect(system.role).toBe('system');
-  expect(system.content).toContain('observe, reason, act');
+  const [request] = app.model.turn(freehand);
+  const system = (request?.messages[0] as { content: string }).content;
+  expect(system).toContain('observe, reason, act');
+  expect(system).toContain('one-line status notice');
+  expect(system).toContain("cwd (you're already here");
+  expect(system).not.toContain('<tools>');
   expect(JSON.stringify(request?.messages)).toMatch(/Status: request 1 · context .* · elapsed \d+m\d\ds/);
-  expect(app.model.unscripted()).toEqual([]);
 
-  // Off by default: a fresh chat is the unchanged current mode.
-  await page
-    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
-    .first()
-    .click();
-  await plus.click();
-  await expect(page.getByRole('menuitemcheckbox', { name: /Freehand mode/ })).toHaveAttribute('aria-checked', 'false');
+  await newChat(page, app);
+  await expect(pill(page)).toHaveCount(0);
+  await pickPreset(page, 'Old');
+  await send(page, old);
+  await expect(page.getByText('Old reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(app.model.turn(old)[0]?.messages[0]).toEqual({ role: 'system', content: 'OLD PROMPT' });
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('a context changed after a failed first send reaches the chat that is actually sent to', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'Reply after changing my mind';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Default reply.' }] } });
+  await openDraftChat(page, app);
+  const bodies = await captureCreates(page);
+  const applyFailed = await failFirstToolApply(page);
+
+  await pickPreset(page, 'Freehand');
+  await send(page, prompt);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
+  expect(applyFailed()).toBe(true);
+  // New chat in the same folder reuses that chat, so it keeps the tool switches with the instructions.
+  await newChat(page, app);
+  await openEditor(page);
+  await expect(panel(page).getByRole('switch', { name: 'Skills' })).toHaveAttribute('aria-checked', 'false');
+  await panel(page).getByRole('button', { name: 'Cancel' }).click();
+  // The failed send already created a Freehand chat; Default must not be sent into it.
+  await pickPreset(page, 'Default');
+  await send(page, prompt);
+  await expect(page.getByText('Default reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(bodies).toHaveLength(2);
+  const system = (app.model.turn(prompt)[0]?.messages[0] as { content: string }).content;
+  expect(system).toContain('<tools>');
+  expect(system).not.toContain('observe, reason, act');
+});
+
+test('the panel reports what is in effect when Settings or an older chat already switched a tool off', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'Reply as an older chat';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Older reply.' }] } });
+  await openDraftChat(page, app);
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('skills');
+  const skills = page.getByRole('switch', { name: 'Skills' });
+  await skills.click();
+  await expect(skills).toHaveAttribute('aria-checked', 'false');
+  await page.goBack();
+
+  await pickPreset(page, 'Freehand');
+  await openEditor(page);
+  await expect(panel(page).getByRole('combobox', { name: 'Preset' })).toHaveText('Freehand');
+  await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await expect(pill(page)).toHaveText('Freehand');
+
+  // This client no longer writes literal chats, so the create request is rewritten into one.
+  await page.route('**/api/agent/sessions', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    await route.continue({
+      postData: JSON.stringify({
+        ...body,
+        assistantInstructions: { kind: 'custom', text: 'OLDER PROMPT', features: { memory: false } },
+      }),
+    });
+  });
+  await send(page, prompt);
+  await expect(page.getByText('Older reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  await page.reload();
+  await pill(page).click();
+  await expect(panel(page).getByRole('switch', { name: 'Memory' })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('a context holds while its chat starts, and applying it unchanged reuses that chat', async ({ page, launch }) => {
+  const prompt = 'Reply after applying the same context';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Same reply.' }] } });
+  await openDraftChat(page, app);
+  const bodies = await captureCreates(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/agent/sessions', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  const applyFailed = await failFirstToolApply(page);
+
+  await openEditor(page);
+  // Switched off out of alphabetical order, which the panel does not keep when it is reopened.
+  await panel(page).getByRole('switch', { name: 'Skills' }).click();
+  await panel(page).getByRole('switch', { name: 'Memory' }).click();
+  await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await send(page, prompt);
+  await expect(pill(page)).toBeDisabled();
+  release();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
+  expect(applyFailed()).toBe(true);
+
+  await pill(page).click();
+  await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await send(page, prompt);
+  await expect(page.getByText('Same reply.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(bodies).toHaveLength(1);
 });

@@ -29,20 +29,28 @@ shared/config modules; it does not import delegation or app.
 
 ## Main-agent assistant instructions
 
-`SessionStartedFact.assistantInstructions` is the immutable per-session choice:
-`{ kind: 'inherited' }` or `{ kind: 'custom', text, features? }`. Older facts
-without the field mean inherited. Custom text, including an empty string,
-replaces the main agent's base instructions on every request, on every provider.
-`features` (`memory`, `goals`, `rollover`; absent means on) decide which
-Session-owned fragments are still added after that text: memory guidance and
-global context, durable-goal context with the goal tools and verifier, and the
-rollover tool with context reminders. A feature that is off adds nothing and its
-tools are omitted. Compaction stays on. Other tools and their authorization
-remain; helper-agent instructions are unchanged. `statusLine: true` (the web
-Freehand toggle, which starts from the short `FREEHAND_PROMPT`) adds a
-numbers-only status notice before each request via the milestone hook, even
-where rollover is not offered. Inherited mode retains the existing request
-behavior.
+`SessionStartedFact.assistantInstructions` is the immutable per-session choice.
+Older facts without the field mean `inherited`.
+
+- `{ kind: 'composed', text?, blocks?, features?, statusLine?, presetName? }`:
+  `text` replaces only Bare's intro and style rules (absent keeps the default);
+  Term2 builds the rest each time it builds the tool surface. `blocks` can omit
+  `environment` (with the sandbox and read-only notes), `projectInstructions`
+  and `guidance` (tool list, tool rules, model follow-through). The surface gets
+  the choice as `ToolSurfaceOptions.promptSelection`, so reconfiguration keeps
+  it. With no text and nothing omitted the prompt equals the inherited one.
+  `presetName` is a label.
+- `{ kind: 'custom', text, features?, statusLine? }`: literal text that replaces
+  the whole assembled prompt. The web client no longer writes it. It is a
+  separate kind so that saved chats never gain blocks on top of text that
+  already contains them.
+
+`features` (`goals`, `rollover`, and for `custom` also `memory`; absent means
+on) control Session-owned fragments and their tools. Memory and skills in a
+`composed` chat follow the tool toggles. Compaction stays on, and helper-agent
+instructions are unchanged. `statusLine: true` adds a numbers-only notice before
+each request via the milestone hook, even where rollover is not offered; for
+`composed` it also appends `STATUS_LINE_GUIDANCE`.
 
 `DirectSession.acceptedSequence()` reports the current durable log head without
 consulting a projection. Observation transports use it for advisory replay bounds;

@@ -51,6 +51,7 @@ export function assistantInstructionsPreviewKey(
     request: {
       modelSelection: request.modelSelection,
       ...(toolToggles ? { toolToggles } : {}),
+      ...(request.assistantInstructions ? { assistantInstructions: request.assistantInstructions } : {}),
     },
   });
 }

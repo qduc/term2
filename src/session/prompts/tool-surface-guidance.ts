@@ -5,6 +5,24 @@ export type ScriptEditorSurface = 'patch' | 'editors' | 'none';
 const BARE_TOOLS_BLOCK = /\n*<tools>\n\{\{bare_tool_list\}\}\n\nAdditional tools may be available\.\n<\/tools>\n*/;
 const BARE_FILE_PATHS_RULE = /^- Show file paths clearly when working with files\.\n/m;
 
+const TOOL_RULES_LINE = /^\{\{bare_tool_rules\}\}\n/m;
+
+/** Bare without its tool guidance: the instructions a chat may replace with its own. */
+export function bareInstructionTemplate(content: string): string {
+  return content.replace(BARE_TOOLS_BLOCK, '\n\n').replace(TOOL_RULES_LINE, '');
+}
+
+/** Bare's tool guidance alone, to follow instructions a chat supplied itself. */
+export function renderBareToolGuidanceOnly(
+  content: string,
+  options: Parameters<typeof renderBareToolGuidance>[1],
+): string {
+  const tools = content.match(BARE_TOOLS_BLOCK)?.[0].trim() ?? '';
+  return renderBareToolGuidance(`\n\n${tools}\n\n<rules>\n{{bare_tool_rules}}\n</rules>`, options)
+    .replace(/<rules>\n<\/rules>/, '')
+    .trim();
+}
+
 /** Render Bare's tool guidance from the same effective surface used by registration. */
 export function renderBareToolGuidance(
   content: string,

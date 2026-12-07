@@ -1,3 +1,4 @@
+import type { PromptSelection } from '../shared/contracts/assistant-instructions.js';
 import { createDiscordSendToolDefinition } from './discord-send.js';
 import type { DiscordSend } from '../clients/discord/discord-outbound.js';
 import { createGrepToolDefinition } from '../tools/file/grep.js';
@@ -209,6 +210,8 @@ export const getAgentDefinition = (
       sessions: boolean;
     }) => void;
     projectInstructions?: string;
+    /** A composed chat's choices about the main agent's prompt. */
+    promptSelection?: PromptSelection;
     agentRuntime?: AgentLauncher | null;
     postExecuteDeniedRead?: boolean;
     sessionAccess?: SessionAccessState;
@@ -317,6 +320,7 @@ export const getAgentDefinition = (
     settingsService,
     loggingService,
     resolvedModel,
+    promptSelection: deps.promptSelection,
     executionContext,
     readOnly,
     readSession,
@@ -347,9 +351,11 @@ export const getAgentDefinition = (
   }
 
   const cwd = executionContext?.getCwd() || process.cwd();
-  const envInfo = environmentEnabled ? getEnvInfo(settingsService, executionContext, bareMode) : '';
+  const sendEnvironment = environmentEnabled && deps.promptSelection?.environment !== false;
+  const sendProjectInstructions = projectInstructionsEnabled && deps.promptSelection?.projectInstructions !== false;
+  const envInfo = sendEnvironment ? getEnvInfo(settingsService, executionContext, bareMode) : '';
   const skipAgentsMd = !projectInstructionsEnabled || (executionContext?.isRemote() ?? false);
-  const agentsInstructions = projectInstructionsEnabled
+  const agentsInstructions = sendProjectInstructions
     ? deps.projectInstructions ?? (skipAgentsMd ? '' : getAgentsInstructions(cwd))
     : '';
 
@@ -695,13 +701,16 @@ export const getAgentDefinition = (
 
   registerToolFormatters(tools);
 
-  const instructions = `${prompt}\n\n${
-    environmentEnabled ? `Environment: ${envInfo}` : ''
+  const assembled = `${prompt}\n\n${
+    sendEnvironment ? `Environment: ${envInfo}` : ''
   }${agentsInstructions}${skillsInstructions}${
     !allowAskUser
       ? '\n\nUnattended mode: Never ask the user questions; nobody can answer. Make reasonable low-risk assumptions within existing permissions, keep going, and state any assumptions in your final response. If something essential is missing, report blocked and say what is needed.'
       : ''
   }`;
+  // Leaving a part out also drops the blank lines around it. The default prompt is not touched.
+  const selectionChanges = Object.values(deps.promptSelection ?? {}).some((value) => value !== true);
+  const instructions = selectionChanges ? assembled.trim() : assembled;
   const resolveInstructionsForRequest =
     deps.getGoal || deps.isDiscordInputEnabled
       ? () =>

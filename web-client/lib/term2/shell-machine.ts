@@ -61,19 +61,30 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
 };
 
 /**
+ * A chat that a failed first send already created keeps the context it was created with, and tool switches already
+ * applied to it. So once the draft's context changes, the next send creates a new chat instead of reusing that one.
+ */
+function withContext<Draft extends NonNullable<ShellState['draft']>>(before: Draft, after: Draft): Draft {
+  // Compared with sorted keys: the same switches picked in another order are the same context.
+  const sorted = (_key: string, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+      : value;
+  const context = (draft: Draft) => JSON.stringify([draft.assistantInstructions, draft.config.toolToggles ?? {}], sorted);
+  if (context(before) === context(after)) return after;
+  const { createdSessionId: _createdSessionId, ...fresh } = after;
+  return fresh as Draft;
+}
+
+/**
  * Panels that belong to the chat on screen close when it changes: the rewind dialog (it rewinds that chat) and
  * the skills picker (it arms a skill in that chat's message). The running tasks panel and the sidebar stay as
  * the user left them.
  */
-const panelsLeaving = (panels: Panels): Panels =>
-  panels.dialog === 'rewind' || panels.dialog === 'assistant-instructions' || panels.skills || panels.tools
-    ? {
-        ...panels,
-        dialog: panels.dialog === 'rewind' || panels.dialog === 'assistant-instructions' ? null : panels.dialog,
-        skills: false,
-        tools: false,
-      }
-    : panels;
+const panelsLeaving = (panels: Panels): Panels => {
+  const chatDialog = panels.dialog === 'rewind' || panels.dialog === 'context';
+  return chatDialog || panels.skills ? { ...panels, dialog: chatDialog ? null : panels.dialog, skills: false } : panels;
+};
 
 /** The message a send carries, fixed now; null when there is nothing to send. */
 function outgoing(
@@ -157,7 +168,9 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           pageError: null,
           draft: {
             workspaceId: action.workspaceId,
-            config: {},
+            // The reused chat's context is its instructions and its tool switches together.
+            config:
+              created && state.draft?.config.toolToggles ? { toolToggles: state.draft.config.toolToggles } : {},
             assistantInstructions:
               created && state.draft ? state.draft.assistantInstructions : INHERITED_ASSISTANT_INSTRUCTIONS,
             ...(created ? { createdSessionId: created } : {}),
@@ -188,11 +201,14 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       if ('toolToggles' in action.selection && (!action.selection.toolToggles || Object.keys(action.selection.toolToggles).length === 0)) {
         delete nextConfig.toolToggles;
       }
-      return result({ ...state, draft: { ...state.draft, config: nextConfig } });
+      return result({ ...state, draft: withContext(state.draft, { ...state.draft, config: nextConfig }) });
     }
     case 'DRAFT_ASSISTANT_INSTRUCTIONS_PICKED':
       return state.draft
-        ? result({ ...state, draft: { ...state.draft, assistantInstructions: action.selection } })
+        ? result({
+            ...state,
+            draft: withContext(state.draft, { ...state.draft, assistantInstructions: action.selection }),
+          })
         : result(state);
     case 'SEND_REQUESTED': {
       if (state.openChat) {
@@ -413,11 +429,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
     case 'SKILLS_SET':
       return state.panels.skills === action.open
         ? result(state)
-        : result({ ...state, panels: { ...state.panels, skills: action.open, ...(action.open ? { tools: false } : {}) } });
-    case 'TOOLS_SET':
-      return state.panels.tools === action.open
-        ? result(state)
-        : result({ ...state, panels: { ...state.panels, tools: action.open, ...(action.open ? { skills: false } : {}) } });
+        : result({ ...state, panels: { ...state.panels, skills: action.open } });
     case 'CONFIG_APPLY_STARTED':
       // One change at a time per chat.
       return isCurrent(state, action.tag) && state.openChat && !state.configApply

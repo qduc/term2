@@ -3,6 +3,8 @@
  * session needs. Every mode is a client of this host. Only `host.dispose()` ends
  * Sessions, so a client disconnecting never stops work another client can see.
  */
+import { resolveActiveProfile } from '../config/profiles/active-profile.js';
+import { defaultInstructionText } from '../session/prompts/prompt-constructor.js';
 import { randomUUID } from 'node:crypto';
 import { getProfileMetadata } from '../config/profiles/active-profile.js';
 import { BARE_PROFILE_ID } from '../config/profiles/legacy-adapter.js';
@@ -43,6 +45,7 @@ import type {
   AssistantInstructionsPreviewResult,
 } from '../shared/contracts/assistant-instructions.js';
 import {
+  type AssistantInstructions,
   assistantFeatureEnabled,
   INHERITED_ASSISTANT_INSTRUCTIONS,
 } from '../shared/contracts/assistant-instructions.js';
@@ -93,6 +96,9 @@ export type DirectSessionConfiguration = {
   readonly profileId: string;
   readonly approvalMode: DirectApprovalMode;
   readonly toolToggles: Record<ToolToggleKey, boolean>;
+  readonly assistantInstructions: AssistantInstructions;
+  /** The system prompt the next request starts from, without goal text or per-message notices. */
+  readonly systemPrompt: string;
   /** The access the live session's tools run with; can be narrower than the current grant. */
   readonly workspaceAccess: Workspace['access'];
 };
@@ -244,7 +250,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
       workspace,
       model,
       ...(sessionBinding ? { binding: sessionBinding } : {}),
-      assistantInstructions: INHERITED_ASSISTANT_INSTRUCTIONS,
+      assistantInstructions: request.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
       configuration: {
         configuration: {
           model,
@@ -268,7 +274,8 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     try {
       const instructions = runtimes.get(id)?.assistantInstructionsPreview;
       if (typeof instructions !== 'string') throw new Error('Assistant-instructions preview is unavailable.');
-      return { instructions };
+      const defaultText = defaultInstructionText(resolveActiveProfile(selection.settings), model.model);
+      return { instructions, defaultText };
     } finally {
       await runtime.dispose?.();
     }
@@ -429,6 +436,8 @@ export async function createDirectApplication(options: DirectApplicationOptions)
           profileId: record.profile.id,
           approvalMode: record.configurationSettings.get('shell.autoApproveMode'),
           toolToggles: readToolToggles(record.configurationSettings),
+          assistantInstructions: store.metadata(session.id).assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
+          systemPrompt: record.assistantInstructionsPreview,
           workspaceAccess: capture.state.workspace.access,
         };
       } finally {
@@ -544,6 +553,19 @@ async function successor(
       ...(metadata.assistantInstructions ? { assistantInstructions: metadata.assistantInstructions } : {}),
     }),
   );
+  // Tool switches live in configuration facts, so the new log needs its own or a reopen turns the tools back on.
+  const toolToggles = state.configuration?.intent.toolToggles as DirectToolToggles | undefined;
+  if (toolToggles) {
+    const result = await runtimes.withSessionOverrides(next.id, { toolToggles }, () =>
+      next.command({
+        commandId: randomUUID(),
+        admission: 'idle',
+        operation: { kind: 'configure', configuration: { model } },
+      }),
+    );
+    if (result.kind !== 'finished' || result.receipt.outcome?.kind !== 'configured')
+      throw new Error("Could not carry this chat's tool selection into the new session.");
+  }
   const { goal } = state.context.goal;
   if (goal) writeGoal(next, goal, 'launcher');
   return next;

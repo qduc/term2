@@ -1217,3 +1217,255 @@ describe('term2 serve (child process)', () => {
     expect(fs.existsSync(path.join(stateDir, 'serve.lock.pid'))).toBe(false);
   }, 120_000);
 });
+
+/** A running gateway with one writable folder, one project rule, one skill and a recording model. */
+async function startContextHarness() {
+  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'serve-context-')));
+  disposables.push(() => rmSync(home, { recursive: true, force: true }));
+  const stateDir = path.join(home, 'gateway-state');
+  const root = path.join(home, 'workspace');
+  const rules = path.join(root, 'AGENTS.md');
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(rules, 'PROJECT_RULE_V1');
+  fs.mkdirSync(path.join(home, '.agents', 'skills', 'probe-skill'), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, '.agents', 'skills', 'probe-skill', 'SKILL.md'),
+    '---\nname: probe-skill\ndescription: PROBE_SKILL\n---\nbody',
+  );
+  const mock = await startModelMock(['serve-mock-model', 'gpt-6.2-mock']);
+  disposables.push(mock.close);
+  const settingsDir = resolveSettingsDirectory({ homeDir: home });
+  fs.mkdirSync(settingsDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(settingsDir, 'settings.json'),
+    JSON.stringify({
+      agent: { modelSelection: { provider: 'mockprov', model: 'serve-mock-model' }, retryAttempts: 0 },
+      providers: [{ name: 'mockprov', type: 'openai-compatible', baseUrl: mock.baseUrl, apiKey: 'test-key' }],
+    }),
+  );
+  const publicKeyPath = path.join(home, 'bff-public.pem');
+  fs.writeFileSync(publicKeyPath, publicKeyPem);
+  const socketPath = path.join(stateDir, 'gateway.sock');
+
+  const start = async (): Promise<() => Promise<void>> => {
+    const child = spawn(
+      'node',
+      [
+        cliPath(),
+        'serve',
+        '--state-dir',
+        stateDir,
+        '--local-owner',
+        'user-1',
+        '--bff-key',
+        `${KID}=${publicKeyPath}`,
+        '--allow-write',
+      ],
+      { env: createTestChildEnv({ HOME: home, DISABLE_LOGGING: '1' }), stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    disposables.push(() => {
+      child.kill('SIGKILL');
+    });
+    let stderr = '';
+    child.stderr!.on('data', (chunk: Buffer | string) => (stderr += String(chunk)));
+    const closed = new Promise<void>((resolve) => child.on('close', () => resolve()));
+    await expect
+      .poll(() => stderr.includes('GATEWAY_READY') || child.exitCode !== null, { timeout: 60_000 })
+      .toBe(true);
+    expect(stderr).toContain('GATEWAY_READY');
+    return async () => {
+      child.kill('SIGTERM');
+      await closed;
+    };
+  };
+  let stop = await start();
+
+  const rpc = async (
+    requestPath: string,
+    body: unknown,
+    purpose: Parameters<typeof sign>[1],
+    ids: { workspaceId?: string; sessionId?: string } = {},
+  ) => {
+    const response = await socketRequest(
+      socketPath,
+      'POST',
+      `/private/agent/v1${requestPath}`,
+      body,
+      sign('user-1', purpose, ids),
+    );
+    expect(response.status, response.raw).toBeLessThan(400);
+    return jsonBody(response);
+  };
+  const open = async (access: 'read' | 'read_write', folder = root) => {
+    fs.mkdirSync(folder, { recursive: true });
+    const validated = await rpc(
+      '/workspace/candidates/validate',
+      { absolutePath: folder },
+      'workspace_candidate_validate',
+    );
+    const selected = await rpc(
+      '/workspace/candidates/select',
+      { candidateId: validated.candidateId, access },
+      'workspace_candidate_select',
+    );
+    return selected.workspaceId as string;
+  };
+  await rpc('/workspaces', null, 'workspace_list');
+  const workspaceId = await open('read_write');
+
+  let sent = 0;
+  const readConfig = (sessionId: string) =>
+    rpc(`/sessions/${sessionId}/config?format=direct`, {}, 'session_update', { sessionId });
+  const configure = async (sessionId: string, change: Record<string, unknown>) => {
+    const current = await readConfig(sessionId);
+    await rpc(
+      `/sessions/${sessionId}/config?format=direct`,
+      { clientRequestId: `config-${++sent}`, expectedRevision: current.configRevision, admission: 'idle', ...change },
+      'session_update',
+      { sessionId },
+    );
+  };
+  const say = async (sessionId: string) => {
+    const stream = openEventStream(socketPath, sessionId);
+    disposables.push(stream.close);
+    await stream.waitFor((event) => event.type === 'configuration', 45_000);
+    const submitted = await rpc(
+      `/sessions/${sessionId}/messages`,
+      { text: 'probe', clientRequestId: `probe-${++sent}` },
+      'message_submit',
+      { sessionId },
+    );
+    await stream.waitFor((event) => event.type === 'turn_ended' && event.turnId === submitted.turnId, 45_000);
+    stream.close();
+    const request = mock.requests().at(-1) as any;
+    return {
+      model: String(request.model),
+      system: String(request.messages.find((m: any) => m.role === 'system' || m.role === 'developer')?.content ?? ''),
+      tools: (request.tools ?? []).map((tool: any) => tool.function.name as string),
+    };
+  };
+  const chat = async (assistantInstructions: unknown, change?: Record<string, unknown>, folder = workspaceId) => {
+    const created = await rpc('/sessions', { workspaceId: folder, assistantInstructions }, 'session_create', {
+      workspaceId: folder,
+    });
+    const id = created.session.id as string;
+    if (change) await configure(id, change);
+    return { id, ...(await say(id)) };
+  };
+  const restart = async () => {
+    await stop();
+    stop = await start();
+  };
+  /** Waits for a turn the server started by itself, such as a handoff's first one. */
+  const settled = async (sessionId: string) => {
+    const stream = openEventStream(socketPath, sessionId);
+    disposables.push(stream.close);
+    await stream.waitFor((event) => event.type === 'turn_ended', 45_000);
+    stream.close();
+  };
+  return { home, rules, workspaceId, rpc, open, chat, say, settled, readConfig, restart };
+}
+
+describe('web chat context selection (child process)', () => {
+  it('sends exactly the parts a chat chose, through reconfiguration and restart', async () => {
+    const h = await startContextHarness();
+    const model = (name: string) => ({ modelSelection: { provider: 'mockprov', model: name } });
+    const ENVIRONMENT = "cwd (you're already here";
+    const SANDBOX = 'Sandboxed shell writes are allowed';
+    const PROJECT = 'PROJECT_RULE_V1';
+    const SKILLS = '<available_skills>';
+    const GUIDANCE = '<tools>';
+    const INTRO = 'You are a coding assistant running inside Term2';
+    const STYLE = '- Be concise in your responses.';
+    const STATUS = 'one-line status notice';
+    const parts = [ENVIRONMENT, SANDBOX, PROJECT, SKILLS, GUIDANCE, INTRO, STYLE];
+    const sentParts = (system: string) => parts.filter((part) => system.includes(part));
+    const without = (...missing: string[]) => parts.filter((part) => !missing.includes(part));
+
+    const inherited = await h.chat({ kind: 'inherited' });
+    expect(sentParts(inherited.system)).toEqual(parts);
+    expect(inherited.system).not.toContain(STATUS);
+    expect((await h.chat({ kind: 'composed' })).system).toBe(inherited.system);
+
+    const noEnvironment = await h.chat({ kind: 'composed', blocks: { environment: false } });
+    expect(sentParts(noEnvironment.system)).toEqual(without(ENVIRONMENT, SANDBOX));
+    const noProject = await h.chat({ kind: 'composed', blocks: { projectInstructions: false } });
+    expect(sentParts(noProject.system)).toEqual(without(PROJECT));
+    const noGuidance = await h.chat({ kind: 'composed', blocks: { guidance: false } });
+    expect(sentParts(noGuidance.system)).toEqual(without(GUIDANCE));
+    expect(noGuidance.system).not.toContain('Use shell for file operations');
+    const noSkills = await h.chat({ kind: 'composed' }, { toolToggles: { 'tools.skills.enabled': false } });
+    expect(sentParts(noSkills.system)).toEqual(without(SKILLS));
+
+    const own = await h.chat({ kind: 'composed', text: 'MY_INSTRUCTIONS' });
+    expect(own.system.startsWith('MY_INSTRUCTIONS\n\n<tools>')).toBe(true);
+    expect(sentParts(own.system)).toEqual(without(INTRO, STYLE));
+    const only = await h.chat(
+      {
+        kind: 'composed',
+        text: 'ONLY_MINE',
+        blocks: { environment: false, projectInstructions: false, guidance: false },
+      },
+      { toolToggles: { 'tools.skills.enabled': false } },
+    );
+    expect(only.system).toBe('ONLY_MINE');
+    expect((await h.chat({ kind: 'composed', statusLine: true })).system).toContain(STATUS);
+    // Chats saved before composed choices existed still send their literal text.
+    const legacy = await h.chat({ kind: 'custom', text: 'LEGACY_TEXT', features: { rollover: false } });
+    expect(legacy.system).toBe('LEGACY_TEXT');
+    expect(legacy.tools).not.toContain('session_rollover');
+
+    const choices = {
+      kind: 'composed',
+      text: 'KEEP_ME',
+      blocks: { environment: false, guidance: false },
+      features: { rollover: false },
+      presetName: 'Reviewer',
+    };
+    // A model switch rebuilds the tool surface; the chat's choices must survive it.
+    const switched = await h.chat(choices, model('gpt-6.2-mock'));
+    expect(switched.system.startsWith('KEEP_ME')).toBe(true);
+    expect(sentParts(switched.system)).toEqual([PROJECT, SKILLS]);
+    expect(switched.system).not.toContain('<follow_through>');
+    expect(switched.tools).not.toContain('session_rollover');
+    const configuration = await h.readConfig(switched.id);
+    expect(configuration.assistantInstructions).toEqual(choices);
+    expect(configuration.systemPrompt).toBe(switched.system);
+
+    const preview = await h.rpc(
+      `/workspaces/${h.workspaceId}/assistant-instructions/preview`,
+      { ...model('serve-mock-model'), assistantInstructions: { kind: 'composed', blocks: { environment: false } } },
+      'assistant_instructions_preview',
+      { workspaceId: h.workspaceId },
+    );
+    expect(sentParts(preview.instructions)).toEqual(without(ENVIRONMENT, SANDBOX));
+    expect(preview.defaultText).toContain(INTRO);
+    expect(preview.defaultText).toContain(STYLE);
+    expect(preview.defaultText).not.toContain(GUIDANCE);
+
+    // Reopened after a restart: the project rules are read again, the omitted parts stay omitted.
+    fs.writeFileSync(h.rules, 'PROJECT_RULE_V2');
+    await h.restart();
+    const reopened = await h.say(switched.id);
+    expect(reopened.system).toContain('PROJECT_RULE_V2');
+    expect(sentParts(reopened.system)).toEqual([SKILLS]);
+    expect(reopened.tools).not.toContain('session_rollover');
+  }, 180_000);
+
+  it('gives a handed-off chat the same parts and tool switches, also after a restart', async () => {
+    const h = await startContextHarness();
+    const source = await h.chat(
+      { kind: 'composed', blocks: { environment: false } },
+      { toolToggles: { 'tools.skills.enabled': false } },
+    );
+    const { sessionId } = await h.rpc(`/sessions/${source.id}/handoff`, {}, 'session_handoff', {
+      sessionId: source.id,
+    });
+    await h.settled(sessionId);
+    await h.restart();
+    const reopened = await h.say(sessionId);
+    expect(reopened.system).toBe(source.system);
+    expect(reopened.system).not.toContain('<available_skills>');
+    expect(reopened.tools).toEqual(source.tools);
+  }, 180_000);
+});

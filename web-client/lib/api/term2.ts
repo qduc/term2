@@ -769,7 +769,8 @@ export const term2Client = {
       request,
       (value): AssistantInstructionsPreviewResult => {
         const result = object(value);
-        if (typeof result.instructions === 'string') return { instructions: result.instructions };
+        if (typeof result.instructions === 'string' && typeof result.defaultText === 'string')
+          return { instructions: result.instructions, defaultText: result.defaultText };
         throw new Term2ApiError(503, 'Invalid assistant-instructions preview response');
       },
       signal,

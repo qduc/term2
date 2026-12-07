@@ -59,7 +59,7 @@ items are stable and depended on by old conversation logs; they are not unfinish
 | Settings editor | `/settings`, `/settings reset` | Core | |
 | Approval mode switch | `/auto-approve` | Core | |
 | New conversation, resume picker | `/clear`, `/resume` | Core | |
-| Help and quit | `/help`, `/quit` | Core | |
+| Help, detach and quit | `/help`, `/detach`, `/quit` | Core | |
 | Slash menu, `@` path completion, `!` shell | `/`, `@`, `!` | Supported | |
 | Provider manager | `/providers` | Supported | |
 | Rewind and retry | `/rewind`, `/undo`, `/retry [turn\|tool]`, `/retry-turn`, `/retry-tool` | Supported | |

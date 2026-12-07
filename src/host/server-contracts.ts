@@ -212,6 +212,8 @@ export type SettingsProjection = {
       string,
       {
         value?: SafeSettingValue;
+        /** Built-in reset target. Null means unset; omitted when not projectable. */
+        defaultValue?: SafeSettingValue;
         source: string;
         scope: 'global' | 'session';
         confirmRequired: boolean;

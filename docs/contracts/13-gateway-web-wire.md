@@ -57,6 +57,12 @@ Every gateway route except the legacy `POST /` alias has a BFF caller; `POST /` 
 never uses — `rpc.sessionConfig` in `term2GatewayClient.js` is shadowed by the broker's own
 `RPC.sessionConfig`, which is the one actually sent.
 
+Settings projections carry the effective value and, for allowed keys with a
+projectable built-in reset target, `settings.safeDefaults[key].defaultValue`.
+`null` means the built-in target is unset; omission means no target is exposed
+(for example, a machine-derived path). A write still sends `value: null` to
+request a server-side reset, not the projected target itself.
+
 **Server-level gates (`GatewayServer.#handle`), independent of the route table.** Only
 `GET`, `POST`, `PUT`, and `DELETE` are accepted (`405 protocol_conflict` otherwise). A
 non-GET request with a non-JSON `content-type` is rejected `415 unsupported_media_type`.

@@ -284,6 +284,8 @@ export interface SettingsProjection {
       string,
       {
         value?: SettingValue;
+        /** Built-in reset target. Null means unset; omission means unknown. */
+        defaultValue?: SettingValue;
         source: SettingSource;
         scope: 'global' | 'session';
         confirmRequired: boolean;

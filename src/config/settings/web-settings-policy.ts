@@ -18,6 +18,8 @@ export type WebSettingRule = {
   readonly revokeOnly?: true;
   /** The stored key, when the web uses a different name for it. */
   readonly storedAs?: string;
+  /** A machine-derived default is not browser reset metadata. */
+  readonly privateDefault?: true;
 };
 
 const SESSION: WebSettingRule = { session: true };
@@ -47,7 +49,7 @@ export const WEB_SETTINGS: Readonly<Record<string, WebSettingRule>> = {
   'webSearch.firecrawl.baseUrl': {},
   'webSearch.searxng.baseUrl': {},
   'memory.enabled': {},
-  'memory.directory': CONFIRM,
+  'memory.directory': { ...CONFIRM, privateDefault: true },
   'logging.logLevel': {},
   'shell.autoApproveMode': { session: true, confirm: true },
   'shell.showReview': { session: true, confirm: true },

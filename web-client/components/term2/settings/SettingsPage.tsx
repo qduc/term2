@@ -31,7 +31,6 @@ import { NumberField, SettingRow, controlId, type CommitResult, type RowStatus }
 import {
   LOCAL_DEFAULTS,
   SECTION_KEYWORDS,
-  SERVER_DEFAULTS,
   SETTINGS_SECTIONS,
   differsFromDefault,
   itemKeys,
@@ -259,6 +258,7 @@ export function SettingsPage({
 
   const items = useMemo(() => (projection ? visibleItems(projection) : []), [projection]);
   const stored = (key: string): unknown => projection?.settings.safeDefaults[key]?.value;
+  const defaultValue = (key: string) => projection?.settings.safeDefaults[key]?.defaultValue;
 
   const localValue = (id: string): unknown => {
     switch (id) {
@@ -277,7 +277,7 @@ export function SettingsPage({
 
   const isModified = (item: SettingItem): boolean => {
     if (item.source === 'local') return localValue(item.id) !== LOCAL_DEFAULTS[item.id];
-    return itemKeys(item).some((key) => differsFromDefault(key, stored(key)));
+    return itemKeys(item).some((key) => differsFromDefault(stored(key), defaultValue(key)));
   };
 
   const lockedReason = (item: SettingItem): string | undefined => {
@@ -333,7 +333,8 @@ export function SettingsPage({
   const requestServer = (item: SettingItem, changes: Change[]): CommitResult => {
     const setting = projection?.settings.safeDefaults[changes[0]?.key ?? ''];
     if (!setting) return;
-    if (changes.some((change) => change.key === 'shell.autoApproveMode' && change.value === 'always')) {
+    const target = (change: Change) => change.value === null ? defaultValue(change.key) : change.value;
+    if (changes.some((change) => change.key === 'shell.autoApproveMode' && target(change) === 'always')) {
       setConfirm({
         title: 'Approve everything by default?',
         description: 'New chats will run every command and file edit without asking. Use this only in trusted folders.',
@@ -346,7 +347,7 @@ export function SettingsPage({
     // A reset (null) stores the default, which for these keys can be the looser side.
     const loosening = changes
       .map((change) => {
-        const next = change.value === null ? SERVER_DEFAULTS[change.key] : change.value;
+        const next = target(change);
         return LOOSENING[change.key]?.value === next && stored(change.key) !== next ? LOOSENING[change.key] : undefined;
       })
       .find(Boolean);
@@ -534,7 +535,7 @@ export function SettingsPage({
           providerLabel={providerLabel}
           disabled={disabled}
           // An empty pool is stored as unset, so the tier falls back to the chat's model.
-          onChange={(next) => save(next.length === 0 && SERVER_DEFAULTS[item.id] === undefined ? null : next)}
+          onChange={(next) => save(next.length === 0 && defaultValue(item.id) === null ? null : next)}
         />
       );
     if (item.kind === 'favorites')

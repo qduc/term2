@@ -13,6 +13,105 @@ const section = (page: Page, label: string) =>
     .getByRole('button', { name: new RegExp(`^${label}`) })
     .click();
 
+test('settings reset to the gateway defaults, including an unset value, without sending browser preferences', async ({
+  page,
+  launch,
+}) => {
+  const app = await launch({ scripts: {} });
+  const api = `${app.origin}/api/term2/settings`;
+  const read = async () => {
+    const response = await page.request.get(api);
+    expect(response.ok()).toBe(true);
+    return response.json();
+  };
+
+  await page.goto(`${app.origin}/?settings=advanced`);
+  const initial = await read();
+  const defaults = initial.settings.safeDefaults;
+  expect(defaults['agent.retryAttempts']).toMatchObject({ value: 0, defaultValue: expect.any(Number) });
+  expect(defaults['agent.retryAttempts'].defaultValue).not.toBe(0);
+  expect(defaults['agent.contextCompaction.threshold']).toMatchObject({ defaultValue: expect.any(Number) });
+  expect(defaults['agent.contextCompaction.threshold'].defaultValue).toBe(
+    defaults['agent.contextCompaction.threshold'].value,
+  );
+  expect(defaults['webSearch.firecrawl.baseUrl']).toMatchObject({ defaultValue: null });
+  expect(defaults['memory.directory']).not.toHaveProperty('defaultValue');
+  expect(defaults['providers']).toBeUndefined();
+  expect(JSON.stringify(initial)).not.toContain('test-key');
+
+  const retry = page.getByRole('spinbutton', { name: 'Retries after network errors' });
+  const reset = page.getByRole('button', { name: 'Reset to default' });
+  // This row previously used a stale one-hour copy instead of the server's default.
+  await expect(page.getByRole('spinbutton', { name: 'Background shell timeout' })).toHaveValue(
+    String(defaults['shell.backgroundTimeout'].defaultValue / 60_000),
+  );
+  await expect(reset).toHaveCount(1);
+  await expect(retry).toHaveValue('0');
+  await expect(page.getByText('Modified', { exact: true })).toBeVisible();
+  await reset.click();
+  await expect(retry).toHaveValue(String(defaults['agent.retryAttempts'].defaultValue));
+  await page.reload();
+  await expect(retry).toHaveValue(String(defaults['agent.retryAttempts'].defaultValue));
+  await expect(reset).toHaveCount(0);
+
+  await section(page, 'Web search');
+  await page.getByRole('combobox', { name: 'Search provider' }).click();
+  await page.getByRole('option', { name: 'Firecrawl', exact: true }).click();
+  const address = page.getByRole('textbox', { name: 'Firecrawl server address' });
+  await expect(address).toHaveValue('');
+  await address.fill('https://firecrawl.example');
+  await address.press('Enter');
+  const addressReset = page
+    .getByText('Firecrawl server address', { exact: true })
+    .locator('xpath=../../..')
+    .getByRole('button', { name: 'Reset to default' });
+  await expect(addressReset).toBeEnabled();
+  await page.reload();
+  await expect(address).toHaveValue('https://firecrawl.example');
+  await addressReset.click();
+  await expect(address).toHaveValue('');
+  await page.reload();
+  await expect(address).toHaveValue('');
+  await expect(addressReset).toHaveCount(0);
+
+  await section(page, 'Appearance');
+  const theme = page.getByRole('combobox', { name: 'Color theme' });
+  const beforeLocal = await read();
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.url() === api && request.method() === 'PUT') writes.push(request.url());
+  });
+  await theme.click();
+  await page.getByRole('option', { name: 'Dark', exact: true }).click();
+  await page.reload();
+  await expect(theme).toHaveText('Dark');
+  await reset.click();
+  await expect(theme).toHaveText('System');
+  await page.reload();
+  await expect(theme).toHaveText('System');
+  expect(writes).toEqual([]);
+  expect((await read()).revision).toBe(beforeLocal.revision);
+  const denied = await page.request.put(api, {
+    data: { expectedRevision: beforeLocal.revision, changes: [{ key: 'local:theme', value: 'dark' }] },
+  });
+  expect(denied.status()).toBe(400);
+});
+
+test('resetting a stricter sandbox setting still asks for confirmation', async ({ page, launch }) => {
+  const app = await launch({ scripts: {} });
+  await page.goto(`${app.origin}/?settings=safety`);
+  const network = page.getByRole('switch', { name: 'Network access from the sandbox' });
+  await expect(network).toHaveAttribute('aria-checked', 'true');
+  await network.click();
+  await expect(network).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('button', { name: 'Reset to default' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Allow network access from the sandbox?');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.reload();
+  await expect(network).toHaveAttribute('aria-checked', 'false');
+});
+
 test('settings lives in the sidebar and remains reachable when the sidebar closes', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
   await page.goto(app.origin);

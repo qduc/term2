@@ -27,6 +27,7 @@ export type { SettingsProjection } from '../../host/server-contracts.js';
 
 export type DirectSettingsBackend = {
   get(key: string): unknown;
+  getDefault(key: string): unknown;
   getSource(key: string): string | undefined;
   setPersistent(key: string, value: unknown): { status?: string } | undefined;
   setPersistentTransaction(changes: readonly { key: string; value: unknown }[]): { status?: string } | undefined;
@@ -301,9 +302,12 @@ export class DirectGlobalConfiguration {
     for (const [key, rule] of Object.entries(WEB_SETTINGS)) {
       const actual = rule.storedAs ?? key;
       const safe = webSettingValue(this.settings.get(actual));
+      const builtIn = rule.privateDefault ? undefined : this.settings.getDefault(actual);
+      const defaultValue = rule.privateDefault ? undefined : builtIn === undefined ? null : webSettingValue(builtIn);
       const rawSource = this.settings.getSource(actual) ?? 'default';
       safeDefaults[key] = {
         ...(safe === undefined ? {} : { value: safe }),
+        ...(defaultValue === undefined ? {} : { defaultValue }),
         source: rawSource === 'env' ? 'environment' : rawSource,
         scope: rule.session ? 'session' : 'global',
         confirmRequired: rule.confirm === true,

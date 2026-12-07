@@ -261,9 +261,8 @@ CPU. The attribution and measurements are in
   every launch and restart wait out `detectTerminalBackground()`'s 150 ms
   backstop (`DEFAULT_DETECTION_TIMEOUT_MS`).
 - **Copy `dist/` with `copyBuiltCli()`, and only when the test needs its own
-  copy.** `fs.promises.cp` took 1.15 s idle and over 3 s under load;
-  `copyBuiltCli()` (synchronous, skipping maps and declarations) takes
-  0.08–0.13 s.
+  copy.** Enforced by `no-async-dist-copy` in `scripts/check-rules.mjs`: `fs.promises.cp`
+  took 1.15–3 s under load vs ~0.1 s for `copyBuiltCli()`.
 - **Wait for a condition, not a duration.** A generous timeout on
   `waitForOutput()`, `expect.poll()`, `waitForDirectComposer()` or
   `waitForHarnessIdleGeneration()` costs nothing when the test passes; a fixed
@@ -280,8 +279,8 @@ CPU. The attribution and measurements are in
   in" for a child whose `CODEX_HOME` holds the login the test wrote), or rendered a
   caller's `failOn` text. In a new or changed test:
   - import `waitForHarnessIdleGeneration`/`waitForHarnessComposerValue` from
-    `tests/helpers/harness-waits.ts`, not from `src/shared/lib/harness-input-idle.ts`;
-    they then fail fast for the child whose `TERM2_HARNESS_IDLE_PATH` they read;
+    `tests/helpers/harness-waits.ts`, not from `src/shared/lib/harness-input-idle.ts`
+    (enforced by `harness-waits-import` in `scripts/check-rules.mjs`);
   - poll session output with `session.waitFor(predicate, description, …)`
     (provider harness: `waitForState`), not `expect.poll`, which sees no evidence;
   - give `waitForOutput`/`waitForVisibleOutput` a `failOn` when the step has a

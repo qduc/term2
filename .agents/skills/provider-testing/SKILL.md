@@ -43,8 +43,8 @@ scenario is the one whose CLI never reached the state it waits for.
 ## Suite ownership
 
 - `scripts/provider-black-box/provider-contract.test.ts` obtains models through
-  `src/model/providers/registry.ts`; do not bypass the registry by constructing
-  transport classes directly.
+  `src/model/providers/registry.ts` (enforced by `provider-contract-registry` in
+  `scripts/check-rules.mjs`).
 - `scripts/provider-black-box/provider-cli.blackbox.ts` exercises the shipped
   `dist/cli.js` with isolated settings, filesystem state, stdout/stderr files,
   deadlines, and cleanup.

@@ -5,72 +5,14 @@ description: How to write documentation in this repo so it stays true as the cod
 
 # Writing Docs
 
-Docs in this repo are read by agents as authoritative before they touch code. A false statement here does not merely mislead — it gets acted on. Write for the reader who will change behavior based on the sentence.
+Agents read repo docs as authoritative before touching code; a false claim gets acted on. `scripts/check-rules.mjs` (`agent-docs-integrity`) mechanically enforces valid relative links, valid backticked repo paths, and no drifting `~line` anchors across `AGENTS.md`, `CONTEXT.md`, and `.agents/skills/`. This skill covers the judgment rules a static check cannot enforce.
 
-The companion rule for *reading* these docs is in `AGENTS.md` under "How to read the docs in this repo". This skill is the write-side counterpart: how to produce a doc that degrades gracefully instead of becoming a trap.
+## Non-mechanical rules
 
-The last full-repo docs verification sweep was `f1f9199d` (2026-08-29); it covered AGENTS.md, CONTEXT.md, README.md, ROADMAP.md, the skills, the contract docs, and plan status headers. Anything added or edited since has not been checked against the code.
-
-## The one failure that matters most
-
-**Scope every claim to what it is actually true of.** A claim true of one component, one provider, or one lane, stated as a system-wide invariant, is the dominant defect class in this repo's docs. It is not carelessness — it happens because the author was correct at the time, when only one implementation existed. The second implementation arrives and the sentence silently becomes a lie.
-
-Real examples found in an audit of this repo:
-
-| Written as | Actually true of |
-| --- | --- |
-| "`breakChaining()` permanently switches the session to full history" | `ProviderContinuity` only — the Codex provider keeps a separate response-id map and re-arms on the next response |
-| "Responses splices only `provider === 'openai'`" | The opaque *lane tag*, which is a parameter — Grok has its own |
-| "The logger reassembles chunks into one OpenAI-style object" | The `chat_completions` wire shape only — the `responses` shape has no `choices` at all |
-
-Each was accurate when written. Each became false when a second case appeared.
-
-So: name the thing the claim holds for. "`ProviderContinuity` stops chaining" costs three words more than "chaining stops" and survives the next provider.
-
-**Absolutes are the tell.** Before writing "always", "never", "only", "permanently", "all", or "for all subsequent", ask whether you verified it across every implementation or just the one in front of you. If it was one, scope it to that one.
-
-## Record why, not just what
-
-The code already states what it does, and states it more accurately than you will. What the code cannot record is **why**, and especially **what was tried and rejected**.
-
-This is why a stale doc is still worth reading: its facts may have decayed, but its rationale usually has not. A note saying "we do not use `generate:false` warmup here because it bought a serial round trip while the paired call still reported `cached_tokens: 0`" stays valuable for years, and stops the next person re-deriving a dead end.
-
-When you remove or rewrite a claim, keep the rationale attached to it. Deleting a "why" is a regression even when the replacement text is true.
-
-## Cite symbols, not line numbers
-
-Line-number citations (`file.ts:123`) drift silently and nothing catches them. An audit of this repo found every anchor in one skill had moved by 100–500 lines.
-
-Prefer a **greppable symbol name** — `#rememberCodexResponseId()` in `codex-responses-model.ts`. It survives edits above it, and when it does break it breaks loudly: the grep returns nothing.
-
-Use a line number only alongside a symbol name, never instead of one.
-
-## Plan status headers: a merge commit or nothing
-
-`AGENTS.md` instructs agents to read a plan's "Resume here" before touching the area it covers, so a stale header costs a whole session. The audit found seven headers claiming "not implemented" or "awaiting merge" for work already in `main`.
-
-State a **merge commit sha** or say nothing about status. Never describe a branch as though it were the repo — "done in the `foo` worktree" becomes unverifiable the moment that worktree is removed.
-
-## Run your recipes
-
-Any documented command, `jq` query, or snippet must be executed before it ships. The audit found ~10 documented `jq` recipes that returned `null` on three of four provider lanes, because the payload shape had changed underneath them.
-
-If a recipe depends on a shape that varies, say which shape it assumes and how the reader can tell which one they have. A `jq` query against a missing path returns `null` with exit code 0, so a wrong recipe reads as "the field is absent" rather than as an error — that is why running it is not optional.
-
-## Prefer claims that fail loudly
-
-A vague sentence is not safer than a wrong one; it is worse, because it cannot be caught. "The provider handles continuity appropriately" can never be falsified, teaches nothing, and will still be there in a year.
-
-Write the specific, checkable claim instead. If it goes stale, someone's grep or test will catch it. Rot that is visible gets fixed; rot that is unfalsifiable accumulates.
-
-## When a code change makes a doc wrong
-
-Fix it in the same change. Search for the affected symbol across `AGENTS.md`, `CONTEXT.md`, `.agents/skills/`, and `docs/contracts/` before you consider the work done:
-
-```bash
-grep -rn "symbolName" AGENTS.md CONTEXT.md .agents/skills/ docs/contracts/
-```
-
-Make the smallest edit that restores truth. Do not reformat, restructure, or improve surrounding prose — an unrelated rewrite buries the correction and makes review harder.
-
-If you cannot verify whether a nearby claim is still true, leave it and say so. Never replace a claim you did not check; a confident rewrite that is also wrong launders a guess into documentation, which is strictly worse than the stale text it replaced.
+1. **Scope every claim to what you actually verified.** The dominant doc defect in this repo is stating a single-implementation fact as a system-wide invariant (e.g., "`breakChaining()` permanently switches to full history" is true of `ProviderContinuity`, while Codex keeps a separate response-id map and re-arms; `chat_completions` has `choices`, `responses` has `output[]`). Treat absolutes (`always`, `never`, `only`, `all`, `permanently`) as a trigger to name the exact component or lane.
+2. **Record *why*, especially rejected approaches.** Code states *what*; docs preserve rationale (e.g., why a warmup or timeout was rejected). Keep the rationale attached when editing a claim.
+3. **Cite greppable symbols, not line numbers.** Prefer `#rememberCodexResponseId()` in `codex-responses-model.ts` over a line number; if a symbol is renamed, grep fails loudly.
+4. **Plan status headers: a merge commit SHA or nothing.** Never cite a branch or worktree ("done in `foo` worktree") — it becomes unverifiable once deleted.
+5. **Run every documented command or `jq` recipe.** A `jq` query against a missing path exits 0 with `null` and looks like an absent field. State which payload shape a recipe assumes and how to check it first.
+6. **Prefer specific, falsifiable claims.** Vague prose ("handles continuity appropriately") hides rot; concrete claims fail loudly when code moves.
+7. **Update docs in the same change when code invalidates them.** Search `AGENTS.md`, `CONTEXT.md`, `.agents/skills/`, and `docs/contracts/` for affected symbols, make the smallest truth-restoring edit, and never invent a confident rewrite for a claim you did not verify.

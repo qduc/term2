@@ -16,7 +16,7 @@ Before extracting, ask what deleting the new module would cost:
 
 Do not add a new `Runner`, `Driver`, `Coordinator`, `Manager`, or `Handler` just to shorten a file. Add a module only when it owns a stable concept, hides real decisions, or has more than one meaningful caller. Splitting one idea into a `*-policy`, `*-capability` and `*-registry` trio is the same mistake spread over three files.
 
-Do not collapse unrelated policy, transport, persistence, and UI behavior into one class. If a module needs "and" to describe unrelated responsibilities, split by ownership, not by line count.
+Do not collapse unrelated policy, transport, persistence, and UI behavior into one class. If a module needs "and" to describe unrelated responsibilities, split by ownership, not by line count. When decomposing a large class, do not leave the original module as a permanent god orchestrator that still owns all sequencing and decisions — assign workflow ownership to the component that naturally owns it, and clean up temporary compatibility delegates once callers migrate.
 
 ## Which layer owns it
 

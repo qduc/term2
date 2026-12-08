@@ -29,10 +29,7 @@ import {
   negotiateSingleProtocolVersion,
 } from '../protocol/client-api/version-negotiation.js';
 import { CLIENT_API_HTTP_CAPABILITIES } from '../protocol/client-api/client-api-schema.js';
-import {
-  INHERITED_ASSISTANT_INSTRUCTIONS,
-  type AssistantInstructions,
-} from '../shared/contracts/assistant-instructions.js';
+import { INHERITED_ASSISTANT_INSTRUCTIONS } from '../shared/contracts/assistant-instructions.js';
 
 export type {
   ServerHostDependencies,
@@ -237,18 +234,17 @@ async function createSession(
 ): Promise<ServerResult> {
   if (validate.hasDeferredModelSelectionField(input.body))
     return publicError(422, 'model_selection_deferred', 'Model selection is not available');
-  if (!validate.isSessionCreateBody(input.body, input.claims.workspaceId, route.legacy))
+  const body = input.body;
+  if (!validate.isSessionCreateBody(body, input.claims.workspaceId) && !(route.legacy && body === null))
     return publicError(400, 'validation_error', 'session request is invalid');
   if (!dependencies.workspaces) return unavailable('workspace admission');
   const grant = await dependencies.workspaces.resolveGrant(principal, input.claims.workspaceId!);
   if (grant.workspaceId !== input.claims.workspaceId || !['read', 'read_write'].includes(grant.access))
     return publicError(403, 'workspace_forbidden', 'workspace access denied');
-  const body = input.body && typeof input.body === 'object' ? (input.body as Record<string, unknown>) : {};
-  const assistantInstructions =
-    body.assistantInstructions === undefined
-      ? INHERITED_ASSISTANT_INSTRUCTIONS
-      : (body.assistantInstructions as AssistantInstructions);
-  const connection = await dependencies.host.createSession(principal, grant, { assistantInstructions });
+  const connection = await dependencies.host.createSession(principal, grant, {
+    assistantInstructions: body?.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
+    ...(body?.initialToolToggles ? { initialToolToggles: body.initialToolToggles } : {}),
+  });
   try {
     if (dependencies.presentation && connection.snapshot.seq !== null)
       return {

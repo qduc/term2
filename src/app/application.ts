@@ -560,24 +560,14 @@ async function successor(
   model: ModelRef,
 ): Promise<DirectSession> {
   const metadata = store.metadata(session.id);
+  const toolToggles =
+    (state.configuration?.intent.toolToggles as DirectToolToggles | undefined) ?? metadata.initialToolToggles;
   const next = await runtimes.inheriting(session.id, () =>
     store.create(state.workspace, model, metadata.binding, {
       ...(metadata.assistantInstructions ? { assistantInstructions: metadata.assistantInstructions } : {}),
+      ...(toolToggles ? { initialToolToggles: toolToggles } : {}),
     }),
   );
-  // Tool switches live in configuration facts, so the new log needs its own or a reopen turns the tools back on.
-  const toolToggles = state.configuration?.intent.toolToggles as DirectToolToggles | undefined;
-  if (toolToggles) {
-    const result = await runtimes.withSessionOverrides(next.id, { toolToggles }, () =>
-      next.command({
-        commandId: randomUUID(),
-        admission: 'idle',
-        operation: { kind: 'configure', configuration: { model } },
-      }),
-    );
-    if (result.kind !== 'finished' || result.receipt.outcome?.kind !== 'configured')
-      throw new Error("Could not carry this chat's tool selection into the new session.");
-  }
   const { goal } = state.context.goal;
   if (goal) writeGoal(next, goal, 'launcher');
   return next;

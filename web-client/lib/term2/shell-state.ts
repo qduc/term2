@@ -6,7 +6,8 @@
 import type { ImageAttachmentPayload, ModelSummary, SessionConfigRecord, SessionConfigUpdate } from './types';
 import type { AssistantInstructions } from './assistant-instructions';
 
-export type DraftConfig = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort' | 'approvalMode' | 'toolToggles'>;
+type DraftSetup = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort' | 'approvalMode'>;
+export type DraftConfig = DraftSetup & Pick<SessionConfigUpdate, 'toolToggles'>;
 export type StagedConfig = Pick<SessionConfigUpdate, 'modelSelection' | 'reasoningEffort'>;
 export type Delivery = 'auto' | 'steer' | 'follow_up';
 export type SubmitOutcome = 'accepted' | 'refused' | 'uncertain';
@@ -196,8 +197,9 @@ export type ShellCommand =
       readonly tag: Tag;
       readonly workspaceId: string;
       readonly assistantInstructions: AssistantInstructions;
+      readonly initialToolToggles?: DraftConfig['toolToggles'];
     }
-  | { readonly type: 'applyDraftConfig'; readonly tag: Tag; readonly sessionId: string; readonly config: DraftConfig }
+  | { readonly type: 'applyDraftConfig'; readonly tag: Tag; readonly sessionId: string; readonly config: DraftSetup }
   /**
    * Writes the open chat into the address bar; the page reports it back as URL_CHANGED. `replace` drops it without
    * a history entry or a popstate, so the runner reports URL_CHANGED itself.

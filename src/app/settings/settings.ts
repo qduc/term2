@@ -137,7 +137,7 @@ type SessionSettingsLaunch = {
  */
 export function createSessionSettings(
   { selection, profileExplicit, approvalAlwaysAsks, requireSandbox, supervised, refuseSetting }: SessionSettingsLaunch,
-  { metadata, configuration, model }: DirectRuntimeContext,
+  { metadata, configuration, model, initialToolToggles }: DirectRuntimeContext,
 ): SettingsService {
   const continued = continuedSettings.getStore();
   const defaults = continued ?? selection.settings;
@@ -174,7 +174,7 @@ export function createSessionSettings(
   settings.set('agent.reasoningEffort', reasoning, { persist: false });
   const temperature = configuration?.intent.temperature;
   if (temperature !== undefined) settings.set('agent.temperature', temperature, { persist: false });
-  const toolToggles = configuration?.intent.toolToggles;
+  const toolToggles = configuration?.intent.toolToggles ?? initialToolToggles;
   if (toolToggles) {
     for (const [key, enabled] of Object.entries(toolToggles)) {
       if (typeof enabled === 'boolean') settings.setDynamic(key, enabled, { persist: false });

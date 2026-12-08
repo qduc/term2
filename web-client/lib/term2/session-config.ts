@@ -17,6 +17,18 @@ export const SESSION_TOOL_TOGGLE_KEYS = [
 ] as const;
 export type SessionToolToggleKey = (typeof SESSION_TOOL_TOGGLE_KEYS)[number];
 export type SessionToolToggles = Partial<Record<SessionToolToggleKey, boolean>>;
+
+export function isSessionToolToggles(value: unknown): value is SessionToolToggles {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(
+      ([key, enabled]) => SESSION_TOOL_TOGGLE_KEYS.some((allowed) => allowed === key) && typeof enabled === 'boolean',
+    )
+  );
+}
+
 export interface SessionConfigRecord {
   sessionId?: string;
   configRevision: string;

@@ -18,6 +18,7 @@ import {
   type AssistantInstructionsPreviewRequest,
 } from '../term2/assistant-instructions';
 import { parseSessionFileContent, type SessionFileContent } from '../term2/file-links';
+import type { SessionToolToggles } from '../term2/session-config';
 import {
   parsePendingInteraction,
   Term2ProtocolError,
@@ -777,12 +778,13 @@ export const term2Client = {
   },
   createSession(
     workspaceId: string,
-    assistantInstructions: AssistantInstructions = INHERITED_ASSISTANT_INSTRUCTIONS,
+    options: { assistantInstructions?: AssistantInstructions; initialToolToggles?: SessionToolToggles } = {},
     signal?: AbortSignal,
   ) {
+    const assistantInstructions = options.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS;
     if (!isAssistantInstructions(assistantInstructions))
       throw new Term2ApiError(400, 'Invalid assistant instructions');
-    return postJson('/agent/sessions', { workspaceId, assistantInstructions }, validateSession, signal);
+    return postJson('/agent/sessions', { workspaceId, ...options, assistantInstructions }, validateSession, signal);
   },
     submitMessage(
     sessionId: string,

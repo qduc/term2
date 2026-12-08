@@ -54,6 +54,13 @@ unchanged. `statusLine: true` adds a numbers-only notice before
 each request via the milestone hook, even where rollover is not offered; for
 `composed` it also appends `STATUS_LINE_GUIDANCE`.
 
+`DirectSessionCreateOptions.initialToolToggles` carries sparse tool overrides
+into `session_started` alongside the instruction choice. The tool graph uses
+them before the chat is exposed, including on cold reopen with no configuration
+fact. A later configuration can edit individual switches and records the
+resulting overrides; omitted switches still use their normal settings and host
+policy. A preset label never selects tools.
+
 `DirectSession.acceptedSequence()` reports the current durable log head without
 consulting a projection. Observation transports use it for advisory replay bounds;
 the reader's last applied sequence, not this head, is its reconnect cursor.

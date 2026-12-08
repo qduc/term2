@@ -10,6 +10,7 @@ import {
   LocalValidationError,
 } from '@/lib/server/proxy';
 import { INHERITED_ASSISTANT_INSTRUCTIONS, isAssistantInstructions } from '@/lib/term2/assistant-instructions';
+import { isSessionToolToggles } from '@/lib/term2/session-config';
 
 export const runtime = 'nodejs';
 
@@ -31,9 +32,10 @@ export async function POST(request: Request) {
   try {
     const body = await readJsonBody(request);
     if (
-      Object.keys(body).some((key) => key !== 'workspaceId' && key !== 'assistantInstructions') ||
+      Object.keys(body).some((key) => !['workspaceId', 'assistantInstructions', 'initialToolToggles'].includes(key)) ||
       typeof body.workspaceId !== 'string' ||
-      (body.assistantInstructions !== undefined && !isAssistantInstructions(body.assistantInstructions))
+      (body.assistantInstructions !== undefined && !isAssistantInstructions(body.assistantInstructions)) ||
+      (body.initialToolToggles !== undefined && !isSessionToolToggles(body.initialToolToggles))
     ) {
       throw new LocalValidationError('Invalid session request');
     }
@@ -43,7 +45,11 @@ export async function POST(request: Request) {
       method: 'POST',
       rpcPath: rpc.sessions,
       workspaceId: validateOpaqueId(body.workspaceId, 'workspace ID'),
-      body: { workspaceId: body.workspaceId, assistantInstructions },
+      body: {
+        workspaceId: body.workspaceId,
+        assistantInstructions,
+        ...(body.initialToolToggles ? { initialToolToggles: body.initialToolToggles } : {}),
+      },
     });
   } catch (error) {
     return errorResponse(error);

@@ -58,7 +58,10 @@ export function createCommandRunner(deps: {
         return;
       }
       case 'createSession':
-        void term2Client.createSession(command.workspaceId, command.assistantInstructions).then(
+        void term2Client.createSession(command.workspaceId, {
+          assistantInstructions: command.assistantInstructions,
+          initialToolToggles: command.initialToolToggles,
+        }).then(
           (projection) => {
             data.chatCreated(projection);
             if (!isCurrentDraft(command.tag)) return;

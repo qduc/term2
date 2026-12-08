@@ -104,6 +104,12 @@ does not know `composed` cannot open a log that carries it. The `composed`
 feature flag `runCode` is optional; a client sending it requires a gateway
 that recognizes it, because both validators reject unknown feature keys.
 
+Creation also accepts `initialToolToggles`, a sparse map of known tool-group
+keys to booleans. The gateway persists these overrides in the same start fact
+as the instructions, before the chat can be listed or sent to. This does not
+change workspace authority or shell approvals. Model, effort, and approval mode
+still use the separate configuration path.
+
 The configuration read (`POST .../sessions/:id/config` with an empty body) also
 returns `assistantInstructions` and `systemPrompt`, the prompt the next request
 starts from, without goal text or per-message notices.

@@ -13,10 +13,11 @@ import type {
 } from './background/background-types.js';
 import type { DirectQueueState, DirectQueueEdit, DirectQueueMutation, DirectQueueSubmission } from './queue-types.js';
 import type { AnswerResult, AnswerProvenance } from './types.js';
-import type { Fact, TurnOutcomeName } from './facts.js';
+import type { Fact, SessionStartedFact, TurnOutcomeName } from './facts.js';
 import type { AssistantInstructionsCreateOptions } from '../shared/contracts/assistant-instructions.js';
 
 export type DirectSessionCreateOptions = AssistantInstructionsCreateOptions & {
+  readonly initialToolToggles?: SessionStartedFact['initialToolToggles'];
   readonly lineage?: { readonly rolloverFrom: string };
 };
 

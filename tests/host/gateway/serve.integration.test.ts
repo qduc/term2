@@ -1363,10 +1363,46 @@ async function startContextHarness() {
     await stream.waitFor((event) => event.type === 'turn_ended', 45_000);
     stream.close();
   };
-  return { home, rules, workspaceId, rpc, open, chat, say, settled, readConfig, restart };
+  return { home, rules, workspaceId, rpc, open, chat, say, settled, readConfig, configure, restart };
 }
 
 describe('web chat context selection (child process)', () => {
+  it('restores initial tool choices on a cold first send and lets setup edit individual switches', async () => {
+    const h = await startContextHarness();
+    const initialToolToggles = {
+      'tools.fileWrite.enabled': false,
+      'tools.fileRead.enabled': false,
+    };
+    const workspaceId = h.workspaceId;
+    const create = async (toggles?: typeof initialToolToggles) => {
+      const created = await h.rpc(
+        '/sessions',
+        {
+          workspaceId,
+          assistantInstructions: { kind: 'composed', presetName: 'Freehand' },
+          ...(toggles ? { initialToolToggles: toggles } : {}),
+        },
+        'session_create',
+        { workspaceId },
+      );
+      return created.session.id as string;
+    };
+    const untouched = await create(initialToolToggles);
+    const edited = await create(initialToolToggles);
+    await h.configure(edited, { toolToggles: { 'tools.fileRead.enabled': true } });
+    const nameOnly = await create();
+
+    await h.restart();
+    const untouchedTools = (await h.say(untouched)).tools;
+    expect(untouchedTools).toContain('shell');
+    expect(untouchedTools).not.toContain('read_file');
+    expect(untouchedTools).not.toContain('create_file');
+    const editedTools = (await h.say(edited)).tools;
+    expect(editedTools).toContain('read_file');
+    expect(editedTools).not.toContain('create_file');
+    expect((await h.say(nameOnly)).tools).toEqual(expect.arrayContaining(['shell', 'read_file', 'create_file']));
+  }, 180_000);
+
   it('sends exactly the parts a chat chose, through reconfiguration and restart', async () => {
     const h = await startContextHarness();
     const model = (name: string) => ({ modelSelection: { provider: 'mockprov', model: name } });

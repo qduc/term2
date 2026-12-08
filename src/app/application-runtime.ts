@@ -390,9 +390,13 @@ export function createDirectRuntimes(
       const configure = async (configuration: DirectAppConfiguration): Promise<DirectPreparedConfiguration> => {
         const isLaunch = launchConfiguration.active(context.id);
         const approvalMode = launchConfiguration.approvalMode(context.id);
+        const savedTools =
+          (installed.context.configuration?.intent.toolToggles as DirectAppConfiguration['toolToggles']) ??
+          context.initialToolToggles;
+        const toolEdits = launchConfiguration.toolToggles(context.id);
+        // Editing a switch in setup must not drop the other overrides accepted at creation.
         const toolToggles =
-          launchConfiguration.toolToggles(context.id) ??
-          (installed.context.configuration?.intent.toolToggles as DirectAppConfiguration['toolToggles'] | undefined);
+          context.initialToolToggles && toolEdits ? { ...savedTools, ...toolEdits } : toolEdits ?? savedTools;
         const { bound } = installed;
         if (!bound) throw new Error('This session has not finished starting.');
         if (approvalMode !== undefined) policy.refuseSetting?.('shell.autoApproveMode', approvalMode);

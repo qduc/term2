@@ -26,6 +26,7 @@ import type { ToolResult } from '../tools/index.js';
 import type { DirectBinding, DirectOrigin } from './facade-types.js';
 import type { Item, ModelError, ModelRef, ReasoningEffort, Usage } from '../model/index.js';
 import type { AssistantInstructions } from '../shared/contracts/assistant-instructions.js';
+import type { ToolToggleKey } from '../config/tool-toggles.js';
 
 export const LOG_FORMAT_VERSION = 2;
 
@@ -46,6 +47,8 @@ export type SessionStartedFact = {
   readonly binding?: DirectBinding;
   /** Missing on legacy roots means inherited Term2 instructions. */
   readonly assistantInstructions?: AssistantInstructions;
+  /** Sparse per-session overrides accepted with the chat; later configuration can edit them. */
+  readonly initialToolToggles?: Readonly<Partial<Record<ToolToggleKey, boolean>>>;
 };
 
 /** Submission correlation is in the same durable line as turn admission. */

@@ -1219,7 +1219,7 @@ describe('term2 serve (child process)', () => {
 });
 
 /** A running gateway with one writable folder, one project rule, one skill and a recording model. */
-async function startContextHarness() {
+async function startContextHarness(memoryEnabled = true) {
   const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'serve-context-')));
   disposables.push(() => rmSync(home, { recursive: true, force: true }));
   const stateDir = path.join(home, 'gateway-state');
@@ -1241,6 +1241,7 @@ async function startContextHarness() {
     JSON.stringify({
       agent: { modelSelection: { provider: 'mockprov', model: 'serve-mock-model' }, retryAttempts: 0 },
       providers: [{ name: 'mockprov', type: 'openai-compatible', baseUrl: mock.baseUrl, apiKey: 'test-key' }],
+      memory: { enabled: memoryEnabled, directory: path.join(home, 'memory') },
     }),
   );
   const publicKeyPath = path.join(home, 'bff-public.pem');
@@ -1261,7 +1262,10 @@ async function startContextHarness() {
         `${KID}=${publicKeyPath}`,
         '--allow-write',
       ],
-      { env: createTestChildEnv({ HOME: home, DISABLE_LOGGING: '1' }), stdio: ['ignore', 'ignore', 'pipe'] },
+      {
+        env: createTestChildEnv({ HOME: home, DISABLE_LOGGING: '1', TERM2_IN_PROCESS: '1' }),
+        stdio: ['ignore', 'ignore', 'pipe'],
+      },
     );
     disposables.push(() => {
       child.kill('SIGKILL');
@@ -1326,18 +1330,20 @@ async function startContextHarness() {
     );
   };
   const say = async (sessionId: string) => {
+    const text = `probe ${++sent}`;
     const stream = openEventStream(socketPath, sessionId);
     disposables.push(stream.close);
     await stream.waitFor((event) => event.type === 'configuration', 45_000);
     const submitted = await rpc(
       `/sessions/${sessionId}/messages`,
-      { text: 'probe', clientRequestId: `probe-${++sent}` },
+      { text, clientRequestId: `probe-${sent}` },
       'message_submit',
       { sessionId },
     );
     await stream.waitFor((event) => event.type === 'turn_ended' && event.turnId === submitted.turnId, 45_000);
     stream.close();
     const request = mock.requests().at(-1) as any;
+    expect(request.messages).toContainEqual({ role: 'user', content: [{ type: 'text', text }] });
     return {
       model: String(request.model),
       system: String(request.messages.find((m: any) => m.role === 'system' || m.role === 'developer')?.content ?? ''),
@@ -1372,6 +1378,7 @@ describe('web chat context selection (child process)', () => {
     const initialToolToggles = {
       'tools.fileWrite.enabled': false,
       'tools.fileRead.enabled': false,
+      'tools.memory.enabled': false,
     };
     const workspaceId = h.workspaceId;
     const create = async (toggles?: typeof initialToolToggles) => {
@@ -1379,7 +1386,8 @@ describe('web chat context selection (child process)', () => {
         '/sessions',
         {
           workspaceId,
-          assistantInstructions: { kind: 'composed', presetName: 'Freehand' },
+          // Without run_code, memory leaves appear directly on the provider wire.
+          assistantInstructions: { kind: 'composed', presetName: 'Freehand', features: { runCode: false } },
           ...(toggles ? { initialToolToggles: toggles } : {}),
         },
         'session_create',
@@ -1389,18 +1397,45 @@ describe('web chat context selection (child process)', () => {
     };
     const untouched = await create(initialToolToggles);
     const edited = await create(initialToolToggles);
-    await h.configure(edited, { toolToggles: { 'tools.fileRead.enabled': true } });
+    await h.configure(edited, { toolToggles: { 'tools.fileRead.enabled': true, 'tools.memory.enabled': true } });
+    const enabledAtCreate = await create({ ...initialToolToggles, 'tools.memory.enabled': true });
     const nameOnly = await create();
+    const liveMemory = (await h.say(edited)).tools.filter((name: string) => name.startsWith('memory_'));
+    expect(liveMemory).toEqual(expect.arrayContaining(['memory_retrieve', 'memory_create']));
+    expect((await h.say(enabledAtCreate)).tools.filter((name: string) => name.startsWith('memory_'))).toEqual(
+      liveMemory,
+    );
 
     await h.restart();
     const untouchedTools = (await h.say(untouched)).tools;
     expect(untouchedTools).toContain('shell');
     expect(untouchedTools).not.toContain('read_file');
     expect(untouchedTools).not.toContain('create_file');
+    expect(untouchedTools.filter((name: string) => name.startsWith('memory_'))).toEqual([]);
     const editedTools = (await h.say(edited)).tools;
     expect(editedTools).toContain('read_file');
     expect(editedTools).not.toContain('create_file');
+    expect(editedTools.filter((name: string) => name.startsWith('memory_'))).toEqual(liveMemory);
     expect((await h.say(nameOnly)).tools).toEqual(expect.arrayContaining(['shell', 'read_file', 'create_file']));
+  }, 180_000);
+
+  it('cannot enable disabled personal memory at creation or during empty chat setup', async () => {
+    const h = await startContextHarness(false);
+    const workspaceId = h.workspaceId;
+    const enabled = { 'tools.memory.enabled': true };
+    const created = await h.rpc(
+      '/sessions',
+      {
+        workspaceId,
+        initialToolToggles: enabled,
+        assistantInstructions: { kind: 'composed', features: { runCode: false } },
+      },
+      'session_create',
+      { workspaceId },
+    );
+    expect((await h.say(created.session.id)).tools.filter((name: string) => name.startsWith('memory_'))).toEqual([]);
+    const edited = await h.chat({ kind: 'composed', features: { runCode: false } }, { toolToggles: enabled });
+    expect(edited.tools.filter((name: string) => name.startsWith('memory_'))).toEqual([]);
   }, 180_000);
 
   it('sends exactly the parts a chat chose, through reconfiguration and restart', async () => {

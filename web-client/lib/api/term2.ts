@@ -11,7 +11,6 @@ export { Term2ApiError } from './term2-response';
 export { validateSettings } from './term2-settings-responses';
 import type { EditRetryRequest } from '../term2/pending-edits';
 import {
-  INHERITED_ASSISTANT_INSTRUCTIONS,
   isAssistantInstructions,
   isAssistantInstructionsPreviewRequest,
   type AssistantInstructions,
@@ -781,12 +780,11 @@ export const term2Client = {
     options: { assistantInstructions?: AssistantInstructions; initialToolToggles?: SessionToolToggles } = {},
     signal?: AbortSignal,
   ) {
-    const assistantInstructions = options.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS;
-    if (!isAssistantInstructions(assistantInstructions))
+    if (options.assistantInstructions !== undefined && !isAssistantInstructions(options.assistantInstructions))
       throw new Term2ApiError(400, 'Invalid assistant instructions');
-    return postJson('/agent/sessions', { workspaceId, ...options, assistantInstructions }, validateSession, signal);
+    return postJson('/agent/sessions', { workspaceId, ...options }, validateSession, signal);
   },
-    submitMessage(
+  submitMessage(
     sessionId: string,
     text: string,
     clientRequestId: string,

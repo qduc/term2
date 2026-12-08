@@ -35,14 +35,14 @@ import { createNestedAuthorizer } from './application-nested.js';
 import { prepareSessionRollover } from './application-rollover.js';
 import { createDirectConfigMemoryBinding } from './config-memory.js';
 import { borrowDirectConfigSurfaceOptions } from './config-remote.js';
-import { prepareDirectConfiguration } from './config-runtime.js';
+import { prepareDirectConfiguration, type DirectConfiguredGeneration } from './config-runtime.js';
 import {
   createDirectConfigSettings,
   recordDirectConfigSettings,
   type DirectAppConfiguration,
 } from './config-settings.js';
 import { readDirectInputPreviewConfiguration } from './input-preview.js';
-import { createDirectSessionMemory, directMainMemoryEnabled, previewDirectSessionMemory } from './memory.js';
+import { directMainMemoryEnabled, previewDirectSessionMemory } from './memory.js';
 import { initialDirectContextState, planDirectInstructions } from '../session/context.js';
 import { contextMilestones, freehandReminders, runPolicy } from './application-policy.js';
 import { createDirectVerificationOperations } from './verifier.js';
@@ -290,26 +290,33 @@ export function createDirectRuntimes(
       } = surface;
       let tasks: DirectBackgroundTasks | undefined;
       const initialSettings = createDirectConfigSettings(settings, {}).settings;
-      const memoryBinding = createDirectConfigMemoryBinding();
+      const memoryBinding = createDirectConfigMemoryBinding({
+        workspace: context.workspace,
+        onWarning: (message) => logger.warn(message),
+      });
       const publish = (
         published: AgentSurface,
         profile: DirectRuntimeRecord['profile'],
         rebuilt: boolean,
         configurationSettings: ProfileSelection['settings'],
-        sessionAccount: (providerId: string) => string | null = providerModels.sessionAccount,
+        generation?: Pick<DirectConfiguredGeneration, 'capabilities' | 'sessionAccount'>,
       ): void => {
         const previewState = initialDirectContextState();
-        const previewMemory = previewDirectSessionMemory(
-          {
-            settings: configurationSettings,
-            workspace: context.workspace,
-            subject: { kind: 'main' },
-            offeredTools: published.tools,
-            adaptTool: (definition) => memoryBinding.adapt(published, definition),
-            onWarning: (message) => logger.warn(message),
-          },
-          previewState.memory,
-        );
+        const previewMemory = generation
+          ? generation.capabilities.memoryEnabled
+            ? generation.capabilities.memory
+            : undefined
+          : previewDirectSessionMemory(
+              {
+                settings: configurationSettings,
+                workspace: context.workspace,
+                subject: { kind: 'main' },
+                offeredTools: published.tools,
+                adaptTool: published.runtime.adaptTool,
+                onWarning: (message) => logger.warn(message),
+              },
+              previewState.memory,
+            );
         const rolloverAvailable =
           rolloverEnabled && surfaceOptions.sessionBrowser === true && published.runtime.nativeToolSlots.sessions;
         records.set(context.id, {
@@ -340,7 +347,7 @@ export function createDirectRuntimes(
           scope,
           settings,
           configurationSettings,
-          sessionAccount,
+          sessionAccount: generation?.sessionAccount ?? providerModels.sessionAccount,
           profile: { id: profile.id, version: profile.version, digest: profile.digest },
           assistantInstructionsPreview: planDirectInstructions(
             published.instructions,
@@ -412,6 +419,7 @@ export function createDirectRuntimes(
           configuration: { ...configuration, approvalMode, ...(toolToggles ? { toolToggles } : {}) },
           providers: options.selection.settings.getDynamic('providers'),
           capabilities: bound.capabilities,
+          contextPort: bound.port,
           memoryBinding,
           authorizeModel: (next, previous) =>
             launchConfiguration.authorize(context.id, next, previous, policy.authorizeModel),
@@ -460,7 +468,7 @@ export function createDirectRuntimes(
               bound: { port: bound.port, capabilities },
             };
             generations.push(dispose);
-            publish(generation.surface, nextProfile, true, generation.settings, generation.sessionAccount);
+            publish(generation.surface, nextProfile, true, generation.settings, generation);
             queueMicrotask(() => {
               try {
                 recordDirectConfigSettings(settings, intent, nextProfile.id, {
@@ -480,17 +488,7 @@ export function createDirectRuntimes(
         tasks = port.tasks;
         bindCheckIns(surface, port);
         const hooks = hookRuntime?.session(context, settings);
-        const sessionMemory = createDirectSessionMemory(
-          {
-            settings,
-            workspace: context.workspace,
-            subject: { kind: 'main' },
-            offeredTools: surface.tools,
-            adaptTool: (definition) => memoryBinding.adapt(surface, definition),
-            onWarning: (message) => logger.warn(message),
-          },
-          port,
-        );
+        const sessionMemory = memoryBinding.bind(surface, settings, port);
         // The source prompt holds a marker; planDirectInstructions substitutes the
         // one real guidance/global context here instead of appending a duplicate.
         const rolloverAvailable =

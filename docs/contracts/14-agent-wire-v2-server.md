@@ -1,6 +1,6 @@
 # Contract 14 — agent-wire v2 server transport
 
-The root and browser/BFF pin `@qduc/agent-wire` 0.2.3 from npm.
+The root and browser/BFF pin `@qduc/agent-wire` 0.2.4 from npm.
 `AGENT_WIRE_V2_RUNTIME_AVAILABLE` in [server-wire-v2.ts](../../src/host/server-wire-v2.ts)
 enables explicit v2 hydration, events and configuration mutations.
 
@@ -8,7 +8,8 @@ Task descriptors preserve `pendingQuestion`, native tool tracking and the last
 activity observation. These fields are validated by the shared package, not
 removed or relabeled to fit a parser. Wire 0.2.2 accepted question names but
 rejected the tracking carried by real child tool execution; 0.2.3 fixes that
-boundary. See [wire package ownership](../reference/release-agent-wire.md).
+boundary. 0.2.4 adds a live `text_delta` for hosts that do not journal deltas (ChatForge); Term2 is unaffected and
+keeps sending accepted `text_delta`. See [wire package ownership](../reference/release-agent-wire.md).
 
 ## Access and compatibility
 

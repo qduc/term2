@@ -30,6 +30,13 @@ pnpm check:no-unit-tests           # what CI and the pre-commit hook run
 Keep `NODE_ENV=test` when invoking Vitest directly; the scripts set it. React's
 production build lacks `act`.
 
+Test runs get a throwaway `HOME` and an allowlisted environment
+(`tests/helpers/isolate-test-env.ts`, imported first by every runner config),
+because a test once read the real Codex login and printed it. If a variable you
+set on the command line or in CI never reaches a test, add its exact name to that
+allowlist. Never allow a credential or a variable that points at a real config
+directory.
+
 ## Rules
 
 - **Never commit a unit test.** A `*.test.ts(x)` or `*.spec.ts(x)` under `tests/`,

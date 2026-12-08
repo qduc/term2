@@ -1,3 +1,5 @@
+// Must stay first: hides the developer's home and secrets from the run.
+import '../../helpers/isolate-test-env.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

@@ -112,6 +112,79 @@ test('the context panel is draft-local, carried on first send, and read-only onc
   await expect(panel(page).getByLabel('Full system prompt')).toHaveText(system);
 });
 
+test('inherited instructions are readable while a started chat is streaming', async ({ page, launch }) => {
+  const prompt = 'Keep streaming while I inspect the context';
+  const hold = 'context-hold';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Still working.', hold }] } });
+  await openDraftChat(page, app);
+  await openEditor(page);
+  const dialog = panel(page);
+  const instructions = dialog.getByRole('textbox', { name: 'Instructions' });
+  await expect(instructions).toHaveValue(/You are a coding assistant running inside Term2/);
+  const defaultText = await instructions.inputValue();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await send(page, prompt);
+  await app.model.held(hold);
+  try {
+    const stop = page.getByRole('button', { name: 'Stop agent turn' });
+    await expect(stop).toBeVisible();
+    await plus(page).click();
+    await page.getByRole('menuitem', { name: 'View context…' }).click();
+    await expect(dialog.getByText(/keep the prompt cache/i)).toBeVisible();
+    await expect(instructions).not.toBeEditable();
+    await expect(dialog.getByRole('switch', { name: 'Environment' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Use for this chat' })).toHaveCount(0);
+    await expect(instructions).toHaveValue(defaultText);
+    await dialog.getByRole('button', { name: 'View full prompt' }).click();
+    const [request] = app.model.turn(prompt);
+    const system = (request?.messages[0] as { content: string }).content;
+    expect(system).toContain('<tools>');
+    await expect(dialog.getByLabel('Full system prompt')).toHaveText(system);
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    await expect(stop).toBeVisible();
+  } finally {
+    app.model.release(hold);
+  }
+  await expectNoRunningTurn(page);
+});
+
+test('Context stops loading when its prompt data fails or is missing', async ({ page, launch }) => {
+  const prompt = 'Reply without optional prompt data in config';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Reply without prompt data.' }] } });
+  await openDraftChat(page, app);
+  await page.route('**/assistant-instructions/preview', (route) => route.fulfill({ status: 503 }));
+  await openEditor(page);
+  const dialog = panel(page);
+  const instructions = dialog.getByRole('textbox', { name: 'Instructions' });
+  const full = dialog.getByLabel('Full system prompt');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(instructions).toHaveAttribute('placeholder', 'Instructions unavailable');
+  await dialog.getByRole('button', { name: 'View full prompt' }).click();
+  await expect(full).toHaveText('Prompt unavailable');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.route(/\/sessions\/[^/]+\/config\?/, async (route) => {
+    if (Object.keys(route.request().postDataJSON() as object).length) return route.fallback();
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    const config = body.config ?? body;
+    delete config.defaultInstructionText;
+    delete config.systemPrompt;
+    await route.fulfill({ response, json: body });
+  });
+  await send(page, prompt);
+  await expect(page.getByText('Reply without prompt data.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  await plus(page).click();
+  await page.getByRole('menuitem', { name: 'View context…' }).click();
+  await expect(instructions).not.toBeEditable();
+  await expect(instructions).toHaveAttribute('placeholder', 'Instructions unavailable');
+  await dialog.getByRole('button', { name: 'View full prompt' }).click();
+  await expect(full).toHaveText('Prompt unavailable');
+});
+
 test('presets keep the choices, survive reload, and name the chat that uses them', async ({ page, launch }) => {
   const prompt = 'Reply using the saved preset';
   const app = await launch({ scripts: { [prompt]: [{ text: 'Preset reply.' }] } });

@@ -116,11 +116,12 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   }, [previewKey]);
   const opened = useLoadOnOpen(shell.data.assistantInstructionsPreview, requestedKey);
   const current = requestedKey === previewKey && previewKey !== null;
+  const previewPending = previewKey !== null && (!current || opened.status === 'loading');
   const preview = current && opened.status === 'ready' ? opened.data : null;
   // Keep the editor defaults and availability visible while the next draft preview loads.
   const [lastPreview, setLastPreview] = useState<AssistantInstructionsPreviewResult | null>(null);
   if (preview && preview !== lastPreview) setLastPreview(preview);
-  const defaultText = (preview ?? lastPreview)?.defaultText ?? null;
+  const defaultText = readOnly ? config?.defaultInstructionText ?? null : (preview ?? lastPreview)?.defaultText ?? null;
   const tokenCount = preview?.tokenCount;
   const policy = config?.toolPolicy;
   const availability = readOnly
@@ -128,9 +129,9 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
       ? policy
       : undefined
     : preview ?? lastPreview ?? undefined;
-  const checkingAvailability = !readOnly && !lastPreview && !!previewKey && (!current || opened.status === 'loading');
+  const checkingAvailability = !lastPreview && previewPending;
   const checkingShell = checkingAvailability && workspace?.kind !== 'ssh' && workspace?.access === 'read';
-  const text = choices.text ?? defaultText ?? '';
+  const text = choices.text ?? defaultText;
   const fullPrompt = readOnly ? config?.systemPrompt ?? null : preview?.instructions ?? null;
 
   const effective = { ...defaults, ...choices.toolToggles };
@@ -242,9 +243,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                 />
               ) : (
                 <ContextTokenImpactStatus>
-                  {previewKey && (!current || opened.status === 'loading')
-                    ? 'Counting token impact…'
-                    : 'Token impact unavailable.'}
+                  {previewPending ? 'Counting token impact…' : 'Token impact unavailable.'}
                 </ContextTokenImpactStatus>
               ))}
             {showImpact && hasToolOutput && (
@@ -315,7 +314,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
             aria-label="Full system prompt"
             className="min-h-64 flex-1 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 font-mono text-xs leading-5 md:min-h-0"
           >
-            {fullPrompt ?? (current && opened.status === 'failed' ? 'Prompt unavailable' : 'Loading…')}
+            {fullPrompt ?? (previewPending ? 'Loading…' : 'Prompt unavailable')}
           </pre>
         ) : (
           <div className="grid flex-1 gap-4 md:min-h-0 md:grid-cols-[minmax(0,1fr)_16rem]">
@@ -324,11 +323,11 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                 Instructions
                 <textarea
                   aria-label="Instructions"
-                  value={text}
+                  value={text ?? ''}
                   maxLength={MAX_ASSISTANT_INSTRUCTIONS_LENGTH}
                   readOnly={readOnly}
-                  disabled={!readOnly && choices.text === undefined && defaultText === null}
-                  placeholder={choices.text === undefined && defaultText === null ? 'Loading…' : ''}
+                  disabled={!readOnly && text === null}
+                  placeholder={text === null ? (previewPending ? 'Loading…' : 'Instructions unavailable') : ''}
                   spellCheck={false}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
@@ -443,9 +442,9 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
               >
                 {tokenCount
                   ? `${tokenCount.estimated ? 'About ' : ''}${tokenCount.total.toLocaleString()} tokens`
-                  : !previewKey || (current && opened.status !== 'loading')
-                  ? 'Token count unavailable'
-                  : 'Counting tokens…'}
+                  : previewPending
+                  ? 'Counting tokens…'
+                  : 'Token count unavailable'}
               </span>
             )}
           </div>

@@ -26,8 +26,11 @@ export interface SessionConfigRecord {
   mode: 'standard' | 'bare' | 'pair' | 'lite' | 'plan' | 'mentor' | 'orchestrator';
   approvalMode?: SessionApprovalMode;
   toolToggles?: Record<SessionToolToggleKey, boolean>;
-  /** What the chat was started with, and the system prompt its next request starts from. */
+  /** What the chat was started with. */
   assistantInstructions?: AssistantInstructions;
+  /** Text shown in the locked instructions editor when the chat inherits its profile's text. */
+  defaultInstructionText?: string;
+  /** The system prompt its next request starts from. */
   systemPrompt?: string;
   defaultsRevision: string | number;
   toolPolicy?: {

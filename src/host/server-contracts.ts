@@ -330,6 +330,7 @@ export type SessionConfiguration = {
   approvalMode?: SessionApprovalMode;
   toolToggles?: Record<SessionToolToggleKey, boolean>;
   assistantInstructions?: AssistantInstructions;
+  defaultInstructionText?: string;
   systemPrompt?: string;
   toolPolicy: {
     allowWrite: boolean;

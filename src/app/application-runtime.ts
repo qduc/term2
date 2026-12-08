@@ -44,6 +44,7 @@ import {
 import { readDirectInputPreviewConfiguration } from './input-preview.js';
 import { createDirectSessionMemory, directMainMemoryEnabled, previewDirectSessionMemory } from './memory.js';
 import { initialDirectContextState, planDirectInstructions } from '../session/context.js';
+import { defaultInstructionText } from '../session/prompts/prompt-constructor.js';
 import { contextMilestones, freehandReminders, runPolicy } from './application-policy.js';
 import { createDirectVerificationOperations } from './verifier.js';
 import { withGenerationGuard } from '../session/agent-runtime/generation-guard.js';
@@ -129,6 +130,7 @@ export type DirectRuntimeRecord = {
   readonly configurationSettings: ProfileSelection['settings'];
   /** The profile the session runs: its id, with the version and digest it was built from. */
   readonly profile: { readonly id: string; readonly version: string; readonly digest: string };
+  readonly defaultInstructionText?: string;
   readonly assistantInstructionsPreview: string;
   readonly previewAssistantContext: () => Pick<ModelRequest, 'instructions' | 'tools'>;
   readonly readOnlyShellUnavailable: boolean;
@@ -312,11 +314,16 @@ export function createDirectRuntimes(
         );
         const rolloverAvailable =
           rolloverEnabled && surfaceOptions.sessionBrowser === true && published.runtime.nativeToolSlots.sessions;
+        const activeProfile = resolveActiveProfile(configurationSettings);
         records.set(context.id, {
           readOnlyShellUnavailable: context.workspace.access === 'read' && sandboxAvailable !== true,
-          unavailableProfileTools: unavailableProfileToolToggles(
-            resolveActiveProfile(configurationSettings).tools.capabilities,
-          ),
+          unavailableProfileTools: unavailableProfileToolToggles(activeProfile.tools.capabilities),
+          ...((assistantInstructions.kind === 'inherited' || assistantInstructions.text === undefined) && {
+            defaultInstructionText: defaultInstructionText(
+              activeProfile,
+              configurationSettings.get('agent.modelSelection').model,
+            ),
+          }),
           previewAssistantContext: () =>
             bindDirectCapabilities({
               sessionId: context.id,

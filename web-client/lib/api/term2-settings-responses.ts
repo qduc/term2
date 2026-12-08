@@ -248,6 +248,7 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
     'approvalMode',
     'toolToggles',
     'assistantInstructions',
+    'defaultInstructionText',
     'systemPrompt',
     'defaultsRevision',
     'toolPolicy',
@@ -273,11 +274,13 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
   }
   if (
     (input.assistantInstructions !== undefined && !isAssistantInstructions(input.assistantInstructions)) ||
+    (input.defaultInstructionText !== undefined && typeof input.defaultInstructionText !== 'string') ||
     (input.systemPrompt !== undefined && typeof input.systemPrompt !== 'string')
   )
     throw new Term2ApiError(503, 'Invalid agent response');
   return {
     ...(input.assistantInstructions === undefined ? {} : { assistantInstructions: input.assistantInstructions }),
+    ...(input.defaultInstructionText === undefined ? {} : { defaultInstructionText: input.defaultInstructionText }),
     ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt as string }),
     configRevision: text(input.configRevision, 256),
     providerId: text(input.providerId, 256),

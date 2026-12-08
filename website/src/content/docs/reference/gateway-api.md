@@ -200,8 +200,10 @@ uses `session_create` and a `null` body, but new clients should use the versione
 route. A path may contain only the URL-safe opaque ID alphabet described above.
 
 The legacy `/sessions/:sessionId/handoff` route and its `session_handoff` purpose
-are no longer supported. For a fresh context within the same session, use the
-`rollover` command through `/sessions/:sessionId/commands`.
+are no longer supported. Assertions with the retired purpose are rejected with
+`401`; otherwise authenticated requests to the retired route return `404`. For
+a fresh context within the same session, use the `rollover` command through
+`/sessions/:sessionId/commands`.
 
 ## Workspaces and models
 

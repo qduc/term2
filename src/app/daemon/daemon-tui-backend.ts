@@ -288,10 +288,6 @@ async function openDaemonTuiSession(
       },
       prepareSession,
       reconnectSession,
-      async handoff(sessionId, model, text) {
-        const next = await host.handoffSession(sessionId, { ...(model ? { model } : {}), text });
-        return next.id;
-      },
       async goal(_sessionId, latest) {
         const goal = latest.goal;
         if (!goal) return null;

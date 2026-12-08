@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnTerminal, testCliPath, createTestChildEnv } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  readHarnessIdleGeneration,
   sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
@@ -87,7 +88,6 @@ for (const [cols, rows] of [
         'copy',
         'usage',
         'compact',
-        'handoff',
         'rewind',
         'retry',
       ]) {
@@ -138,6 +138,7 @@ for (const [cols, rows] of [
         '/queue',
         '/answer',
         '/cancel',
+        '/handoff',
         '/rollover',
         '/command-status',
         '/command-apply',
@@ -160,6 +161,19 @@ for (const [cols, rows] of [
             30_000,
           );
         }
+        const offset = terminal.getVisibleOutput().length;
+        const generation = readHarnessIdleGeneration(idle);
+        terminal.write('/handoff');
+        await waitForHarnessComposerValue(idle, '/handoff', { timeoutMs: 60_000 });
+        // Enter first closes the command menu with no match; the composer then submits the text.
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { after: generation, timeoutMs: 30_000 });
+        terminal.write('\r');
+        await terminal.waitFor(
+          () => terminal.getVisibleOutput().slice(offset).includes('Unknown command /handoff'),
+          'the retired /handoff command to be refused',
+          30_000,
+        );
       }
     } finally {
       terminal.dispose();

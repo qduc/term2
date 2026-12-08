@@ -103,8 +103,13 @@ prompt behaviour are described in `src/session/README.md`. A Term2 build that
 does not know `composed` cannot open a log that carries it.
 
 The configuration read (`POST .../sessions/:id/config` with an empty body) also
-returns `assistantInstructions` and `systemPrompt`, the prompt the next request
-starts from, without goal text or per-message notices.
+returns `assistantInstructions` and `systemPrompt` (the prompt the next
+request starts from, without goal text or per-message notices). Reads with
+`include=defaultInstructionText` also return `defaultInstructionText` when the
+chat inherits the installed profile's instruction text and that text is available.
+Without the selector the response shape is unchanged for strict clients. A
+started chat can read these while it runs; no draft preview or configuration
+update is needed. The selector does not affect mutations or their receipts.
 
 No choice changes filesystem authority, approval policy or helper-agent
 instructions. Provider request bodies and prompt text are not added to

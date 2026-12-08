@@ -98,6 +98,7 @@ export type DirectSessionConfiguration = {
   readonly approvalMode: DirectApprovalMode;
   readonly toolToggles: Record<ToolToggleKey, boolean>;
   readonly assistantInstructions: AssistantInstructions;
+  readonly defaultInstructionText?: string;
   /** The system prompt the next request starts from, without goal text or per-message notices. */
   readonly systemPrompt: string;
   readonly readOnlyShellUnavailable: boolean;
@@ -445,6 +446,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
           approvalMode: record.configurationSettings.get('shell.autoApproveMode'),
           toolToggles: readToolToggles(record.configurationSettings),
           assistantInstructions: store.metadata(session.id).assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
+          defaultInstructionText: record.defaultInstructionText,
           systemPrompt: record.assistantInstructionsPreview,
           readOnlyShellUnavailable: record.readOnlyShellUnavailable,
           unavailableProfileTools: record.unavailableProfileTools,

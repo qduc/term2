@@ -706,7 +706,7 @@ export const term2Client = {
   },
   /** Discovery is current state, never an interpretation of a command receipt. */
   readSessionConfig(sessionId: string, signal?: AbortSignal) {
-    return postJson(`/term2/sessions/${encodeURIComponent(id(sessionId))}/config?format=${TERM2_WIRE_PROTOCOL}`, {}, value => {
+    return postJson(`/term2/sessions/${encodeURIComponent(id(sessionId))}/config?format=${TERM2_WIRE_PROTOCOL}&include=defaultInstructionText`, {}, value => {
       const config = validateSessionConfigResponse(value);
       if (config.sessionId !== sessionId) throw new Term2ApiError(503, 'Configuration discovery session mismatch');
       return config;

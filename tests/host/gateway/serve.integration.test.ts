@@ -615,6 +615,16 @@ describe('term2 serve (child process)', () => {
       retryable: false,
       details: { requiredFields: ['clientRequestId', 'expectedRevision'] },
     });
+    const browserConfigPath = `/private/agent/v1/sessions/${sessionId}/config?format=agent-wire-v2`;
+    const readBrowserConfig = (suffix = '') =>
+      rpc('POST', `${browserConfigPath}${suffix}`, {}, 'session_update', { sessionId });
+    const legacyConfig = await readBrowserConfig();
+    expect(legacyConfig).not.toHaveProperty('defaultInstructionText');
+    expect(await readBrowserConfig('&include=unknown')).toEqual(legacyConfig);
+    expect(await readBrowserConfig('&include=defaultInstructionText')).toEqual({
+      ...legacyConfig,
+      defaultInstructionText: expect.stringContaining('You are a coding assistant running inside Term2'),
+    });
     let config = await rpc('POST', configPath, {}, 'session_update', { sessionId });
     expect(config.mode).toBe('bare');
     for (const mode of ['plan', 'pair', 'mentor', 'orchestrator']) {

@@ -78,6 +78,7 @@ export function createServePresentation(options: ServePresentationOptions): Dire
         approvalMode: current.approvalMode,
         toolToggles: current.toolToggles,
         assistantInstructions: current.assistantInstructions,
+        defaultInstructionText: current.defaultInstructionText,
         systemPrompt: current.systemPrompt,
         toolPolicy: {
           ...directServeToolPosture(

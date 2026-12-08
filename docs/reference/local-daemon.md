@@ -123,7 +123,9 @@ interrupted.
 A daemon started by
 another term2 version is replaced by the next client when it is idle, and keeps
 serving, with a notice on stderr, while it is in use (an active turn or another
-attached client). Replacement compares version strings only, so a development
+attached client). `term2-web` also shows a warning in the browser with both
+versions and restart instructions. The warning does not block chats or stop the
+daemon. Replacement compares version strings only, so a development
 rebuild of the same version does not replace a running daemon (worth-revisiting
 item 31).
 

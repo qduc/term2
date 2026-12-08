@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { isTerm2LocalControlEnabled } from './flags';
 import { parseSettingsSection } from './settings/settings-catalog';
 import { ChatColumn } from './shell/ChatColumn';
@@ -27,6 +27,7 @@ export function SessionShell({
   authUserId,
   homeFolder,
   allowWrite = false,
+  versionWarning,
   settingsSection = null,
   settingsProvider = null,
 }: {
@@ -35,6 +36,7 @@ export function SessionShell({
   authUserId?: string | null;
   homeFolder?: string;
   allowWrite?: boolean;
+  versionWarning?: ReactNode;
   /** `?settings=` URL value; when set, the settings page replaces the chat view. */
   settingsSection?: string | null;
   /** `?provider=` URL value: the provider shown on the settings page's Providers section. */
@@ -56,18 +58,21 @@ export function SessionShell({
   return (
     <Term2ShellProvider initialSessionId={initialSessionId} authUserId={authUserId ?? null} env={env}>
       <FilePreviewProvider>
-        <main className="relative flex h-dvh max-h-dvh overflow-hidden bg-[#f7f7f8] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-          <ChatSidebar />
-          <SettingsRegion />
-          <ChatColumn />
-          <TasksPanelRegion />
-          <ProviderDialog />
-          <FolderDialog />
-          <SidebarScrim />
-          <HelpDialog />
-          <RewindDialog />
-          <ContextDialog />
-        </main>
+        <div className="flex h-dvh flex-col">
+          {versionWarning}
+          <main className="relative flex min-h-0 flex-1 overflow-hidden bg-[#f7f7f8] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+            <ChatSidebar />
+            <SettingsRegion />
+            <ChatColumn />
+            <TasksPanelRegion />
+            <ProviderDialog />
+            <FolderDialog />
+            <SidebarScrim />
+            <HelpDialog />
+            <RewindDialog />
+            <ContextDialog />
+          </main>
+        </div>
       </FilePreviewProvider>
     </Term2ShellProvider>
   );

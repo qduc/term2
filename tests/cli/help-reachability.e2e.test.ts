@@ -165,7 +165,7 @@ for (const [cols, rows] of [
         const generation = readHarnessIdleGeneration(idle);
         terminal.write('/handoff');
         await waitForHarnessComposerValue(idle, '/handoff', { timeoutMs: 60_000 });
-        // Enter first closes the command menu with no match; the composer then submits the text.
+        // submit-ok: The first Enter dismisses the unmatched slash menu, not the line, so sendLine cannot settle it.
         terminal.write('\r');
         await waitForHarnessIdleGeneration(idle, { after: generation, timeoutMs: 30_000 });
         terminal.write('\r');

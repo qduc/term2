@@ -21,6 +21,7 @@ export const GUARDS = new Set([
   'tests/guards/engine-import-boundary.test.ts',
   'tests/guards/no-raw-colors.guard.test.ts',
   'tests/guards/run-code-runtime-boundary.test.ts',
+  'tests/guards/test-env-isolation.guard.test.ts',
 ]);
 
 export function isUnitTest(file) {

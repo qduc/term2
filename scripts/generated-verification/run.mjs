@@ -1,3 +1,5 @@
+// Must stay first: hides the developer's home and secrets from the run.
+import '../../tests/helpers/isolate-test-env.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parseArgs } from 'node:util';

@@ -364,7 +364,6 @@ jobs:
       - name: Check the headless path and packed tarball
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
-          npm_config_prefer_offline: 'true'
           TERM2_SMOKE_TRY_OFFLINE: ${{ steps.smoke-cache.outputs.cache-hit }}
           PACK_OUTCOME: ${{ steps.pack.outcome }}
         run: |

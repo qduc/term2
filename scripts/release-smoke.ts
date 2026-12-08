@@ -220,8 +220,12 @@ function install(tarball: string): string {
   const offline = process.env.TERM2_SMOKE_TRY_OFFLINE === 'true';
   let prefix = join(root, offline ? 'offline-prefix' : 'prefix');
   let result = installInto(prefix, offline);
-  // An exact cache hit can still lack an npm response. Retry that cache miss in a clean prefix.
-  if (offline && result.status !== 0 && /^npm (?:error|ERR!) code ENOTCACHED\r?$/m.test(result.stderr ?? '')) {
+  // Cached metadata can be incomplete or predate a newly published version.
+  if (
+    offline &&
+    result.status !== 0 &&
+    /^npm (?:error|ERR!) code (?:ENOTCACHED|ETARGET)\r?$/m.test(result.stderr ?? '')
+  ) {
     console.log('[release-smoke] npm cache incomplete, retrying with registry access.');
     prefix = join(root, 'prefix');
     result = installInto(prefix, false);

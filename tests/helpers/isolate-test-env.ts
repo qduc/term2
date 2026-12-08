@@ -70,7 +70,7 @@ export function isolateTestEnv(env: NodeJS.ProcessEnv = process.env): string {
   const realHome = os.homedir();
   const toolCaches = {
     COREPACK_HOME: path.join(realHome, '.cache', 'node', 'corepack'),
-    PLAYWRIGHT_BROWSERS_PATH: path.join(realHome, '.cache', 'ms-playwright'),
+    PLAYWRIGHT_BROWSERS_PATH: path.join(env.XDG_CACHE_HOME || path.join(realHome, '.cache'), 'ms-playwright'),
   };
 
   for (const name of Object.keys(env)) {

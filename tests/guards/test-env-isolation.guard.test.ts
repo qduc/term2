@@ -6,24 +6,36 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
+import { createTestChildEnv } from '../helpers/terminal-e2e.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-it('every test runner config imports the isolation first', () => {
-  const configs = [
-    ...fs.readdirSync(root).filter((name) => /^(vitest|playwright).*\.config\.[cm]?[tj]s$/.test(name)),
-    ...fs
-      .readdirSync(path.join(root, 'tests'), { recursive: true, encoding: 'utf8' })
-      .filter((name) => /(vitest|playwright)[^/\\]*\.config\.[cm]?[tj]s$/.test(name))
-      .map((name) => path.join('tests', name)),
-  ];
-  expect(configs.length).toBeGreaterThan(4);
+const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'dist.bak', '.git', '.worktrees', '.next', 'coverage']);
+const files = (dir: string): string[] =>
+  fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+    const file = path.posix.join(dir, entry.name);
+    if (!entry.isDirectory()) return [file];
+    return SKIPPED_DIRS.has(entry.name) ? [] : files(file);
+  });
 
-  const unisolated = configs.filter((config) => {
-    const firstImport = fs.readFileSync(path.join(root, config), 'utf8').match(/^import .*$/m)?.[0] ?? '';
+it('every test runner imports the isolation first', () => {
+  const runners = [
+    ...files('.').filter((file) => /(^|\/)(vitest|playwright)[^/]*\.config\.[cm]?[tj]s$/.test(file)),
+    // not a Vitest runner: `pnpm verify:generated`
+    'scripts/generated-verification/run.mjs',
+  ];
+  expect(runners.length).toBeGreaterThan(5);
+
+  const unisolated = runners.filter((runner) => {
+    const firstImport = fs.readFileSync(path.join(root, runner), 'utf8').match(/^import .*$/m)?.[0] ?? '';
     return !firstImport.includes('helpers/isolate-test-env');
   });
   expect(unisolated).toEqual([]);
+});
+
+it('gives a child built from scratch the throwaway home', () => {
+  // Passing no HOME at all would send the child to the developer's real one.
+  expect(createTestChildEnv().HOME).toBe(process.env.TERM2_TEST_HOME);
 });
 
 it('hides planted secrets from a process that applies the isolation, and from its children', () => {
@@ -56,7 +68,7 @@ it('hides planted secrets from a process that applies the isolation, and from it
         TERM2_CONFIG_DIR: path.join(realHome, '.config'),
       },
     });
-    expect(run.stderr).toBe('');
+    expect(run.status, run.stderr).toBe(0);
     const seen = JSON.parse(run.stdout);
     expect(seen).toMatchObject({ key: null, configDir: null, file: false });
     expect(seen.home).not.toBe(realHome);

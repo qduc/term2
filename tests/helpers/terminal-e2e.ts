@@ -78,6 +78,11 @@ export function createTestChildEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
   for (const key of CHILD_ENV_KEYS) {
     if (process.env[key] !== undefined) env[key] = process.env[key];
   }
+  // Never leave HOME out: Node then reads the developer's real home from the user database.
+  const testHome = process.env.TERM2_TEST_HOME;
+  if (!testHome) throw new Error('createTestChildEnv needs tests/helpers/isolate-test-env.ts to be applied');
+  env.HOME = testHome;
+  env.USERPROFILE = testHome;
   env.TERM = 'xterm-256color';
   env.FORCE_COLOR = '1';
   env.DISABLE_LOGGING = '1';

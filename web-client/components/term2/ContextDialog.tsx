@@ -372,7 +372,13 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                     >
                       All
                     </Button>
-                    <Button type="button" variant="ghost" size="xs" onClick={() => setAll(false)}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={checkingAvailability}
+                      onClick={() => setAll(false)}
+                    >
                       None
                     </Button>
                   </span>

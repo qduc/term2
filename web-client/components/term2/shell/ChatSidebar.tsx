@@ -11,7 +11,7 @@ import { Wordmark } from './Wordmark';
 import { useSidebarResize } from './SidebarResize';
 
 /** The chat history and saved folders. */
-export function ChatSidebar() {
+export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
   const shell = useShell();
   const { dispatch, ops } = shell;
   const { settingsOpen, localControlEnabled } = useShellEnv();
@@ -47,18 +47,25 @@ export function ChatSidebar() {
       }`}
     >
       {resize.handle}
-      <div className="flex h-12 shrink-0 items-center justify-between pl-4 pr-2">
-        <button
-          type="button"
-          onClick={() => {
-            dispatch({ type: 'DRAFT_DISCARDED' });
-          }}
-          className="text-[15px] hover:opacity-80"
-          title="Go to welcome screen"
-        >
-          <Wordmark />
-        </button>
-        <div className="flex items-center gap-0.5">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 pl-4 pr-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              dispatch({ type: 'DRAFT_DISCARDED' });
+            }}
+            className="shrink-0 text-[15px] hover:opacity-80"
+            title="Go to welcome screen"
+          >
+            <Wordmark />
+          </button>
+          {uiVersion && (
+            <span className="truncate text-xs text-muted-foreground" title={`Web UI version ${uiVersion}`}>
+              v{uiVersion}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
           <Button
             type="button"
             variant="ghost"

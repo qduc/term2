@@ -126,7 +126,8 @@ export async function launchServeOverDaemon(args: ServeArgs): Promise<number> {
       // Diagnostic metadata only; the daemon's SQLite lock is the authority.
     }
     process.stderr.write(
-      `GATEWAY_READY pid=${process.pid} ${started.endpoint} pairing=${args.pairing ? 'on' : 'off'}\n`,
+      `GATEWAY_READY pid=${process.pid} ${started.endpoint} pairing=${args.pairing ? 'on' : 'off'} ` +
+        `daemon_version=${encodeURIComponent(connected.welcome.daemonVersion)}\n`,
     );
 
     const outcome = await new Promise<'signal' | 'disconnect'>((resolve) => {

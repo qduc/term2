@@ -435,8 +435,6 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         },
         withCreatePolicy: (policy, create) => launches.withLaunch(policy ? { policy } : {}, create),
         forkSession: (_principal, sourceSessionId) => localOwnerApp.forkSession(sourceSessionId),
-        handoffSession: (_principal, sourceSessionId, input) =>
-          localOwnerApp.handoff(sourceSessionId, undefined, input.text ?? ''),
         setGoal: (principal, sessionId, command) => applyDaemonSetGoal(localOwnerApp, principal, sessionId, command),
         prepareSkillText: discovery.prepareSkillText,
         quota: (principal, sessionId) => readDaemonSessionQuota(localOwnerApp, principal, sessionId),

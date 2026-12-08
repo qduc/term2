@@ -169,8 +169,6 @@ export type DirectApplication = {
   ): DurableWriteResult;
   /** The skills under a local workspace root, read fresh so a new one shows up without a restart. */
   skills(root: string): readonly SkillInfo[];
-  /** Starts a new session on `model`, or this one's, with `text` as its first turn. Returns its id. */
-  handoff(sessionId: string, model: ModelRef | undefined, text: string): Promise<string>;
   close(): Promise<void>;
 };
 
@@ -208,7 +206,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
   const refresh = options.mcpCatalog
     ? createDirectMcpRefresh(options.mcpCatalog, (message) => selection.logger.warn(message))
     : undefined;
-  // Every app-owned opening, including clear/handoff successors, observes the
+  // Every app-owned opening, including clear successors, observes the
   // same manager epoch. A catalog change during async construction remains stale.
   const store: DirectLocalStore = {
     ...nativeStore,
@@ -302,7 +300,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     ...(options.closeUnattached ? { closeUnattached: options.closeUnattached } : {}),
     authorize: (principal, access) => authority.authorize(principal, access),
     resolveWorkspace: (principal, grant) => authority.resolveGrant(principal, grant),
-    capabilities: (session) => applicationCapabilities(store, runtimes, options.conversationsDir, session),
+    capabilities: (session) => applicationCapabilities(store, runtimes, session),
   });
   return {
     host,
@@ -502,25 +500,6 @@ export async function createDirectApplication(options: DirectApplicationOptions)
       skills.discoverSkills();
       return skills.getAvailableSkills();
     },
-    async handoff(sessionId, model, text) {
-      const session = await store.open(sessionId);
-      const state = stateOf(session);
-      if (state.activeTurnId !== null) throw new DirectProtocolError('rejected', 'Stop the running turn first.');
-      const target = model ?? state.model;
-      await runtimes.authorizeModel(target, state.model);
-      const next = await successor(store, runtimes, options.conversationsDir, session, state, target);
-      const admission = await next.submitWithDelivery({
-        clientRequestId: randomUUID(),
-        content: [{ type: 'text', text }],
-        delivery: 'auto',
-        origin: { kind: 'tui' },
-      });
-      // Printed so the text survives: nothing retries it.
-      if (admission.kind === 'rejected') {
-        throw new Error(`Session ${next.id} did not take the handoff: ${admission.reason}\n\n${text}`);
-      }
-      return next.id;
-    },
     async close() {
       refresh?.close();
       try {
@@ -554,11 +533,10 @@ function writeGoal(
 async function successor(
   store: DirectLocalStore,
   runtimes: DirectRuntimes,
-  directory: string,
   session: DirectSession,
   state: DirectSessionState,
-  model: ModelRef,
 ): Promise<DirectSession> {
+  const { model } = state;
   const metadata = store.metadata(session.id);
   const toolToggles =
     (state.configuration?.intent.toolToggles as DirectToolToggles | undefined) ?? metadata.initialToolToggles;
@@ -582,7 +560,6 @@ async function successor(
 function applicationCapabilities(
   store: DirectLocalStore,
   runtimes: DirectRuntimes,
-  directory: string,
   session: DirectSession,
 ): DirectCommandCapabilities {
   return {
@@ -591,7 +568,7 @@ function applicationCapabilities(
     async reset() {
       const state = stateOf(session);
       if (state.activeTurnId !== null) throw new DirectProtocolError('rejected', 'Stop the running turn first.');
-      return { sessionId: (await successor(store, runtimes, directory, session, state, state.model)).id };
+      return { sessionId: (await successor(store, runtimes, session, state)).id };
     },
     async controlTask(taskId, action) {
       const tasks = runtimes.get(session.id)?.tasks();

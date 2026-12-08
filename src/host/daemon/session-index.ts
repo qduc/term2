@@ -68,7 +68,6 @@ export type SessionIndexDeps = {
 
 export interface SessionIndex {
   seed(): Promise<void>;
-  refresh(sessionId: string): Promise<void>;
   observeLifecycle(event: DirectHostLifecycleEvent): void;
   notifyWorkspaceRevoked(root: string): Promise<void>;
   notifyWorkspaceGranted(principal: Principal, root: string): Promise<void>;
@@ -215,7 +214,6 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
 
   const upsertFromStoredSummary = (
     summary: Awaited<ReturnType<DirectSessionStore['list']>>['sessions'][number],
-    notify: boolean,
   ): void => {
     const existing = records.get(summary.id);
     // Live attachments remain authoritative while open; never clobber live status with dormant store scan.
@@ -240,8 +238,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
       activeBackgroundTaskCount: 0,
       live: false,
     };
-    if (notify) scheduleUpsert(next, true);
-    else records.set(next.id, next);
+    records.set(next.id, next);
   };
 
   const collectVisible = async (
@@ -278,7 +275,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
           // Keep activity observed during the first scan, but refresh dormant rows
           // already known before it: another process may have edited their logs.
           if (before && before.get(summary.id) !== records.get(summary.id)) continue;
-          upsertFromStoredSummary(summary, false);
+          upsertFromStoredSummary(summary);
         }
         seeded = true;
       })
@@ -291,18 +288,12 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
 
   return {
     async seed() {
-      // Explicit callers may have just published a fork or handoff. A scan
+      // Explicit callers may have just published a fork. A scan
       // already in progress might have enumerated the store before that write.
       await seeding?.catch(() => undefined);
       await scanStored();
     },
     ensureSeeded,
-
-    async refresh(sessionId) {
-      const page = await deps.listStored();
-      const match = page.sessions.find((entry) => entry.id === sessionId);
-      if (match) upsertFromStoredSummary(match, true);
-    },
 
     observeLifecycle(event) {
       if (disposed) return;

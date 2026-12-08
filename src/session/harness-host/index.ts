@@ -58,14 +58,14 @@ const term2TurnText: TurnText = {
       reason === 'single_turn_too_large'
         ? 'The protected recent conversation is too large to fit the configured context window'
         : 'The compacted conversation is still too large to fit the configured context window'
-    }. Compaction did not reduce the existing context. In the interactive app, if this session has a finalized assistant reply, /handoff can copy that latest completed reply into a fresh session. Otherwise, start a fresh session and include the current session ID plus a short summary of the unfinished request.`,
+    }. Compaction did not reduce the existing context. If you can still run the agent, ask it to roll over the context when session_rollover is available. Otherwise, start a fresh session and include the current session ID plus a short summary of the unfinished request.`,
   compactionNoColdTurn: () =>
     'Local compaction cannot shorten this history yet: it needs an older completed turn or settled tool rounds and preserves all user requests. ' +
     'Continue the current work; keep outputs concise and save durable progress. If session_rollover is available, consider it at a safe idle boundary; live background work survives rollover, so do not wait for it solely to rotate. Do not repeat completed work or manufacture user turns to force compaction.',
   requestInputLimit: (detail) =>
     detail.limitSource === 'model_capacity'
       ? `Request cannot fit the known model capacity (input budget ${detail.inputBudget}, output reserve ${detail.outputReserve}, estimation reserve ${detail.estimationReserve}, capacity ${detail.capacity}). Work is retained. Compact, choose a larger-capacity model, or lower an explicit output allocation before resuming.`
-      : `Request input exceeds configured ceiling (${detail.estimated} > ${detail.limit} tokens). Work is retained. Compact, use a concise artifact-backed handoff, or explicitly raise agent.maxRequestInputTokens before resuming.`,
+      : `Request input exceeds configured ceiling (${detail.estimated} > ${detail.limit} tokens). Work is retained. Compact, start a fresh context with a concise brief, or explicitly raise agent.maxRequestInputTokens before resuming.`,
   compactionThresholdRequired: () => 'Set agent.contextCompaction.compactThresholdTokens for an uncatalogued model',
 };
 

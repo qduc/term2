@@ -36,7 +36,6 @@ import { useEscapeKey } from './use-escape-key.js';
 import { useShellMode } from './shell-mode.js';
 import { useQueueSelection } from './queue-selection.js';
 import { useInterruptConfirm } from './interrupt-confirm.js';
-import { useHandoff, type HandoffHolder } from './use-handoff.js';
 import { useGoalClosedNotice } from './goal-closed-notice.js';
 import { useLargeUncachedAdvisory } from './large-uncached-advisory.js';
 import { directSlashCommand, listRewindTargets, previewSendHold, submitText, WireCommandFailure } from './commands.js';
@@ -59,7 +58,6 @@ export function TuiSession({
   resumed = false,
   beginNewConversation,
   newConversation,
-  handoff,
 }: TuiProps & {
   readonly takeInitialPrompt: () => string | undefined;
   readonly interrupt: React.RefObject<() => void>;
@@ -76,7 +74,6 @@ export function TuiSession({
   readonly beginNewConversation?: (lines: readonly string[] | null) => void;
   /** This session opened as a new conversation: legacy's SessionBoundary above the banner, then these lines. */
   readonly newConversation?: readonly string[];
-  readonly handoff?: HandoffHolder;
 }): React.ReactElement {
   const goalClosed = useRef<(event: WireEvent) => void>(() => undefined);
   const live = (event: WireEvent) => (goalClosed.current(event), onLiveEvent?.(event));
@@ -142,8 +139,7 @@ export function TuiSession({
   const { InputFrame, PromptMarker, LiveDivider } = useSkin();
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
-  const handoffPrompting = handoff?.state?.stage === 'confirm_model';
-  const composerActive = !panelOpen && !confirmation.pending && !handoffPrompting && !connError && !interactionActive;
+  const composerActive = !panelOpen && !confirmation.pending && !connError && !interactionActive;
   const historyUp = () => {
     const entry = editor.navigate('up', {
       text: editor.value,
@@ -154,7 +150,6 @@ export function TuiSession({
   const queue = useQueueSelection(state, connection, { edit: startQueueEdit, historyUp });
   // Menus call back into `submit`, which is declared below and changes every render.
   const submitRef = useRef<(input: string) => void>(() => undefined);
-  const handoffRef = useRef<ReturnType<typeof useHandoff>>(null as never);
   const runCommand = useCallback((text: string) => submitRef.current(text), []);
   const menuStack = useMenuStack({
     menus: integration.menus,
@@ -165,10 +160,7 @@ export function TuiSession({
       runCommand,
       notice: setNotice,
       // A menu applying a typed value (`/effort high`) runs it here, not through `submit`: that also ends the line.
-      command: (text) =>
-        handoffRef.current
-          .command(text, () => integration.command(connection, text))
-          .finally(noteHarnessSubmissionFinished),
+      command: (text) => integration.command(connection, text).finally(noteHarnessSubmissionFinished),
       rewind: (item, how) => void executeRewind(item.targetId, how),
     },
   });
@@ -202,18 +194,6 @@ export function TuiSession({
     leave: () => waitUntilRenderFlush().then(() => integration.printUsage?.()),
     begin: beginNewConversation,
   };
-  const handoffFlow = useHandoff({
-    holder: handoff,
-    state,
-    connection,
-    switchSession,
-    resetHooks,
-    menuOpen: menuStack.open,
-    replaceInput,
-    notice: setNotice,
-    send: (text) => submit(text, []),
-  });
-  handoffRef.current = handoffFlow;
   const interruptConfirm = useInterruptConfirm(Boolean(state.activeTurnId), editor.value, () => {
     void cancelInput(connection, state.activeTurnId ?? undefined).then(setNotice, (error: unknown) =>
       setNotice(error instanceof Error ? error.message : String(error)),
@@ -241,7 +221,6 @@ export function TuiSession({
     if (menuStack.open) return;
     if (confirmation.handleKey(input, key)) return;
     if (taskOpen || budgetOpen) return;
-    if (composerActive && key.escape && handoffFlow.escape()) return;
     if (composerActive && !queuePaused.shown && queue.index < 0 && !editing && viewport.handleKey(key)) return;
     if (composerActive && key.escape && queue.index < 0 && !editing && interruptConfirm.press()) return;
     // Legacy's Shift+Tab entered Plan mode, a dropped profile (#149): the key is consumed and does nothing.
@@ -275,7 +254,6 @@ export function TuiSession({
     confirmed = false,
     fromMenu = false, // legacy's menus clear the input first, so their commands' failures only report
   ): Promise<void> => {
-    if (handoffFlow.submit(input)) return;
     const typedInput = input;
     input = menuStack.withPendingSkill(input);
     const clean = cleanImageMarkers(input);
@@ -342,15 +320,13 @@ export function TuiSession({
       } else if (/^\/bridge(?:\s|$)/.test(command)) {
         setNotice(await runBridgeCommand(integration, command));
       } else if (command.trim() === '/clear') {
-        const failure = await replaceSession(connection, switchSession, undefined, resetHooks);
+        const failure = await replaceSession(connection, switchSession, resetHooks);
         if (failure !== null) {
           setNotice(failure);
           editor.accepted(input, true, []);
           return;
         }
         replaced = true;
-      } else if (/^\/handoff(?:\s|$)/.test(command)) {
-        handoffFlow.start();
       } else if (/^\/providers(?:\s|$)/.test(command)) {
         if (!menuStack.openFrame('providers')) throw new Error('Provider management is unavailable.');
       } else if (command.trim() === '/compact') {
@@ -359,7 +335,7 @@ export function TuiSession({
         const directNotice = await directSlashCommand(connection, command, setNotice);
         if (directNotice !== null) setNotice(directNotice);
         else {
-          const result = await handoffFlow.command(command, () => integration.command(connection, command));
+          const result = await integration.command(connection, command);
           // A session switch carries its message into the new session, which remounts.
           if (result.message && !result.sessionId) viewport.showMessage(result.message, command);
           // Legacy adds command output (/usage) as a system message, like /help.
@@ -483,11 +459,8 @@ export function TuiSession({
           <PendingQueueEdit editingId={editing?.id ?? null} items={queue.items} />
           {menuStack.view}
           {/* Legacy BottomArea puts a confirmation prompt in the composer's place. */}
-          {confirmation.prompt ?? handoffFlow.prompt}
-          {handoffFlow.promptLabel && !menuStack.open ? (
-            <Text color={theme.accent}>{handoffFlow.promptLabel}</Text>
-          ) : null}
-          {menuStack.owns || rewindHidden || confirmation.prompt || handoffFlow.prompt || queuePaused.shown ? null : (
+          {confirmation.prompt}
+          {menuStack.owns || rewindHidden || confirmation.prompt || queuePaused.shown ? null : (
             <ComposerWidth columns={columns} fullWidth={menuStack.handingBack}>
               {(width) => (
                 <InputFrame>
@@ -541,8 +514,7 @@ export function TuiSession({
           state={footerState}
           liveTps={liveTps}
           active={composerActive && queue.index < 0 && !menuStack.open && !queuePaused.shown}
-          // Legacy hides the idle hints under a prompt label.
-          draftEmpty={(menuStack.closedEmpty || editor.value === '') && !handoffFlow.promptLabel}
+          draftEmpty={menuStack.closedEmpty || editor.value === ''}
           escHint={escHintVisible}
           readEarlierHint={viewport.canReadEarlier}
           columns={columns - 4}

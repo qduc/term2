@@ -47,7 +47,6 @@ export const ASSERTION_PURPOSES = [
   'session_image',
   'session_quota',
   'session_goal',
-  'session_handoff',
   'protocol_hello',
   'daemon_status',
   'session_list_events',
@@ -409,17 +408,7 @@ export interface ServerSessionPresentation {
   };
   /** Set, update status, clear, or accept a proposed durable goal for this session. */
   setGoal?(principal: Principal, snapshot: WireSnapshot, action: ServerGoalAction): Promise<void>;
-  /** Hand off the latest assistant response to a fresh successor session. */
-  handoff?(
-    principal: Principal,
-    snapshot: WireSnapshot,
-    input: ServerHandoffInput,
-  ): Promise<{ readonly sessionId: string }>;
 }
-export type ServerHandoffInput = {
-  readonly message?: string;
-  readonly model?: { readonly provider: string; readonly model: string };
-};
 export type ServerGoalAction =
   | { readonly action: 'set'; readonly text: string; readonly successCriteria?: string }
   | { readonly action: 'achieved' | 'abandon' | 'clear' | 'accept_proposal' };

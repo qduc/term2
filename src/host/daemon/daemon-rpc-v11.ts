@@ -42,15 +42,6 @@ export type DaemonV11ControlPort = {
     connectionId: string | undefined,
   ): Promise<DirectConnection | DirectReplayConnection>;
   canonicalizeCwd?(principal: Principal, cwd: string): string;
-  handoffSessionV11?(
-    principal: Principal,
-    sourceSessionId: string,
-    input: {
-      readonly name?: string;
-      readonly text?: string;
-      readonly model?: { readonly provider: string; readonly model: string };
-    },
-  ): Promise<string>;
   readTuiSettings?(principal: Principal, sessionId?: string): Promise<Record<string, unknown>>;
   updateScopedSettings?(principal: Principal, params: SettingsUpdateParamsV11): Promise<Record<string, unknown>>;
   listModelsV11?(principal: Principal, params: ModelsListParamsV11): Promise<Record<string, unknown>>;
@@ -221,43 +212,6 @@ export function parseProviderUpsert(params: Record<string, unknown>, allowV11: b
     ...(parsed.keepApiKey !== undefined ? { keepApiKey: parsed.keepApiKey } : {}),
     ...(parsed.keepBaseUrl !== undefined ? { keepBaseUrl: parsed.keepBaseUrl } : {}),
   };
-}
-
-export async function handleSessionHandoff(
-  control: {
-    handoffSession(
-      principal: Principal,
-      sourceSessionId: string,
-      input: { readonly name?: string; readonly text?: string },
-    ): Promise<string>;
-  },
-  v11: DaemonV11ControlPort | undefined,
-  principal: Principal,
-  params: Record<string, unknown>,
-  allowV11: boolean,
-): Promise<string> {
-  if (allowV11) {
-    const parsed = parseStrict(CLIENT_API_SCHEMAS.sessionHandoffParamsV11, params, 'session.handoff');
-    if (parsed.model) {
-      if (!v11?.handoffSessionV11) {
-        throw new ClientApiRpcError('unavailable', 'Named-model handoff unavailable.');
-      }
-      return await v11.handoffSessionV11(principal, parsed.sourceSessionId, {
-        ...(parsed.name !== undefined ? { name: parsed.name } : {}),
-        ...(parsed.text !== undefined ? { text: parsed.text } : {}),
-        model: parsed.model,
-      });
-    }
-    return await control.handoffSession(principal, parsed.sourceSessionId, {
-      ...(parsed.name !== undefined ? { name: parsed.name } : {}),
-      ...(parsed.text !== undefined ? { text: parsed.text } : {}),
-    });
-  }
-  const parsed = parseStrict(CLIENT_API_SCHEMAS.sessionHandoffParams, params, 'session.handoff');
-  return await control.handoffSession(principal, parsed.sourceSessionId, {
-    ...(parsed.name !== undefined ? { name: parsed.name } : {}),
-    ...(parsed.text !== undefined ? { text: parsed.text } : {}),
-  });
 }
 
 export async function handleModelsList(

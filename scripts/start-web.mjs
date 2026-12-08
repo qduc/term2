@@ -67,6 +67,7 @@ if (!dev && !existsSync(path.join(project, '.next', 'BUILD_ID'))) {
 }
 
 const cli = fileURLToPath(new URL(dev ? '../dist/cli.js' : './cli.js', import.meta.url));
+const uiVersion = createRequire(import.meta.url)('../package.json').version;
 const next = createRequire(dev ? path.join(project, 'package.json') : import.meta.url).resolve('next/dist/bin/next');
 const children = [];
 let stop;
@@ -166,12 +167,14 @@ try {
         console.error(line);
         return;
       }
+      const daemonVersionField = line.match(/ daemon_version=\S+$/)?.[0].trim();
+      const daemonVersion = new URLSearchParams(daemonVersionField).get('daemon_version') ?? '';
       if (!tls) {
-        resolve({ socket });
+        resolve({ socket, daemonVersion });
         return;
       }
       const port = line.match(/\btransport=tls host=127\.0\.0\.1 port=([1-9]\d*)\b/)?.[1];
-      if (port) resolve({ port });
+      if (port) resolve({ port, daemonVersion });
       else {
         console.error('term2-web: gateway did not report its bound loopback port');
         stop(1);
@@ -191,6 +194,8 @@ try {
         NEXT_TELEMETRY_DISABLED: '1',
         TERM2_PACKAGED_WEB: 'true',
         TERM2_WEB_ALLOW_WRITE: allowWrite ? 'true' : 'false',
+        TERM2_WEB_UI_VERSION: uiVersion,
+        TERM2_WEB_DAEMON_VERSION: endpoint.daemonVersion,
         TERM2_WEB_CLIENT_ALLOWED_HOSTS: '',
         TERM2_GATEWAY_SOCKET_PATH: endpoint.socket ?? '',
         TERM2_GATEWAY_HOST: '127.0.0.1',

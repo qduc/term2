@@ -308,7 +308,6 @@ export class DaemonServeLeaseManager {
         allowUnboundLocal: true,
         ownerUserId: params.localOwnerUserId,
         resolveSessionRoot: (sessionId) => this.#sessionRoots.get(sessionId),
-        onSessionCreated: (id) => sessionIndex.refresh(id),
       });
       const auditPath = path.join(stateDir, 'server-audit.jsonl');
 

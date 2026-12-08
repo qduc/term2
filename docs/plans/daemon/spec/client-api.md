@@ -8,6 +8,11 @@
   - [Unix Domain Socket Binding](transport-unix.md)
   - [HTTP + SSE Binding](transport-http-sse.md)
 
+Compatibility exception: the legacy `session.handoff` method was retired from
+both negotiated Unix versions along with its HTTP route. Old clients must stop
+calling it. Context rollover is a separate operation that retains the logical
+session rather than creating a new chat with a copy of the last assistant reply.
+
 ---
 
 ## 1. Conventions and Terminology
@@ -141,7 +146,7 @@ in use may be refused with `busy` rather than adopting the other launch's limits
 | `session.list`, `session.list.subscribe` | Authenticated; filtered per principal visibility |
 | `session.create` (with `cwd` or `approvalPolicy.mode === "headless"`) | `owner` only (local `cwd` auto-admission NEVER widens `scoped` workspace grants) |
 | `session.create` (with `workspaceId`) | Authorized `read_write` (or `read`) workspace grant |
-| `session.fork`, `session.handoff` | `read(sourceSessionId)` + `create` on target workspace |
+| `session.fork` | `read(sourceSessionId)` + `create` on target workspace |
 | `session.close` | `write(sessionId)` (or `owner`) |
 | `session.attach` | `read(sessionId)` |
 | `session.command` (read-only: `preview`, `list_rewind_targets`, `command_status`, `command_revision`) | `read(sessionId)` |
@@ -193,7 +198,6 @@ Every session summary returned by `session.list` or pushed on the session-list s
 ### 5.3 Operations and Stream Events
 - **`session.list` (`C -> H`):** Params `{ limit?: PositiveInt (1..100, default 20), cursor?: string, workspaceId?: OpaqueId }` (v1.1 Unix `owner` adds optional `cwd?: ControlFreeString`, mutually exclusive with `workspaceId`, resolving canonical workspace identity WITHOUT admitting a workspace; rejected on `1.0` connections). Invalid/tampered `cursor` MUST return `invalid_request`. Returns `{ sessions: SessionListItem[], nextCursor: string | null }`.
 - **`session.launch` (`C -> H`, `owner`, Unix v1.1 ONLY):** Resolves CLI workspace (`cwd`, `workspaceId`, or `ssh`), selection (`new`, `resume`, or `fork` by exact ID, bare UUID, or `"last"`), explicit launch overrides (`model`, `reasoning`, `profileId`, `profileExplicit`, `approvalMode`, `showReview`, `sandboxEnabled`, `requireSandbox`, `approvalPolicy`, `goal`, `persistSessionConfiguration`, `clientMode`) BEFORE attach without mutating global defaults. Enforces workspace boundary (`forbidden` with `{ sessionId, sessionWorkspace, requestedWorkspace }`) and returns `{ session, workspace, profileMetadata?, forkedFrom? }`. Clients MUST NOT retry a launch with unknown settlement.
-- **`session.handoff` (`C -> H`):** Params `{ sourceSessionId: string, name?: string, text?: string }` (v1.1 adds optional `model: { provider, model }`, validated and installed on the successor before admitting handoff text; rejected on `1.0` connections). Returns `{ session: SessionListItem }`.
 - **`session.list.subscribe` (`C -> H`):** Params `{ workspaceId?: OpaqueId, limit?: PositiveInt (1..500, default 200) }`.
   - **Atomic snapshot-to-live cut:** Host MUST capture the in-memory index snapshot and register the subscriber atomically (no `await` gap between snapshot cut and live registration, or strictly filtered by a monotonic `catalogVersion`) so zero events are dropped or applied out of order.
   - Emits:

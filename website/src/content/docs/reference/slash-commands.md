@@ -20,7 +20,6 @@ Type `/` at the start of a prompt to open the command menu.
 | **`/copy`** | `[N]` | Copy the latest assistant response (or $N$-th prior response) to clipboard. |
 | **`/usage`** | — | Show token usage and model cost metrics for the current session. Subscription reference cost, when available, is a catalog comparison, not a billed charge. |
 | **`/resume`** | `[conversation-id\|ls]` | Resume a saved conversation or browse conversations. |
-| **`/handoff`** | — | Hand off the last assistant response to another model. |
 | **`/providers`** | — | Open interactive provider manager (list, add, edit, remove providers or switch OAuth accounts). |
 | **`/mcp`** | — | Show configured MCP servers and their connection state. |
 | **`/skills`** | `[skill-name]` | Activate a skill for the next request. |
@@ -65,7 +64,3 @@ The earlier spellings `/retry-turn` and `/retry-tool` still work. `/undo` remain
 ### `/copy [N]`
 - **Usage**: `/copy`, `/copy 2`
 - Copies the latest assistant response text (or the $N$-th prior response) to your system clipboard using OSC 52 or platform clipboard utilities. If multiple copyable sections exist, opens a selection menu.
-
-### `/handoff`
-- **Usage**: `/handoff`
-- Passes the latest assistant response to another model.

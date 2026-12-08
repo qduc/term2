@@ -355,13 +355,6 @@ export async function handleSessionRoute(
       await dependencies.presentation.setGoal(principal, connection.snapshot, action);
       return { status: 200, body: { ok: true } };
     }
-    case 'session_handoff': {
-      if (!dependencies.presentation?.handoff) return unavailable('session handoff');
-      const parsed = validate.parseHandoffBody(body);
-      if (!parsed) return invalid('handoff request is invalid');
-      const result = await dependencies.presentation.handoff(principal, connection.snapshot, parsed);
-      return { status: 201, body: result };
-    }
     default:
       return publicError(403, 'gateway_unavailable', 'gateway operation is unavailable');
   }

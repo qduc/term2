@@ -58,7 +58,6 @@ const PRIVATE_ROUTES: readonly [AssertionPurpose, string, string][] = [
   ['session_image', 'GET', '/sessions/SESSION/images/0123456789abcdef0123456789abcdef'],
   ['session_quota', 'GET', '/sessions/SESSION/quota'],
   ['session_goal', 'POST', '/sessions/SESSION/goal'],
-  ['session_handoff', 'POST', '/sessions/SESSION/handoff'],
   ['protocol_hello', 'GET', '/hello'],
   ['daemon_status', 'GET', '/daemon/status'],
   ['session_list_events', 'GET', '/sessions/events'],
@@ -675,6 +674,26 @@ describe('term2 serve (child process)', () => {
       }),
     );
     stream.close();
+
+    // A valid assertion reaches routing; the retired path is unknown rather than mismatched.
+    const retired = await socketRequest(
+      socketPath,
+      'POST',
+      `/private/agent/v1/sessions/${sessionId}/handoff`,
+      {},
+      sign('user-1', 'session_read', { sessionId }),
+    );
+    expect(retired.status, retired.raw).toBe(404);
+    expect(jsonBody(retired).error).toMatchObject({ code: 'not_found', message: 'gateway route not found' });
+    // A legacy assertion purpose no longer passes authentication, even on a live session route.
+    const legacyAssertion = await socketRequest(
+      socketPath,
+      'POST',
+      `/private/agent/v1/sessions/${sessionId}`,
+      {},
+      sign('user-1', 'session_handoff' as AssertionPurpose, { sessionId }),
+    );
+    expect(legacyAssertion.status, legacyAssertion.raw).toBe(401);
 
     const customText = '';
     const assistantInstructions = { kind: 'custom', text: customText } as const;
@@ -1362,14 +1381,7 @@ async function startContextHarness(memoryEnabled = true) {
     await stop();
     stop = await start();
   };
-  /** Waits for a turn the server started by itself, such as a handoff's first one. */
-  const settled = async (sessionId: string) => {
-    const stream = openEventStream(socketPath, sessionId);
-    disposables.push(stream.close);
-    await stream.waitFor((event) => event.type === 'turn_ended', 45_000);
-    stream.close();
-  };
-  return { home, rules, workspaceId, rpc, open, chat, say, settled, readConfig, configure, restart };
+  return { home, rules, workspaceId, rpc, open, chat, say, readConfig, configure, restart };
 }
 
 describe('web chat context selection (child process)', () => {
@@ -1525,22 +1537,5 @@ describe('web chat context selection (child process)', () => {
     expect(reopened.tools).not.toContain('session_rollover');
     expect(reopened.tools).not.toContain('run_code');
     expect(reopened.tools).toContain('shell');
-  }, 180_000);
-
-  it('gives a handed-off chat the same parts and tool switches, also after a restart', async () => {
-    const h = await startContextHarness();
-    const source = await h.chat(
-      { kind: 'composed', blocks: { environment: false } },
-      { toolToggles: { 'tools.skills.enabled': false } },
-    );
-    const { sessionId } = await h.rpc(`/sessions/${source.id}/handoff`, {}, 'session_handoff', {
-      sessionId: source.id,
-    });
-    await h.settled(sessionId);
-    await h.restart();
-    const reopened = await h.say(sessionId);
-    expect(reopened.system).toBe(source.system);
-    expect(reopened.system).not.toContain('<available_skills>');
-    expect(reopened.tools).toEqual(source.tools);
   }, 180_000);
 });

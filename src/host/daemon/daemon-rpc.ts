@@ -29,7 +29,6 @@ import {
   handleLocalLeaseMethod,
   handleMcpLogin,
   handleModelsList,
-  handleSessionHandoff,
   handleSessionList,
   handleSettingsGet,
   handleSettingsUpdate,
@@ -59,11 +58,6 @@ export type DaemonControlPort = {
   /** Runs `create` so that only the session it creates takes `policy`; a concurrent open of another session does not. */
   withCreatePolicy?<T>(policy: SessionApprovalPolicy | undefined, create: () => Promise<T>): Promise<T>;
   forkSession(principal: Principal, sourceSessionId: string): Promise<string>;
-  handoffSession(
-    principal: Principal,
-    sourceSessionId: string,
-    input: { readonly name?: string; readonly text?: string },
-  ): Promise<string>;
   setGoal?(principal: Principal, sessionId: string, command: Record<string, unknown>): Promise<void>;
   prepareSkillText?(principal: Principal, sessionId: string, skillName: string, text: string): Promise<string | null>;
   quota?(principal: Principal, sessionId?: string): Promise<Record<string, unknown>>;
@@ -190,11 +184,6 @@ export class DaemonRpc {
       case 'session.fork': {
         const parsed = parseStrict(CLIENT_API_SCHEMAS.sessionForkParams, params, 'session.fork');
         const sessionId = await this.deps.control.forkSession(principal, parsed.sourceSessionId);
-        await this.deps.sessionIndex.seed();
-        return { session: await this.#sessionItemOrFallback(principal, sessionId) };
-      }
-      case 'session.handoff': {
-        const sessionId = await handleSessionHandoff(this.deps.control, this.deps.v11, principal, params, allowV11);
         await this.deps.sessionIndex.seed();
         return { session: await this.#sessionItemOrFallback(principal, sessionId) };
       }

@@ -761,7 +761,6 @@ async function unixTaskFixture(host: DirectHost, capabilities: readonly string[]
         shutdown: unused,
         resolveCwdGrant: unused,
         forkSession: unused,
-        handoffSession: unused,
       },
     }),
   });

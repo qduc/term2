@@ -194,11 +194,16 @@ canonical create route.
 | `GET /private/agent/v1/sessions/:sessionId/images/:imageRef` | `session_image` | `200` |
 | `GET /private/agent/v1/sessions/:sessionId/quota` | `session_quota` | `200` |
 | `POST /private/agent/v1/sessions/:sessionId/goal` | `session_goal` | `200` |
-| `POST /private/agent/v1/sessions/:sessionId/handoff` | `session_handoff` | `201` |
 
 There is also a legacy `POST /` session-create route for older pinned clients. It
 uses `session_create` and a `null` body, but new clients should use the versioned
 route. A path may contain only the URL-safe opaque ID alphabet described above.
+
+The legacy `/sessions/:sessionId/handoff` route and its `session_handoff` purpose
+are no longer supported. Assertions with the retired purpose are rejected with
+`401`; otherwise authenticated requests to the retired route return `404`. For
+a fresh context within the same session, use the `rollover` command through
+`/sessions/:sessionId/commands`.
 
 ## Workspaces and models
 

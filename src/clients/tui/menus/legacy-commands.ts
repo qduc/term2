@@ -60,7 +60,6 @@ export const COMMAND_SECTIONS: readonly (readonly [string, readonly Entry[]])[] 
       { name: 'copy', description: 'Copy the latest response (use /copy N for an earlier one)' },
       { name: 'usage', description: 'Show token usage for this session' },
       { name: 'compact', description: 'Summarize older conversation turns' },
-      { name: 'handoff', description: 'Send the last response to another model for review' },
     ],
   ],
   [

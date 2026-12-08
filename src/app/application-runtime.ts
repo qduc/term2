@@ -145,8 +145,6 @@ export type DirectRuntimes = {
   launching: ReturnType<typeof createLaunchConfigurationScope>['run'];
   withApprovalMode: ReturnType<typeof createLaunchConfigurationScope>['withApprovalMode'];
   withSessionOverrides: ReturnType<typeof createLaunchConfigurationScope>['withSessionOverrides'];
-  /** Throws unless this application lets a session move from `previous` to `next`. */
-  authorizeModel(next: ModelRef, previous: ModelRef): void | Promise<void>;
   /** An open session's runtime, for app-owned policy and commands. */
   get(sessionId: string): DirectRuntimeRecord | undefined;
   /** A session created during `operation` starts with this session's profile and effort, not the launch defaults. */
@@ -189,10 +187,8 @@ export function createDirectRuntimes(
   const records = new Map<string, DirectRuntimeRecord>();
   const accountRefreshes = new oauthAccounts.OAuthAccountRefreshCoordinator();
   const { logger, sessionContext } = options.selection;
-  const { authorizeModel } = launchConfiguration;
 
   return {
-    authorizeModel,
     launching: launchConfiguration.run,
     withApprovalMode: launchConfiguration.withApprovalMode,
     withSessionOverrides: launchConfiguration.withSessionOverrides,

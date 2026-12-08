@@ -53,14 +53,6 @@ export interface RemoteDirectHost extends DirectHost {
     options?: { readonly limit?: number; readonly cursor?: string },
   ): Promise<{ readonly sessions: readonly ClientApiSessionListItem[]; readonly nextCursor: string | null }>;
   forkSession(sourceSessionId: string): Promise<ClientApiSessionListItem>;
-  handoffSession(
-    sourceSessionId: string,
-    input?: {
-      readonly name?: string;
-      readonly text?: string;
-      readonly model?: { readonly provider: string; readonly model: string };
-    },
-  ): Promise<ClientApiSessionListItem>;
   subscribeSessionList(
     onEvent: (frame: UnixEventFrame) => void,
     options?: { readonly workspaceId?: string; readonly onClose?: (error?: Error) => void },
@@ -316,16 +308,6 @@ export function createRemoteDirectHost(rpc: UnixRpcClient, options: RemoteDirect
       ensureOpen();
       const res = await rpc.request<{ readonly session: ClientApiSessionListItem }>('session.fork', {
         sourceSessionId,
-      });
-      return res.session;
-    },
-    async handoffSession(sourceSessionId, input) {
-      ensureOpen();
-      const res = await rpc.request<{ readonly session: ClientApiSessionListItem }>('session.handoff', {
-        sourceSessionId,
-        ...(input?.name ? { name: input.name } : {}),
-        ...(input?.text ? { text: input.text } : {}),
-        ...(input?.model ? { model: input.model } : {}),
       });
       return res.session;
     },

@@ -834,12 +834,6 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
       error: { code: 'invalid_request' },
     });
     expect(
-      await v10.request('session.handoff', {
-        sourceSessionId: 'conv_00000000-0000-4000-8000-000000000001',
-        model: { provider: 'mock-v11-alt', model: 'daemon-test-model' },
-      }),
-    ).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
-    expect(
       await v10.request('settings.update', {
         expectedRevision: 'r0',
         sessionId: 'conv_00000000-0000-4000-8000-000000000001',
@@ -991,21 +985,19 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     expect(listWsB.ok).toBe(true);
     if (listWsB.ok) expect((listWsB.result['sessions'] as unknown[]).length).toBe(0);
 
-    // `session.handoff` with explicit target model succeeds on v1.1 and binds the new session to that model.
-    const handoffRes = await v11.request('session.handoff', {
-      sourceSessionId: sessionId,
-      model: { provider: 'mock-v11-alt', model: 'daemon-test-model' },
-      text: 'Continue verifying v1.1 handoff.',
-    });
-    expect(handoffRes.ok).toBe(true);
-    if (handoffRes.ok) {
-      const handoffSession = handoffRes.result['session'] as {
-        id: string;
-        model?: { provider: string; model: string };
-      };
-      expect(handoffSession.id).not.toBe(sessionId);
-      expect(handoffSession.model).toEqual({ provider: 'mock-v11-alt', model: 'daemon-test-model' });
-    }
+    // Neither negotiated version recognizes the retired RPC, even for an existing session.
+    const legacyHandoff = { sourceSessionId: sessionId, text: 'This must not start a new session.' };
+    const unknownHandoff = {
+      ok: false,
+      error: { code: 'invalid_request', message: 'Unknown method "session.handoff".' },
+    };
+    expect(await v10.request('session.handoff', legacyHandoff)).toMatchObject(unknownHandoff);
+    expect(
+      await v11.request('session.handoff', {
+        ...legacyHandoff,
+        model: { provider: 'mock-v11-alt', model: 'daemon-test-model' },
+      }),
+    ).toMatchObject(unknownHandoff);
 
     // 4. Scoped TUI settings projection redacts secrets & URL credentials/query/hash, streams live updates, and persists.
     const globalTui = await v11.request('settings.get', { view: 'tui' });

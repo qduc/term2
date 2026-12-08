@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import type { ReactNode } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { SessionShell } from './term2/SessionShell';
 import { isTerm2UiEnabled, isTerm2LocalControlEnabled } from './term2/flags';
@@ -33,7 +34,17 @@ export function exitAgentMode(
   return targetUrl;
 }
 
-export function Term2Entry({ homeFolder, allowWrite = false }: { homeFolder?: string; allowWrite?: boolean }) {
+export function Term2Entry({
+  homeFolder,
+  allowWrite = false,
+  uiVersion,
+  versionWarning,
+}: {
+  homeFolder?: string;
+  allowWrite?: boolean;
+  uiVersion?: string;
+  versionWarning?: ReactNode;
+}) {
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const pathname = usePathname();
@@ -72,23 +83,14 @@ export function Term2Entry({ homeFolder, allowWrite = false }: { homeFolder?: st
       </main>
     );
   // term2-only client: there is no legacy chat surface to fall back to.
-  if (!requested)
-    return (
-      <SessionShell
-        initialSessionId={null}
-        authUserId={user?.id ?? null}
-        homeFolder={homeFolder}
-        allowWrite={allowWrite}
-        settingsSection={settingsSection}
-        settingsProvider={settingsProvider}
-      />
-    );
   return (
     <SessionShell
       initialSessionId={sessionId}
       authUserId={user?.id ?? null}
       homeFolder={homeFolder}
       allowWrite={allowWrite}
+      uiVersion={uiVersion}
+      versionWarning={versionWarning}
       settingsSection={settingsSection}
       settingsProvider={settingsProvider}
     />

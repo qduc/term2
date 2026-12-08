@@ -12,7 +12,6 @@ import { parseModelProviderArg } from '../../shared/utils/ai/model-provider-arg.
  */
 import { randomUUID } from 'node:crypto';
 import { createDurableGoal, formatGoalStatus } from '../../shared/contracts/durable-goal.js';
-import { composeHandoffMessage } from '../../shared/handoff/handoff-flow-reducer.js';
 import { formatMcpStatus } from '../../tools/mcp/mcp-status.js';
 import { injectSkillIntoTurn } from '../../shared/types/user-turn.js';
 import { helpText } from '../../clients/tui/slash-commands.js';
@@ -346,21 +345,6 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
     return {};
   };
 
-  const handoff = async (connection: TuiConnection, input: string): Promise<CommandResult> => {
-    const captured = assistantTexts(latest()).at(-1);
-    if (captured === undefined) return { message: 'No assistant response available to hand off.' };
-    const args = input.trim().slice('/handoff'.length).trim();
-    const [first] = args.split(/\s+/);
-    const named = first?.includes('/') ? parseModel(first) : undefined;
-    const handoffMessage = (named ? args.slice(first!.length) : args).trim() || undefined;
-    const text = composeHandoffMessage({
-      capturedText: captured,
-      stage: 'selecting_model',
-      ...(handoffMessage ? { handoffMessage } : {}),
-    });
-    return { sessionId: await backend.handoff(connection.sessionId, named, text) };
-  };
-
   const assertLocalMcp = (): void => {
     if (remote) throw new Error('MCP servers are not available over SSH in this executable.');
   };
@@ -405,8 +389,6 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
           return configuration.profile(connection, argument);
         case 'skills':
           return skills(connection, input);
-        case 'handoff':
-          return handoff(connection, input);
         case 'mcp': {
           assertLocalMcp();
           return { message: formatMcpStatus(await backend.mcpStatus(connection.sessionId)) };

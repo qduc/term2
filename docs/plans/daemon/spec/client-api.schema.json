@@ -972,26 +972,6 @@
       "required": ["sourceSessionId"],
       "additionalProperties": false
     },
-    "sessionHandoffParams": {
-      "type": "object",
-      "properties": {
-        "sourceSessionId": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[^\\x00-\\x1F\\x7F]+$"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[^\\x00-\\x1F\\x7F]+$"
-        },
-        "text": {
-          "type": "string"
-        }
-      },
-      "required": ["sourceSessionId"],
-      "additionalProperties": false
-    },
     "sessionCloseParams": {
       "type": "object",
       "properties": {
@@ -2271,43 +2251,6 @@
           "additionalProperties": false
         }
       ]
-    },
-    "sessionHandoffParamsV11": {
-      "type": "object",
-      "properties": {
-        "sourceSessionId": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[^\\x00-\\x1F\\x7F]+$"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[^\\x00-\\x1F\\x7F]+$"
-        },
-        "text": {
-          "type": "string"
-        },
-        "model": {
-          "type": "object",
-          "properties": {
-            "provider": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1F\\x7F]+$"
-            },
-            "model": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1F\\x7F]+$"
-            }
-          },
-          "required": ["provider", "model"],
-          "additionalProperties": false
-        }
-      },
-      "required": ["sourceSessionId"],
-      "additionalProperties": false
     },
     "settingsGetParamsV11": {
       "type": "object",

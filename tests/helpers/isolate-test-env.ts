@@ -48,6 +48,8 @@ const ALLOWED = new Set(
     'OS',
     'USERNAME',
     'COMPUTERNAME',
+    'PSMODULEPATH',
+    'PSMODULEANALYSISCACHEPATH',
     // toolchain
     'NODE_ENV',
     'NODE_OPTIONS',
@@ -87,7 +89,13 @@ export function isolateTestEnv(env: NodeJS.ProcessEnv = process.env): string {
       : process.platform === 'darwin'
       ? path.join(realHome, 'Library', 'Caches')
       : env.XDG_CACHE_HOME || path.join(realHome, '.cache');
+  // Without its module cache PowerShell rescans every module and takes over 10s to start.
+  const powershellCache =
+    process.platform === 'win32' && env.LOCALAPPDATA
+      ? path.join(env.LOCALAPPDATA, 'Microsoft', 'Windows', 'PowerShell', 'ModuleAnalysisCache')
+      : undefined;
   const toolCaches = {
+    ...(powershellCache && { PSModuleAnalysisCachePath: powershellCache }),
     COREPACK_HOME: path.join(realHome, '.cache', 'node', 'corepack'),
     PLAYWRIGHT_BROWSERS_PATH: path.join(browserCache, 'ms-playwright'),
   };

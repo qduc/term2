@@ -27,6 +27,7 @@ export function SessionShell({
   authUserId,
   homeFolder,
   allowWrite = false,
+  uiVersion,
   versionWarning,
   settingsSection = null,
   settingsProvider = null,
@@ -36,6 +37,7 @@ export function SessionShell({
   authUserId?: string | null;
   homeFolder?: string;
   allowWrite?: boolean;
+  uiVersion?: string;
   versionWarning?: ReactNode;
   /** `?settings=` URL value; when set, the settings page replaces the chat view. */
   settingsSection?: string | null;
@@ -61,7 +63,7 @@ export function SessionShell({
         <div className="flex h-dvh flex-col">
           {versionWarning}
           <main className="relative flex min-h-0 flex-1 overflow-hidden bg-[#f7f7f8] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-            <ChatSidebar />
+            <ChatSidebar uiVersion={uiVersion} />
             <SettingsRegion />
             <ChatColumn />
             <TasksPanelRegion />

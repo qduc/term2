@@ -37,10 +37,12 @@ export function exitAgentMode(
 export function Term2Entry({
   homeFolder,
   allowWrite = false,
+  uiVersion,
   versionWarning,
 }: {
   homeFolder?: string;
   allowWrite?: boolean;
+  uiVersion?: string;
   versionWarning?: ReactNode;
 }) {
   const searchParams = useSearchParams();
@@ -87,6 +89,7 @@ export function Term2Entry({
       authUserId={user?.id ?? null}
       homeFolder={homeFolder}
       allowWrite={allowWrite}
+      uiVersion={uiVersion}
       versionWarning={versionWarning}
       settingsSection={settingsSection}
       settingsProvider={settingsProvider}

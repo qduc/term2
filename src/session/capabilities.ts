@@ -232,7 +232,8 @@ export function bindDirectCapabilities(options: {
         ? activeMemory()?.facts ?? []
         : [],
     get finalizeHuman() {
-      return activeMemory() && assistantFeatureEnabled(capabilities.assistantInstructions, 'memory')
+      return capabilities.memoryEnabled !== false &&
+        assistantFeatureEnabled(capabilities.assistantInstructions, 'memory')
         ? capabilities.automaticMemory
         : undefined;
     },

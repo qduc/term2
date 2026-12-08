@@ -83,6 +83,7 @@ export function createTestChildEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
   if (!testHome) throw new Error('createTestChildEnv needs tests/helpers/isolate-test-env.ts to be applied');
   env.HOME = testHome;
   env.USERPROFILE = testHome;
+  env.pnpm_config_verify_deps_before_run = 'false';
   env.TERM = 'xterm-256color';
   env.FORCE_COLOR = '1';
   env.DISABLE_LOGGING = '1';
@@ -93,11 +94,10 @@ export function createTestChildEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
     env.SystemRoot = process.env.SystemRoot;
     env.ProgramFiles = process.env.ProgramFiles;
     env.ProgramW6432 = process.env.ProgramW6432;
-    if (overrides.HOME) {
-      env.USERPROFILE = overrides.HOME;
-      env.LOCALAPPDATA = path.join(overrides.HOME, 'AppData', 'Local');
-      env.APPDATA = path.join(overrides.HOME, 'AppData', 'Roaming');
-    }
+    const home = overrides.HOME ?? testHome;
+    env.USERPROFILE = home;
+    env.LOCALAPPDATA = path.join(home, 'AppData', 'Local');
+    env.APPDATA = path.join(home, 'AppData', 'Roaming');
   }
   return { ...env, ...overrides };
 }

@@ -35,6 +35,19 @@ const ALLOWED = new Set(
     'WINDIR',
     'COMSPEC',
     'PATHEXT',
+    'PROGRAMFILES',
+    'PROGRAMFILES(X86)',
+    'PROGRAMW6432',
+    'PROGRAMDATA',
+    'COMMONPROGRAMFILES',
+    'COMMONPROGRAMFILES(X86)',
+    'COMMONPROGRAMW6432',
+    'ALLUSERSPROFILE',
+    'PROCESSOR_ARCHITECTURE',
+    'NUMBER_OF_PROCESSORS',
+    'OS',
+    'USERNAME',
+    'COMPUTERNAME',
     // toolchain
     'NODE_ENV',
     'NODE_OPTIONS',
@@ -68,9 +81,15 @@ const ALLOWED_PREFIXES = ['LC_', 'VITEST', 'RUN_', 'TERM2_TEST_', 'TERM2_CI_', '
 export function isolateTestEnv(env: NodeJS.ProcessEnv = process.env): string {
   // Tool caches live under the real home and hold no credentials; keep finding them.
   const realHome = os.homedir();
+  const browserCache =
+    process.platform === 'win32'
+      ? env.LOCALAPPDATA || path.join(realHome, 'AppData', 'Local')
+      : process.platform === 'darwin'
+      ? path.join(realHome, 'Library', 'Caches')
+      : env.XDG_CACHE_HOME || path.join(realHome, '.cache');
   const toolCaches = {
     COREPACK_HOME: path.join(realHome, '.cache', 'node', 'corepack'),
-    PLAYWRIGHT_BROWSERS_PATH: path.join(env.XDG_CACHE_HOME || path.join(realHome, '.cache'), 'ms-playwright'),
+    PLAYWRIGHT_BROWSERS_PATH: path.join(browserCache, 'ms-playwright'),
   };
 
   for (const name of Object.keys(env)) {
@@ -95,6 +114,14 @@ export function isolateTestEnv(env: NodeJS.ProcessEnv = process.env): string {
     TERM2_TEST_HOME: home,
     HOME: home,
     USERPROFILE: home,
+    // With a new HOME, pnpm decides its store moved and reinstalls before running
+    // a script, replacing node_modules under the tests that are using it.
+    pnpm_config_verify_deps_before_run: 'false',
+    // Windows programs expect these to exist.
+    ...(process.platform === 'win32' && {
+      APPDATA: path.join(home, 'AppData', 'Roaming'),
+      LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    }),
     // Tests that commit need an identity, and the real one is gone with HOME.
     GIT_AUTHOR_NAME: 'term2 test',
     GIT_AUTHOR_EMAIL: 'test@example.invalid',

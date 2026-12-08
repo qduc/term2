@@ -21,8 +21,9 @@ const files = (dir: string): string[] =>
 it('every test runner imports the isolation first', () => {
   const runners = [
     ...files('.').filter((file) => /(^|\/)(vitest|playwright)[^/]*\.config\.[cm]?[tj]s$/.test(file)),
-    // not a Vitest runner: `pnpm verify:generated`
+    // not Vitest runners: `pnpm verify:generated` and the Windows TUI smoke
     'scripts/generated-verification/run.mjs',
+    'scripts/windows-tui-smoke.ts',
   ];
   expect(runners.length).toBeGreaterThan(5);
 
@@ -79,6 +80,7 @@ it('hides planted secrets from a process that applies the isolation, and from it
 });
 
 it('is applied to this very run', () => {
+  expect(process.env.pnpm_config_verify_deps_before_run).toBe('false');
   expect(process.env.TERM2_TEST_HOME).toBeTruthy();
   expect(os.homedir()).toBe(process.env.TERM2_TEST_HOME);
 });

@@ -1,3 +1,5 @@
+// Must stay first: hides the developer's home and secrets from the run.
+import '../tests/helpers/isolate-test-env.js';
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';

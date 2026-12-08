@@ -2,7 +2,6 @@
  * Per-session HTTP server presentation port shared by `term2 serve` and the daemon HTTP binding.
  */
 import { getProfileLabel } from '../../config/profiles/labels.js';
-import { composeHandoffMessage } from '../../shared/handoff/handoff-flow-reducer.js';
 import { injectSkillIntoTurn } from '../../shared/types/user-turn.js';
 import type { Principal } from '../../host/in-process-direct-types.js';
 import type { ServerSessionPresentation } from '../../host/server-contracts.js';
@@ -24,7 +23,6 @@ export type ServePresentationOptions = {
   readonly grants: DirectWorkspaceAuthority;
   readonly configuration: DirectGlobalConfiguration;
   readonly allowWrite: boolean;
-  readonly onSessionCreated?: (sessionId: string) => Promise<void>;
   readonly allowUnboundLocal?: boolean;
   readonly ownerUserId?: string;
   readonly resolveSessionRoot?: (sessionId: string) => string | undefined;
@@ -157,24 +155,6 @@ export function createServePresentation(options: ServePresentationOptions): Dire
         { ...current, status: action.action === 'achieved' ? 'achieved' : 'abandoned' },
         'user',
       );
-    },
-    async handoff(principal, snapshot, input) {
-      owned(principal, snapshot.sessionId, snapshot.seq);
-      const captured = snapshot.messages
-        .filter((message) => message.role === 'assistant')
-        .map((message) => message.text)
-        .filter((text) => text.length > 0)
-        .at(-1);
-      if (captured === undefined)
-        throw new DirectProtocolError('rejected', 'No assistant response available to hand off.');
-      const text = composeHandoffMessage({
-        capturedText: captured,
-        stage: 'selecting_model',
-        ...(input.message ? { handoffMessage: input.message } : {}),
-      });
-      const sessionId = await app.handoff(snapshot.sessionId, input.model, text);
-      await options.onSessionCreated?.(sessionId);
-      return { sessionId };
     },
   };
 }

@@ -39,7 +39,6 @@ export const rpc = {
   image: (sessionId: string, ref: string) => `/private/agent/v1/sessions/${sessionId}/images/${ref}`,
   quota: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/quota`,
   goal: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/goal`,
-  handoff: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/handoff`,
   interactions: (sessionId: string, interactionId: string) =>
     `/private/agent/v1/sessions/${sessionId}/interactions/${interactionId}`,
   sessionConfig: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/config`,

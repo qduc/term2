@@ -39,8 +39,6 @@ SCENARIOS = {
     'cmd-auto-off': ['/auto-approve auto', '<enter>', '/auto-approve off', '<enter>'],
     'cmd-tasks-enter': ['/tasks', '<enter>'],
     'cmd-sandbox': ['/sandbox', '<enter>'],
-    'cmd-handoff': ['hello', '<enter>', '<sleep>', '/handoff', '<enter>'],
-    'cmd-handoff-esc': ['hello', '<enter>', '<sleep>', '/handoff', '<enter>', '<esc>'],
     'cmd-retry-empty': ['/retry', '<enter>'],
     'cmd-retry-turn': ['hello', '<enter>', '<sleep>', '/retry', '<enter>', '<sleep>'],
     'cmd-retry-tool': ['/retry-tool', '<enter>'],
@@ -84,7 +82,7 @@ SCENARIOS = {
     'stream-ctrl-t': ['go', '<enter>', '<sleep>', '<c-t>'],
 }
 
-SEED = {name: _TURN for name in SCENARIOS if 'turn' in name or name.startswith(('history', 'cmd-handoff'))}
+SEED = {name: _TURN for name in SCENARIOS if 'turn' in name or name.startswith('history')}
 SEED.update({name: _STREAM for name in SCENARIOS if name.startswith('stream')})
 
 SCENARIOS.update({
@@ -108,21 +106,6 @@ SCENARIOS.update({
     'bang-up': ['hello', '<enter>', '<sleep>', '!', '<up>'],
 })
 SEED['bang-up'] = _TURN
-
-_HAND = ['hello', '<enter>', '<sleep>', '/handoff', '<enter>']
-_HANDOFF = {'replies': [{'text': 'First answer.'}, {'text': 'Handed-off answer.'}, {'text': 'Third.'}]}
-SCENARIOS.update({
-    'handoff-empty': ['/handoff', '<enter>'],
-    'handoff-typed': _HAND + ['check it'],
-    'handoff-enter': _HAND + ['<enter>'],
-    'handoff-confirm-esc': _HAND + ['<enter>', '<esc>'],
-    'handoff-no': _HAND + ['<enter>', '<down>', '<enter>', '<sleep>'],
-    'handoff-yes': _HAND + ['<enter>', '<enter>', '<sleep>'],
-    'handoff-yes-model': _HAND + ['<enter>', '<enter>', '<sleep>', '<enter>', '<sleep>'],
-    'handoff-yes-effort': _HAND + ['<enter>', '<enter>', '<sleep>', '<enter>', '<sleep>', '<enter>', '<sleep>'],
-    'handoff-yes-model-esc': _HAND + ['<enter>', '<enter>', '<sleep>', '<esc>', '<sleep>'],
-})
-SEED.update({name: _HANDOFF for name in SCENARIOS if name.startswith('handoff-') and name != 'handoff-empty'})
 
 # exit output: legacy prints usage, then the resume hint when there was a conversation (printUsageOnce)
 SCENARIOS.update({
@@ -158,9 +141,3 @@ SEED.update({name: _STREAM for name in ('queue-paused-prompt', 'queue-paused-r',
 # /undo last after a turn: the alias line and the rewind (legacy rewind truncation)
 SCENARIOS['cmd-undo-last'] = ['hello', '<enter>', '<sleep>', '/undo last', '<enter>', '<sleep>']
 SEED['cmd-undo-last'] = _TURN
-
-# handoff-yes-effort with the handed-off turn still waiting for the model under the effort menu
-SCENARIOS['handoff-yes-effort-waiting'] = SCENARIOS['handoff-yes-effort']
-SEED['handoff-yes-effort-waiting'] = {
-    'replies': [{'text': 'First answer.'}, {'text': 'Handed-off answer.', 'wait': 20}, {'text': 'Third.'}]
-}

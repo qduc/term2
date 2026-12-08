@@ -49,7 +49,6 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'session_image',
   'session_quota',
   'session_goal',
-  'session_handoff',
   'protocol_hello',
   'daemon_status',
   'session_list_events',

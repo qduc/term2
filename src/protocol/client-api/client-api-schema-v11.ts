@@ -116,14 +116,6 @@ const SessionListParamsV11Schema = z.union([
   }),
 ]);
 
-/** `session.handoff` v1.1: optional target `model` installed on successor before admitting handoff text. */
-const SessionHandoffParamsV11Schema = z.strictObject({
-  sourceSessionId: ControlFreeString,
-  name: ControlFreeString.optional(),
-  text: z.string().optional(),
-  model: SessionModelRefSchema.optional(),
-});
-
 /** Scoped `settings.get` / `settings.subscribe` v1.1 (Unix owner only). */
 const SettingsGetParamsV11Schema = z.strictObject({
   sessionId: ControlFreeString.optional(),
@@ -241,7 +233,6 @@ export const CLIENT_API_SCHEMAS_V11 = {
   sessionLaunchParams: SessionLaunchParamsSchema,
   sessionLaunchResult: SessionLaunchResultSchema,
   sessionListParamsV11: SessionListParamsV11Schema,
-  sessionHandoffParamsV11: SessionHandoffParamsV11Schema,
   settingsGetParamsV11: SettingsGetParamsV11Schema,
   settingsSubscribeParamsV11: SettingsSubscribeParamsV11Schema,
   settingsUpdateParamsV11: SettingsUpdateParamsV11Schema,

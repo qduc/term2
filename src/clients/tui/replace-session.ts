@@ -2,7 +2,7 @@ import type { TuiConnection } from './integration.js';
 import { resetSession } from './commands.js';
 import { displaySessionId } from '../../protocol/session-id.js';
 
-const WELCOME = 'Welcome to term²! Type a message to start chatting.';
+const WELCOME = ['Welcome to term²! Type a message to start chatting.'] as const;
 
 /**
  * `/clear`: create the replacement session, then attach it. Returns null on success.
@@ -12,7 +12,6 @@ const WELCOME = 'Welcome to term²! Type a message to start chatting.';
 export async function replaceSession(
   connection: TuiConnection,
   switchSession: ((sessionId: string, notice?: string, opening?: readonly string[]) => Promise<void>) | undefined,
-  opening: readonly string[] = [WELCOME],
   hooks: {
     readonly leave?: () => Promise<void>;
     readonly begin?: (lines: readonly string[] | null) => void;
@@ -20,9 +19,9 @@ export async function replaceSession(
 ): Promise<string | null> {
   const { leave, begin } = hooks;
   await leave?.();
-  begin?.(opening);
+  begin?.(WELCOME);
   try {
-    const failure = await attach(connection, switchSession, opening);
+    const failure = await attach(connection, switchSession);
     if (failure !== null) begin?.(null);
     return failure;
   } catch (error) {
@@ -34,13 +33,12 @@ export async function replaceSession(
 async function attach(
   connection: TuiConnection,
   switchSession: ((sessionId: string, notice?: string, opening?: readonly string[]) => Promise<void>) | undefined,
-  opening: readonly string[],
 ): Promise<string | null> {
   if (!switchSession) throw new Error('Session switching is unavailable in this app.');
   const sessionId = await resetSession(connection);
   try {
     // Legacy /clear (clear-command.ts) opens the new conversation with its welcome line.
-    await switchSession(sessionId, undefined, opening);
+    await switchSession(sessionId, undefined, WELCOME);
   } catch (error) {
     throw new Error(
       `Session ${displaySessionId(sessionId)} was created; switching reported: ${

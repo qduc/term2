@@ -1086,14 +1086,6 @@ export const term2Client = {
   ): Promise<{ ok: true }> {
     return postJson(`/agent/sessions/${encodeURIComponent(id(sessionId))}/goal`, body, () => ({ ok: true as const }));
   },
-  handoff(
-    sessionId: string,
-    body: { message?: string; model?: { provider: string; model: string } } = {},
-  ): Promise<{ sessionId: string }> {
-    return postJson(`/agent/sessions/${encodeURIComponent(id(sessionId))}/handoff`, body, (value) => ({
-      sessionId: id(object(value).sessionId),
-    }));
-  },
   listSshHosts(signal?: AbortSignal) {
     return getJson(
       '/agent/workspaces/ssh-hosts',

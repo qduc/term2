@@ -189,7 +189,7 @@ function projectNotices(
       } else next.push({ kind: 'message', id });
       inserted.add(id);
     }
-    // Role `system` keeps notices out of reply-consuming views (`use-handoff` takes the last assistant reply).
+    // Role `system` distinguishes notices from assistant replies.
     messages.push({ id, role: 'system', text: noticeText(notice), localSystem: true });
   });
   return { messages, timeline: next ?? timeline };

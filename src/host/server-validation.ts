@@ -467,29 +467,3 @@ export function parseGoalBody(body: unknown): import('./server-contracts.js').Se
   }
   return null;
 }
-
-export function parseHandoffBody(body: unknown): import('./server-contracts.js').ServerHandoffInput | null {
-  if (body === null || body === undefined) return {};
-  if (typeof body !== 'object' || Array.isArray(body)) return null;
-  const v = body as Record<string, unknown>;
-  if (!Object.keys(v).every((k) => k === 'message' || k === 'model')) return null;
-  if (v.message !== undefined && (typeof v.message !== 'string' || v.message.length > 16_000)) return null;
-  let model: { provider: string; model: string } | undefined;
-  if (v.model !== undefined) {
-    if (!v.model || typeof v.model !== 'object' || Array.isArray(v.model)) return null;
-    const m = v.model as Record<string, unknown>;
-    if (
-      Object.keys(m).length !== 2 ||
-      typeof m.provider !== 'string' ||
-      !m.provider.trim() ||
-      m.provider.length > 256 ||
-      typeof m.model !== 'string' ||
-      !m.model.trim() ||
-      m.model.length > 256
-    )
-      return null;
-    model = { provider: m.provider.trim(), model: m.model.trim() };
-  }
-  const message = typeof v.message === 'string' && v.message.trim() ? v.message.trim() : undefined;
-  return { ...(message ? { message } : {}), ...(model ? { model } : {}) };
-}

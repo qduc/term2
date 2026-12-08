@@ -3,7 +3,6 @@
 import { useRef, useState } from 'react';
 import {
   Archive,
-  ArrowRightLeft,
   AtSign,
   ImagePlus,
   Loader2,
@@ -78,7 +77,6 @@ export function CommandMenu({
   onUseSkill,
   context,
   onCommand,
-  onHandoff,
 }: {
   composerDisabled: boolean;
   commandsDisabled: boolean;
@@ -95,7 +93,6 @@ export function CommandMenu({
   /** The chat's context: preset quick picks and the editor on a new chat, a read-only view on a started one. */
   context?: ContextMenuEntry;
   onCommand: (commandId: Term2CommandId) => void;
-  onHandoff?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   // Actions that move focus elsewhere (composer, skill picker) must stop the
@@ -208,21 +205,6 @@ export function CommandMenu({
                     </DropdownMenuItem>
                   );
                 })}
-                {onHandoff && (
-                  <DropdownMenuItem
-                    disabled={commandsDisabled}
-                    onSelect={select(onHandoff, false)}
-                    className="items-start"
-                  >
-                    <ArrowRightLeft aria-hidden className="mt-0.5" strokeWidth={1.75} />
-                    <span className="min-w-0">
-                      <span className="block">Hand off to new chat</span>
-                      <span className="block text-xs text-muted-foreground">
-                        Continue from the latest reply in a fresh chat
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                )}
               </DropdownMenuGroup>
             </>
           )}

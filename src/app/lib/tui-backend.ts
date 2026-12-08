@@ -87,11 +87,6 @@ export interface TuiBackend {
   resumeSession?(sessionId: string): Promise<void>;
   /** Reconnect to the same logical session after a dropped Unix connection or `resync_required`. */
   reconnectSession?(sessionId: string, retained: WireSnapshot): Promise<DirectConnection | DirectReplayConnection>;
-  handoff(
-    sessionId: string,
-    model: { readonly provider: string; readonly model: string } | undefined,
-    text: string,
-  ): Promise<string>;
   goal(sessionId: string, latest: WireSnapshot): Promise<DurableGoal | null>;
   setGoal(
     sessionId: string,
@@ -155,7 +150,6 @@ export function createInProcessTuiBackend(options: {
     },
     listWorkspaceSessions: (root) => app.listWorkspaceSessions(root),
     skills: (root) => app.skills(root),
-    handoff: (sessionId, model, text) => app.handoff(sessionId, model, text),
     goal: async (sessionId) => (await app.goal(sessionId)) ?? null,
     async setGoal(sessionId, input) {
       if (input.action === 'set') {

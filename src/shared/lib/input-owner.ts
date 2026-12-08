@@ -15,8 +15,6 @@
  * stays suppressed while that prompt is shown.
  */
 export type InputOwner =
-  | { kind: 'handoff-confirm' }
-  | { kind: 'standard-mode-confirm' }
   | { kind: 'mode-switch-confirm' }
   | { kind: 'input-surge' }
   | { kind: 'large-uncached' }
@@ -28,7 +26,6 @@ export type InputOwner =
   | { kind: 'input' };
 
 export type InputOwnerState = {
-  handoffStage?: string | null;
   pendingModeSwitch?: unknown | null;
   pendingSurgeTurn: unknown | null;
   pendingLargeUncachedTurn: unknown | null;

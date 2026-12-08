@@ -71,6 +71,27 @@ test('the web goal command saves goal text without adding a chat turn', async ({
   await expect(page.getByText(revisedGoal, { exact: true })).toHaveCount(0);
 });
 
+test('the session menu rolls over context without creating a new chat', async ({ page, launch }) => {
+  const prompt = 'Check the working context';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'Context checked.' }] } });
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await expect(page.getByText('Context checked.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const chatUrl = page.url();
+  const ids = await sessionIds(page, app);
+  expect(ids).toHaveLength(1);
+
+  await page.getByRole('button', { name: 'Add to message and session commands' }).click();
+  const rollover = page.getByRole('menuitem', { name: /^Roll over context/ });
+  await expect(rollover).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Hand off to new chat/ })).toHaveCount(0);
+  await rollover.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Started a fresh context.' })).toBeVisible();
+  await expect(page).toHaveURL(chatUrl);
+  expect(await sessionIds(page, app)).toEqual(ids);
+});
+
 test('the composer surfaces context fill at the warning threshold', async ({ page, launch }) => {
   const before = 'stay under the context threshold';
   const at = 'reach the context threshold';

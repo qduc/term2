@@ -435,6 +435,16 @@ describe('Daemon serve lease (Step 14e Part 1)', () => {
     );
     expect(webReadGranted.status).toBe(200);
 
+    const retired = await httpUnixRequest(
+      gatewaySocket,
+      'POST',
+      `/private/agent/v1/sessions/${localGrantedId}/handoff`,
+      {},
+      sign('session_read', { sessionId: localGrantedId }),
+    );
+    expect(retired.status).toBe(404);
+    expect(retired.body['error']).toMatchObject({ code: 'not_found', message: 'gateway route not found' });
+
     const webReadUngranted = await httpUnixRequest(
       gatewaySocket,
       'POST',

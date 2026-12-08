@@ -220,7 +220,6 @@ export function wrapSessionIndexWithLease(
     observeLifecycle: (event) => index.observeLifecycle(event),
     notifyWorkspaceRevoked: (root) => index.notifyWorkspaceRevoked(root),
     notifyWorkspaceGranted: (principal, root) => run(() => index.notifyWorkspaceGranted(tag(principal), root)),
-    refresh: (sessionId) => index.refresh(sessionId),
     list: (principal, options) => run(() => index.list(tag(principal), options)),
     get: (principal, sessionId) => run(() => index.get(tag(principal), sessionId)),
     subscribe: (principal, options, listener) => run(() => index.subscribe(tag(principal), options, listener)),
@@ -249,7 +248,6 @@ export function wrapPresentationWithLease(
     prepareConfiguration: (principal, snapshot, body) =>
       run(() => presentation.prepareConfiguration(principal, snapshot, body)),
     setGoal: (principal, snapshot, action) => run(() => presentation.setGoal!(principal, snapshot, action)),
-    handoff: (principal, snapshot, input) => run(() => presentation.handoff!(principal, snapshot, input)),
   };
 }
 

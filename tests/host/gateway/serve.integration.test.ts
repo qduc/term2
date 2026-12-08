@@ -1419,7 +1419,7 @@ describe('web chat context selection (child process)', () => {
       kind: 'composed',
       text: 'KEEP_ME',
       blocks: { environment: false, guidance: false },
-      features: { rollover: false },
+      features: { rollover: false, runCode: false },
       presetName: 'Reviewer',
     };
     // A model switch rebuilds the tool surface; the chat's choices must survive it.
@@ -1428,6 +1428,8 @@ describe('web chat context selection (child process)', () => {
     expect(sentParts(switched.system)).toEqual([PROJECT, SKILLS]);
     expect(switched.system).not.toContain('<follow_through>');
     expect(switched.tools).not.toContain('session_rollover');
+    expect(switched.tools).not.toContain('run_code');
+    expect(switched.tools).toContain('shell');
     const configuration = await h.readConfig(switched.id);
     expect(configuration.assistantInstructions).toEqual(choices);
     expect(configuration.systemPrompt).toBe(switched.system);
@@ -1450,6 +1452,8 @@ describe('web chat context selection (child process)', () => {
     expect(reopened.system).toContain('PROJECT_RULE_V2');
     expect(sentParts(reopened.system)).toEqual([SKILLS]);
     expect(reopened.tools).not.toContain('session_rollover');
+    expect(reopened.tools).not.toContain('run_code');
+    expect(reopened.tools).toContain('shell');
   }, 180_000);
 
   it('gives a handed-off chat the same parts and tool switches, also after a restart', async () => {

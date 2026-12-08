@@ -100,7 +100,9 @@ request. It returns `instructions` (the system prompt those choices produce) and
 validate it; omission is interpreted as `{ kind: 'inherited' }` for older
 clients. New roots persist the value in `session_started`. The kinds and their
 prompt behaviour are described in `src/session/README.md`. A Term2 build that
-does not know `composed` cannot open a log that carries it.
+does not know `composed` cannot open a log that carries it. The `composed`
+feature flag `runCode` is optional; a client sending it requires a gateway
+that recognizes it, because both validators reject unknown feature keys.
 
 The configuration read (`POST .../sessions/:id/config` with an empty body) also
 returns `assistantInstructions` and `systemPrompt`, the prompt the next request

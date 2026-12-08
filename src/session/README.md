@@ -45,10 +45,12 @@ Older facts without the field mean `inherited`.
   separate kind so that saved chats never gain blocks on top of text that
   already contains them.
 
-`features` (`goals`, `rollover`, and for `custom` also `memory`; absent means
-on) control Session-owned fragments and their tools. Memory and skills in a
-`composed` chat follow the tool toggles. Compaction stays on, and helper-agent
-instructions are unchanged. `statusLine: true` adds a numbers-only notice before
+`features` (absent means on) control goal context and verification (`goals`),
+model-initiated rollover and its reminders (`rollover`), and native memory for
+legacy `custom` chats (`memory`). For `composed` chats, `runCode: false` withholds
+the source `run_code` bridge without changing shell availability; memory and
+skills follow the tool toggles. Compaction and helper-agent instructions are
+unchanged. `statusLine: true` adds a numbers-only notice before
 each request via the milestone hook, even where rollover is not offered; for
 `composed` it also appends `STATUS_LINE_GUIDANCE`.
 

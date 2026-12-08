@@ -282,7 +282,9 @@ actual surface offers `run_code`; otherwise the leaves remain directly callable.
 tool spec keeps `description` live: `run_code` binds its catalog after initial
 surface assembly, and a copied string silently omits native memory leaves.
 `config-memory.ts` re-adapts the captured leaves on configuration even
-when none is top-level. Late source-leaf adaptation retains the raw approval
+when none is top-level, unless the new generation disables the memory group.
+That generation hides the session's native memory without replacing its
+lifetime. Late source-leaf adaptation retains the raw approval
 policy and interceptors registered by `buildAgentTools`; it must not re-register
 the wrapped `needsApproval` interrupt marker as the authorization predicate.
 Bare suppresses inline memory guidance without changing

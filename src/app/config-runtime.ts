@@ -108,8 +108,10 @@ export async function prepareDirectConfiguration(
     );
     // Resolve validates the actual application provider without dispatching a request.
     models.resolve(model);
+    const memoryEnabled = settings.get('tools.memory.enabled');
     const rebound = {
-      ...options.memoryBinding.rebind(surface, options.capabilities),
+      ...(memoryEnabled ? options.memoryBinding.rebind(surface, options.capabilities) : options.capabilities),
+      memoryEnabled,
       nativeToolSlots: surface.runtime.nativeToolSlots,
       modelRollover: options.surfaceOptions.sessionBrowser === true && surface.runtime.nativeToolSlots.sessions,
     };

@@ -19,6 +19,7 @@ import {
   changeSavedPreset,
   isBuiltinPreset,
   matchingPreset,
+  presetToolToggles,
   toAssistantInstructions,
   toChoices,
   type ContextChoices,
@@ -37,6 +38,7 @@ const BLOCKS: readonly { key: keyof PromptBlocks; label: string; detail: string 
   { key: 'guidance', label: 'Tool guidance', detail: 'The tool list, tool rules and model-specific advice.' },
 ];
 const FEATURES = [
+  { key: 'runCode', label: 'Tool scripting', detail: 'Call tools through run_code, separately from shell commands.' },
   { key: 'goals', label: 'Goals', detail: 'Goal context, goal tools and the goal verifier.' },
   { key: 'rollover', label: 'Rollover', detail: 'The session-rollover tool and context-limit reminders.' },
 ] as const;
@@ -143,6 +145,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
     change({
       ...choices,
       features: {
+        runCode: enabled,
         goals: enabled,
         rollover: workspace?.kind === 'ssh' ? choices.features?.rollover : enabled,
       },
@@ -153,10 +156,10 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   const pick = (name: string) => {
     const next = presets.find((item) => item.name === name);
     if (!next) return;
-    const { name: _name, toolToggles, ...rest } = next;
+    const { name: _name, ...rest } = next;
     setPicked(name);
     setForceCustom(false);
-    change({ ...rest, ...(toolToggles ? { toolToggles: changedToggles(toolToggles, defaults) } : {}) });
+    change({ ...rest, toolToggles: presetToolToggles(next, defaults) });
   };
   const onPresetChange = (action: Parameters<typeof changeSavedPreset>[0]) => {
     setPresets(allPresets());
@@ -411,7 +414,9 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                     feature.detail,
                     choices.features?.[feature.key] !== false,
                     (on) => ({ ...choices, features: { ...choices.features, [feature.key]: on } }),
-                    feature.key === 'rollover' && (workspace?.kind === 'ssh' || !effective['tools.sessions.enabled'])
+                    feature.key === 'runCode' && !effective['tools.shell.enabled']
+                      ? 'Requires the Shell commands tool group.'
+                      : feature.key === 'rollover' && (workspace?.kind === 'ssh' || !effective['tools.sessions.enabled'])
                       ? 'Requires the Past chats tool.'
                       : undefined,
                   ),

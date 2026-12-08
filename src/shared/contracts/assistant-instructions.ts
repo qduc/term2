@@ -24,7 +24,7 @@ export type PromptBlocks = {
 };
 
 /** What the prompt builder needs from a composed chat. `text` absent means Term2's current default instructions. */
-export type PromptSelection = PromptBlocks & { readonly text?: string };
+export type PromptSelection = PromptBlocks & { readonly text?: string; readonly runCode?: boolean };
 
 export type AssistantInstructions =
   | { readonly kind: 'inherited' }
@@ -43,7 +43,10 @@ export type AssistantInstructions =
       readonly kind: 'composed';
       readonly text?: string;
       readonly blocks?: PromptBlocks;
-      readonly features?: Pick<AssistantInstructionFeatures, 'goals' | 'rollover'>;
+      readonly features?: Pick<AssistantInstructionFeatures, 'goals' | 'rollover'> & {
+        /** Withhold the run_code scripting bridge without disabling shell commands. */
+        readonly runCode?: boolean;
+      };
       /** A one-line numbers-only status notice (request count, context size, elapsed time) before each request. */
       readonly statusLine?: boolean;
       /** Label only: the preset these choices came from, if still unchanged. */
@@ -53,7 +56,7 @@ export type AssistantInstructions =
 /** The built-in Freehand preset's instructions. */
 export const FREEHAND_PROMPT = [
   'You are a coding agent running in Term2. Work in a loop: observe, reason, act, then check the result.',
-  'The shell is your main tool: read, search, edit and test through commands, and use any other tool offered when it fits better.',
+  'Use the shell to read, search, edit and test when it is available.',
   'Set timeout_ms on any command that may run long and wait for it instead of polling.',
   'Keep answers short. When the task is done, reply without calling a tool.',
 ].join('\n');
@@ -68,7 +71,11 @@ export function statusLineEnabled(instructions: AssistantInstructions | undefine
 
 export function promptSelectionOf(instructions: AssistantInstructions | undefined): PromptSelection | undefined {
   if (instructions?.kind !== 'composed') return undefined;
-  return { ...instructions.blocks, ...(instructions.text === undefined ? {} : { text: instructions.text }) };
+  return {
+    ...instructions.blocks,
+    ...(instructions.text === undefined ? {} : { text: instructions.text }),
+    ...(instructions.features?.runCode === false ? { runCode: false } : {}),
+  };
 }
 
 const ASSISTANT_INSTRUCTION_FEATURE_KEYS = ['memory', 'goals', 'rollover'] as const;
@@ -135,7 +142,7 @@ export function isAssistantInstructions(value: unknown): value is AssistantInstr
     hasOnly(value, ['kind', 'text', 'blocks', 'features', 'statusLine', 'presetName']) &&
     (value.text === undefined || isText(value.text)) &&
     isFlags(value.blocks, ['environment', 'projectInstructions', 'guidance']) &&
-    isFlags(value.features, ['goals', 'rollover']) &&
+    isFlags(value.features, ['goals', 'rollover', 'runCode']) &&
     (value.presetName === undefined ||
       (typeof value.presetName === 'string' &&
         value.presetName.length > 0 &&

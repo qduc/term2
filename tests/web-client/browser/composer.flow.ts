@@ -126,12 +126,34 @@ test('the context panel sets tools on a new chat and shows them locked after sta
   await expect(pill).toHaveText('Custom');
   expect(await sessionIds(page, app)).toEqual([]);
 
-  // None turns every switch off; All turns them back on, which is the default again.
-  await pill.click();
-  await dialog.getByRole('button', { name: 'None', exact: true }).click();
+  // Neither bulk action should write overrides for tools whose availability is not known yet.
+  let releasePreview!: () => void;
+  const preview = new Promise<void>((resolve) => {
+    releasePreview = resolve;
+  });
+  await page.route(
+    '**/assistant-instructions/preview',
+    async (route) => {
+      await preview;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const all = dialog.getByRole('button', { name: 'All', exact: true });
+  const none = dialog.getByRole('button', { name: 'None', exact: true });
+  try {
+    await pill.click();
+    await expect(all).toBeDisabled();
+    await expect(none).toBeDisabled();
+  } finally {
+    releasePreview();
+  }
+
+  // None turns the available switches off; All turns them back on, restoring the default.
+  await none.click();
   await expect(shellSwitch).toHaveAttribute('aria-checked', 'false');
   await expect(dialog.getByRole('switch', { name: 'Rollover' })).toHaveAttribute('aria-checked', 'false');
-  await dialog.getByRole('button', { name: 'All', exact: true }).click();
+  await all.click();
   await expect(dialog.getByRole('combobox', { name: 'Preset' })).toHaveText('Default');
   await shellSwitch.click();
   await editSwitch.click();

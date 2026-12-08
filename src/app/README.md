@@ -598,8 +598,8 @@ values instead (D014).
   session.
 - The daemon TUI's `/resume <id>` runs a `session.launch` resume with the TUI's
   posture flags (`TuiBackend.resumeSession`) before it attaches, as the startup
-  `--resume` does. `/clear` and handoff successors are attached directly: they
-  continue their predecessor's settings. When the TUI reattaches after its
+  `--resume` does. `/clear` successors are attached directly: they continue
+  their predecessor's settings. When the TUI reattaches after its
   connection or stream dropped, it launches a resume first too, asking for the
   approval mode and sandbox it last saw (`reattachDaemonTuiSession` in
   `launches/tui-launch-params.ts`), so what it carried survives a reopen and a

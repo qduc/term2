@@ -46,7 +46,6 @@ All existing `/private/agent/v1/*` routes are retained for backward compatibilit
 | `session.list.unsubscribe` | *(Close SSE stream)* | — | — |
 | `session.create` | `POST /private/agent/v1/sessions` (legacy alias `POST /`) | `session_create` | Workspace grant |
 | `session.fork` | *(Unix local transport only in v1.0)* | — | — |
-| `session.handoff` | `POST /private/agent/v1/sessions/:id/handoff` | `session_handoff` | `read` + workspace |
 | `session.close` | *(Unix local transport only in v1.0)* | — | — |
 | `session.attach` (snapshot) | `POST /private/agent/v1/sessions/:id` | `session_read` | `read(sessionId)` |
 | `session.attach` (stream/replay) | `GET /private/agent/v1/sessions/:id/events` (SSE) | `events_connect` | `read(sessionId)` |

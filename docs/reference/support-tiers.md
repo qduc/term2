@@ -66,7 +66,6 @@ items are stable and depended on by old conversation logs; they are not unfinish
 | Compact, copy, usage | `/compact`, `/copy`, `/usage` | Supported | |
 | Goal | `/goal` | Supported | |
 | Skills | `/skills` | Supported | |
-| Handoff to another model | `/handoff` | Supported | |
 | Restart | `/restart [stop]` | Supported | |
 | Task manager and budget panel | Ctrl+G, Ctrl+B | Supported | |
 | Picker keys | Tab, arrows, Ctrl+F, Ctrl+N, Ctrl+R, Ctrl+D | Supported | |

@@ -51,6 +51,7 @@ term2 --resume --fork
 
 - **Revisit an earlier point:** Use `/rewind` to inspect earlier turns and affected files before confirming. See the command details below before discarding anything.
 - **Retry a response:** Use `/retry` to resend the latest prompt, or `/retry tool` to continue from the last tool result.
+- **Get a fresh context without leaving the chat:** Ask the agent to roll over, or choose **Roll over context** in the web command menu where available.
 - **Reload the installed CLI:** Use `/restart` to resume the same conversation in a new process. Save or submit drafts first, and see the restrictions below.
 - **Keep a longer outcome in view:** Use `/goal set <outcome>` and `/goal` to inspect it later.
 - **Continue from a script:** Add a prompt after `term2 --resume <conversation-id>`; examples appear below.
@@ -81,9 +82,11 @@ Set an outcome with `--goal` at launch or `/goal set <outcome>` in chat; optiona
 
 While a goal is active, the agent reports a `goal_check` before ending a turn. A valid `achieved` check that ends the turn closes the goal; blocked, deferred, or incomplete checks keep it active. Reminders are bounded, so an unresolved stop-check notice does not mean the goal was completed.
 
-## Handoff (`/handoff`)
+## Roll Over Context
 
-Run `/handoff` to pass the latest assistant response to another model.
+Rollover starts a fresh context window in the same chat without changing the active model. Ask the agent to roll over and carry forward a short brief of the work so far. For an in-place model change in the terminal, use [`/model`](/term2/reference/slash-commands/#model-model-name).
+
+`/handoff`, which copied the latest assistant response into a new chat, has been retired. If the agent can no longer respond and rollover is unavailable, start a fresh chat with the prior session ID and a short summary of what remains.
 
 ## Continue Without the Terminal UI
 

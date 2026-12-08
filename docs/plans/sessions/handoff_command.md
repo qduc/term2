@@ -1,8 +1,8 @@
 # Original terminal handoff plan
 
-The file links below point to the pre-rewrite source. The TUI handoff now
-lives in [use-handoff.tsx](../../../src/clients/tui/use-handoff.tsx) and
-[handoff-flow.ts](../../../src/clients/tui/handoff-flow.ts).
+Historical plan. `/handoff` was retired in favor of
+[context rollover](../../../website/src/content/docs/using-term2/sessions.md#roll-over-context).
+The file links below point to the pre-rewrite source.
 
 ## Implementation plan
 

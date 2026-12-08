@@ -3,8 +3,19 @@ name: Windows package smoke
 on:
   pull_request:
     branches: [main]
+  # PRs can restore caches from main, but cannot share their own caches with other PRs.
+  # Warm the Windows caches when their inputs land, not after every merge.
   push:
-    branches: [codex/windows-compat]
+    branches: [main, codex/windows-compat]
+    paths:
+      - '.github/workflows/windows-smoke.yml'
+      - 'package.json'
+      - 'web-client/package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '**/.npmrc'
+      - 'patches/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,12 +30,20 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          package-manager-cache: false
+          # The packed tarball is installed with npm, independently of the pnpm checkout.
+          cache: npm
+          cache-dependency-path: |
+            package.json
+            pnpm-lock.yaml
 
       - uses: pnpm/action-setup@v6
         with:
           version: 11.7.0
           run_install: false
+          cache: true
+          cache_dependency_path: |
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -37,12 +56,15 @@ jobs:
       - name: Set up the shell sandbox on the disposable runner
         run: pnpm exec srt windows-install --skip-profile-grant
 
-      - name: Verify the installed CLI
+      - name: Install the packed npm package
         run: |
           $prefix = Join-Path $env:RUNNER_TEMP 'term2 install'
           $tarball = Get-Item (Join-Path $env:RUNNER_TEMP 'qduc-term2-*.tgz')
           npm.cmd install --global --prefix $prefix --no-audit --no-fund $tarball.FullName
 
+      - name: Verify the installed CLI
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'term2 install'
           $shim = Join-Path $prefix 'term2.cmd'
           $version = & $shim --version
           if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+') {
@@ -91,7 +113,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           $env:TERM2_WEB_FLOW_OUTPUT = Join-Path $env:RUNNER_TEMP 'term2-browser-evidence'
-          pnpm exec playwright install chromium
+          pnpm exec playwright install --only-shell chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:web-browser landing.flow.ts transcript.flow.ts --workers=2 --grep 'ready landing|same tool row and reply|while a reply is streaming'
 

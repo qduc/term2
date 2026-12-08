@@ -39,6 +39,7 @@ export type DirectRuntimeContext = {
   readonly binding?: DirectBinding;
   readonly rolloverFrom?: string;
   readonly assistantInstructions?: AssistantInstructions;
+  readonly initialToolToggles?: SessionStartedFact['initialToolToggles'];
   /** Existing metadata must select the actual restored profile/settings on open. */
   readonly metadata?: SessionStartedFact;
   /** Latest accepted effective selection AND raw intent, not launcher defaults. */
@@ -98,6 +99,7 @@ export type DirectSessionMetadata = {
   readonly logPath: string;
   readonly binding?: DirectBinding;
   readonly assistantInstructions?: AssistantInstructions;
+  readonly initialToolToggles?: SessionStartedFact['initialToolToggles'];
 };
 
 export type DirectLiveListing = {
@@ -249,6 +251,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
               workspaceIdentity: context.workspace,
               model: context.model,
               assistantInstructions: context.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
+              ...(context.initialToolToggles ? { initialToolToggles: context.initialToolToggles } : {}),
               profile: ownedRuntime.profile,
               appVersion: ownedRuntime.appVersion,
               ...(context.rolloverFrom ? { rolloverFrom: context.rolloverFrom } : {}),
@@ -314,6 +317,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
       assertOpen();
       const rolloverFrom = options?.lineage?.rolloverFrom;
       const assistantInstructions = structuredClone(options?.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS);
+      const initialToolToggles = structuredClone(options?.initialToolToggles);
       if (rolloverFrom !== undefined) requireDirectId(rolloverFrom);
       binding = binding ? structuredClone(binding) : undefined;
       workspace = { ...workspace };
@@ -335,6 +339,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
             workspace: authority,
             model: structuredClone(model),
             assistantInstructions,
+            ...(initialToolToggles ? { initialToolToggles } : {}),
             ...(binding ? { binding: structuredClone(binding) } : {}),
           },
           [],
@@ -374,6 +379,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
               model: currentConfiguration?.configuration.model ?? currentMetadata.model,
               metadata: currentMetadata,
               assistantInstructions: currentMetadata.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
+              initialToolToggles: currentMetadata.initialToolToggles,
               ...(currentConfiguration ? { configuration: currentConfiguration } : {}),
               ...(currentMetadata.binding ? { binding: currentMetadata.binding } : {}),
             },
@@ -413,6 +419,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
           ...(summary.metadata.assistantInstructions
             ? { assistantInstructions: summary.metadata.assistantInstructions }
             : {}),
+          initialToolToggles: summary.metadata.initialToolToggles,
         };
       const lineage = readDirectLogLineage(directory, id, throughSeq === undefined ? {} : { throughSeq });
       return {
@@ -425,6 +432,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
         ...(lineage.metadata.assistantInstructions
           ? { assistantInstructions: lineage.metadata.assistantInstructions }
           : {}),
+        initialToolToggles: lineage.metadata.initialToolToggles,
       };
     },
     close() {

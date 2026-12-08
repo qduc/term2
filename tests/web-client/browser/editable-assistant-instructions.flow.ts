@@ -40,12 +40,11 @@ function captureCreates(page: Page, failFirst = false): Promise<Record<string, u
     .then(() => bodies);
 }
 
-/** The first request that applies a draft's tool switches fails; says whether that has happened. */
-async function failFirstToolApply(page: Page): Promise<() => boolean> {
+/** Fail the first post-creation config write, leaving create and config reads untouched. */
+async function failFirstConfigWrite(page: Page): Promise<void> {
   let failed = false;
   await page.route(/\/sessions\/[^/]+\/config\?/, async (route) => {
-    const body = route.request().postDataJSON() as { toolToggles?: unknown };
-    if (failed || !body.toolToggles) return route.fallback();
+    if (failed || route.request().method() !== 'POST') return route.fallback();
     failed = true;
     await route.fulfill({
       status: 503,
@@ -53,7 +52,11 @@ async function failFirstToolApply(page: Page): Promise<() => boolean> {
       body: JSON.stringify({ error: { code: 'gateway_unavailable', message: 'Injected config failure' } }),
     });
   });
-  return () => failed;
+}
+
+async function pickModel(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Choose model and reasoning effort' }).click();
+  await page.getByRole('option', { name: new RegExp(name) }).click();
 }
 
 test('the context panel is draft-local, carried on first send, and read-only once the chat starts', async ({
@@ -402,8 +405,15 @@ test('Freehand is a built-in preset, and presets saved before this panel still s
   launch,
 }) => {
   const freehand = 'Reply in Freehand';
+  const followup = 'Reply after a model change';
   const old = 'Reply with the old preset';
-  const app = await launch({ scripts: { [freehand]: [{ text: 'Freehand reply.' }], [old]: [{ text: 'Old reply.' }] } });
+  const app = await launch({
+    scripts: {
+      [freehand]: [{ text: 'Freehand reply.' }],
+      [followup]: [{ text: 'Still Freehand.' }],
+      [old]: [{ text: 'Old reply.' }],
+    },
+  });
   await page.addInitScript(() =>
     window.localStorage.setItem('term2.web.instructionPresets', JSON.stringify([{ name: 'Old', text: 'OLD PROMPT' }])),
   );
@@ -415,12 +425,33 @@ test('Freehand is a built-in preset, and presets saved before this panel still s
   await expect(page.getByText('Freehand reply.', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
   const [request] = app.model.turn(freehand);
+  expect(request?.tools?.map((tool) => tool.function.name)).toEqual(['shell']);
+  expect(request?.tools?.[0]?.function).not.toHaveProperty('parameters.properties.background');
   const system = (request?.messages[0] as { content: string }).content;
   expect(system).toContain('observe, reason, act');
+  expect(system).not.toContain('any other tool');
   expect(system).toContain('one-line status notice');
   expect(system).toContain("cwd (you're already here");
   expect(system).not.toContain('<tools>');
   expect(JSON.stringify(request?.messages)).toMatch(/Status: request 1 · context .* · elapsed \d+m\d\ds/);
+
+  const goal = 'Keep this goal out of Freehand model context';
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  const refused = page.waitForResponse((response) => response.url().endsWith('/goal') && !response.ok());
+  await composer.fill(`/goal ${goal}`);
+  await composer.press('Enter');
+  await refused;
+  await expect(composer).toHaveValue(`/goal ${goal}`);
+  await page.getByRole('button', { name: 'Choose model and reasoning effort' }).click();
+  await page.getByRole('option', { name: /mock-beta/ }).click();
+  await send(page, followup);
+  await expect(page.getByText('Still Freehand.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const [next] = app.model.turn(followup);
+  expect(next?.model).toBe('mock-beta');
+  expect(next?.tools?.map((tool) => tool.function.name)).toEqual(['shell']);
+  expect(JSON.stringify(next?.messages)).not.toContain(goal);
+  expect(JSON.stringify(next?.messages)).toMatch(/Status: request 2 · context .* · elapsed \d+m\d\ds/);
 
   await newChat(page, app);
   await expect(pill(page)).toHaveCount(0);
@@ -428,7 +459,81 @@ test('Freehand is a built-in preset, and presets saved before this panel still s
   await send(page, old);
   await expect(page.getByText('Old reply.', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
-  expect(app.model.turn(old)[0]?.messages[0]).toEqual({ role: 'system', content: 'OLD PROMPT' });
+  const [legacy] = app.model.turn(old);
+  expect(legacy?.messages[0]).toEqual({ role: 'system', content: 'OLD PROMPT' });
+  expect(legacy?.tools?.map((tool) => tool.function.name)).toEqual(
+    expect.arrayContaining(['shell', 'read_file', 'run_code']),
+  );
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('Freehand does not turn on shell when Settings has disabled it', async ({ page, launch }) => {
+  const prompt = 'Reply without shell';
+  const app = await launch({ scripts: { [prompt]: [{ text: 'No shell needed.' }] } });
+  await openDraftChat(page, app);
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('shell commands');
+  const shellSwitch = page.getByRole('switch', { name: 'Shell commands' });
+  await shellSwitch.click();
+  await expect(shellSwitch).not.toBeChecked();
+  await page.goBack();
+  await pickPreset(page, 'Freehand');
+  await send(page, prompt);
+  await expect(page.getByText('No shell needed.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const [request] = app.model.turn(prompt);
+  expect(request?.tools ?? []).toEqual([]);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('reopening a Freehand chat from the sidebar after a failed first config write keeps shell only', async ({
+  page,
+  launch,
+}) => {
+  const draft = 'Keep this unsent draft';
+  const prompt = 'Reply in the reopened Freehand chat';
+  const shell = 'Ask me to approve a shell command';
+  const app = await launch({
+    scripts: {
+      [prompt]: [{ text: 'Reopened reply.' }],
+      [shell]: [
+        {
+          call: {
+            tool: 'shell',
+            args: { command: 'echo should-not-run', sandbox: 'unsandboxed', description: 'Print a line' },
+          },
+        },
+        { text: 'Shell request rejected.' },
+      ],
+    },
+  });
+  await openDraftChat(page, app);
+  await pickPreset(page, 'Freehand');
+  // Model selection still has a separate write, even when tool switches are saved at creation.
+  await pickModel(page, 'mock-beta');
+  await failFirstConfigWrite(page);
+
+  await send(page, draft);
+  await expect(page.getByText('Injected config failure', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(draft);
+  const ids = await sessionIds(page, app);
+  expect(ids).toHaveLength(1);
+  await page.getByRole('button', { name: new RegExp(`^${app.workspaceName} chat,`) }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('agentSession')).toBe(ids[0]);
+  await expect(pill(page)).toHaveText('Freehand');
+  await pickModel(page, 'mock-alpha');
+  await send(page, prompt);
+  await expect(page.getByText('Reopened reply.', { exact: true })).toBeVisible();
+  const [request] = app.model.turn(prompt);
+  expect(request?.model).toBe('mock-alpha');
+  expect(request?.tools?.map((tool) => tool.function.name)).toEqual(['shell']);
+
+  await expectNoRunningTurn(page);
+  await send(page, shell);
+  const approval = page.getByRole('region', { name: 'Run this command?' });
+  await expect(approval).toBeVisible();
+  await approval.getByRole('button', { name: 'Reject' }).click();
+  await expect(page.getByText('Shell request rejected.', { exact: true })).toBeVisible();
   expect(app.model.unscripted()).toEqual([]);
 });
 
@@ -440,12 +545,13 @@ test('a context changed after a failed first send reaches the chat that is actua
   const app = await launch({ scripts: { [prompt]: [{ text: 'Default reply.' }] } });
   await openDraftChat(page, app);
   const bodies = await captureCreates(page);
-  const applyFailed = await failFirstToolApply(page);
+  await failFirstConfigWrite(page);
 
   await pickPreset(page, 'Freehand');
+  await pickModel(page, 'mock-beta');
   await send(page, prompt);
+  await expect(page.getByText('Injected config failure', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
-  expect(applyFailed()).toBe(true);
   // New chat in the same folder reuses that chat, so it keeps the tool switches with the instructions.
   await newChat(page, app);
   await openEditor(page);
@@ -460,6 +566,9 @@ test('a context changed after a failed first send reaches the chat that is actua
   const system = (app.model.turn(prompt)[0]?.messages[0] as { content: string }).content;
   expect(system).toContain('<tools>');
   expect(system).not.toContain('observe, reason, act');
+  expect(app.model.turn(prompt)[0]?.tools?.map((tool) => tool.function.name)).toEqual(
+    expect.arrayContaining(['shell', 'read_file', 'run_code', 'session_rollover']),
+  );
 });
 
 test('the panel reports what is in effect when Settings or an older chat already switched a tool off', async ({
@@ -512,18 +621,19 @@ test('a context holds while its chat starts, and applying it unchanged reuses th
     if (route.request().method() === 'POST') await held;
     await route.fallback();
   });
-  const applyFailed = await failFirstToolApply(page);
+  await failFirstConfigWrite(page);
 
   await openEditor(page);
   // Switched off out of alphabetical order, which the panel does not keep when it is reopened.
   await panel(page).getByRole('switch', { name: 'Skills' }).click();
   await panel(page).getByRole('switch', { name: 'Memory' }).click();
   await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
+  await pickModel(page, 'mock-beta');
   await send(page, prompt);
   await expect(pill(page)).toBeDisabled();
   release();
+  await expect(page.getByText('Injected config failure', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(prompt);
-  expect(applyFailed()).toBe(true);
 
   await pill(page).click();
   await panel(page).getByRole('button', { name: 'Use for this chat' }).click();
@@ -531,4 +641,5 @@ test('a context holds while its chat starts, and applying it unchanged reuses th
   await expect(page.getByText('Same reply.', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
   expect(bodies).toHaveLength(1);
+  expect(app.model.turn(prompt)[0]?.model).toBe('mock-beta');
 });

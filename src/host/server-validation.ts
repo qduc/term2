@@ -5,23 +5,32 @@ import { webSettingValue } from '../config/settings/web-settings-policy.js';
 import {
   isAssistantInstructions,
   isAssistantInstructionsPreviewRequest,
+  type AssistantInstructions,
   type AssistantInstructionsPreviewRequest,
 } from '../shared/contracts/assistant-instructions.js';
-import { isToolToggleKey } from '../config/tool-toggles.js';
+import { isToolToggleKey, isToolToggles, type ToolToggleKey } from '../config/tool-toggles.js';
 export function hasDeferredModelSelectionField(body: unknown): boolean {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   return Object.keys(body as Record<string, unknown>).some((key) => ['model', 'reasoningEffort', 'mode'].includes(key));
 }
 
-export function isSessionCreateBody(body: unknown, workspaceId: string | undefined, legacy = false): boolean {
-  if (legacy && body === null) return true;
+export function isSessionCreateBody(
+  body: unknown,
+  workspaceId: string | undefined,
+): body is {
+  workspaceId: string;
+  assistantInstructions?: AssistantInstructions;
+  initialToolToggles?: Partial<Record<ToolToggleKey, boolean>>;
+} {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const value = body as Record<string, unknown>;
-  if (Object.keys(value).some((key) => key !== 'workspaceId' && key !== 'assistantInstructions')) return false;
+  if (Object.keys(value).some((key) => !['workspaceId', 'assistantInstructions', 'initialToolToggles'].includes(key)))
+    return false;
   return (
     typeof value.workspaceId === 'string' &&
     value.workspaceId === workspaceId &&
-    (value.assistantInstructions === undefined || isAssistantInstructions(value.assistantInstructions))
+    (value.assistantInstructions === undefined || isAssistantInstructions(value.assistantInstructions)) &&
+    (value.initialToolToggles === undefined || isToolToggles(value.initialToolToggles))
   );
 }
 

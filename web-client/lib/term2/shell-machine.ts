@@ -61,8 +61,8 @@ const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraf
 };
 
 /**
- * A chat that a failed first send already created keeps the context it was created with, and tool switches already
- * applied to it. So once the draft's context changes, the next send creates a new chat instead of reusing that one.
+ * A chat that a failed first send already created keeps its initial instructions and tool switches.
+ * Once the draft's context changes, the next send creates a new chat instead of reusing that one.
  */
 function withContext<Draft extends NonNullable<ShellState['draft']>>(before: Draft, after: Draft): Draft {
   // Compared with sorted keys: the same switches picked in another order are the same context.
@@ -235,22 +235,25 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
         firstSend: { message, composer: state.composer },
       };
       const created = state.draft.createdSessionId;
+      const { toolToggles, ...setup } = state.draft.config;
       return result(next, [
         created
-          ? { type: 'applyDraftConfig', tag, sessionId: created, config: state.draft.config }
+          ? { type: 'applyDraftConfig', tag, sessionId: created, config: setup }
           : {
               type: 'createSession',
               tag,
               workspaceId: state.draft.workspaceId,
               assistantInstructions: state.draft.assistantInstructions,
+              ...(toolToggles ? { initialToolToggles: toolToggles } : {}),
             },
       ]);
     }
     case 'SESSION_CREATED': {
       if (!isCurrent(state, action.tag) || !state.draft || !state.starting) return result(state);
       const draft = { ...state.draft, createdSessionId: action.sessionId };
+      const { toolToggles: _initialTools, ...setup } = draft.config;
       return result({ ...state, draft }, [
-        { type: 'applyDraftConfig', tag: action.tag, sessionId: action.sessionId, config: draft.config },
+        { type: 'applyDraftConfig', tag: action.tag, sessionId: action.sessionId, config: setup },
       ]);
     }
     case 'DRAFT_CONFIG_APPLIED': {

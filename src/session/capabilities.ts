@@ -38,6 +38,8 @@ export type DirectContextPort = {
 };
 export type DirectContextCapabilities = {
   readonly memory?: DirectMemoryCapability;
+  /** Effective group switch can hide native memory without replacing its session lifetime. */
+  readonly memoryEnabled?: boolean;
   readonly assistantInstructions?: AssistantInstructions;
   readonly hooks?: ReturnType<typeof createDirectHooks>;
   readonly verification?: Pick<Parameters<typeof createDirectGoalVerifier>[0], 'operations' | 'limits'>;
@@ -98,20 +100,26 @@ export function bindDirectCapabilities(options: {
   };
   const write = (turnId: TurnId, generation: number, facts: readonly DirectContextFact[]): boolean =>
     options.validTurn(turnId) && options.commit(generation, facts, turnId);
+  const activeMemory = () => (capabilities.memoryEnabled === false ? undefined : capabilities.memory);
 
   const planRequest = (request: ModelRequest, turnId?: TurnId) => {
+    const memory = activeMemory();
     const { instructions, requestGoal } = planDirectInstructions(
       request.instructions,
       options.read(),
-      capabilities.memory,
+      memory,
       capabilities.assistantInstructions,
     );
-    const bound: Tool[] = [...(capabilities.memory?.tools ?? [])];
+    const bound: Tool[] = [...(memory?.tools ?? [])];
     // Absent until this session first has a goal, then stable across every later
     // change, including clearing; execution rejects an inactive goal.
     if (assistantFeatureEnabled(capabilities.assistantInstructions, 'goals') && goalEverSet(requestGoal))
       bound.push(createDirectGoalCheckTool({ requestGoal, readGoal: () => options.read().goal }));
-    if (capabilities.modelRollover !== false && options.canRollover?.())
+    if (
+      capabilities.modelRollover !== false &&
+      assistantFeatureEnabled(capabilities.assistantInstructions, 'rollover') &&
+      options.canRollover?.()
+    )
       bound.push(
         createDirectRolloverTool((request) =>
           turnId && options.requestRollover
@@ -204,15 +212,16 @@ export function bindDirectCapabilities(options: {
     humanPlan(admissionId: string, input: readonly Item[]) {
       if (!assistantFeatureEnabled(capabilities.assistantInstructions, 'memory'))
         return { facts: [], modelInput: input };
-      if (!capabilities.memory) return { facts: [], modelInput: input };
+      const memory = activeMemory();
+      if (!memory) return { facts: [], modelInput: input };
       // Global facts are accepted once, not re-admitted on every human input.
       return planDirectHumanContext({
         state: options.read(),
         admissionId,
         input,
         memory: {
-          ...capabilities.memory,
-          facts: options.read().memory.globalSnapshot === undefined ? capabilities.memory.facts : [],
+          ...memory,
+          facts: options.read().memory.globalSnapshot === undefined ? memory.facts : [],
         },
       });
     },
@@ -220,11 +229,14 @@ export function bindDirectCapabilities(options: {
       !assistantFeatureEnabled(capabilities.assistantInstructions, 'memory')
         ? []
         : options.read().memory.globalSnapshot === undefined
-        ? capabilities.memory?.facts ?? []
+        ? activeMemory()?.facts ?? []
         : [],
-    finalizeHuman: assistantFeatureEnabled(capabilities.assistantInstructions, 'memory')
-      ? capabilities.automaticMemory
-      : undefined,
+    get finalizeHuman() {
+      return capabilities.memoryEnabled !== false &&
+        assistantFeatureEnabled(capabilities.assistantInstructions, 'memory')
+        ? capabilities.automaticMemory
+        : undefined;
+    },
     accepted(line: FactLine) {
       if (!capabilities.hooks) return;
       const fact = line.fact;

@@ -58,6 +58,16 @@ export function isToolToggleKey(key: string): key is ToolToggleKey {
   return CAPABILITY_GROUP_KEYS.has(key);
 }
 
+/** Validates a sparse per-chat tool override, not a replacement for the profile or host policy. */
+export function isToolToggles(value: unknown): value is Partial<Record<ToolToggleKey, boolean>> {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(([key, enabled]) => isToolToggleKey(key) && typeof enabled === 'boolean')
+  );
+}
+
 /** A per-chat switch can mask a capability, but it cannot add one to the profile. */
 export function unavailableProfileToolToggles(capabilities: ReadonlySet<string>): readonly ToolToggleKey[] {
   return CAPABILITY_GROUPS.filter(

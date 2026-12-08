@@ -3,7 +3,7 @@ import type { SessionAccountStore } from '../model/providers/oauth-session-accou
 import { getProfileMetadata } from '../config/profiles/active-profile.js';
 import type { ModelRef } from '../model/index.js';
 import { createProviderRegistry } from '../model/provider.js';
-import type { DirectContextCapabilities } from '../session/capabilities.js';
+import type { DirectContextCapabilities, DirectContextPort } from '../session/capabilities.js';
 import type { DirectAcceptedConfiguration } from '../session/commands/command-types.js';
 import type { DirectConversationRuntime, DirectRuntimeContext } from '../session/store.js';
 import { createToolSurface } from './tool-surface.js';
@@ -48,6 +48,7 @@ export type DirectConfigurationOptions = {
   readonly configuration: DirectAppConfiguration;
   /** Already-created Session capabilities. Do not invoke the context factory again. */
   readonly capabilities: DirectContextCapabilities;
+  readonly contextPort: DirectContextPort;
   readonly memoryBinding: DirectConfigMemoryBinding;
   /**
    * App/user authority, BEFORE assembly. Must refuse unauthorized billing/provider
@@ -108,8 +109,13 @@ export async function prepareDirectConfiguration(
     );
     // Resolve validates the actual application provider without dispatching a request.
     models.resolve(model);
+    const memoryEnabled =
+      context.workspace.target === 'local' && directMainMemoryEnabled(settings) && settings.get('memory.enabled');
     const rebound = {
-      ...options.memoryBinding.rebind(surface, options.capabilities),
+      ...(memoryEnabled
+        ? options.memoryBinding.bind(surface, settings, options.contextPort, options.capabilities)
+        : options.capabilities),
+      memoryEnabled,
       nativeToolSlots: surface.runtime.nativeToolSlots,
       modelRollover: options.surfaceOptions.sessionBrowser === true && surface.runtime.nativeToolSlots.sessions,
     };

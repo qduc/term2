@@ -54,7 +54,8 @@ From reading the code, not run:
 
 1. The editor holds only the intro paragraph and the style rules from `bare.md`.
    Term2 builds everything else each time it builds the prompt.
-2. Freehand is a built-in preset with no special code path.
+2. Freehand is a built-in preset; the server applies its explicit choices, not
+   its label.
 3. Tools live in the same panel. Skills and Memory have one switch each (their
    existing tool toggle), which also removes their prompt text.
 4. Model and approval mode stay under the composer.
@@ -71,7 +72,7 @@ one kind:
   kind: 'composed';
   text?: string;       // absent = Term2's current default intro and style rules
   blocks?: { environment?: boolean; projectInstructions?: boolean; guidance?: boolean };
-  features?: { goals?: boolean; rollover?: boolean };
+  features?: { goals?: boolean; rollover?: boolean; runCode?: boolean };
   statusLine?: boolean;
   presetName?: string; // label only
 }
@@ -125,8 +126,14 @@ produce a system prompt byte-identical to today's `inherited` prompt.
    text with every block off, which sends what they send now.
 7. **Docs.** `src/session/README.md`, contracts 13 and 14, `web-client/SOURCE.md`.
 
-Built-in Freehand preset: its short text; Environment and Project instructions
-on; Tool guidance off; Skills off; status line on; other tools follow Settings.
+Built-in Freehand preset: short text and the per-request status line, with
+Environment and Project instructions on and Tool guidance off. It turns off all
+tool groups except Shell commands, plus the Goals, Rollover and Tool scripting
+features. Tool scripting (`run_code`) shares the shell capability but is a
+separate declaration. If Settings or the host withholds shell, Freehand offers
+no tools; it does not change approvals, sandboxing, or automatic compaction.
+These choices apply to new Freehand drafts, not to chats already saved under
+that name. MCP is not wired into the built-in web gateway (decision 5).
 
 ## Verification
 

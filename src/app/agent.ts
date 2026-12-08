@@ -631,7 +631,7 @@ export const getAgentDefinition = (
   // Registered last so its bridge exposes every other tool this profile
   // resolved. The registry it actually calls is injected later by
   // bindRunCodeRegistry, once the policy layer has wrapped these definitions.
-  if (hasCapability('shell')) {
+  if (hasCapability('shell') && deps.promptSelection?.runCode !== false) {
     const filesystemScope =
       filesystemReadEnabled || filesystemWriteEnabled
         ? {

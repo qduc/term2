@@ -2,6 +2,7 @@
 import type { FactSchema, FactValidation } from './log-facts.js';
 import { validDirectQueueOrigin, directContentSchema } from '../queue-decode.js';
 import { isAssistantInstructions } from '../../shared/contracts/assistant-instructions.js';
+import { isToolToggles } from '../../config/tool-toggles.js';
 import {
   validateBudgetEvidence,
   validateCompactionFact,
@@ -122,6 +123,7 @@ export const nativeSchemas: Record<string, FactSchema> = {
     check.optionalText(fact, 'forkedFrom');
     if ('assistantInstructions' in fact && !isAssistantInstructions(fact['assistantInstructions']))
       check.fail('assistantInstructions');
+    if ('initialToolToggles' in fact && !isToolToggles(fact['initialToolToggles'])) check.fail('initialToolToggles');
     if (
       'rolloverFrom' in fact &&
       (typeof fact['rolloverFrom'] !== 'string' || !directSessionId.test(fact['rolloverFrom']))

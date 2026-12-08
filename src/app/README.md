@@ -281,8 +281,11 @@ owns its original graph. Replacement rebinds the script registry. Memory leaves 
 actual surface offers `run_code`; otherwise the leaves remain directly callable. The source
 tool spec keeps `description` live: `run_code` binds its catalog after initial
 surface assembly, and a copied string silently omits native memory leaves.
-`config-memory.ts` re-adapts the captured leaves on configuration even
-when none is top-level. Late source-leaf adaptation retains the raw approval
+`config-memory.ts` binds memory to the replayed Session context the first time
+profile, settings and local workspace permit it, including an explicit enable
+during empty-chat setup. Later configurations re-adapt the captured leaves even
+when none is top-level. Disabled generations hide memory without initializing or
+replacing its stores or accepted snapshots. Late source-leaf adaptation retains the raw approval
 policy and interceptors registered by `buildAgentTools`; it must not re-register
 the wrapped `needsApproval` interrupt marker as the authorization predicate.
 Bare suppresses inline memory guidance without changing

@@ -29,11 +29,21 @@ function prepareConversationGeneration(
   supplied: DirectPreparedConfiguration['capabilities'] | undefined,
   candidate: DirectPreparedConfiguration,
 ): PreparedConversationGeneration {
+  const { capabilities } = candidate;
+  // An initially masked capability has no stores or snapshot to replace. On
+  // first enablement the app binds it to the same replayed Session context.
+  const initializesMemory =
+    (!supplied?.memory || supplied.memory.access === 'none') &&
+    !supplied?.automaticMemory &&
+    capabilities.memoryEnabled === true &&
+    capabilities.memory !== undefined &&
+    capabilities.memory.access !== 'none';
   if (
-    candidate.capabilities.hooks !== supplied?.hooks ||
-    candidate.capabilities.automaticMemory !== supplied?.automaticMemory ||
-    candidate.capabilities.memory?.globalContext !== supplied?.memory?.globalContext ||
-    candidate.capabilities.memory?.facts !== supplied?.memory?.facts
+    capabilities.hooks !== supplied?.hooks ||
+    (!initializesMemory &&
+      (capabilities.automaticMemory !== supplied?.automaticMemory ||
+        capabilities.memory?.globalContext !== supplied?.memory?.globalContext ||
+        capabilities.memory?.facts !== supplied?.memory?.facts))
   )
     throw new Error('Configure attempted to replace the Session hooks or memory lifetime');
   const expectedWorkspace = deps.toolContext?.workspace;

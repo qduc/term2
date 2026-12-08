@@ -14,7 +14,7 @@ import { SkillsPopover } from '../ComposerPopovers';
 import { ModelPicker } from '../ModelPicker';
 import { readDefaultToolToggles, summarizeToolToggles } from '../tool-switches';
 import { UsagePopover } from '../UsagePopover';
-import { allPresets, changedToggles, toAssistantInstructions } from '../../../lib/term2/context-presets';
+import { allPresets, presetToolToggles, toAssistantInstructions } from '../../../lib/term2/context-presets';
 import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 
 /** Under the message box: skills and commands, the model and approval pickers, usage, and send/steer/stop. */
@@ -79,7 +79,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
     const preset = allPresets().find((item) => item.name === name);
     if (!preset) return;
     dispatch({ type: 'DRAFT_ASSISTANT_INSTRUCTIONS_PICKED', selection: toAssistantInstructions(preset, name) });
-    const toggles = changedToggles(preset.toolToggles ?? {}, defaultToolToggles);
+    const toggles = presetToolToggles(preset, defaultToolToggles);
     void ops.updateSessionConfig({ toolToggles: Object.keys(toggles).length > 0 ? toggles : undefined });
   };
   const popoverSide: 'top' | 'bottom' = f.isDraft ? 'bottom' : 'top';

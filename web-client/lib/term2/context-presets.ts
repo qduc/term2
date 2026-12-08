@@ -12,7 +12,7 @@ import {
   type AssistantInstructions,
   type PromptBlocks,
 } from './assistant-instructions';
-import type { SessionToolToggleKey, SessionToolToggles } from './types';
+import { SESSION_TOOL_TOGGLE_KEYS, type SessionToolToggleKey, type SessionToolToggles } from './session-config';
 
 const PRESETS_KEY = 'term2.web.contextPresets';
 /** The #638 presets: a name and the whole prompt as text. */
@@ -23,7 +23,7 @@ export type ContextChoices = {
   /** Absent: Term2's default instructions. */
   readonly text?: string;
   readonly blocks?: PromptBlocks;
-  readonly features?: { readonly goals?: boolean; readonly rollover?: boolean };
+  readonly features?: Extract<AssistantInstructions, { kind: 'composed' }>['features'];
   readonly statusLine?: boolean;
   /** Only the tool switches that differ from Settings. */
   readonly toolToggles?: SessionToolToggles;
@@ -39,12 +39,24 @@ export const BUILTIN_PRESETS: readonly ContextPreset[] = [
     name: 'Freehand',
     text: FREEHAND_PROMPT,
     blocks: { guidance: false },
+    features: { goals: false, rollover: false, runCode: false },
     statusLine: true,
-    toolToggles: { 'tools.skills.enabled': false },
+    // Leave shell to Settings and host policy; don't force it on.
+    toolToggles: Object.fromEntries(
+      SESSION_TOOL_TOGGLE_KEYS.filter((key) => key !== 'tools.shell.enabled').map((key) => [key, false]),
+    ),
   },
 ];
 
 export const isBuiltinPreset = (name: string) => BUILTIN_PRESETS.some((preset) => preset.name === name);
+
+/** Freehand's explicit off switches survive later Settings changes; other presets store only differences. */
+export function presetToolToggles(
+  preset: ContextPreset,
+  defaults: Record<SessionToolToggleKey, boolean>,
+): SessionToolToggles {
+  return BUILTIN_PRESETS.includes(preset) ? preset.toolToggles ?? {} : changedToggles(preset.toolToggles ?? {}, defaults);
+}
 
 const onlyOff = <T extends object>(flags: T | undefined): Partial<T> | undefined => {
   const off = Object.entries(flags ?? {}).filter(([, on]) => on === false);
@@ -79,9 +91,8 @@ export function matchingPreset(
   preferred?: string,
 ): ContextPreset | undefined {
   const wanted = fingerprint(choices);
-  // A preset's switch that Settings already has that way is not a difference, as in the choices themselves.
   const matches = presets.filter(
-    (preset) => fingerprint({ ...preset, toolToggles: changedToggles(preset.toolToggles ?? {}, defaults) }) === wanted,
+    (preset) => fingerprint({ ...preset, toolToggles: presetToolToggles(preset, defaults) }) === wanted,
   );
   return matches.find((preset) => preset.name === preferred) ?? matches[0];
 }
@@ -107,7 +118,7 @@ export function toChoices(
     return normalizeChoices({
       ...custom,
       blocks: { environment: false, projectInstructions: false, guidance: false },
-      features: { goals: features?.goals, rollover: features?.rollover },
+    features: { goals: features?.goals, rollover: features?.rollover },
       // A literal chat could switch memory off by itself; the panel shows that on the one Memory switch.
       ...(features?.memory === false ? { toolToggles: { ...toolToggles, 'tools.memory.enabled': false } } : tools),
     });

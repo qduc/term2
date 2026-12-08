@@ -18,7 +18,6 @@ export function createLaunchConfigurationScope(authorizeModel: AuthorizeModel = 
     isLaunch: boolean;
   }>();
   return {
-    authorizeModel,
     run<Result>(sessionId: string, configuration: DirectAppConfiguration, operation: () => Promise<Result>) {
       return context.run({ sessionId, configuration, isLaunch: true }, operation);
     },

@@ -476,10 +476,6 @@ export function createDaemonV11Port(
       requireLocalCaller(principal);
       return canonicalizeLocalCwd(cwd);
     },
-    handoffSessionV11: (principal, sourceSessionId, input) => {
-      requireLocalCaller(principal);
-      return deps.app.handoff(sourceSessionId, input.model, input.text ?? '');
-    },
     readTuiSettings: (principal, sessionId) => readDaemonTuiSettings(fullDeps, principal, sessionId),
     updateScopedSettings: (principal, params) => updateDaemonScopedSettings(fullDeps, principal, params),
     listModelsV11: (principal, params) => listDaemonModelsV11(fullDeps, principal, params),

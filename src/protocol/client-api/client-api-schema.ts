@@ -231,12 +231,6 @@ const SessionForkParamsSchema = z.strictObject({
   sourceSessionId: ControlFreeString,
 });
 
-const SessionHandoffParamsSchema = z.strictObject({
-  sourceSessionId: ControlFreeString,
-  name: ControlFreeString.optional(),
-  text: z.string().optional(),
-});
-
 const SessionCloseParamsSchema = z.strictObject({
   sessionId: ControlFreeString,
   force: z.boolean().optional(),
@@ -377,7 +371,6 @@ export const CLIENT_API_SCHEMAS = {
   sessionCreateParams: SessionCreateParamsSchema,
   sessionCreateResult: SessionCreateResultSchema,
   sessionForkParams: SessionForkParamsSchema,
-  sessionHandoffParams: SessionHandoffParamsSchema,
   sessionCloseParams: SessionCloseParamsSchema,
   sessionAttachParams: SessionAttachParamsSchema,
   sessionSnapshotEvent: SessionSnapshotEventSchema,

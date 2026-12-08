@@ -219,7 +219,6 @@ async function withUnixObservationDaemon(
       shutdown: unused,
       resolveCwdGrant: unused,
       forkSession: unused,
-      handoffSession: unused,
     },
     v11: {
       // Launch policy is exercised in daemon-unix-conformance. Here only the resume-before-attach protocol matters.

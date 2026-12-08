@@ -320,7 +320,6 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
           grants,
           configuration,
           allowWrite: args.allowWrite,
-          onSessionCreated: (id) => sessionIndexBundle.index.refresh(id),
         }),
         localOwnerUserId: args.localOwnerUserId,
         audit: (event) => appendFile(auditPath, `${JSON.stringify(event)}\n`, { mode: 0o600 }),

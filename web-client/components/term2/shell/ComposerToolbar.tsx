@@ -123,7 +123,6 @@ export const ComposerToolbar = memo(function ComposerToolbar({
                   : undefined
               }
               onCommand={(commandId) => void session.invokeCommand(commandId)}
-              onHandoff={() => void ops.handoff()}
             />
           </div>
         </PopoverAnchor>

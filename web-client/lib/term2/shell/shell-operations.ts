@@ -52,7 +52,6 @@ export interface ShellOperations {
   /** Retry under a reply: resendFromTurn, and its failure shown under that turn until the page shows something else. */
   retryReply: ResendFromTurn;
   rewind(target: RewindTargetSummary, restoreText: boolean): Promise<void>;
-  handoff(): Promise<void>;
   toggleSkills(): void;
   openProviderSetup(): void;
   providerChosen(model: ModelSummary): void;
@@ -460,17 +459,6 @@ export function createShellOperations(runtime: {
       if (ok && restoreText && target.text && isCurrentTag(store.get(), tag)) {
         dispatch({ type: 'TEXT_RESTORED', tag, text: target.text });
         window.setTimeout(focusComposerIfIdle, 50);
-      }
-    },
-
-    async handoff() {
-      const { sessionId, selectedWorkspaceId } = facts.get();
-      if (!sessionId) return;
-      try {
-        const { sessionId: nextId } = await term2Client.handoff(sessionId);
-        dispatch({ type: 'CHAT_PICKED', sessionId: nextId, workspaceId: selectedWorkspaceId ?? null });
-      } catch (error) {
-        notice('config', error instanceof Error ? error.message : 'Could not hand off chat.');
       }
     },
 

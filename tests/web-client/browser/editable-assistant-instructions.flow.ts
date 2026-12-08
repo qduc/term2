@@ -129,6 +129,14 @@ test('inherited instructions are readable while a started chat is streaming', as
   try {
     const stop = page.getByRole('button', { name: 'Stop agent turn' });
     await expect(stop).toBeVisible();
+    const [sessionId] = await sessionIds(page, app);
+    const origin = new URL(page.url()).origin;
+    const legacy = await page.request.post(`${origin}/api/term2/sessions/${sessionId}/config?format=agent-wire-v2`, {
+      data: {},
+    });
+    expect(legacy.ok()).toBe(true);
+    expect(await legacy.json()).not.toHaveProperty('defaultInstructionText');
+
     await plus(page).click();
     await page.getByRole('menuitem', { name: 'View context…' }).click();
     await expect(dialog.getByText(/keep the prompt cache/i)).toBeVisible();

@@ -19,7 +19,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
     const sessionId = validateOpaqueId(rawSessionId, 'session ID');
     const resolved = await resolveSessionWorkspace(sessionId);
     if ('response' in resolved) return resolved.response;
-    if (new URL(request.url).searchParams.get('format') !== TERM2_WIRE_PROTOCOL) throw new LocalValidationError('agent-wire-v2 negotiation required');
+    const search = new URL(request.url).searchParams;
+    if (search.get('format') !== TERM2_WIRE_PROTOCOL) throw new LocalValidationError('agent-wire-v2 negotiation required');
     const body = await readJsonBody(request);
     const discovery = Object.keys(body).length === 0;
     const allowedKeys = ['clientRequestId', 'expectedRevision', 'admission', 'modelSelection', 'reasoningEffort', 'mode', 'approvalMode', 'toolToggles'];
@@ -50,12 +51,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
           throw new LocalValidationError('Invalid tool toggles');
       }
     }
+    const includeDefault = discovery && search.get('include') === 'defaultInstructionText';
     const response = await term2GatewayClient.request({
       userId: LOCAL_OWNER_USER_ID,
       purpose: 'session_update', method: 'POST', rpcPath: rpc.sessionConfig(sessionId),
       // session_update assertions bind only the session; the gateway checks its owner.
       sessionId, body,
-      query: `?format=${TERM2_WIRE_PROTOCOL}`,
+      query: `?format=${TERM2_WIRE_PROTOCOL}${includeDefault ? '&include=defaultInstructionText' : ''}`,
       preserveConfigureResult: !discovery,
     });
     return NextResponse.json(response.body ?? {}, { status: response.statusCode, headers: response.headers['x-term2-config-format'] === TERM2_WIRE_PROTOCOL ? { 'x-term2-config-format': TERM2_WIRE_PROTOCOL } : {} });

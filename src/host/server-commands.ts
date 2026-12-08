@@ -228,9 +228,18 @@ export async function configureSession(
   if (Object.keys(body).length === 0) {
     // App observes installed settings and native commandRevision together. Do not
     // combine this attachment's old snapshot selection with a later revision query.
+    const { defaultInstructionText, ...configuration } = await presentation.configuration(
+      principal,
+      connection.snapshot,
+    );
+    // Existing v2 clients reject unknown response keys, so this field is opt-in.
+    const includeDefault = input.url.searchParams.get('include') === 'defaultInstructionText';
     return {
       status: 200,
-      body: await presentation.configuration(principal, connection.snapshot),
+      body:
+        includeDefault && defaultInstructionText !== undefined
+          ? { ...configuration, defaultInstructionText }
+          : configuration,
       ...(v2 ? { headers: { 'x-term2-config-format': 'agent-wire-v2' } } : {}),
     };
   }

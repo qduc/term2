@@ -338,11 +338,15 @@ shown separately. Neither a transport failure nor later discovery becomes a
 fabricated original outcome or installed revision.
 
 `readSessionConfig` is separate empty `POST {}` current discovery, retaining the
-existing app-owned body and validating session identity. Native numeric defaults
-revisions stay numeric. Discovery does not preflight-lock admission. Receipt UI
-is session-keyed; late callbacks do not mutate another session. The retry handle
-exists only while mounted, not in a durable command outbox. Navigation/reload
-loses it; retain the displayed original request/key before leaving unresolved work.
+existing app-owned body and validating session identity. The client requests
+`include=defaultInstructionText`; the BFF forwards it only for discovery. Without
+the selector, strict older clients still receive the previous response shape. If
+the field is absent, the client treats the default instruction text as unavailable.
+Native numeric defaults revisions stay numeric. Discovery does not preflight-lock
+admission. Receipt UI is session-keyed; late callbacks do not mutate another
+session. The retry handle exists only while mounted, not in a durable command
+outbox. Navigation/reload loses it; retain the displayed original request/key
+before leaving unresolved work.
 
 ## Activation and evidence limits
 

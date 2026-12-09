@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ChevronRight, CircleAlert, Layers } from 'lucide-react';
+import { ChevronRight, Layers } from 'lucide-react';
 import type { Term2Command, Term2CompletionNotice } from '../../lib/term2/types';
 import { describeCommand, CommandCard } from './CommandCard';
 import type { DisplayMode } from './TurnTimeline';
@@ -17,16 +17,10 @@ export function CompletionNoticeCard({
   notice: Term2CompletionNotice;
   nested?: boolean;
 }) {
-  const failed = notice.status === 'failed';
   const title = `Background ${notice.taskKind} ${notice.status}`;
-  const Icon = failed ? CircleAlert : Layers;
   const summary = (
     <>
-      <Icon
-        aria-hidden
-        className={`h-4 w-4 shrink-0 ${failed ? 'text-red-600 dark:text-red-400' : ''}`}
-        strokeWidth={1.75}
-      />
+      <Layers aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
       <span>{title}</span>
     </>
   );
@@ -192,8 +186,6 @@ export function ToolGroup({
   // line appear and vanish, and the row's height changes once, when other content follows it.
   const active = commands.filter((c) => c.status === 'running' || c.status === 'pending');
   const backgroundFailures = completions.filter((c) => c.status === 'failed').length;
-  const failed = commands.filter((c) => c.status === 'failed').length + backgroundFailures;
-  const allFailed = failed === commands.length + completions.length;
   const summary = asSentence(summarizeCompletedTools(commands, completions));
   // A call that was issued but hasn't started yet reads as running, so line 2 doesn't cycle through
   // "waiting" -> "running" -> "done" on every call.
@@ -220,8 +212,6 @@ export function ToolGroup({
             <span aria-hidden className="flex h-4 w-4 items-center justify-center">
               <span className="t2-heartbeat h-2 w-2 rounded-full bg-teal-500 ring-2 ring-teal-500/25" />
             </span>
-          ) : allFailed ? (
-            <CircleAlert aria-hidden className="h-4 w-4 text-red-600 dark:text-red-400" />
           ) : (
             <Layers aria-hidden className="h-4 w-4" strokeWidth={1.75} />
           )}
@@ -230,7 +220,7 @@ export function ToolGroup({
           <span className="flex items-center gap-1.5 leading-5">
             <span className="truncate">{summary}</span>
             {backgroundFailures > 0 && (
-              <span className="shrink-0 text-xs text-red-600 dark:text-red-400">
+              <span className="shrink-0 text-xs text-muted-foreground">
                 · {backgroundFailures} background {backgroundFailures === 1 ? 'failure' : 'failures'}
               </span>
             )}
@@ -239,23 +229,13 @@ export function ToolGroup({
               className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${open ? 'rotate-90' : ''}`}
             />
           </span>
-          {failures && (
-            <span
-              className={`block truncate text-xs leading-4 ${allFailed ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}
-            >
-              {failures}
-            </span>
-          )}
+          {failures && <span className="block truncate text-xs leading-4 text-muted-foreground">{failures}</span>}
         </span>
       </button>
       {live && !open && (
         <p
           className={`truncate pl-6 text-xs leading-5 ${
-            latest.status === 'failed'
-              ? 'text-red-600 dark:text-red-400'
-              : active.length > 0
-                ? 't2-shimmer text-muted-foreground'
-                : 'text-muted-foreground'
+            active.length > 0 ? 't2-shimmer text-muted-foreground' : 'text-muted-foreground'
           }`}
         >
           {currentText}

@@ -112,13 +112,13 @@ export function StatusIcon({ status }: { status: Term2Command['status'] }) {
     );
   }
   if (status === 'completed') return <Check aria-hidden className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />;
-  if (status === 'failed') return <CircleAlert aria-hidden className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />;
+  if (status === 'failed') return <CircleAlert aria-hidden className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" />;
   return <Minus aria-hidden className="h-3.5 w-3.5 text-zinc-400" />;
 }
 
-/** The tool's own icon, replaced by a spinner or warning while that state is the news. */
+/** The tool's own icon, replaced by a status indicator while the call is still active. */
 function ToolIcon({ command }: { command: Term2Command }) {
-  if (command.status === 'running' || command.status === 'pending' || command.status === 'failed')
+  if (command.status === 'running' || command.status === 'pending')
     return <StatusIcon status={command.status} />;
   const Icon = ICONS[command.toolName] ?? Wrench;
   return <Icon aria-hidden className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" strokeWidth={1.75} />;
@@ -165,7 +165,7 @@ export function CommandCard({ command }: { command: Term2Command }) {
           </span>
         )}
         {command.status === 'failed' && errorLine && !open && (
-          <span className="min-w-0 truncate text-xs text-red-600/90 dark:text-red-400/90" title={errorLine}>
+          <span className="min-w-0 truncate text-xs text-zinc-500 dark:text-zinc-400" title={errorLine}>
             {errorLine}
           </span>
         )}
@@ -176,9 +176,7 @@ export function CommandCard({ command }: { command: Term2Command }) {
             </span>
           )}
           {command.status === 'failed' && !errorLine && (
-            <span className="rounded-full bg-red-500/10 px-1.5 py-0.5 text-xs font-medium leading-4 text-red-600 dark:text-red-400">
-              failed
-            </span>
+            <span className="text-xs leading-4 text-zinc-500 dark:text-zinc-400">failed</span>
           )}
           {(command.status === 'aborted' || command.status === 'unknown') && (
             <span className="text-xs leading-4 text-zinc-500">{command.status}</span>
@@ -198,7 +196,7 @@ export function CommandCard({ command }: { command: Term2Command }) {
           )}
           {command.output && <ToolOutputPreview toolName={command.toolName} output={command.output} />}
           {cleanError && (
-            <div className="rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-xs leading-5 text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+            <div className="rounded-xl border border-black/[0.07] bg-zinc-50/80 px-3 py-2 text-xs leading-5 text-zinc-600 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300">
               {cleanError}
             </div>
           )}

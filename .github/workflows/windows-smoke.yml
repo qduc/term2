@@ -27,6 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Set the npm cache path for setup and global installs
+        run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'term2-npm-cache'
+          "NPM_CONFIG_CACHE=$cache" >> $env:GITHUB_ENV
+
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -60,7 +65,8 @@ jobs:
         run: |
           $prefix = Join-Path $env:RUNNER_TEMP 'term2 install'
           $tarball = Get-Item (Join-Path $env:RUNNER_TEMP 'qduc-term2-*.tgz')
-          npm.cmd install --global --prefix $prefix --no-audit --no-fund $tarball.FullName
+          # Reuse cached registry metadata without revalidating it; missing entries still download.
+          npm.cmd install --global --prefix $prefix --prefer-offline --no-audit --no-fund $tarball.FullName
 
       - name: Verify the installed CLI
         run: |

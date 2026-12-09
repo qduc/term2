@@ -25,7 +25,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
 
       - name: Set the npm cache path for setup and global installs
         run: |
@@ -41,7 +42,8 @@ jobs:
             package.json
             pnpm-lock.yaml
 
-      - uses: pnpm/action-setup@v6
+      - &setup-pnpm
+        uses: pnpm/action-setup@v6
         with:
           version: 11.7.0
           run_install: false
@@ -50,15 +52,18 @@ jobs:
             pnpm-lock.yaml
             pnpm-workspace.yaml
 
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build and pack the npm package
         run: |
           pnpm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm pack --pack-destination "$env:RUNNER_TEMP"
 
-      - name: Set up the shell sandbox on the disposable runner
+      - &sandbox
+        name: Set up the shell sandbox on the disposable runner
         run: pnpm exec srt windows-install --skip-profile-grant
 
       - name: Install the packed npm package
@@ -84,6 +89,44 @@ jobs:
 
           $entry = Join-Path $prefix 'node_modules/@qduc/term2/dist/cli.js'
           pnpm release:smoke --installed-cli $entry --web --sandbox-shell --fixture scripts/provider-black-box/fixtures/openai-compatible/cli-release-turn-v1-openai-chat.json
+
+      - name: Install the Windows console test driver
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: npm.cmd install --prefix (Join-Path $env:RUNNER_TEMP 'term2-tui-probe') --no-save --no-audit --no-fund node-pty@1.1.0
+
+      - name: Verify the installed TUI in a Windows console
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          $entry = Join-Path $env:RUNNER_TEMP 'term2 install/node_modules/@qduc/term2/dist/cli.js'
+          $ptyPrefix = Join-Path $env:RUNNER_TEMP 'term2-tui-probe'
+          node --import tsx scripts/windows-tui-smoke.ts $entry $ptyPrefix
+
+  # These tests use the checkout build, not the globally installed tarball.
+  # Build independently so they can run while the package job installs from npm.
+  windows-integration-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - *checkout
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - *setup-pnpm
+
+      - *install
+
+      - name: Build the CLI and web client
+        run: |
+          pnpm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/build-web.mjs
+
+      - *sandbox
 
       - name: Verify ACP stdio negotiation and session replay
         if: ${{ !cancelled() }}
@@ -130,16 +173,3 @@ jobs:
           name: windows-browser-evidence
           path: ${{ runner.temp }}/term2-browser-evidence
           if-no-files-found: ignore
-
-      - name: Install the Windows console test driver
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: npm.cmd install --prefix (Join-Path $env:RUNNER_TEMP 'term2-tui-probe') --no-save --no-audit --no-fund node-pty@1.1.0
-
-      - name: Verify the installed TUI in a Windows console
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: |
-          $entry = Join-Path $env:RUNNER_TEMP 'term2 install/node_modules/@qduc/term2/dist/cli.js'
-          $ptyPrefix = Join-Path $env:RUNNER_TEMP 'term2-tui-probe'
-          node --import tsx scripts/windows-tui-smoke.ts $entry $ptyPrefix

@@ -643,6 +643,11 @@ launch. A client needing different shell or MCP executables can use `--in-proces
 `TERM2_SUPERVISED=1` instead follows `session.launch`; it never becomes another
 client's default.
 
+`pnpm dev:web` uses `TERM2_WEB_DEV` to select the development web build. The web
+launcher removes it before spawning `term2 serve` so the shared daemon does not
+treat it as a host input. If an older launcher already started the daemon with
+this flag, restart that daemon once after updating.
+
 The client respawns a daemon candidate once, and only after the first one has
 exited without the socket appearing (a draining daemon still held the lock, or
 it crashed). A candidate that is still alive is still starting (400–700 ms).

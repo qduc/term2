@@ -160,7 +160,11 @@ try {
     `${keyId}=${publicKeyPath}`,
     ...(allowWrite ? ['--allow-write'] : []),
   ];
-  const gateway = start(serveArgs, { stdio: ['ignore', 'inherit', 'pipe'] });
+  // Dev mode belongs to this launcher, not to the shared daemon that `serve`
+  // connects to or starts. Forwarding it makes normal CLI shells fail hello.
+  const gatewayEnv = { ...process.env };
+  delete gatewayEnv.TERM2_WEB_DEV;
+  const gateway = start(serveArgs, { stdio: ['ignore', 'inherit', 'pipe'], env: gatewayEnv });
   const ready = new Promise((resolve) => {
     createInterface({ input: gateway.stderr }).on('line', (line) => {
       if (!line.startsWith('GATEWAY_READY ')) {

@@ -1,3 +1,28 @@
+## [2.6.0] - 2026-12-10
+
+### Features
+
+- Detach from a running daemon session with `/detach` (or by closing/quitting the terminal) without stopping its turn or background tasks, with an exit summary and rejoin command; `term2 --resume ls` and `/resume` list live daemon sessions first, marked as running or waiting for input, and approval-mode refusals name the flag needed to join.
+- Consolidate web chat instructions, Term2 context blocks, tool toggles and presets into a single Context panel (read-only after a chat starts), with per-toggle token-impact estimates in the help popovers; the built-in Freehand preset now runs shell-only and persists initial tool choices atomically at chat creation.
+- Refresh provider model catalogs directly from the web model picker.
+- Show the web UI version and display a dismissible warning when the web UI and local daemon versions differ.
+- Edit model nicknames in both the standalone (`term2 --model`) and in-session (`/model`) terminal pickers.
+
+### Improvements
+
+- Bound task progress and deduplicate tool display output in protocol snapshots.
+- Use gateway-owned defaults when resetting web settings, and tone down failed command styling in the web UI.
+- Keep `web-client` development mode isolated from the shared user daemon.
+
+### Breaking Changes
+
+- Session handoff (`/handoff` and the legacy `/sessions/:sessionId/handoff` route) is retired in favor of context rollover.
+
+### Bug Fixes
+
+- Stop the local daemon from disconnecting healthy clients over a single large snapshot, raise the frame limit to 256 MiB, log guard disconnects, and report the reason when a terminal reattach fails.
+- Fix inherited web Context instructions getting stuck loading during a reply, stabilize Context help popover placement and switching, preserve chat tool switches across retries/resets, and stop reopening the web skill picker from immediately dismissing it.
+
 ## [2.5.0] - 2026-12-06
 
 ### Features

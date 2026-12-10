@@ -302,7 +302,7 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
         host: app.host,
         workspaces: sessionIndexBundle.workspaces,
         sessionIndex: sessionIndexBundle.index,
-        models: () => configuration.listModels(),
+        models: (refresh) => configuration.listModels(refresh),
         skills: (principal, workspaceId) => {
           if (workspaceId && grants.kindOf(workspaceId) === 'ssh') return [];
           const cwd = workspaceId

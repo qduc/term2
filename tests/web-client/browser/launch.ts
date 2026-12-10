@@ -54,6 +54,9 @@ export type ModelRequest = {
 
 export type ModelDouble = {
   readonly baseUrl: string;
+  /** Changes the upstream catalog, or makes its endpoint temporarily unavailable. */
+  readonly setCatalog: (ids: readonly string[] | null, hold?: string) => void;
+  readonly catalogFailures: () => number;
   /** Requests whose latest user message is `prompt`, in arrival order. */
   readonly turn: (prompt: string) => ModelRequest[];
   /** Requests that matched no script; a flow asserts this stays empty. */
@@ -98,6 +101,9 @@ function latestUserPrompt(request: ModelRequest): { prompt: string; toolResults:
  * not on arrival order, keeps a request the product makes on its own from consuming a scripted step.
  */
 export async function startModelDouble(scripts: Record<string, readonly ModelStep[]>): Promise<ModelDouble> {
+  let catalog: readonly string[] | null = ['mock-alpha', 'mock-beta'];
+  let catalogHold: string | undefined;
+  let catalogFailures = 0;
   const scripted: { prompt: string; request: ModelRequest }[] = [];
   const unscripted: ModelRequest[] = [];
   const errorsServed = new Map<string, number>();
@@ -119,9 +125,18 @@ export async function startModelDouble(scripts: Record<string, readonly ModelSte
   };
   const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      // Two catalog entries so flows can pick a different model without a custom entry.
-      res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-alpha' }, { id: 'mock-beta' }] }));
+      const ids = catalog;
+      const reply = () => {
+        if (!ids) catalogFailures++;
+        res.writeHead(ids ? 200 : 503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(ids ? { object: 'list', data: ids.map((id) => ({ id })) } : {}));
+      };
+      if (catalogHold) {
+        const hold = gate(catalogHold);
+        catalogHold = undefined;
+        hold.reached();
+        void hold.openP.then(reply);
+      } else reply();
       return;
     }
     let body = '';
@@ -217,6 +232,11 @@ export async function startModelDouble(scripts: Record<string, readonly ModelSte
   const address = server.address();
   return {
     baseUrl: `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1`,
+    setCatalog: (ids, hold) => {
+      catalog = ids;
+      catalogHold = hold;
+    },
+    catalogFailures: () => catalogFailures,
     turn: (prompt) => scripted.filter((entry) => entry.prompt === prompt).map((entry) => entry.request),
     unscripted: () => [...unscripted],
     held: (name) => gate(name).reachedP,

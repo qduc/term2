@@ -60,7 +60,7 @@ export type DirectOAuthBackend = {
 export type CatalogModel = { id: string; name?: string; default_reasoning_level?: string; contextWindow?: number };
 export type DirectModelBackend = {
   providerIds(): readonly string[] | Promise<readonly string[]>;
-  load(providerId: string): Promise<{ models: readonly CatalogModel[] }>;
+  load(providerId: string, refresh?: boolean): Promise<{ models: readonly CatalogModel[] }>;
 };
 
 const SOURCES = new Set<CredentialSource>([
@@ -244,7 +244,7 @@ export class DirectGlobalConfiguration {
     return { ok: this.oauth.remove(provider, accountId) === true };
   }
 
-  async listModels(): Promise<ModelCatalogEntry[]> {
+  async listModels(refresh = false): Promise<ModelCatalogEntry[]> {
     const ids = await this.models.providerIds();
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || id.length === 0)) {
       throw new DirectHostConfigError('model_catalog_unavailable', 'config');
@@ -256,7 +256,7 @@ export class DirectGlobalConfiguration {
       if (seen.has(provider)) continue;
       seen.add(provider);
       try {
-        const loaded = await this.models.load(provider);
+        const loaded = await this.models.load(provider, refresh);
         if (!loaded || !Array.isArray(loaded.models)) continue;
         for (const model of loaded.models) {
           if (!model || typeof model.id !== 'string' || model.id.length === 0) continue;

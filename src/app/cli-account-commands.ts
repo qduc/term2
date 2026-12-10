@@ -187,6 +187,7 @@ export function createDirectAccountPorts(service: ProductSettings): {
           input.originalId ?? null,
         );
         if (saved.success) {
+          if (input.originalId) catalog.invalidate(input.originalId);
           catalog.clear();
         }
         return {
@@ -221,7 +222,7 @@ export function createDirectAccountPorts(service: ProductSettings): {
     models: {
       providerIds: () =>
         getAvailableProviderIds(service, getProviderIds()).filter((id) => !isProviderDisabled(service, id)),
-      load: (providerId) => catalog.load(providerId),
+      load: (providerId, refresh) => catalog.load(providerId, refresh),
     },
   };
 }

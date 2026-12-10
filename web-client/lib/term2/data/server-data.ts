@@ -143,11 +143,19 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
   const catalog = createResource<ModelSummary[]>({
     initial: NO_MODELS,
     fetch: async () => (await client.listModels()).models,
+    fetchFresh: async () => (await client.listModels({ refresh: true })).models,
   });
+  let modelRefresh: Promise<ModelSummary[]> | undefined;
   // With local control off there is no model catalog to ask for.
   const models: Resource<ModelSummary[]> = options.localControlEnabled
-    ? catalog
-    : { ...catalog, load: async () => null, ensure: () => undefined };
+    ? {
+        ...catalog,
+        // Settings can mount before the refresh reaches the gateway. Don't let
+        // that ordinary read supersede an explicit refresh already in progress.
+        load: (key) => (modelRefresh ? modelRefresh.catch(() => null) : catalog.load(key)),
+        refresh: (key) => (modelRefresh ??= catalog.refresh(key).finally(() => (modelRefresh = undefined))),
+      }
+    : { ...catalog, load: async () => null, refresh: async () => NO_MODELS, ensure: () => undefined };
   const skills = createResource<SkillSummary[]>({
     initial: NO_SKILLS,
     fetch: async (key) => (await client.listSkills(key || undefined)).skills,
@@ -213,6 +221,8 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
   // nothing shows settings as loading meanwhile.
   const providersChanged = async () => {
     const latest = await settings.refresh().catch(() => null);
+    // A provider write needs a new list, not a request started before the write.
+    await modelRefresh?.catch(() => null);
     await models.load();
     return latest;
   };

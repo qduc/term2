@@ -50,6 +50,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export function createResource<T>(options: {
   initial: T;
   fetch: (key: string | null) => Promise<T>;
+  /** A refresh may need a different server request than an ordinary load. */
+  fetchFresh?: (key: string | null) => Promise<T>;
   /** The words `error` holds for a failed request. Default: the error's message. */
   describeError?: (error: unknown) => string;
 }): Resource<T> {
@@ -84,7 +86,8 @@ export function createResource<T>(options: {
   const run = async (key: string | null, flag: 'loading' | 'refreshing'): Promise<T> => {
     const request = begin(key, flag);
     try {
-      const data = await options.fetch(key);
+      const fetch = flag === 'refreshing' ? options.fetchFresh ?? options.fetch : options.fetch;
+      const data = await fetch(key);
       settle(request, { data, loaded: true });
       return data;
     } catch (error) {

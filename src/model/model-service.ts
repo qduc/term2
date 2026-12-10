@@ -267,6 +267,9 @@ export async function fetchModels(
     if (!providerDef) {
       throw new Error(`Provider '${provider}' is not registered`);
     }
+    // A custom provider can be edited or removed while discovery is in flight.
+    // Its old definition must not repopulate the cache for the same provider ID.
+    const canCache = () => deps.discovery || getProvider(provider) === providerDef;
 
     const rawModels = await providerDef.fetchModels(
       { settingsService, loggingService, signal: deps.signal },
@@ -323,13 +326,15 @@ export async function fetchModels(
       });
       // Do not write degraded models to disk cache.
       // Retain expired disk cache file so subsequent sessions retry upstream.
-      memory.set(cacheKey, { models: previous, timestamp: now() });
+      if (canCache()) memory.set(cacheKey, { models: previous, timestamp: now() });
       return previous;
     }
 
     if (models.length > 0) {
-      memory.set(cacheKey, { models, timestamp: now() });
-      if (!deps.discovery) writeDiskCache(provider, models, deps.cacheDir, deps.now, loggingService);
+      if (canCache()) {
+        memory.set(cacheKey, { models, timestamp: now() });
+        if (!deps.discovery) writeDiskCache(provider, models, deps.cacheDir, deps.now, loggingService);
+      }
     } else {
       loggingService.warn('Provider returned empty model catalog; skipping disk cache write', { provider });
     }

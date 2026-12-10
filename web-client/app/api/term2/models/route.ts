@@ -6,11 +6,12 @@ export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
     const page = parsePage(request);
+    const refresh = new URL(request.url).searchParams.get('refresh') === '1';
     return await forward(term2GatewayClient, {
       purpose: 'model_list',
       method: 'GET',
       rpcPath: rpc.models,
-      query: buildQuery(page),
+      query: `${buildQuery(page)}${refresh ? '&refresh=1' : ''}`,
     });
   } catch (error) {
     return errorResponse(error);

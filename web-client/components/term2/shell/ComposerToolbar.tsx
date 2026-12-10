@@ -93,7 +93,10 @@ export const ComposerToolbar = memo(function ComposerToolbar({
     [ops],
   );
   const handleToggleFavorite = useCallback((key: string) => void ops.toggleFavorite(key), [ops]);
-  const handleRefreshModels = useCallback(() => void shell.data.models.load(), [shell.data.models]);
+  const handleRefreshModels = useCallback(() => {
+    // The resource already exposes any failure to the picker.
+    void shell.data.models.refresh().catch(() => undefined);
+  }, [shell.data.models]);
   const handleOpenSettings = useCallback(() => openSettings(), []);
 
   return (
@@ -163,7 +166,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
           <ModelPicker
             config={pickerConfig}
             models={models.data}
-            loadingModels={models.loading}
+            loadingModels={models.loading || models.refreshing}
             modelsError={models.error}
             settings={settings}
             disabled={f.pickerDisabled}

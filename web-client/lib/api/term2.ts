@@ -617,8 +617,8 @@ export const term2Client = {
       signal,
     );
   },
-  listModels(signal?: AbortSignal) {
-    return getJson('/term2/models', validateModels, signal);
+  listModels(options?: { refresh?: boolean; signal?: AbortSignal }) {
+    return getJson(options?.refresh ? '/term2/models?refresh=1' : '/term2/models', validateModels, options?.signal);
   },
   readSettings(signal?: AbortSignal) {
     return getJson('/term2/settings?includeDefaults=1', validateSettings, signal);

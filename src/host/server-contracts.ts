@@ -423,7 +423,7 @@ export type ServerAudit = {
 export type ServerHostDependencies = {
   host: DirectHost;
   workspaces?: ServerWorkspaces;
-  models?(): readonly ModelCatalogEntry[] | Promise<readonly ModelCatalogEntry[]>;
+  models?(refresh?: boolean): readonly ModelCatalogEntry[] | Promise<readonly ModelCatalogEntry[]>;
   skills?(principal: Principal, workspaceId?: string): readonly SkillSummary[] | Promise<readonly SkillSummary[]>;
   configuration?: ServerConfiguration;
   mutations?: import('./daemon/global-mutations.js').GlobalMutationCoordinator;

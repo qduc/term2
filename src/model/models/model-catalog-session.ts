@@ -3,7 +3,8 @@ import { getProviderIds } from '../providers/index.js';
 import type { ILoggingService, ISettingsService } from '../../shared/service-interfaces.js';
 import { getAvailableProviderIds, isProviderDisabled } from '../provider-credentials.js';
 
-export type ModelFetcher = (provider: string) => Promise<ModelInfo[]>;
+export type ModelFetcher = (provider: string, refresh?: boolean) => Promise<ModelInfo[]>;
+type CatalogLoad = { kind: 'loaded' | 'cached' | 'stale'; models: ModelInfo[] };
 
 /**
  * Provider ids the model pickers and catalog listings may show, in registry
@@ -23,12 +24,14 @@ export class ModelCatalogSession {
   readonly #modelsByProvider = new Map<string, ModelInfo[]>();
   readonly #failedProviders = new Set<string>();
   readonly #requestIds = new Map<string, number>();
+  readonly #reloads = new Map<string, Promise<CatalogLoad>>();
   #generation = 0;
 
   constructor(deps: FetchModelsDeps & { fetcher?: ModelFetcher }) {
     this.#settingsService = deps.settingsService;
     this.#loggingService = deps.loggingService;
-    this.#fetcher = deps.fetcher ?? ((provider) => fetchModels(deps, provider));
+    this.#fetcher =
+      deps.fetcher ?? ((provider, refresh) => fetchModels(refresh ? { ...deps, ttlMs: 0 } : deps, provider));
     this.#clearCache = deps.discovery
       ? (provider) => {
           deps.discovery!.cache.delete(provider);
@@ -40,15 +43,30 @@ export class ModelCatalogSession {
     return this.#modelsByProvider.get(provider);
   }
 
-  async load(provider: string): Promise<{ kind: 'loaded' | 'cached' | 'stale'; models: ModelInfo[] }> {
+  /** An explicit reload bypasses cache hits without discarding the last-known-good catalog. */
+  async load(provider: string, refresh = false): Promise<CatalogLoad> {
+    const reloading = this.#reloads.get(provider);
+    if (reloading) return reloading;
     const cached = this.#modelsByProvider.get(provider);
-    if (cached) return { kind: 'cached', models: cached };
+    if (cached && !refresh) return { kind: 'cached', models: cached };
+
+    const pending = this.#load(provider, cached, refresh);
+    if (!refresh) return pending;
+    this.#reloads.set(provider, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.#reloads.get(provider) === pending) this.#reloads.delete(provider);
+    }
+  }
+
+  async #load(provider: string, cached: ModelInfo[] | undefined, refresh: boolean): Promise<CatalogLoad> {
     const generation = this.#generation;
     const requestId = (this.#requestIds.get(provider) ?? 0) + 1;
     this.#requestIds.set(provider, requestId);
     const isCurrent = () => generation === this.#generation && this.#requestIds.get(provider) === requestId;
     try {
-      const models = await this.#fetcher(provider);
+      const models = await this.#fetcher(provider, refresh);
       if (!isCurrent()) return { kind: 'stale', models: [] };
       this.#modelsByProvider.set(provider, models);
       return { kind: 'loaded', models };
@@ -57,6 +75,7 @@ export class ModelCatalogSession {
       this.#failedProviders.add(provider);
       const message = error instanceof Error ? error.message : String(error);
       this.#loggingService.warn(`Model selection fetch failed for ${provider}`, { error: message });
+      if (cached) return { kind: 'cached', models: cached };
       throw error;
     }
   }
@@ -68,6 +87,7 @@ export class ModelCatalogSession {
   begin(): void {
     this.#generation++;
     this.#failedProviders.clear();
+    this.#reloads.clear();
   }
 
   refresh(provider: string): void {
@@ -78,6 +98,7 @@ export class ModelCatalogSession {
   invalidate(provider: string): void {
     this.#failedProviders.delete(provider);
     this.#modelsByProvider.delete(provider);
+    this.#reloads.delete(provider);
     this.#requestIds.set(provider, (this.#requestIds.get(provider) ?? 0) + 1);
     this.#clearCache(provider);
   }
@@ -96,5 +117,6 @@ export class ModelCatalogSession {
     this.#generation++;
     this.#modelsByProvider.clear();
     this.#failedProviders.clear();
+    this.#reloads.clear();
   }
 }

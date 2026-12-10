@@ -81,7 +81,7 @@ export class ServerGlobalRoutes {
           : missing('workspace administration');
       case 'model_list':
         return this.dependencies.models
-          ? { status: 200, body: { models: await this.dependencies.models() } }
+          ? { status: 200, body: { models: await this.dependencies.models(url.searchParams.get('refresh') === '1') } }
           : publicError(503, 'model_catalog_unavailable', 'model catalog unavailable', true);
       case 'settings_read':
         return config?.read

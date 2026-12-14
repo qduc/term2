@@ -479,8 +479,11 @@ Do these steps in order. Do not skip any.
 1. **Read** sections 2.3, 3, 5, 6 and Appendix B of this plan, and your group's file list in section 8.
 2. **Worktree:** from the repository root, `git worktree add -b web-ui/<group> .worktrees/web-ui-<group> main`,
    then `pnpm install` in it (never symlink `node_modules`).
-3. **Build and capture "before":** `pnpm build && node scripts/build-web.mjs`, then the capture command Phase 1
-   writes here: _(Phase 1 fills in the command)_. Keep the output folder name.
+3. **Build and capture "before":** `pnpm build && node scripts/build-web.mjs`, then:
+   `npx playwright test --config tests/web-client/browser/ui-snapshots.config.ts --trace off`
+   (run from the repository root; the capture is `tests/web-client/browser/ui-snapshots.capture.ts`,
+   section 4.7). Output lands in `.handoff/web-ui-system/shots/<git short sha>/` (or
+   `$TERM2_UI_SNAPSHOTS_OUT`). Keep the output folder name.
 4. **Codemod:** `node scripts/web-ui-codemod.mjs <every file in your group>`. Keep its residue output.
 5. **Apply Appendix B:** for each residue line, find its row in Appendix B and apply exactly that replacement.
    Apply the section 5.4 primitive replacements that Appendix B lists for your files.
@@ -689,16 +692,58 @@ light twin in the same literal. 199 distinct light/dark colour pairs; the freque
 section 5.1. Pairing within one literal misses twins split across `cn()` arguments, which is one reason the guard's
 numbers will differ slightly. The guard (section 4.5) replaces this scan.
 
+Phase 1 resolution (section 4.5's "land near 1,990"): the guard reports 2,315 findings over 60 files at the
+Phase 1 baseline. The gap from the ~1,990 inventory is counting method, checked per file before accepting the
+guard: the inventory deduplicated class pairs within a literal (FolderSelector: 111 there, 259 occurrences here),
+while the guard counts every occurrence and every `dark:` token twice (its own finding plus its category). The
+guard also reads class lists in object-literal tone maps outside `className`/`cn()` (section 4.5 named only the
+latter), which the inventory's every-literal scan also saw and a positions-only guard would silently miss at the
+Phase 4 lock (e.g. ApprovalPicker's tone maps: 25 findings at className/`cn()` positions, 55 guard-wide). Spot
+checks against section 8 otherwise track: ChatHeader 58 guard vs 60 inventory. The first baseline generated
+during Phase 1 matched neither counter (ChatHeader recorded 37, against guard 58 and inventory 60), so it was
+generated from a superseded counter; the committed baseline is regenerated from the guard's own output, with
+`components/ui/` at zero findings and no entries.
+
 ## Appendix B: residue decisions
 
 Phase 1 fills this in (section 4.9). Phase 2–3 agents add rows only under "Unresolved".
+Rows apply after the codemod (section 7, steps 4–5), so replacements name the string as the
+codemod leaves it. Every residue token of the Phase 1 dry run (268 tokens over the section 8
+files) is covered by a row below or by an Unresolved row; a residue with no row is a plan gap
+(section 7, step 6), not a licence to invent a replacement.
 
 | Pattern or file:symbol | Replacement | Why |
 | --- | --- | --- |
-| | | |
+| `border-black/[0.04–0.1]` resting hairlines, incl. `lg:border-black/[0.06]` | `border-border` (same variant prefix); delete the `dark:border-white/[0.05–0.09]` twin | Dividers and card edges; the border token already flips in dark. The bracket-opacity form is why the codemod left these. |
+| `border-black/[0.1]` on controls: `InteractionPanel.tsx:172,174,300`, `RememberFooter.tsx:13` (`outline` const) | `border-input`; delete `dark:border-white/10` twin | These are input and button outlines, the `--input` token's job (section 5.1, `border-{300,400}`). |
+| `hover:border-black/[0.16]` (`FolderSelector.tsx:381`, folder chip) | `hover:border-input`; delete the dark twin | Hover should strengthen the resting `border-border` to the control-outline step, as the alpha did. |
+| `hover:bg-black/[0.025–0.1]` | `hover:bg-accent`; delete the `dark:hover:bg-white/…` twin | The hover-fill row of section 5.1; bracket opacity (`/[0.05]`) instead of `/5` is the only reason these are residue. |
+| Resting `bg-black/[0.04–0.06]` quiet fills (`CommandCard.tsx:174` meta chip, `FolderSelector.tsx:386,802` chips, `SessionList.tsx:273,456`, `StatusBanner.tsx:64` chip, `SubagentCard.tsx:21` status pill) | `bg-muted`; delete the `dark:bg-white/[0.06–0.07]` / `dark:bg-white/10` twin | Code, kbd and quiet-fill surfaces are `--muted`; the white-alpha dark form is the same step in dark. |
+| `bg-black/[0.06]` active session row (`SessionList.tsx:108`) | `bg-selected`; delete `dark:bg-white/[0.08]` | This fill marks the selected row, which is `--selected`'s job, not a quiet fill. |
+| Dark twins the codemod could not pair: `dark:border-{amber-700,amber-700/60,amber-700/70,red-900/50,teal-400/20,zinc-700,zinc-800}`, `dark:text-{zinc-200,zinc-300,zinc-500,zinc-600,emerald-400,red-100}`, `dark:bg-{teal-950/25,zinc-700}` | Delete the dark class; keep the codemod's light mapping | The `-border` mixes redefine through `--border` and `--warning`/`--destructive`, and every text token redefines in `.dark` (section 2.2). The codemod missed these because the twin sits in another `cn()` argument or its shade is outside section 5.1's dropped lists; the token makes the same decision in both modes. |
+| `leading-{4,5,snug,relaxed}` in a string with no text-size token (`CommandCard.tsx:140`, `ToolGroup.tsx:214`, `TurnTimeline.tsx:195`, `TurnRecovery.tsx:63,87,89`, `UsagePopover.tsx:212`, `ProvidersSection.tsx:1199`, `UserContent.tsx:48`) | Delete | Section 5.2 deletes these when a size is present; here the size token is on the ancestor (`text-sm` → `text-ui` after mapping) and carries the line height with it. One leading per size, no second opinion. |
+| `shell/ChatDock.tsx:38` `shadow-md` (jump-to-latest round button) | `shadow-card` | Section 5.3 names the composer's shadow `shadow-card`; this floating control sits on the composer and takes its elevation. |
+| `shell/Composer.tsx:190` composer shell: `shadow-[0_2px_6px…]`, `focus-within:shadow-[0_2px_6px…]`, `dark:shadow-[…]`, `dark:focus-within:border-white/[0.18]`, `focus-within:border-black/[0.16]`, resting `border-black/[0.08]` | `shadow-card`; `focus-within:shadow-popover`; delete both dark classes; `focus-within:border-input`; `border-border` | Section 5.3's composer row. The focus shadow stays the deeper of the two shadow tokens, preserving the lift-on-focus intent; the dark forms are the same tokens' dark values. |
+| `Markdown.tsx:107` h1 `text-[1.4rem]`, `:108` h2 `text-[1.18rem]` | h1 → `text-title`; h2 → `text-body` (both already carry `font-semibold`) | The heading scale section 5.2 deferred: 22.4px is the title step; like `text-lg` elsewhere, h2 drops to body-carried text. h3 already maps `text-base` → `text-body`; margins separate h2 from h3. |
+| `shell/WelcomeChecklist.tsx:40` `text-[2rem]` (the Wordmark span) | `text-title` | The largest size in the vocabulary; the welcome lockup is the screen's title. |
+| `shell/WelcomeChecklist.tsx:39` `pt-[7vh]` | Leave unchanged; keep a `webUiTokens` ceiling entry with the reason "viewport-relative welcome spacing; no numeric equivalent" | Arbitrary values still generate after the Phase 4 namespace resets (section 9.3), so this one is safe to exempt on its own merits; padding in `vh` has no spacing-scale form. |
+| Numeric spacing snaps: `sm:pl-[8.5rem]` (`ModelsSummary.tsx:177`), `mr-[0.35em]` (`Wordmark.tsx:4`), `ml-[7px]` (`TurnTimeline.tsx:206`), `px-[0.35em]` + `py-[0.1em]` (`Markdown.tsx:84` inline code), `underline-offset-[3px]` (`Markdown.tsx:122`) | `sm:pl-34`; `mr-1.5`; `ml-2`; `px-1` + `py-px`; `underline-offset-4` | Each is the nearest 4px-grid step (8.5rem is exactly `pl-34`; 0.35em at code size is ≈4px). Optical nudges move at most 1px, inside section 6's snap-to-grid. |
+| `from-popover` (`ModelPickerList.tsx:444`, `ModelPickerSections.tsx:247,253`) | `from-card` | The retired-alias row for `bg-popover` applies to every colour prefix; the codemod only had the `bg-` form. |
+| Filled amber buttons: `ApprovalPicker.tsx:171` (`bg-amber-600 text-white hover:bg-amber-700` on a `Button`), `QueueBar.tsx:54` (raw `button`, `bg-amber-700 … hover:bg-amber-800`) | `<Button variant="warning">`: ApprovalPicker keeps its props and drops the colour `className`; QueueBar's raw button becomes `<Button variant="warning" size="sm" type="button">` keeping `onClick`/`disabled`, dropping the layout classes the Button base provides | Section 5.1 already calls these residue for `Button variant="warning"` (section 5.4); the variant carries text, border and hover in both modes. |
+| `QueueBar.tsx:123` save button: `text-white` (codemod leaves `bg-brand` from `bg-teal-600`) | `text-primary-foreground` | The text that sits on the primary/brand fill; near-white on indigo in light, near-black on the lighter dark indigo. |
+| `ImagePreview.tsx:26` enlarge chip: codemod leaves `bg-overlay text-white` | `bg-primary text-primary-foreground` | A scrim chip must read in both modes; the inverting pair does, while white text on the dark-mode primary fill would not. |
+| `InteractionPanel.tsx:78` `bg-teal-50/60` (approved advisory tone) | `bg-brand-subtle` (its `dark:bg-teal-950/25` twin goes with the dark-twin row above) | Section 5.1's brand-subtle row with an opacity the codemod's pattern did not include. |
+| `InteractionPanel.tsx:76` `text-red-950` (blocked advisory body text) | `text-foreground` (its `dark:text-red-100` twin likewise deleted) | Body text inside a tinted surface, as in section 5.1's warning row for `text-{900,950}`. |
+| `InteractionPanel.tsx:304` `accent-teal-600` (option checkbox) | `accent-brand` | The form-accent row of section 5.1; the brand token is visible in both modes. |
+| `QueueBar.tsx:91` `bg-zinc-200/80` (queue delivery chip) | `bg-selected` (its `dark:bg-zinc-700` twin deleted) | Section 5.1's `bg-200` row; the `/80` changes nothing about which step it is. |
+| `hover:bg-zinc-700` + `dark:hover:bg-white` on primary buttons (`InteractionPanel.tsx:173` `primaryButton`, `RememberFooter.tsx:12` `filled`) | `hover:opacity-90`; delete the dark hover | After the codemod these read `bg-primary`; `Button`'s primary hover is `opacity-90` in both modes, which is what the zinc-700/white pair was approximating. |
+| Section 5.4 primitive sites beyond the token swaps: goal notice `shell/ChatNotices.tsx:47`, the tinted boxes in `StatusBanner.tsx`, `VersionWarning.tsx`, `shell/TurnRecovery.tsx`; the amber dot in `shell/RunningTasksIndicator.tsx` (`size-2 bg-amber-500` span); queue/composer `rounded-full` outlined chips (`QueueBar.tsx`) | `<Notice tone="info">` for the goal notice, the matching tone elsewhere; `<StatusDot tone="warning" />` for the dot; `<Chip>` for the chips | The repeats section 4.4 built the primitives for. Replace markup only where the pattern matches (tinted box + icon + message; coloured dot span; outlined pill), per section 7 step 5. |
 
 ### Unresolved
 
 | File:line | Class string | What the element is | Resolved by |
 | --- | --- | --- | --- |
-| | | | |
+| `components/term2/ToolContent.tsx:283` | `… text-zinc-400 … hover:bg-white/10 hover:text-zinc-200 dark:hover:bg-white/10` | The copy button inside the always-dark output boxes below | Owner: see the row below; until then leave the whole string unchanged (revert codemod edits inside it) and keep the ceiling |
+| `components/term2/ToolContent.tsx:370,371,697,698,706` | `border-zinc-800/80 bg-zinc-950 text-zinc-100`, `border-white/[0.07] … text-zinc-400`, `bg-zinc-900/95 text-zinc-100 dark:border-white/[0.08]`, … | Shell command and output boxes: terminal surfaces that are dark in both modes today | Owner: no token stays dark in both modes. Recommendation: invert like section 5.1's `bg-{800,900,950}` rows (`bg-primary` / `text-primary-foreground` / `border-border`), accepting a light terminal in dark mode; the alternative is a new `--terminal` token, which is a Phase 1-class decision. Until resolved, leave these whole strings unchanged and keep the ceiling |
+| `components/term2/InteractionPanel.tsx:203` | `rounded-xl bg-zinc-950 … font-mono text-[12.5px] leading-5 text-zinc-100 dark:bg-black/50` | The highlighted command in the approval prompt: an always-dark terminal surface | Owner: same decision as the ToolContent row above |
+| `components/term2/shell/WelcomeChecklist.tsx:39` | `pt-[7vh]` | Viewport-relative top spacing of the empty state | Decided in the main table above: leave unchanged with a reasoned ceiling entry; listed here only so Phase 2a's agent does not "fix" it |

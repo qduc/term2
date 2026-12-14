@@ -10,9 +10,12 @@ principle names the decision it came from, so you can check whether a new case i
 really the same case. The code shows what was built; this records why, and what
 the owner rejected.
 
-The web client uses shadcn/ui on Radix with its **default theme**, Tailwind v4 and
-lucide icons. The owner chose shadcn's defaults over matching the old custom look:
-prefer an existing shadcn component and its default styling over a hand-rolled one.
+The web client uses shadcn/ui on Radix, Tailwind v4 and lucide icons — on term2's own
+closed token vocabulary (neutral greys, indigo accent, compact density, crisp corners),
+not shadcn's default theme. See `web-client/components/ui/README.md` for the vocabulary
+and every component, and `docs/plans/web-client/web-ui-token-system.md` for why. The
+owner chose shadcn's components over matching the old custom look: prefer an existing
+shadcn component over a hand-rolled one, styled with the token vocabulary.
 
 ## 1. Familiar beats clever
 

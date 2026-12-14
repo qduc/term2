@@ -28,7 +28,7 @@ export function TasksPanelRegion() {
       <aside
         style={resize.style}
         aria-label="Running tasks"
-        className="fixed inset-y-0 right-0 z-[70] w-[var(--sidebar-width)] max-w-[85vw] shrink-0 bg-[#f7f7f8] shadow-2xl dark:bg-zinc-950 lg:relative lg:z-auto lg:shadow-none"
+        className="fixed inset-y-0 right-0 z-[70] w-[var(--sidebar-width)] max-w-[85vw] shrink-0 bg-sidebar shadow-2xl lg:relative lg:z-auto lg:shadow-none"
       >
         {resize.handle}
         <RunningTasksPanel

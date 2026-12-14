@@ -352,6 +352,27 @@ export const RULES = {
     avoid: 'Do not copy the history write into another module or call window.history from a component.',
     exceptions: null,
   },
+  'web-ui-tokens': {
+    title: 'Web UI classes stay inside the token vocabulary',
+    why:
+      'The web UI is being rebuilt on one closed set of role tokens (docs/plans/web-client/web-ui-token-system.md). ' +
+      'Each patch that adds a raw zinc or teal shade, a dark: override, an arbitrary font size, radius or shadow ' +
+      'moves the screen one step further from that system, and the drift is invisible on any single screen: 478 ' +
+      'zinc classes sat next to 117 hand-placed teal mixes before the plan. The guard keeps the vocabulary closed ' +
+      'while the migration runs.',
+    fix:
+      'Use a token class from section 2.3 of the plan, or the section 5 replacement each finding prints. The ' +
+      'codemod covers the mechanical cases: node scripts/web-ui-codemod.mjs <files>; what it leaves behind is ' +
+      'decided in the plan\u0027s Appendix B.',
+    avoid:
+      'Do not move a raw value into a CSS file or an inline style to get green; do not add a token to make one ' +
+      'component\u0027s value legal.',
+    exceptions: {
+      file: 'scripts/rule-baseline.json',
+      entry: 'webUiTokens: { "file": "<component file>", "count": N, "reason": "..." }',
+      note: 'the count is a per-file ceiling that only goes down; an entry is deleted when the count reaches zero',
+    },
+  },
   'setting-wiring': {
     title: 'Every visible setting key is wired with a UI label and consistent tab visibility',
     why:

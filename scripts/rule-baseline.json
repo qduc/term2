@@ -964,5 +964,307 @@
       "count": 6,
       "reason": "Recorded when the inferred-absence rule was added (2026-11-28), not audited site by site. Absence asserted from one screen read after a wait for other text, at lines 197, 203, 215, 229, 233, 245 at record time. Fix in the follow-up round: wait on an ack/seq/settled signal before asserting absence, or justify with an absence-ok comment, and lower the count."
     }
+  ],
+  "webUiTokens": [
+    {
+      "file": "web-client/components/ChatHeader.tsx",
+      "count": 58,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ApprovalPicker.tsx",
+      "count": 55,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/CommandCard.tsx",
+      "count": 63,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/CommandMenu.tsx",
+      "count": 9,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ComposerPopovers.tsx",
+      "count": 38,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ContextDialog.tsx",
+      "count": 23,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ContextPresetPanel.tsx",
+      "count": 3,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/FilePreview.tsx",
+      "count": 47,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/FolderSelector.tsx",
+      "count": 259,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/HelpContent.tsx",
+      "count": 56,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ImagePreview.tsx",
+      "count": 5,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/InteractionPanel.tsx",
+      "count": 197,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/Markdown.tsx",
+      "count": 84,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/MessageActions.tsx",
+      "count": 14,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ModelPicker.tsx",
+      "count": 16,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ModelPickerList.tsx",
+      "count": 12,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ModelPickerSections.tsx",
+      "count": 22,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/NativeEvidence.tsx",
+      "count": 1,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ProviderSetup.tsx",
+      "count": 5,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/QueueBar.tsx",
+      "count": 83,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/RememberFooter.tsx",
+      "count": 91,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/RewindContent.tsx",
+      "count": 60,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/RunningTasksPanel.tsx",
+      "count": 27,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/SavedFolderMenu.tsx",
+      "count": 7,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/SessionConfig.tsx",
+      "count": 9,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/SessionList.tsx",
+      "count": 50,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/SessionShell.tsx",
+      "count": 3,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/settings/CredentialField.tsx",
+      "count": 5,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/settings/ListSettingControls.tsx",
+      "count": 10,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/settings/ModelsSummary.tsx",
+      "count": 21,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/settings/ProvidersSection.tsx",
+      "count": 58,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/settings/SettingRow.tsx",
+      "count": 14,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/settings/SettingsPage.tsx",
+      "count": 34,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/ChatColumn.tsx",
+      "count": 8,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/ChatDock.tsx",
+      "count": 16,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/ChatNotices.tsx",
+      "count": 54,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/ChatSidebar.tsx",
+      "count": 9,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/Composer.tsx",
+      "count": 18,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/ComposerAttachments.tsx",
+      "count": 25,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/ComposerToolbar.tsx",
+      "count": 4,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/RunningTasksIndicator.tsx",
+      "count": 21,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/SavedEdit.tsx",
+      "count": 2,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/SidebarResize.tsx",
+      "count": 6,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/TasksPanelRegion.tsx",
+      "count": 2,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/TranscriptTail.tsx",
+      "count": 41,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/TranscriptTurns.tsx",
+      "count": 24,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/TurnRecovery.tsx",
+      "count": 13,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/WelcomeChecklist.tsx",
+      "count": 56,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/shell/Wordmark.tsx",
+      "count": 5,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/SshWorkspaceForm.tsx",
+      "count": 14,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/StatusBanner.tsx",
+      "count": 27,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/SubagentCard.tsx",
+      "count": 38,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ToolContent.tsx",
+      "count": 319,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/ToolGroup.tsx",
+      "count": 26,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/TurnTimeline.tsx",
+      "count": 25,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/UsagePopover.tsx",
+      "count": 70,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/UserContent.tsx",
+      "count": 6,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/VersionWarning.tsx",
+      "count": 11,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/term2/WorkspacePicker.tsx",
+      "count": 23,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
+      "file": "web-client/components/Term2Entry.tsx",
+      "count": 13,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    }
   ]
 }

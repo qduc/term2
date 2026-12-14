@@ -70,29 +70,41 @@ function toChatImageUrl(image: unknown): string | undefined {
 /** A single chat-completions content part produced from an application part. */
 type ChatContentPart = { type: 'image_url'; image_url: { url: string } } | { type: 'text'; text: string };
 
-/** Convert one application content part to a chat-completions content part. */
-function toChatContentPart(part: any): ChatContentPart {
-  if (typeof part === 'string') return { type: 'text', text: part };
-  if (part?.type === 'image') {
-    const url = toChatImageUrl(part.image);
-    // An unrecognized image reference has no URL to send. Emitting
-    // `image_url: { url: undefined }` would put a malformed part on the wire
-    // and fail the whole request, so describe it as text instead.
-    if (url === undefined) return { type: 'text', text: '[unsupported image content omitted]' };
-    return { type: 'image_url', image_url: { url } };
-  }
-  return { type: 'text', text: part?.text ?? '' };
-}
-
 /**
- * Serialize a tool-result output for the chat-completions wire. Multimodal
- * content-part arrays (read_file images) become content parts so the image
- * reaches the model; a plain string or a single structured value stays text.
+ * Serialize a tool-result output for the chat-completions wire.
+ *
+ * The Chat Completions tool message contract only accepts text content; an
+ * `image_url` part inside a `tool` message is rejected by strict providers
+ * (for example `messages[133].content did not match any supported type`).
+ * Carry the text in the tool message and return the images separately so the
+ * caller can send them in a following user message.
  */
-function toChatToolResultContent(output: unknown): string | ChatContentPart[] {
-  if (typeof output === 'string') return output;
-  if (Array.isArray(output)) return output.map((part: any) => toChatContentPart(part));
-  return JSON.stringify(output);
+function toChatToolResult(output: unknown): { content: string; images: ChatContentPart[] } {
+  if (typeof output === 'string') return { content: output, images: [] };
+  if (!Array.isArray(output)) return { content: JSON.stringify(output), images: [] };
+  const text: string[] = [];
+  const images: ChatContentPart[] = [];
+  for (const part of output as any[]) {
+    if (typeof part === 'string') {
+      text.push(part);
+      continue;
+    }
+    if (part?.type === 'image') {
+      const url = toChatImageUrl(part.image);
+      // An unrecognized image reference has no URL to send. Emitting
+      // `image_url: { url: undefined }` would put a malformed part on the wire
+      // and fail the whole request, so describe it as text instead.
+      if (url === undefined) text.push('[unsupported image content omitted]');
+      else images.push({ type: 'image_url', image_url: { url } });
+      continue;
+    }
+    text.push(part?.text ?? '');
+  }
+  const content = text.join('\n');
+  return {
+    content: content || (images.length ? '[image content is attached in the following message]' : ''),
+    images,
+  };
 }
 
 export function openAICompatibleMessages(
@@ -164,6 +176,11 @@ export function openAICompatibleMessages(
   const reasoningFields = (): Record<string, unknown> =>
     pendingLegacyNativeReasoning ? { reasoning_content: pendingLegacyNativeReasoning } : {};
   const hasReasoningFields = () => pendingLegacyNativeReasoning.length > 0;
+  // Tool-result images cannot live in a Chat Completions `tool` message. Track
+  // them per tool message and emit the synthetic user messages after opaque
+  // matching and batch coalescing, so inserting them never changes message
+  // boundaries, splits a parallel tool batch, or blocks turn coalescing.
+  const toolResultImages = new Map<object, ChatContentPart[]>();
 
   for (const rawItem of input as any[]) {
     const item = rawItem as any;
@@ -307,13 +324,12 @@ export function openAICompatibleMessages(
       continue;
     }
     if (item.type === 'tool_result') {
-      // A multimodal content-part array (read_file images) becomes content
-      // parts so the image reaches the model; JSON-stringifying the array
-      // would deliver "[{...},{...}]" instead of the image.
-      messages.push({ role: 'tool', tool_call_id: item.id, content: toChatToolResultContent(item.output) });
+      const result = toChatToolResult(item.output);
+      const message = { role: 'tool', tool_call_id: item.id, content: result.content };
+      messages.push(message);
+      if (result.images.length) toolResultImages.set(message, result.images);
     }
   }
-
   // Chat Completions requires assistant messages to contain content or tool
   // calls. Native reasoning is continuation metadata for the matching assistant
   // message/tool call, not a valid standalone message; if no such item follows
@@ -364,7 +380,29 @@ export function openAICompatibleMessages(
     attachOpaquePayload(target, payload);
     turnCallIds.set(target, callIds);
   }
-  return coalesceReasoningToolCallBatches(messages, legacyAssistantGroups, turnCallIds);
+  const coalesced = coalesceReasoningToolCallBatches(messages, legacyAssistantGroups, turnCallIds);
+  if (!toolResultImages.size) return coalesced;
+  const withImages: any[] = [];
+  for (let index = 0; index < coalesced.length; index += 1) {
+    const message = coalesced[index];
+    withImages.push(message);
+    if (message?.role !== 'tool') continue;
+    // Batch images for the whole contiguous tool-result run that ends here so
+    // no tool result is left unanswered while the user message speaks.
+    const images: ChatContentPart[] = [];
+    let end = index;
+    while (end + 1 < coalesced.length && coalesced[end + 1]?.role === 'tool') {
+      end += 1;
+      withImages.push(coalesced[end]);
+    }
+    for (let cursor = index; cursor <= end; cursor += 1) {
+      const pending = toolResultImages.get(coalesced[cursor]);
+      if (pending) images.push(...pending);
+    }
+    if (images.length) withImages.push({ role: 'user', content: images });
+    index = end;
+  }
+  return withImages;
 }
 
 function attachOpaquePayload(target: any, payload: Record<string, unknown>): void {

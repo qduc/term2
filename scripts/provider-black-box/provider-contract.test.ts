@@ -380,6 +380,137 @@ describe('provider boundary contracts through the registry', () => {
     expect(JSON.stringify(emptyBody)).not.toContain(literal);
   });
 
+  it('Chat Completions keeps tool content text-only and sends tool-result images in a following user message', async () => {
+    server = await startFakeProviderHttpServer({ scenario: 'success', protocol: 'chat-completions' });
+    const providerCase: ProviderCase = {
+      ...providerCases[1]!,
+      name: 'Chat Completions tool result image',
+      registryId: 'fixture-chat-completions-tool-image',
+    };
+    const settings = createSettings(providerCase);
+    registerRuntimeProvider(providerCase, settings);
+    const model = await getProvider(providerCase.registryId)!.createStreamedModel!(providerCase.model, {
+      settingsService: settings,
+      loggingService: quietLogging,
+    });
+    const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII=';
+    const input = [
+      { type: 'message', role: 'user', content: [{ type: 'text', text: 'read the screenshot' }] },
+      { type: 'tool_call', id: 'call_image', name: fixtureTool.name, arguments: '{}' },
+      { type: 'tool_call', id: 'call_text', name: fixtureTool.name, arguments: '{}' },
+      {
+        type: 'tool_result',
+        id: 'call_image',
+        output: [
+          { type: 'text', text: 'Image: shot.png (68 bytes, image/png)' },
+          { type: 'image', image: { data: imageData, mediaType: 'image/png' } },
+        ],
+      },
+      { type: 'tool_result', id: 'call_text', output: 'plain result' },
+    ];
+    await collect(model.stream({ ...fixtureRequest, input } as any));
+
+    const messages = (server.requests.at(-1)!.body as any).messages;
+    expect(messages.map((message: any) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool', 'user']);
+    expect(messages[2]).toEqual({
+      role: 'tool',
+      tool_call_id: 'call_image',
+      content: 'Image: shot.png (68 bytes, image/png)',
+    });
+    expect(messages[3]).toEqual({ role: 'tool', tool_call_id: 'call_text', content: 'plain result' });
+    expect(messages[4]).toEqual({
+      role: 'user',
+      content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${imageData}` } }],
+    });
+    for (const message of messages) {
+      if (message.role === 'tool') expect(JSON.stringify(message.content)).not.toContain('image_url');
+    }
+
+    const imageOutput = [
+      { type: 'text', text: 'Image: shot.png (68 bytes, image/png)' },
+      { type: 'image', image: { data: imageData, mediaType: 'image/png' } },
+    ];
+    const userImage = {
+      role: 'user',
+      content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${imageData}` } }],
+    };
+    const expectedToolCall = (id: string) => ({
+      id,
+      type: 'function',
+      function: { name: fixtureTool.name, arguments: '{}' },
+    });
+    const requestMessages = async (extraInput: any[]) => {
+      await collect(model.stream({ ...fixtureRequest, input: [input[0], ...extraInput] } as any));
+      return (server.requests.at(-1)!.body as any).messages;
+    };
+
+    // A continuity payload trailing an image-bearing tool result still attaches
+    // to its call turn, with the image user message kept after the results.
+    const trailingPayload = await requestMessages([
+      { type: 'tool_call', id: 'call_image', name: fixtureTool.name, arguments: '{}' },
+      { type: 'tool_result', id: 'call_image', output: imageOutput },
+      {
+        type: 'provider_opaque',
+        provider: providerCase.registryId,
+        item: { reasoning_content: 'trailing reasoning', term2_turn_tool_call_ids: ['call_image'] },
+      },
+    ]);
+    expect(trailingPayload).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'read the screenshot' }] },
+      {
+        role: 'assistant',
+        content: null,
+        reasoning_content: 'trailing reasoning',
+        tool_calls: [expectedToolCall('call_image')],
+      },
+      { role: 'tool', tool_call_id: 'call_image', content: imageOutput[0]!.text },
+      userImage,
+    ]);
+
+    // A foreign opaque item skipped inside a parallel batch must not split the
+    // batch with the image user message.
+    const skippedItem = await requestMessages([
+      { type: 'tool_call', id: 'call_a', name: fixtureTool.name, arguments: '{}' },
+      { type: 'tool_call', id: 'call_b', name: fixtureTool.name, arguments: '{}' },
+      { type: 'tool_result', id: 'call_a', output: imageOutput },
+      { type: 'provider_opaque', provider: 'foreign-provider', item: { reasoning: 'ignore me' } },
+      { type: 'tool_result', id: 'call_b', output: 'plain result' },
+    ]);
+    expect(skippedItem).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'read the screenshot' }] },
+      { role: 'assistant', tool_calls: [expectedToolCall('call_a'), expectedToolCall('call_b')] },
+      { role: 'tool', tool_call_id: 'call_a', content: imageOutput[0]!.text },
+      { role: 'tool', tool_call_id: 'call_b', content: 'plain result' },
+      userImage,
+    ]);
+
+    // A split call/result pair with an image result coalesces into one
+    // reasoning turn; the image user message comes only after both results.
+    const splitPair = await requestMessages([
+      {
+        type: 'provider_opaque',
+        provider: providerCase.registryId,
+        item: { reasoning_content: 'batch reasoning', term2_turn_tool_call_ids: ['call_b1', 'call_b2'] },
+      },
+      { type: 'tool_call', id: 'call_b1', name: fixtureTool.name, arguments: '{}' },
+      { type: 'tool_result', id: 'call_b1', output: imageOutput },
+      { type: 'tool_call', id: 'call_b2', name: fixtureTool.name, arguments: '{}' },
+      { type: 'tool_result', id: 'call_b2', output: 'plain result' },
+    ]);
+    expect(splitPair).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'read the screenshot' }] },
+      {
+        role: 'assistant',
+        content: null,
+        reasoning_content: 'batch reasoning',
+        tool_calls: [expectedToolCall('call_b1'), expectedToolCall('call_b2')],
+      },
+      { role: 'tool', tool_call_id: 'call_b1', content: imageOutput[0]!.text },
+      { role: 'tool', tool_call_id: 'call_b2', content: 'plain result' },
+      userImage,
+    ]);
+  });
+
   it('pilot Chat Completions provider replays a synthetic chat-completions fixture through the registry', async () => {
     // Machinery pilot: chat-pilot.json is hand-authored (not a real-traffic
     // recording), so this proves the record → sanitize → replay pipeline

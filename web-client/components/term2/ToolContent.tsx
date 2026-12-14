@@ -280,9 +280,9 @@ function SmallCopyButton({ text }: { text: string }) {
           })
           .catch(() => undefined);
       }}
-      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-200 dark:hover:bg-white/10"
+      className="inline-flex items-center gap-1 rounded-control px-1.5 py-0.5 text-meta text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
     >
-      {copied ? <Check className="h-3 w-3 text-teal-400" /> : <Copy className="h-3 w-3" />}
+      {copied ? <Check className="h-3 w-3 text-brand" /> : <Copy className="h-3 w-3" />}
       <span>{copied ? 'Copied' : 'Copy'}</span>
     </button>
   );
@@ -290,18 +290,18 @@ function SmallCopyButton({ text }: { text: string }) {
 
 export function DiffBlock({ lines }: { lines: Array<{ kind: '+' | '-' | 'hunk' | ' '; text: string }> }) {
   return (
-    <pre className="max-h-72 overflow-auto rounded-xl border border-black/[0.07] bg-white py-1.5 font-mono text-[12px] leading-5 dark:border-white/[0.08] dark:bg-zinc-950/70">
+    <pre className="max-h-72 overflow-auto rounded-card border border-border bg-card py-1.5 font-mono text-meta">
       {lines.map((line, index) => (
         <div
           key={index}
           className={`flex ${
             line.kind === '+'
-              ? 'bg-emerald-500/[0.09] text-emerald-800 dark:bg-emerald-400/[0.1] dark:text-emerald-300'
+              ? 'bg-success-subtle text-success'
               : line.kind === '-'
-                ? 'bg-red-500/[0.08] text-red-800 dark:bg-red-400/[0.1] dark:text-red-300'
+                ? 'bg-destructive-subtle text-destructive'
                 : line.kind === 'hunk'
-                  ? 'bg-zinc-100/80 text-zinc-500 dark:bg-white/[0.04] dark:text-zinc-400'
-                  : 'text-zinc-600 dark:text-zinc-400'
+                  ? 'bg-muted text-muted-foreground'
+                  : 'text-muted-foreground'
           }`}
         >
           <span aria-hidden className="w-7 shrink-0 select-none text-center opacity-60">
@@ -316,9 +316,9 @@ export function DiffBlock({ lines }: { lines: Array<{ kind: '+' | '-' | 'hunk' |
 
 function ParamChip({ label, value }: { label: string; value: string }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-black/[0.07] bg-white px-2 py-0.5 text-[11.5px] dark:border-white/[0.08] dark:bg-zinc-900">
-      <span className="text-zinc-400 dark:text-zinc-500">{label}</span>
-      <span className="font-mono text-zinc-700 dark:text-zinc-200">{value}</span>
+    <span className="inline-flex items-center gap-1 rounded-control border border-border bg-card px-2 py-0.5 text-meta">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-mono text-foreground">{value}</span>
     </span>
   );
 }
@@ -350,7 +350,7 @@ export function ToolInputPreview({
 
   if (!args) {
     return (
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-100/80 px-3 py-2 font-mono text-[12px] leading-5 text-zinc-700 dark:bg-white/[0.04] dark:text-zinc-300">
+      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-card bg-muted px-3 py-2 font-mono text-meta text-foreground">
         {argumentsText}
       </pre>
     );
@@ -367,16 +367,16 @@ export function ToolInputPreview({
     if (typeof args.timeout === 'number') metaChips.push({ label: 'timeout', value: `${args.timeout}ms` });
     return (
       <div className="space-y-1.5">
-        <div className="overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950 text-zinc-100">
-          <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-1.5 text-[11px] text-zinc-400">
+        <div className="overflow-hidden rounded-card border border-border bg-muted text-foreground">
+          <div className="flex items-center justify-between border-b border-border px-3 py-1.5 text-meta text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <Terminal className="h-3 w-3 text-teal-400" />
+              <Terminal className="h-3 w-3 text-brand" />
               Shell command
             </span>
             <SmallCopyButton text={args.command} />
           </div>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words px-3.5 py-2.5 font-mono text-[12.5px] leading-5">
-            <span className="select-none text-teal-400">$ </span>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words px-3.5 py-2.5 font-mono text-meta">
+            <span className="select-none text-brand">$ </span>
             {args.command}
           </pre>
         </div>
@@ -399,8 +399,8 @@ export function ToolInputPreview({
     if (compact && start === null && end === null) return null;
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.07] bg-white px-2.5 py-1 font-mono text-xs text-zinc-800 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-200">
-          <FileCode2 className="h-3.5 w-3.5 text-zinc-400" />
+        <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-card px-2.5 py-1 font-mono text-meta text-foreground">
+          <FileCode2 className="h-3.5 w-3.5 text-muted-foreground" />
           {filePath}
         </span>
         {start !== null && (
@@ -416,8 +416,8 @@ export function ToolInputPreview({
     return (
       <div className="space-y-1.5">
         {filePath && !compact && (
-          <div className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
-            <FileCode2 className="h-3.5 w-3.5 text-zinc-400" />
+          <div className="flex items-center gap-1.5 text-meta text-muted-foreground">
+            <FileCode2 className="h-3.5 w-3.5 text-muted-foreground" />
             <span className="font-mono">{filePath}</span>
           </div>
         )}
@@ -435,8 +435,8 @@ export function ToolInputPreview({
     if (args.case_insensitive === true) chips.push({ label: 'case', value: 'insensitive' });
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.07] bg-white px-2.5 py-1 font-mono text-xs text-zinc-800 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-200">
-          <Search className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+        <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-card px-2.5 py-1 font-mono text-meta text-foreground">
+          <Search className="h-3.5 w-3.5 text-brand-text" />
           {args.pattern}
         </span>
         {chips.map((c) => (
@@ -450,19 +450,19 @@ export function ToolInputPreview({
   if (toolName === 'web_fetch' && typeof args.url === 'string') {
     const safeHttpUrl = /^https?:\/\//i.test(args.url.trim()) ? args.url.trim() : null;
     return (
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-meta">
         {safeHttpUrl ? (
           <a
             href={safeHttpUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-black/[0.07] bg-white px-2.5 py-1 font-mono text-teal-700 hover:underline dark:border-white/[0.08] dark:bg-zinc-900 dark:text-teal-400"
+            className="inline-flex items-center gap-1 rounded-control border border-border bg-card px-2.5 py-1 font-mono text-brand-text hover:underline"
           >
             <span className="max-w-md truncate">{safeHttpUrl}</span>
             <ExternalLink className="h-3 w-3 shrink-0" />
           </a>
         ) : (
-          <span className="inline-flex max-w-md truncate rounded-lg border border-black/[0.07] bg-white px-2.5 py-1 font-mono text-zinc-700 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300">
+          <span className="inline-flex max-w-md truncate rounded-control border border-border bg-card px-2.5 py-1 font-mono text-foreground">
             {args.url}
           </span>
         )}
@@ -475,24 +475,24 @@ export function ToolInputPreview({
   if (entries.length === 0) return null;
 
   return (
-    <dl className="grid grid-cols-1 gap-2 rounded-xl border border-black/[0.06] bg-white/80 p-3 text-xs sm:grid-cols-[auto_1fr] sm:gap-x-4 dark:border-white/[0.07] dark:bg-zinc-950/40">
+    <dl className="grid grid-cols-1 gap-2 rounded-card border border-border bg-card p-3 text-meta sm:grid-cols-[auto_1fr] sm:gap-x-4">
       {entries.map(([key, value]) => {
         const isMultiline = typeof value === 'string' && (value.includes('\n') || value.length > 100);
         const isComplex = typeof value === 'object';
         return (
           <div key={key} className="contents">
-            <dt className="font-medium text-zinc-500 dark:text-zinc-400">{formatKeyLabel(key)}</dt>
-            <dd className="min-w-0 text-zinc-800 dark:text-zinc-200">
+            <dt className="font-medium text-muted-foreground">{formatKeyLabel(key)}</dt>
+            <dd className="min-w-0 text-foreground">
               {isComplex ? (
-                <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-zinc-100/80 px-2.5 py-1.5 font-mono text-[11.5px] leading-5 dark:bg-white/[0.05]">
+                <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-control bg-muted px-2.5 py-1.5 font-mono text-meta">
                   {JSON.stringify(value, null, 2)}
                 </pre>
               ) : isMultiline ? (
-                <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-zinc-100/80 px-2.5 py-1.5 font-mono text-[11.5px] leading-5 dark:bg-white/[0.05]">
+                <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-control bg-muted px-2.5 py-1.5 font-mono text-meta">
                   {String(value)}
                 </pre>
               ) : (
-                <span className="break-words font-mono text-[12px]">{String(value)}</span>
+                <span className="break-words font-mono text-meta">{String(value)}</span>
               )}
             </dd>
           </div>
@@ -556,23 +556,23 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
     const visible = readFile.lines.slice(0, maxRows);
     const hiddenCount = readFile.lines.length - visible.length;
     return (
-      <div className="overflow-hidden rounded-xl border border-black/[0.07] bg-white dark:border-white/[0.08] dark:bg-zinc-950/60">
-        <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] bg-zinc-50/90 px-3 py-1.5 text-[11.5px] text-zinc-500 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-zinc-400">
+      <div className="overflow-hidden rounded-card border border-border bg-card">
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-1.5 text-meta text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1.5 font-mono">
-            <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            <span className="truncate text-zinc-700 dark:text-zinc-200">{readFile.filePath}</span>
+            <FileCode2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate text-foreground">{readFile.filePath}</span>
           </span>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="tabular-nums text-[11px] text-zinc-400">
+            <span className="tabular-nums text-meta text-muted-foreground">
               lines {readFile.startLine}–{readFile.endLine} of {readFile.totalLines}
             </span>
             <SmallCopyButton text={readFileCode} />
           </div>
         </div>
-        <div className="max-h-80 overflow-auto py-1.5 font-mono text-[12px] leading-5">
+        <div className="max-h-80 overflow-auto py-1.5 font-mono text-meta">
           {visible.map((line, idx) => (
-            <div key={idx} className="flex px-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]">
-              <span className="w-10 shrink-0 select-none pr-3 text-right tabular-nums text-zinc-400 dark:text-zinc-600">
+            <div key={idx} className="flex px-2 hover:bg-accent">
+              <span className="w-10 shrink-0 select-none pr-3 text-right tabular-nums text-muted-foreground">
                 {readFile.startLine + idx}
               </span>
               {readFileHtmlLines && readFileHtmlLines[idx] !== undefined ? (
@@ -581,17 +581,17 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
                   dangerouslySetInnerHTML={{ __html: readFileHtmlLines[idx] || '&nbsp;' }}
                 />
               ) : (
-                <span className="min-w-0 flex-1 whitespace-pre text-zinc-800 dark:text-zinc-200">{line || ' '}</span>
+                <span className="min-w-0 flex-1 whitespace-pre text-foreground">{line || ' '}</span>
               )}
             </div>
           ))}
         </div>
         {hiddenCount > 0 && (
-          <div className="border-t border-black/[0.06] px-3 py-1.5 dark:border-white/[0.07]">
+          <div className="border-t border-border px-3 py-1.5">
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+              className="text-meta font-medium text-brand-text hover:underline"
             >
               Show {hiddenCount} more lines
             </button>
@@ -610,21 +610,21 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
           {visibleFiles.map((file) => (
             <div
               key={file.filePath}
-              className="overflow-hidden rounded-xl border border-black/[0.07] bg-white dark:border-white/[0.08] dark:bg-zinc-950/60"
+              className="overflow-hidden rounded-card border border-border bg-card"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-black/[0.05] bg-zinc-50/80 px-3 py-1 text-[11.5px] dark:border-white/[0.06] dark:bg-white/[0.03]">
-                <span className="truncate font-mono font-medium text-zinc-800 dark:text-zinc-200">{file.filePath}</span>
-                <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
+              <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-1 text-meta">
+                <span className="truncate font-mono font-medium text-foreground">{file.filePath}</span>
+                <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
                   {file.matches.length} {file.matches.length === 1 ? 'match' : 'matches'}
                 </span>
               </div>
-              <div className="py-1 font-mono text-[12px] leading-5">
+              <div className="py-1 font-mono text-meta">
                 {file.matches.slice(0, showAll ? undefined : 15).map((m, i) => (
-                  <div key={i} className="flex px-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]">
-                    <span className="w-10 shrink-0 select-none pr-3 text-right tabular-nums text-zinc-400 dark:text-zinc-600">
+                  <div key={i} className="flex px-2 hover:bg-accent">
+                    <span className="w-10 shrink-0 select-none pr-3 text-right tabular-nums text-muted-foreground">
                       {m.lineNum}
                     </span>
-                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-zinc-700 dark:text-zinc-300">
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
                       {m.content}
                     </span>
                   </div>
@@ -637,12 +637,12 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
           <button
             type="button"
             onClick={() => setShowAll(true)}
-            className="text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+            className="text-meta font-medium text-brand-text hover:underline"
           >
             Show {grep.files.length - visibleFiles.length} more files
           </button>
         )}
-        {grep.note && <p className="text-xs text-amber-700 dark:text-amber-400">{grep.note}</p>}
+        {grep.note && <p className="text-meta text-warning">{grep.note}</p>}
       </div>
     );
   }
@@ -651,37 +651,37 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
   if (fileList) {
     const visible = showAll ? fileList.files : fileList.files.slice(0, 40);
     return (
-      <div className="overflow-hidden rounded-xl border border-black/[0.07] bg-white dark:border-white/[0.08] dark:bg-zinc-950/60">
-        <div className="flex items-center justify-between border-b border-black/[0.05] bg-zinc-50/80 px-3 py-1.5 text-[11.5px] text-zinc-500 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-zinc-400">
+      <div className="overflow-hidden rounded-card border border-border bg-card">
+        <div className="flex items-center justify-between border-b border-border bg-muted px-3 py-1.5 text-meta text-muted-foreground">
           <span>
             {fileList.files.length} {fileList.files.length === 1 ? 'file' : 'files'}
           </span>
           <SmallCopyButton text={fileList.files.join('\n')} />
         </div>
-        <ul className="max-h-64 divide-y divide-black/[0.04] overflow-y-auto font-mono text-[12px] dark:divide-white/[0.04]">
+        <ul className="max-h-64 divide-y divide-border overflow-y-auto font-mono text-meta">
           {visible.map((file) => (
-            <li key={file} className="flex items-center gap-2 px-3 py-1 text-zinc-700 dark:text-zinc-300">
+            <li key={file} className="flex items-center gap-2 px-3 py-1 text-foreground">
               {file.endsWith('/') ? (
-                <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               ) : (
-                <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               )}
               <span className="truncate">{file}</span>
             </li>
           ))}
         </ul>
         {!showAll && fileList.files.length > visible.length && (
-          <div className="border-t border-black/[0.06] px-3 py-1.5 dark:border-white/[0.07]">
+          <div className="border-t border-border px-3 py-1.5">
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+              className="text-meta font-medium text-brand-text hover:underline"
             >
               Show all {fileList.files.length} files
             </button>
           </div>
         )}
-        {fileList.note && <p className="border-t border-black/[0.05] px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400">{fileList.note}</p>}
+        {fileList.note && <p className="border-t border-border px-3 py-1.5 text-meta text-warning">{fileList.note}</p>}
       </div>
     );
   }
@@ -694,20 +694,20 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
       : output.trimEnd();
     const clipped = !showAll && cleaned.length > OUTPUT_PREVIEW_CHARS;
     return (
-      <div className="overflow-hidden rounded-xl border border-black/[0.07] bg-zinc-900/95 text-zinc-100 dark:border-white/[0.08]">
-        <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-1 text-[11px] text-zinc-400">
+      <div className="overflow-hidden rounded-card border border-border bg-muted text-foreground">
+        <div className="flex items-center justify-between border-b border-border px-3 py-1 text-meta text-muted-foreground">
           <span>Output{runtimeMatch ? ` · ${runtimeMatch[1]}` : ''}</span>
           <SmallCopyButton text={cleaned} />
         </div>
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words px-3.5 py-2.5 font-mono text-[12px] leading-5">
+        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words px-3.5 py-2.5 font-mono text-meta">
           {cleaned ? (clipped ? cleaned.slice(0, OUTPUT_PREVIEW_CHARS) : cleaned) : '(no output)'}
         </pre>
         {clipped && (
-          <div className="border-t border-white/[0.07] px-3 py-1.5">
+          <div className="border-t border-border px-3 py-1.5">
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="text-xs font-medium text-teal-400 hover:underline"
+              className="text-meta font-medium text-brand hover:underline"
             >
               Show all {cleaned.length.toLocaleString()} characters
             </button>
@@ -721,26 +721,26 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
   if (prettyJson) {
     const clipped = !showAll && prettyJson.pretty.length > OUTPUT_PREVIEW_CHARS;
     return (
-      <div className="overflow-hidden rounded-xl border border-black/[0.06] bg-zinc-50 dark:border-white/[0.07] dark:bg-zinc-950/60">
-        <div className="flex items-center justify-between border-b border-black/[0.05] px-3 py-1 text-[11px] text-zinc-500 dark:border-white/[0.06]">
+      <div className="overflow-hidden rounded-card border border-border bg-muted">
+        <div className="flex items-center justify-between border-b border-border px-3 py-1 text-meta text-muted-foreground">
           <span>Result (JSON)</span>
           <SmallCopyButton text={prettyJson.pretty} />
         </div>
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words px-3 py-2.5 font-mono text-[12px] leading-5">
+        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words px-3 py-2.5 font-mono text-meta">
           {!clipped && prettyJson.html ? (
             <code className="hljs" dangerouslySetInnerHTML={{ __html: prettyJson.html }} />
           ) : (
-            <code className="text-zinc-700 dark:text-zinc-300">
+            <code className="text-foreground">
               {clipped ? prettyJson.pretty.slice(0, OUTPUT_PREVIEW_CHARS) : prettyJson.pretty}
             </code>
           )}
         </pre>
         {clipped && (
-          <div className="border-t border-black/[0.05] px-3 py-1.5 dark:border-white/[0.06]">
+          <div className="border-t border-border px-3 py-1.5">
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+              className="text-meta font-medium text-brand-text hover:underline"
             >
               Show all {prettyJson.pretty.length.toLocaleString()} characters
             </button>
@@ -754,13 +754,13 @@ export function ToolOutputPreview({ toolName, output }: { toolName: string; outp
   const clipped = !showAll && output.length > OUTPUT_PREVIEW_CHARS;
   return (
     <div>
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-100/80 px-3 py-2.5 font-mono text-[12px] leading-5 text-zinc-700 dark:bg-white/[0.04] dark:text-zinc-300">
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-card bg-muted px-3 py-2.5 font-mono text-meta text-foreground">
         {clipped ? output.slice(0, OUTPUT_PREVIEW_CHARS) : output}
       </pre>
       {clipped && (
         <button
           type="button"
-          className="mt-1.5 text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+          className="mt-1.5 text-meta font-medium text-brand-text hover:underline"
           onClick={() => setShowAll(true)}
         >
           Show all {output.length.toLocaleString()} characters

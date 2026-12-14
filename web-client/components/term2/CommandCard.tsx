@@ -107,13 +107,13 @@ export function StatusIcon({ status }: { status: Term2Command['status'] }) {
   if (status === 'running') {
     return (
       <span aria-hidden className="inline-flex h-3.5 w-3.5 items-center justify-center">
-        <span className="t2-heartbeat h-2 w-2 rounded-full bg-teal-500 ring-2 ring-teal-500/25" />
+        <span className="t2-heartbeat h-2 w-2 rounded-full bg-brand ring-2 ring-ring" />
       </span>
     );
   }
-  if (status === 'completed') return <Check aria-hidden className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />;
-  if (status === 'failed') return <CircleAlert aria-hidden className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" />;
-  return <Minus aria-hidden className="h-3.5 w-3.5 text-zinc-400" />;
+  if (status === 'completed') return <Check aria-hidden className="h-3.5 w-3.5 text-brand-text" />;
+  if (status === 'failed') return <CircleAlert aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />;
+  return <Minus aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />;
 }
 
 /** The tool's own icon, replaced by a status indicator while the call is still active. */
@@ -121,7 +121,7 @@ function ToolIcon({ command }: { command: Term2Command }) {
   if (command.status === 'running' || command.status === 'pending')
     return <StatusIcon status={command.status} />;
   const Icon = ICONS[command.toolName] ?? Wrench;
-  return <Icon aria-hidden className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500" strokeWidth={1.75} />;
+  return <Icon aria-hidden className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.75} />;
 }
 
 export function CommandCard({ command }: { command: Term2Command }) {
@@ -133,31 +133,31 @@ export function CommandCard({ command }: { command: Term2Command }) {
   const errorLine = cleanError?.replace(/^Error:\s*/i, '').split('\n').find((line) => line.trim())?.trim();
 
   return (
-    <article aria-label={`Tool ${command.toolName} ${command.status}`} className="text-sm">
+    <article aria-label={`Tool ${command.toolName} ${command.status}`} className="text-ui">
       <button
         type="button"
         aria-expanded={open}
-        className="group/row flex min-h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left leading-5 transition-colors hover:bg-black/[0.035] dark:hover:bg-white/[0.04]"
+        className="group/row flex min-h-8 w-full min-w-0 items-center gap-2.5 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-accent"
         onClick={() => setOpen(!open)}
       >
         <span className="flex h-4 w-4 shrink-0 items-center justify-center">
           <ToolIcon command={command} />
         </span>
         <span
-          className={`font-medium text-zinc-700 dark:text-zinc-300 ${
+          className={`font-medium text-foreground ${
             detail ? 'min-w-0 shrink truncate' : 'shrink-0 whitespace-nowrap'
           }`}
         >
           {verb}
         </span>
         {detail && !(command.status === 'failed' && errorLine && !open) && (
-          <span className="min-w-0 flex-1 truncate font-mono text-xs text-zinc-400 dark:text-zinc-500" title={detail}>
+          <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={detail}>
             {detail}
           </span>
         )}
         {target && (
           <span
-            className={`min-w-0 truncate font-mono text-xs text-zinc-500 dark:text-zinc-400 ${
+            className={`min-w-0 truncate font-mono text-meta text-muted-foreground ${
               command.status === 'failed' && errorLine ? 'max-w-[40%] shrink-0' : ''
             }`}
           >
@@ -165,25 +165,25 @@ export function CommandCard({ command }: { command: Term2Command }) {
           </span>
         )}
         {command.status === 'failed' && errorLine && !open && (
-          <span className="min-w-0 truncate text-xs text-zinc-500 dark:text-zinc-400" title={errorLine}>
+          <span className="min-w-0 truncate text-meta text-muted-foreground" title={errorLine}>
             {errorLine}
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {meta && command.status === 'completed' && (
-            <span className="rounded bg-black/[0.045] px-1.5 py-0.5 font-mono text-[11px] leading-4 tabular-nums text-zinc-500 dark:bg-white/[0.06] dark:text-zinc-400">
+            <span className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-meta tabular-nums text-muted-foreground">
               {meta}
             </span>
           )}
           {command.status === 'failed' && !errorLine && (
-            <span className="text-xs leading-4 text-zinc-500 dark:text-zinc-400">failed</span>
+            <span className="text-meta text-muted-foreground">failed</span>
           )}
           {(command.status === 'aborted' || command.status === 'unknown') && (
-            <span className="text-xs leading-4 text-zinc-500">{command.status}</span>
+            <span className="text-meta text-muted-foreground">{command.status}</span>
           )}
           <ChevronRight
             aria-hidden
-            className={`h-3.5 w-3.5 shrink-0 text-zinc-400 opacity-50 transition-all group-hover/row:opacity-100 ${
+            className={`h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-50 transition-all group-hover/row:opacity-100 ${
               open ? 'rotate-90 opacity-100' : ''
             }`}
           />
@@ -196,7 +196,7 @@ export function CommandCard({ command }: { command: Term2Command }) {
           )}
           {command.output && <ToolOutputPreview toolName={command.toolName} output={command.output} />}
           {cleanError && (
-            <div className="rounded-xl border border-black/[0.07] bg-zinc-50/80 px-3 py-2 text-xs leading-5 text-zinc-600 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300">
+            <div className="rounded-card border border-border bg-muted px-3 py-2 text-meta text-muted-foreground">
               {cleanError}
             </div>
           )}

@@ -2,6 +2,7 @@
 
 import { ChevronDown, Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/ui/notice';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
 import { NoticeLine } from '../TurnTimeline';
@@ -45,15 +46,14 @@ export function GoalBanner() {
   return (
     <div className="space-y-2">
       {activeGoal && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-teal-500/25 bg-teal-500/[0.06] px-4 py-3 text-xs dark:border-teal-400/20 dark:bg-teal-500/10">
-          <Target className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold text-teal-950 dark:text-teal-100">
+        <Notice tone="info" icon={<Target className="text-brand-text" />}>
+          <div className="text-meta">
+            <p className="font-semibold text-brand-text">
               Goal{typeof activeGoal.status === 'string' ? ` · ${activeGoal.status}` : ''}
             </p>
-            <p className="mt-0.5 text-zinc-700 dark:text-zinc-300">{activeGoal.text}</p>
+            <p className="mt-0.5 text-foreground">{activeGoal.text}</p>
             {activeVerification && (
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-meta text-muted-foreground">
                 Verification: {String(activeVerification.status ?? 'recorded')}
               </p>
             )}
@@ -90,10 +90,10 @@ export function GoalBanner() {
               </div>
             )}
           </div>
-        </div>
+        </Notice>
       )}
       {goalProposal && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-border bg-muted/40 px-4 py-3 text-xs">
+        <div className="flex items-start gap-2.5 rounded-card border border-border bg-muted px-4 py-3 text-meta">
           <Target className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-foreground">Suggested goal</p>
@@ -134,7 +134,7 @@ export function ModelBlockedCard() {
   const settingsLoaded = useStoreSelector(shell.data.settings, (s) => Boolean(s.data));
   if (!(f.modelBlocked || (f.needsModelChoice && settingsLoaded))) return null;
   return (
-    <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-100">
+    <Notice tone="warning" className="p-4">
       <h2 className="font-semibold">
         {f.needsModelChoice
           ? f.hasAnyConfiguredProvider
@@ -153,7 +153,7 @@ export function ModelBlockedCard() {
           {f.hasAnyConfiguredProvider ? 'Open provider settings' : 'Connect an AI service'}
         </Button>
       </div>
-    </div>
+    </Notice>
   );
 }
 
@@ -165,11 +165,11 @@ export function EmptyChatCard() {
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
   if (firstSendPending || !sessionId || !noTurns) return null;
   return (
-    <div className="rounded-2xl border border-black/[0.06] bg-zinc-50/70 p-5 dark:border-white/[0.07] dark:bg-white/[0.02]">
-      <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+    <div className="rounded-card border border-border bg-muted p-5">
+      <h2 className="text-body font-semibold text-foreground">
         What would you like help with in {folderName || 'this folder'}?
       </h2>
-      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+      <p className="mt-1 text-meta text-muted-foreground">
         Click a suggestion to add it to your message, type <code className="font-mono">@</code> to mention
         a file, or paste an image.
       </p>
@@ -186,8 +186,8 @@ export function DraftIntro() {
   const folderName = useChatFacts((f) => f.selectedWorkspaceInfo.displayName);
   return (
     <div className="mx-auto mb-5 max-w-[46rem] text-center">
-      <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">What would you like to work on?</h2>
-      <div className="mt-1 text-sm text-muted-foreground">
+      <h2 className="text-title font-semibold">What would you like to work on?</h2>
+      <div className="mt-1 text-ui text-muted-foreground">
         {localControlEnabled ? (
           <Button type="button" variant="ghost" size="sm" onClick={() => dispatch({ type: 'DIALOG_OPENED', dialog: 'folder' })}>
             In {folderName || 'this folder'} <ChevronDown aria-hidden />

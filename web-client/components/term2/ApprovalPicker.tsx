@@ -74,11 +74,11 @@ export function ApprovalPicker({
 
   const toneClass =
     mode === 'always'
-      ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-200'
+      ? 'border-warning-border bg-warning-subtle text-warning hover:bg-warning-subtle'
       : mode === 'auto'
-        ? 'border-teal-500/35 bg-teal-500/[0.08] text-teal-800 hover:bg-teal-500/15 dark:border-teal-400/30 dark:bg-teal-500/15 dark:text-teal-200'
+        ? 'border-brand-border bg-brand-subtle text-brand-text hover:bg-brand-subtle'
         : mode === 'unattended'
-          ? 'border-sky-500/35 bg-sky-500/[0.08] text-sky-800 hover:bg-sky-500/15 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-200'
+          ? 'border-brand-border bg-brand-subtle text-brand-text hover:bg-brand-subtle'
           : '';
 
   return (
@@ -145,14 +145,14 @@ export function ApprovalPicker({
           items[nextIndex]?.focus();
         }}
       >
-          <p className="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
+          <p className="px-2.5 py-1.5 text-meta font-medium text-muted-foreground">
             Tool approval mode
           </p>
 
           {confirmAlways ? (
-            <div className="space-y-2.5 rounded-lg border border-amber-300/70 bg-amber-50/70 p-2.5 text-xs text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-100">
+            <div className="space-y-2.5 rounded-control border border-warning-border bg-warning-subtle p-2.5 text-meta text-foreground">
               <p className="font-semibold">Auto-approve all tools in this chat?</p>
-              <p className="text-xs leading-4 opacity-90">
+              <p className="text-meta opacity-90">
                 Eligible file and command tools will run without asking for confirmation. Questions still require your
                 answer.
               </p>
@@ -168,7 +168,7 @@ export function ApprovalPicker({
                     setOpen(false);
                     onSelect('always');
                   }}
-                  className="bg-amber-600 text-white hover:bg-amber-700"
+                  variant="warning"
                 >
                   Enable auto-approve all
                 </Button>
@@ -192,21 +192,21 @@ export function ApprovalPicker({
                     if (item.value !== mode) onSelect(item.value);
                   }}
                   className={cn(
-                    'flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-accent focus-visible:bg-accent',
-                    active && 'bg-accent text-accent-foreground',
+                    'flex w-full items-start gap-2 rounded-control px-2.5 py-2 text-left outline-none transition-colors hover:bg-accent focus-visible:bg-accent',
+                    active && 'bg-accent text-foreground',
                   )}
                 >
                   <ModeIcon
                     mode={item.value}
                     className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
                       item.caution
-                        ? 'text-amber-600 dark:text-amber-400'
+                        ? 'text-warning'
                         : 'text-muted-foreground'
                     }`}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-medium">{item.label}</span>
-                    <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
+                    <span className="block text-meta font-medium">{item.label}</span>
+                    <span className="mt-0.5 block text-meta text-muted-foreground">
                       {item.hint}
                     </span>
                   </span>

@@ -967,11 +967,6 @@
   ],
   "webUiTokens": [
     {
-      "file": "web-client/components/term2/ApprovalPicker.tsx",
-      "count": 55,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
       "file": "web-client/components/term2/FilePreview.tsx",
       "count": 47,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
@@ -979,11 +974,6 @@
     {
       "file": "web-client/components/term2/ImagePreview.tsx",
       "count": 5,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/InteractionPanel.tsx",
-      "count": 197,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
@@ -999,16 +989,6 @@
     {
       "file": "web-client/components/term2/NativeEvidence.tsx",
       "count": 1,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/RememberFooter.tsx",
-      "count": 91,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/shell/ChatNotices.tsx",
-      "count": 54,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
@@ -1033,13 +1013,8 @@
     },
     {
       "file": "web-client/components/term2/shell/WelcomeChecklist.tsx",
-      "count": 56,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/StatusBanner.tsx",
-      "count": 27,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+      "count": 1,
+      "reason": "viewport-relative welcome spacing; no numeric equivalent (pt-[7vh], plan Appendix B)"
     },
     {
       "file": "web-client/components/term2/SubagentCard.tsx",
@@ -1054,11 +1029,6 @@
     {
       "file": "web-client/components/term2/UserContent.tsx",
       "count": 6,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/VersionWarning.tsx",
-      "count": 11,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     }
   ]

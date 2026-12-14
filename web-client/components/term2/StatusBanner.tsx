@@ -42,12 +42,12 @@ export function StatusBanner({
         className={
           quiet
             ? 'sr-only'
-            : `t2-enter pointer-events-auto ${attention ? '' : '[animation-delay:700ms]'} flex max-w-full items-center gap-2 rounded-full border py-1 pl-3 text-[13px] shadow-sm ${
+            : `t2-enter pointer-events-auto ${attention ? '' : '[animation-delay:700ms]'} flex max-w-full items-center gap-2 rounded-full border py-1 pl-3 text-ui ${
                 showRetry ? 'pr-1' : 'pr-3'
               } ${
                 attention
-                  ? 'border-red-200 bg-red-50/95 text-red-700 dark:border-red-900/60 dark:bg-red-950/95 dark:text-red-300'
-                  : 'border-black/[0.06] bg-white/95 text-zinc-600 dark:border-white/[0.08] dark:bg-zinc-900/95 dark:text-zinc-300'
+                  ? 'border-destructive-border bg-destructive-subtle text-destructive'
+                  : 'border-border bg-card text-muted-foreground'
               }`
         }
       >
@@ -61,7 +61,7 @@ export function StatusBanner({
         {showRetry && (
           <button
             type="button"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-black/[0.06] px-2.5 py-0.5 text-xs font-medium hover:bg-black/[0.1] dark:bg-white/10 dark:hover:bg-white/15"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-meta font-medium hover:bg-accent"
             onClick={onRetry}
           >
             <RotateCw aria-hidden className="h-3 w-3" />

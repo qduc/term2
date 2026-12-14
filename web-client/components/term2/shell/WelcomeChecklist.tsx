@@ -28,7 +28,7 @@ export function WelcomeChecklist() {
   if (sessionId || isDraft) return null;
   if (loadingWorkspaces || (localControlEnabled && !settingsLoaded && settingsError === null)) {
     return (
-      <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+      <p role="status" className="py-12 text-center text-ui text-muted-foreground">
         Loading your workspace…
       </p>
     );
@@ -37,28 +37,28 @@ export function WelcomeChecklist() {
 
   return (
     <div className="t2-enter mx-auto flex max-w-lg flex-col items-center pt-[7vh] text-center">
-      <span aria-hidden className="text-[2rem] leading-none">
+      <span aria-hidden className="text-title leading-none">
         <Wordmark />
       </span>
-      <h2 className="mt-5 text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+      <h2 className="mt-5 text-title font-semibold text-foreground">
         Work with your files using AI
       </h2>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="mt-2 text-ui text-muted-foreground">
         Ask questions, inspect code, and review every action before it runs.
       </p>
 
       <div className="mt-7 w-full space-y-3 text-left">
         {localControlEnabled && !hasAnyConfiguredProvider && (
-          <div className="flex items-start justify-between gap-3 rounded-2xl border border-black/[0.08] bg-zinc-50/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.02]">
+          <div className="flex items-start justify-between gap-3 rounded-card border border-border bg-muted p-4">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-xs font-semibold text-amber-700 dark:text-amber-300">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-warning-subtle text-meta font-semibold text-warning">
                 1
               </span>
               <div>
-                <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                <h3 className="text-ui font-medium text-foreground">
                   {settingsError ? 'Could not check AI connections' : 'Connect an AI service'}
                 </h3>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-0.5 text-meta text-muted-foreground">
                   {settingsError ?? 'Sign in with ChatGPT, use an API key, or connect your own server.'}
                 </p>
               </div>
@@ -75,15 +75,15 @@ export function WelcomeChecklist() {
 
         {(localControlEnabled || folders.length > 0) &&
           !folders.some((folder) => folder.workspaceId === selectedWorkspaceId) && (
-            <div className="rounded-2xl border border-black/[0.08] bg-zinc-50/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.02]">
+            <div className="rounded-card border border-border bg-muted p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-meta font-semibold text-primary-foreground">
                     {localControlEnabled && !hasAnyConfiguredProvider ? '2' : '1'}
                   </span>
                   <div>
-                    <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Choose a folder to work in</h3>
-                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    <h3 className="text-ui font-medium text-foreground">Choose a folder to work in</h3>
+                    <p className="mt-0.5 text-meta text-muted-foreground">
                       {localControlEnabled
                         ? 'Pick a local folder, or start directly on this machine without pinning to one directory.'
                         : 'Choose from the folders available to this deployment.'}
@@ -145,7 +145,7 @@ export function WelcomeChecklist() {
       </div>
 
       {!localControlEnabled && folders.length === 0 && !pageError && (
-        <p className="mt-4 text-sm text-zinc-500">
+        <p className="mt-4 text-ui text-muted-foreground">
           No folders are available yet. Ask the person who set up Term2 to add one.
         </p>
       )}

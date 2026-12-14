@@ -73,19 +73,19 @@ const SAFETY_BLOCK = 'Blocked by safety heuristics';
 function AdvisoryNote({ advisory }: { advisory: Advisory }) {
   const blocked = advisory.reasoning.startsWith(SAFETY_BLOCK);
   const tone = blocked
-    ? 'border-red-500/25 bg-red-50/70 text-red-950 dark:bg-red-950/25 dark:text-red-100'
+    ? 'border-destructive-border bg-destructive-subtle text-foreground'
     : advisory.approved
-      ? 'border-teal-500/25 bg-teal-50/60 text-teal-950 dark:bg-teal-950/25 dark:text-teal-100'
-      : 'border-amber-500/30 bg-amber-50/70 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100';
+      ? 'border-brand-border bg-brand-subtle text-brand-text'
+      : 'border-warning-border bg-warning-subtle text-foreground';
   const title = blocked ? 'Safety check blocked this' : advisory.approved ? 'AI reviewer: looks safe' : 'AI reviewer: be careful';
   const meta = [blocked ? 'automated check' : advisory.model, advisory.riskLevel && `${advisory.riskLevel} risk`]
     .filter(Boolean)
     .join(' · ');
   return (
-    <div aria-label="Approval review" className={`rounded-xl border px-3.5 py-2.5 text-[13px] leading-5 ${tone}`}>
+    <div aria-label="Approval review" className={`rounded-card border px-3.5 py-2.5 text-ui ${tone}`}>
       <p className="flex flex-wrap items-baseline gap-x-2">
         <span className="font-medium">{title}</span>
-        {meta && <span className="text-xs opacity-70">{meta}</span>}
+        {meta && <span className="text-meta opacity-70">{meta}</span>}
       </p>
       <p className="mt-1 whitespace-pre-wrap break-words opacity-90">{advisory.reasoning}</p>
     </div>
@@ -132,12 +132,12 @@ export function InteractionPanel({
     return (
       <section
         role="alert"
-        className="t2-enter flex gap-3 rounded-2xl border border-amber-500/25 bg-amber-50/70 p-4 text-sm text-amber-950 dark:bg-amber-950/20 dark:text-amber-100"
+        className="t2-enter flex gap-3 rounded-card border border-warning-border bg-warning-subtle p-4 text-ui text-foreground"
       >
-        <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
         <div>
           <h2 className="font-medium">Interaction recovered after restart</h2>
-          <p className="mt-0.5 text-amber-900/80 dark:text-amber-100/70">
+          <p className="mt-0.5 text-foreground">
             This interaction cannot be answered. Reload the session to continue safely.
           </p>
         </div>
@@ -168,68 +168,68 @@ export function InteractionPanel({
     : subagent && `Asked by the ${subagent.role} subagent`;
   const primaryChoiceId = interaction.choices.find((choice) => !choice.destructive)?.id;
   const HeaderIcon = askUser ? MessageCircleQuestion : ShieldAlert;
-  const field = 'min-w-0 flex-1 basis-full rounded-lg sm:basis-0 border border-black/[0.08] bg-white px-3 py-1.5 text-sm outline-none transition-colors placeholder:text-zinc-400 focus:border-teal-500/60 focus:ring-2 focus:ring-teal-500/15 dark:border-white/10 dark:bg-zinc-950/60';
-  const secondaryButton = 'rounded-lg border border-black/[0.1] bg-white px-3.5 py-1.5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-white/10 dark:bg-transparent dark:text-zinc-200 dark:hover:bg-white/[0.06]';
-  const primaryButton = 'rounded-lg bg-zinc-900 px-3.5 py-1.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white';
-  const destructiveButton = 'rounded-lg border border-black/[0.1] bg-white px-3.5 py-1.5 text-sm font-medium text-red-600 transition-colors hover:border-red-300 hover:bg-red-50 disabled:opacity-50 dark:border-white/10 dark:bg-transparent dark:text-red-400 dark:hover:border-red-900 dark:hover:bg-red-950/40';
+  const field = 'min-w-0 flex-1 basis-full rounded-control sm:basis-0 border border-input bg-card px-3 py-1.5 text-ui outline-none transition-colors placeholder:text-muted-foreground focus:border-brand focus:ring-2 focus:ring-ring';
+  const secondaryButton = 'rounded-control border border-input bg-card px-3.5 py-1.5 text-ui font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50';
+  const primaryButton = 'rounded-control bg-primary px-3.5 py-1.5 text-ui font-medium text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-50';
+  const destructiveButton = 'rounded-control border border-input bg-card px-3.5 py-1.5 text-ui font-medium text-destructive transition-colors hover:border-destructive-border hover:bg-destructive-subtle disabled:opacity-50';
   return (
     <section
       aria-labelledby="term2-interaction-heading"
-      className="t2-enter overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.12)] ring-1 ring-amber-500/20 dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-none"
+      className="t2-enter overflow-hidden rounded-card border border-border bg-card shadow-popover ring-1 ring-warning-border"
     >
       <div className="flex items-center gap-3 px-4 pt-4">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-warning-subtle text-warning">
           <HeaderIcon aria-hidden className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 id="term2-interaction-heading" className="break-words font-medium text-zinc-900 dark:text-zinc-100">
+          <h2 id="term2-interaction-heading" className="break-words font-medium text-foreground">
             {approvalTitle(interaction)}
           </h2>
           {(display?.warning || asker) && (
-            <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">{display?.warning || asker}</p>
+            <p className="mt-0.5 text-ui text-muted-foreground">{display?.warning || asker}</p>
           )}
           {shellSandboxNotice && interaction.descriptor.toolName === 'shell' && (
             <p
               role="alert"
-              className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs text-amber-950 dark:text-amber-100"
+              className="mt-2 rounded-control border border-warning-border bg-warning-subtle px-2.5 py-1.5 text-meta text-foreground"
             >
               {shellSandboxNotice}
             </p>
           )}
         </div>
       </div>
-      <div aria-label="Interaction details" className="space-y-2 px-4 pt-3 text-sm">
+      <div aria-label="Interaction details" className="space-y-2 px-4 pt-3 text-ui">
         {display?.command && (
-          <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 px-3.5 py-2.5 font-mono text-[12.5px] leading-5 text-zinc-100 dark:bg-black/50">
-            <span className="select-none text-teal-400">$ </span>
+          <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-card bg-muted px-3.5 py-2.5 font-mono text-meta text-foreground">
+            <span className="select-none text-brand">$ </span>
             {display.command}
           </pre>
         )}
         {(display?.target || display?.scope || interaction.descriptor.deniedRead) && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-ui">
             {display?.target && (
               <>
-                <dt className="text-zinc-500">Target</dt>
-                <dd className="min-w-0 break-words font-mono text-[12.5px]">{display.target}</dd>
+                <dt className="text-muted-foreground">Target</dt>
+                <dd className="min-w-0 break-words font-mono text-meta">{display.target}</dd>
               </>
             )}
             {display?.scope && (
               <>
-                <dt className="text-zinc-500">Scope</dt>
+                <dt className="text-muted-foreground">Scope</dt>
                 <dd className="min-w-0 break-words">{display.scope}</dd>
               </>
             )}
             {interaction.descriptor.deniedRead && (
               <>
-                <dt className="text-zinc-500">Denied path</dt>
-                <dd className="min-w-0 break-words font-mono text-[12.5px]">
+                <dt className="text-muted-foreground">Denied path</dt>
+                <dd className="min-w-0 break-words font-mono text-meta">
                   {interaction.descriptor.deniedRead.displayPath}
                 </dd>
-                <dt className="text-zinc-500">Denied parent</dt>
-                <dd className="min-w-0 break-words font-mono text-[12.5px]">
+                <dt className="text-muted-foreground">Denied parent</dt>
+                <dd className="min-w-0 break-words font-mono text-meta">
                   {interaction.descriptor.deniedRead.displayParent}
                 </dd>
-                <dt className="text-zinc-500">Sensitive read</dt>
+                <dt className="text-muted-foreground">Sensitive read</dt>
                 <dd>{interaction.descriptor.deniedRead.sensitive ? 'Yes' : 'No'}</dd>
               </>
             )}
@@ -239,16 +239,16 @@ export function InteractionPanel({
         {interaction.descriptor.argumentsText &&
           (display?.command ? (
             <details className="group/args">
-              <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 [&::-webkit-details-marker]:hidden">
+              <summary className="flex cursor-pointer list-none items-center gap-1 text-meta text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
                 <ChevronRight aria-hidden className="h-3 w-3 transition-transform group-open/args:rotate-90" />
                 Details
               </summary>
-              <p className="mt-1.5 text-xs text-zinc-500">
+              <p className="mt-1.5 text-meta text-muted-foreground">
                 Tool <span className="font-mono">{interaction.descriptor.toolName}</span>
               </p>
               <pre
                 aria-label="Interaction arguments"
-                className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-100/80 px-3 py-2.5 font-mono text-[12px] leading-5 dark:bg-white/[0.04]"
+                className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-card bg-muted px-3 py-2.5 font-mono text-meta"
               >
                 {interaction.descriptor.argumentsText}
               </pre>
@@ -263,14 +263,14 @@ export function InteractionPanel({
                 />
               )}
               <details className="group/args">
-                <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-center gap-1 text-meta text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
                   <ChevronRight aria-hidden className="h-3 w-3 transition-transform group-open/args:rotate-90" />
                   Details
                 </summary>
-                <p className="mt-1.5 text-xs text-zinc-500">
+                <p className="mt-1.5 text-meta text-muted-foreground">
                   Tool <span className="font-mono">{interaction.descriptor.toolName}</span>
                 </p>
-                <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-100/80 px-3 py-2.5 font-mono text-[12px] leading-5 dark:bg-white/[0.04]">
+                <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-card bg-muted px-3 py-2.5 font-mono text-meta">
                   {interaction.descriptor.argumentsText}
                 </pre>
               </details>
@@ -280,11 +280,11 @@ export function InteractionPanel({
       {askUser && (
         <div className="px-4 pt-3">
           {askUser.questions.length > 1 && (
-            <p className="mb-1 text-xs font-medium text-teal-700 dark:text-teal-400">
+            <p className="mb-1 text-meta font-medium text-brand-text">
               Question {askUser.currentQuestionIndex + 1} of {askUser.questions.length}
             </p>
           )}
-          <p id={questionId} className="font-medium text-zinc-900 dark:text-zinc-100">
+          <p id={questionId} className="font-medium text-foreground">
             {question?.question}
           </p>
           <div
@@ -297,11 +297,11 @@ export function InteractionPanel({
                   <label
                     key={optionIndex}
                     title={option.description}
-                    className="inline-flex cursor-pointer items-start gap-2 rounded-lg border border-black/[0.1] px-3 py-2 text-sm transition-colors hover:bg-zinc-50 has-[:checked]:border-teal-500/50 has-[:checked]:bg-teal-500/10 dark:border-white/10 dark:hover:bg-white/[0.05]"
+                    className="inline-flex cursor-pointer items-start gap-2 rounded-control border border-input px-3 py-2 text-ui transition-colors hover:bg-accent has-[:checked]:border-brand-border has-[:checked]:bg-brand-subtle"
                   >
                     <input
                       type="checkbox"
-                      className="mt-0.5 accent-teal-600"
+                      className="mt-0.5 accent-brand"
                       checked={selected.has(optionIndex)}
                       disabled={disabled || busy}
                       onChange={() => toggleOption(optionIndex)}
@@ -309,7 +309,7 @@ export function InteractionPanel({
                     <span>
                       <span className="block font-medium">{option.label}</span>
                       {option.description && (
-                        <span className="block text-xs text-zinc-500 dark:text-zinc-400">{option.description}</span>
+                        <span className="block text-meta text-muted-foreground">{option.description}</span>
                       )}
                     </span>
                   </label>
@@ -325,7 +325,7 @@ export function InteractionPanel({
                   >
                     <span className="block">{option.label}</span>
                     {option.description && (
-                      <span className="mt-0.5 block text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                      <span className="mt-0.5 block text-meta font-normal text-muted-foreground">
                         {option.description}
                       </span>
                     )}
@@ -343,7 +343,7 @@ export function InteractionPanel({
           onSubmit={(value, approvalAnswer) => void submit(value, approvalAnswer)}
         />
       ) : (
-      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-black/[0.06] bg-zinc-50/70 px-4 py-3 dark:border-white/[0.06] dark:bg-white/[0.02]">
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border bg-muted px-4 py-3">
         {interaction.kind === 'tool_approval' && (
           <input
             aria-label="Optional rejection reason"

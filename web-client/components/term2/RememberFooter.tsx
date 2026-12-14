@@ -8,11 +8,11 @@ type Scope = 'session' | 'project';
 
 const RULE_PREFIX = 'rule:';
 const button =
-  'inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
-const filled = `${button} bg-zinc-900 text-white shadow-sm hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white`;
-const outline = `${button} border border-black/[0.1] bg-white text-zinc-800 hover:bg-zinc-50 dark:border-white/10 dark:bg-transparent dark:text-zinc-200 dark:hover:bg-white/[0.06]`;
-const quietDanger = `${button} text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40`;
-const kbdClass = 'rounded border border-current px-1 font-mono text-[10.5px] leading-4 opacity-60';
+  'inline-flex items-center gap-2 rounded-control px-3.5 py-1.5 text-ui font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
+const filled = `${button} bg-primary text-primary-foreground hover:opacity-90`;
+const outline = `${button} border border-input bg-card text-foreground hover:bg-accent`;
+const quietDanger = `${button} text-destructive hover:bg-destructive-subtle`;
+const kbdClass = 'rounded-sm border border-current px-1 font-mono text-meta opacity-60';
 
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -97,12 +97,12 @@ export function RememberFooter({
     <div>
       {rules.length > 0 && (
         <div className="px-4 pt-3.5" role="group" aria-label="Remember for later">
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
-            <p className="font-medium text-zinc-900 dark:text-zinc-100">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-ui">
+            <p className="font-medium text-foreground">
               Also remember for later
-              <span className="ml-2 text-xs font-normal text-zinc-500">skip asking for these, with any arguments</span>
+              <span className="ml-2 text-meta font-normal text-muted-foreground">skip asking for these, with any arguments</span>
             </p>
-            <div role="radiogroup" aria-label="Where to remember" className="inline-flex rounded-lg bg-zinc-100 p-0.5 text-xs dark:bg-white/[0.06]">
+            <div role="radiogroup" aria-label="Where to remember" className="inline-flex rounded-control bg-muted p-0.5 text-meta">
               {(['session', 'project'] as const).map((value) => (
                 <button
                   key={value}
@@ -110,10 +110,10 @@ export function RememberFooter({
                   role="radio"
                   aria-checked={scope === value}
                   onClick={() => setScope(value)}
-                  className={`rounded-md px-2.5 py-1 ${
+                  className={`rounded-control px-2.5 py-1 ${
                     scope === value
-                      ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-100'
-                      : 'text-zinc-600 dark:text-zinc-400'
+                      ? 'bg-card text-foreground'
+                      : 'text-muted-foreground'
                   }`}
                 >
                   {value === 'session' ? 'This session' : 'This project'}
@@ -126,36 +126,36 @@ export function RememberFooter({
               const name = rule.id.slice(RULE_PREFIX.length);
               return (
                 <li key={rule.id}>
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] hover:bg-zinc-50 dark:hover:bg-white/[0.04]">
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-control px-2 py-1.5 text-ui hover:bg-accent">
                     <input
                       type="checkbox"
-                      className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100"
+                      className="h-4 w-4 accent-primary"
                       checked={ticked.has(name)}
                       onChange={() => toggle(name)}
                       disabled={disabled}
                     />
-                    <code className="min-w-[7.5rem] font-mono text-[13px] text-zinc-900 dark:text-zinc-100">{rule.label}</code>
+                    <code className="min-w-[7.5rem] font-mono text-ui text-foreground">{rule.label}</code>
                     {rule.description && (
-                      <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+                      <span className="inline-flex items-center gap-1 text-meta text-warning">
                         <AlertTriangle aria-hidden className="h-3 w-3" />
                         {rule.description}
                       </span>
                     )}
-                    <kbd className="ml-auto font-mono text-[11px] text-zinc-400">{index + 1}</kbd>
+                    <kbd className="ml-auto font-mono text-meta text-muted-foreground">{index + 1}</kbd>
                   </label>
                 </li>
               );
             })}
           </ul>
           {remembered && (
-            <p className="mt-1.5 px-2 text-xs text-zinc-500">
+            <p className="mt-1.5 px-2 text-meta text-muted-foreground">
               A later command runs without asking only if <b>every</b> Docker command in it is remembered.
               {skipped.length > 0 && <> Not remembered: {skipped.join(', ')}.</>}
             </p>
           )}
         </div>
       )}
-      <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-black/[0.06] bg-zinc-50/70 px-4 py-3 dark:border-white/[0.06] dark:bg-white/[0.02]">
+      <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-border bg-muted px-4 py-3">
         {reject && (
           <button type="button" className={quietDanger} disabled={disabled} onClick={() => (rejecting ? sendReject() : setRejecting(true))}>
             Reject <kbd className={kbdClass}>Esc</kbd>
@@ -175,7 +175,7 @@ export function RememberFooter({
             }}
             placeholder="Reason (optional), then Enter"
             disabled={disabled}
-            className="min-w-0 flex-1 rounded-lg border border-black/[0.08] bg-white px-3 py-1.5 text-sm outline-none placeholder:text-zinc-400 focus:border-teal-500/60 focus:ring-2 focus:ring-teal-500/15 dark:border-white/10 dark:bg-zinc-950/60"
+            className="min-w-0 flex-1 rounded-control border border-input bg-card px-3 py-1.5 text-ui outline-none placeholder:text-muted-foreground focus:border-brand focus:ring-2 focus:ring-ring"
           />
         )}
         <div className="ml-auto flex flex-wrap gap-2">

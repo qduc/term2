@@ -24,7 +24,7 @@ export function CompletionNoticeCard({
       <span>{title}</span>
     </>
   );
-  const rowClass = `${nested ? 'w-full' : '-ml-2 w-fit'} flex min-h-7 max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground`;
+  const rowClass = `${nested ? 'w-full' : '-ml-2 w-fit'} flex min-h-7 max-w-full items-center gap-2 rounded-control px-2 py-1 text-ui text-muted-foreground`;
 
   if (!notice.label && !notice.output && !notice.reason) {
     return <div className={rowClass}>{summary}</div>;
@@ -33,7 +33,7 @@ export function CompletionNoticeCard({
   return (
     <details className="group/background" aria-label="Background task completion">
       <summary
-        className={`${rowClass} cursor-pointer list-none transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04] [&::-webkit-details-marker]:hidden`}
+        className={`${rowClass} cursor-pointer list-none transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden`}
       >
         {summary}
         <ChevronRight
@@ -41,7 +41,7 @@ export function CompletionNoticeCard({
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-open/background:rotate-90"
         />
       </summary>
-      <div className="mt-1 space-y-2 pl-6 text-xs">
+      <div className="mt-1 space-y-2 pl-6 text-meta">
         {notice.label && <pre className="whitespace-pre-wrap break-words text-muted-foreground">{notice.label}</pre>}
         {notice.reason && notice.reason !== notice.output && (
           <p className="whitespace-pre-wrap break-words">{notice.reason}</p>
@@ -166,7 +166,7 @@ export function ToolGroup({
   // Standard: one compact row per call, nothing opened for the reader.
   if (displayMode === 'standard') {
     return (
-      <section aria-label="Tool calls" className="-ml-2 space-y-px text-sm">
+      <section aria-label="Tool calls" className="-ml-2 space-y-px text-ui">
         {commands.map((command, index) => (
           <CommandCard key={command.messageId ?? command.callId ?? index} command={command} />
         ))}
@@ -200,21 +200,21 @@ export function ToolGroup({
   const open = userOpen;
 
   return (
-    <section aria-label="Tool calls" className="text-sm">
+    <section aria-label="Tool calls" className="text-ui">
       <button
         type="button"
         aria-expanded={open}
-        className="group/tg -ml-2 flex min-h-7 max-w-full items-start gap-2 rounded-lg px-2 py-1 text-left text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04]"
+        className="group/tg -ml-2 flex min-h-7 max-w-full items-start gap-2 rounded-control px-2 py-1 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         onClick={() => setUserOpen(!open)}
       >
         <span className="flex h-5 shrink-0 items-center">
           <Layers aria-hidden className="h-4 w-4" strokeWidth={1.75} />
         </span>
         <span className="min-w-0">
-          <span className="flex items-center gap-1.5 leading-5">
+          <span className="flex items-center gap-1.5">
             <span className="truncate">{summary}</span>
             {backgroundFailures > 0 && (
-              <span className="shrink-0 text-xs text-muted-foreground">
+              <span className="shrink-0 text-meta text-muted-foreground">
                 · {backgroundFailures} background {backgroundFailures === 1 ? 'failure' : 'failures'}
               </span>
             )}
@@ -223,12 +223,12 @@ export function ToolGroup({
               className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${open ? 'rotate-90' : ''}`}
             />
           </span>
-          {failures && <span className="block truncate text-xs leading-4 text-muted-foreground">{failures}</span>}
+          {failures && <span className="block truncate text-meta text-muted-foreground">{failures}</span>}
         </span>
       </button>
       {live && !open && (
         <p
-          className={`truncate pl-6 text-xs leading-5 ${
+          className={`truncate pl-6 text-meta ${
             active.length > 0 ? 'text-foreground' : 'text-muted-foreground'
           }`}
         >
@@ -236,7 +236,7 @@ export function ToolGroup({
         </p>
       )}
       {open && (
-        <div className="t2-enter mt-1 space-y-px rounded-xl border border-black/[0.06] bg-zinc-50/60 p-1 dark:border-white/[0.06] dark:bg-white/[0.02]">
+        <div className="t2-enter mt-1 space-y-px rounded-card border border-border bg-muted p-1">
           {groupEntries.map((entry, index) =>
             entry.kind === 'command' ? (
               <CommandCard key={entry.command.messageId ?? entry.command.callId ?? index} command={entry.command} />

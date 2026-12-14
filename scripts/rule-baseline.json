@@ -972,11 +972,6 @@
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
-      "file": "web-client/components/term2/CommandCard.tsx",
-      "count": 63,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
       "file": "web-client/components/term2/CommandMenu.tsx",
       "count": 9,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
@@ -1184,16 +1179,6 @@
     {
       "file": "web-client/components/term2/SubagentCard.tsx",
       "count": 38,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/ToolContent.tsx",
-      "count": 319,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/ToolGroup.tsx",
-      "count": 26,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {

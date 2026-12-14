@@ -691,7 +691,7 @@ rebase and keep both sides' lowered numbers.
 | 2e | Prompts and notices | #675 | deca63c5c |
 | 3a | Settings and setup | #676 | 2a7d4d076 |
 | 3b | Folders, dialogs and panels | #677 | 568e52efa |
-| Phase 4 | Lock | (this PR) | |
+| Phase 4 | Lock | #678 | 2198029e7 |
 
 ### What we learned
 

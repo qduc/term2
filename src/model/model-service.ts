@@ -27,6 +27,8 @@ export type DiskModelCacheEntry = {
 
 const MODEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MODEL_CACHE_STALE_GRACE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days fallback ceiling for last-known-good
+/** A catalog request that never answers must not hold the model list (and every screen that reads it) hostage. */
+const MODEL_FETCH_TIMEOUT_MS = 30_000;
 
 export type FetchModelsDeps = {
   settingsService: ISettingsService;
@@ -262,6 +264,10 @@ export async function fetchModels(
     : readDiskCache(provider, deps.cacheDir, deps.now, MODEL_CACHE_STALE_GRACE_MS, loggingService);
 
   const startTime = now();
+  // Every catalog request gets a timeout signal; providers forward it to their fetch.
+  const catalogSignal = deps.signal
+    ? AbortSignal.any([deps.signal, AbortSignal.timeout(MODEL_FETCH_TIMEOUT_MS)])
+    : AbortSignal.timeout(MODEL_FETCH_TIMEOUT_MS);
   try {
     const providerDef = deps.discovery ? deps.discovery.providerDefinition(provider) : getProvider(provider);
     if (!providerDef) {
@@ -272,7 +278,7 @@ export async function fetchModels(
     const canCache = () => deps.discovery || getProvider(provider) === providerDef;
 
     const rawModels = await providerDef.fetchModels(
-      { settingsService, loggingService, signal: deps.signal },
+      { settingsService, loggingService, signal: catalogSignal },
       fetchImpl,
     );
     if (deps.discovery) deps.signal?.throwIfAborted();
@@ -292,7 +298,7 @@ export async function fetchModels(
       });
       try {
         const retryRaw = await providerDef.fetchModels(
-          { settingsService, loggingService, signal: deps.signal },
+          { settingsService, loggingService, signal: catalogSignal },
           fetchImpl,
         );
         if (deps.discovery) deps.signal?.throwIfAborted();

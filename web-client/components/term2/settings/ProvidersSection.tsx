@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CircleAlert, ExternalLink, Loader2, Plus, RefreshCw, Search, Server } from 'lucide-react';
+import { ArrowLeft, CircleAlert, ExternalLink, Loader2, Plus, RefreshCw } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,34 +15,18 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { useServerData } from '../shell/ShellContext';
 import type { ModelSummary, ProviderPresetEntry, SettingsProjection } from '../../../lib/term2/types';
 import { CredentialField, credentialSourceText } from './CredentialField';
+import { AddProvider, ProviderForm, errorText, firstError } from './ProviderForm';
 
 type Provider = SettingsProjection['settings']['providers'][number];
 type Tone = 'ok' | 'warn' | 'error' | 'off' | 'pending';
 
 /** `?provider=new` opens the add-provider gallery instead of a provider. */
 export const ADD_PROVIDER_ROUTE = 'new';
-
-const TYPE_LABELS: Record<string, string> = {
-  'openai-compatible': 'OpenAI-compatible',
-  openai: 'OpenAI Responses',
-  anthropic: 'Anthropic',
-  google: 'Google Gemini',
-  'llama.cpp': 'llama.cpp',
-};
-
-const CATEGORY_LABELS: Record<string, string> = {
-  'model-api': 'Model APIs',
-  gateway: 'Gateways',
-  inference: 'Inference hosts',
-  local: 'Local servers',
-  subscription: 'Subscriptions',
-};
 
 const DOT: Record<Tone, string> = {
   ok: 'bg-emerald-500',
@@ -55,10 +39,6 @@ const DOT: Record<Tone, string> = {
 function modelNameMatchesId(name: string, id: string): boolean {
   const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
   return norm(name) === norm(id);
-}
-
-function errorText(reason: unknown, fallback: string): string {
-  return reason instanceof Error && reason.message ? reason.message : fallback;
 }
 
 interface ProviderState {
@@ -127,6 +107,8 @@ export function ProvidersSection({
   routeProvider,
   onNavigate,
   setupPath,
+  onModelChosen,
+  chosenModelId = null,
 }: {
   projection: SettingsProjection;
   models: ModelSummary[];
@@ -138,6 +120,9 @@ export function ProvidersSection({
   routeProvider: string | null;
   onNavigate: (provider: string | null) => void;
   setupPath?: 'sign-in' | 'api-key' | 'server';
+  /** Setup only: report the model picked in the detail's model list. */
+  onModelChosen?: (modelId: string) => void;
+  chosenModelId?: string | null;
 }) {
   const data = useServerData();
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -258,6 +243,8 @@ export function ProvidersSection({
             onConfirm={setConfirm}
             onRemoved={() => onNavigate(null)}
             setup={Boolean(setupPath)}
+            onModelChosen={onModelChosen}
+            chosenModelId={chosenModelId}
           />
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -316,6 +303,8 @@ function ProviderDetail({
   onConfirm,
   onRemoved,
   setup = false,
+  onModelChosen,
+  chosenModelId = null,
 }: {
   provider: Provider;
   state: ProviderState;
@@ -329,11 +318,15 @@ function ProviderDetail({
   onConfirm: (request: ConfirmRequest) => void;
   onRemoved: () => void;
   setup?: boolean;
+  onModelChosen?: (modelId: string) => void;
+  chosenModelId?: string | null;
 }) {
   const data = useServerData();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [showAllModels, setShowAllModels] = useState(false);
+  // In setup the model list is the next step, not a reference table: show it right after connecting.
+  const showSetupModels = setup && provider.credential.configured && !provider.disabled;
   const [editingConnection, setEditingConnection] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [pendingLogin, setPendingLogin] = useState<{
@@ -530,9 +523,17 @@ function ProviderDetail({
       setNotice(null);
       try {
         await data.models.load();
+        const failed =
+          provider.credential.configured &&
+          !provider.disabled &&
+          !data.models.get().data.some((model) => model.provider === provider.id);
+        setNotice(
+          failed
+            ? { tone: 'error', text: 'Could not load models. Check the key or the server address.' }
+            : { tone: 'ok', text: 'Checked just now. The status line above shows the result.' },
+        );
       } finally {
         setBusy(false);
-        setNotice({ tone: 'ok', text: 'Checked just now. The status line above shows the result.' });
       }
     })();
 
@@ -555,18 +556,29 @@ function ProviderDetail({
               </Badge>
             )}
           </div>
-          <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <span aria-hidden className={cn('size-2 shrink-0 rounded-full', DOT[state.tone])} />
             {state.text}
           </p>
         </div>
-        <Switch
-          checked={!provider.disabled}
-          disabled={busy}
-          aria-label={provider.disabled ? `Turn ${provider.label} on` : `Turn ${provider.label} off`}
-          onCheckedChange={toggle}
-          className="mt-1.5"
-        />
+        {/* First connect has one job; on/off, test and remove live in Settings.
+            The one exception: a provider that already exists but is turned off must be
+            turnable-on here, or setup would dead-end with no way forward. */}
+        {setup && provider.disabled ? (
+          <Button type="button" size="sm" disabled={busy} onClick={() => toggle(true)} className="mt-1 shrink-0">
+            Turn on {provider.label}
+          </Button>
+        ) : (
+          !setup && (
+            <Switch
+              checked={!provider.disabled}
+              disabled={busy}
+              aria-label={provider.disabled ? `Turn ${provider.label} on` : `Turn ${provider.label} off`}
+              onCheckedChange={toggle}
+              className="mt-1.5"
+            />
+          )
+        )}
       </div>
 
       {notice && (
@@ -827,18 +839,19 @@ function ProviderDetail({
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy || modelsLoading || provider.disabled}
-            onClick={testConnection}
-          >
-            {modelsLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            Test connection
-          </Button>
-          {provider.disabled && <span className="text-xs text-muted-foreground">Turn the provider on to test it.</span>}
+        {!setup && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || modelsLoading || provider.disabled}
+              onClick={testConnection}
+            >
+              {modelsLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+              Test connection
+            </Button>
+            {provider.disabled && <span className="text-xs text-muted-foreground">Turn the provider on to test it.</span>}
           {docsUrl && (
             <a
               href={docsUrl}
@@ -850,24 +863,42 @@ function ProviderDetail({
               <ExternalLink className="size-3.5" />
             </a>
           )}
-        </div>
+          </div>
+        )}
       </SectionBlock>
 
-      {!setup && !provider.disabled && models.length > 0 && (
-        <SectionBlock title={`Models (${models.length})`}>
-          <ul className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+      {showSetupModels && models.length > 0 ? (
+        <SectionBlock title={`Choose a model (${models.length})`}>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Connected. Pick the model your new chats will use — you can change it later.
+          </p>
+          <ul aria-label="Models from this provider" className="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
             {visibleModels.map((model) => {
               const showId = !model.name || !modelNameMatchesId(model.name, model.id);
+              const isChosen = model.id === chosenModelId;
               return (
-                <li key={model.id} className="truncate text-xs text-foreground" title={model.id}>
-                  {model.name ? (
-                    <>
-                      <span>{model.name}</span>
-                      {showId && <span className="ml-1.5 font-mono text-muted-foreground">{model.id}</span>}
-                    </>
-                  ) : (
-                    <span className="font-mono">{model.id}</span>
-                  )}
+                <li key={model.id}>
+                  <button
+                    type="button"
+                    aria-pressed={isChosen}
+                    onClick={() => onModelChosen?.(model.id)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      isChosen && 'bg-muted font-medium text-foreground',
+                    )}
+                  >
+                    <span className="min-w-0 truncate">
+                      {model.name ? (
+                        <>
+                          <span>{model.name}</span>
+                          {showId && <span className="ml-1.5 font-mono text-xs text-muted-foreground">{model.id}</span>}
+                        </>
+                      ) : (
+                        <span className="font-mono">{model.id}</span>
+                      )}
+                    </span>
+                    {isChosen && <span className="shrink-0 text-xs text-muted-foreground">Selected</span>}
+                  </button>
                 </li>
               );
             })}
@@ -884,9 +915,44 @@ function ProviderDetail({
             </Button>
           )}
         </SectionBlock>
+      ) : (
+        !setup &&
+        !provider.disabled &&
+        models.length > 0 && (
+          <SectionBlock title={`Models (${models.length})`}>
+            <ul className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+              {visibleModels.map((model) => {
+                const showId = !model.name || !modelNameMatchesId(model.name, model.id);
+                return (
+                  <li key={model.id} className="truncate text-xs text-foreground" title={model.id}>
+                    {model.name ? (
+                      <>
+                        <span>{model.name}</span>
+                        {showId && <span className="ml-1.5 font-mono text-muted-foreground">{model.id}</span>}
+                      </>
+                    ) : (
+                      <span className="font-mono">{model.id}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {models.length > 10 && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="mt-1 h-auto p-0"
+                onClick={() => setShowAllModels((value) => !value)}
+              >
+                {showAllModels ? 'Show fewer' : `Show all ${models.length}`}
+              </Button>
+            )}
+          </SectionBlock>
+        )
       )}
 
-      {provider.isCustom ? (
+      {!setup && provider.isCustom ? (
         <SectionBlock title="Remove">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-muted-foreground">Delete this provider and its saved key from term2.</p>
@@ -916,299 +982,13 @@ function ProviderDetail({
           </div>
         </SectionBlock>
       ) : (
-        <p className="border-t pt-4 text-xs text-muted-foreground">
-          Built-in providers can&apos;t be removed. Turn it off to hide its models.
-        </p>
-      )}
-    </div>
-  );
-}
-
-function firstError(result: { error?: string; fieldErrors?: Record<string, string> }): string | undefined {
-  return result.error ?? (result.fieldErrors ? Object.values(result.fieldErrors)[0] : undefined);
-}
-
-interface ProviderDraft {
-  name: string;
-  type: string;
-  baseUrl?: string;
-  apiKey?: string;
-}
-
-function presetDefaults(preset: ProviderPresetEntry | undefined): { type?: string; baseUrl?: string } {
-  return preset ? { type: preset.type, baseUrl: preset.baseUrl } : {};
-}
-
-function ProviderForm({
-  mode,
-  initial,
-  providerTypes,
-  docsUrl,
-  onCancel,
-  onSubmit,
-}: {
-  mode: 'add' | 'edit';
-  initial: { name?: string; type?: string; baseUrl?: string; noKey?: boolean };
-  providerTypes: string[];
-  docsUrl?: string;
-  onCancel: () => void;
-  onSubmit: (draft: ProviderDraft) => Promise<boolean>;
-}) {
-  const [name, setName] = useState(initial.name ?? '');
-  const [type, setType] = useState(initial.type ?? 'openai-compatible');
-  const [baseUrl, setBaseUrl] = useState(initial.baseUrl ?? '');
-  const [apiKey, setApiKey] = useState('');
-  // Saving replaces the whole stored entry, so an empty key field would delete the saved key.
-  // Asking explicitly keeps that from happening by accident.
-  const [noKey, setNoKey] = useState(initial.noKey ?? false);
-  const [saving, setSaving] = useState(false);
-  const keyMissing = !noKey && !apiKey.trim();
-  const types = providerTypes.includes(type) ? providerTypes : [type, ...providerTypes];
-
-  return (
-    <form
-      className="space-y-3"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!name.trim() || saving || keyMissing) return;
-        setSaving(true);
-        try {
-          await onSubmit({
-            name: name.trim(),
-            type,
-            ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-            ...(!noKey && apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-          });
-        } finally {
-          setSaving(false);
-        }
-      }}
-    >
-      {mode === 'edit' && (
-        <p className="text-sm text-muted-foreground">
-          term2 doesn&apos;t show the saved API format, address or key, so enter all three again. Saving replaces them
-          together.
-        </p>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-foreground">Name</span>
-          <Input
-            required
-            value={name}
-            readOnly={mode === 'edit'}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. my-server"
-          />
-        </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-foreground">API format</span>
-          <Select value={type} onValueChange={setType}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {types.map((value) => (
-                <SelectItem key={value} value={value}>
-                  {TYPE_LABELS[value] ?? value}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-      </div>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-foreground">Server address (base URL)</span>
-        <Input
-          value={baseUrl}
-          onChange={(event) => setBaseUrl(event.target.value)}
-          placeholder="https://api.example.com/v1"
-          inputMode="url"
-        />
-      </label>
-      {/* Lets password managers file the key under the provider name, not the Name field. */}
-      <input type="text" name="username" value={name} readOnly autoComplete="username" hidden />
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-foreground">API key</span>
-        <Input
-          type="password"
-          autoComplete="new-password"
-          value={noKey ? '' : apiKey}
-          disabled={noKey}
-          onChange={(event) => setApiKey(event.target.value)}
-          placeholder={noKey ? 'No key will be saved' : 'Paste API key'}
-        />
-      </label>
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Switch checked={noKey} onCheckedChange={setNoKey} aria-label="This server needs no API key" />
-        This server needs no API key
-      </label>
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        <Button type="submit" size="sm" disabled={saving || !name.trim() || keyMissing}>
-          {saving && <Loader2 className="animate-spin" />}
-          {mode === 'add' ? 'Add provider' : 'Save connection'}
-        </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
-        {docsUrl && (
-          <a
-            href={docsUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="ml-auto inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          >
-            Where to find a key
-            <ExternalLink className="size-3.5" />
-          </a>
-        )}
-      </div>
-    </form>
-  );
-}
-
-function AddProvider({
-  presets,
-  providerTypes,
-  existingIds,
-  onOpenExisting,
-  onAdded,
-  allowCustom = true,
-}: {
-  presets: ProviderPresetEntry[];
-  providerTypes: string[];
-  existingIds: Set<string>;
-  onOpenExisting: (id: string) => void;
-  onAdded: (before: Set<string>) => Promise<void>;
-  allowCustom?: boolean;
-}) {
-  const data = useServerData();
-  const [query, setQuery] = useState('');
-  const [chosen, setChosen] = useState<ProviderPresetEntry | 'custom' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const groups = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const matching = presets.filter(
-      (preset) =>
-        !needle ||
-        preset.name.toLowerCase().includes(needle) ||
-        preset.id.includes(needle) ||
-        (CATEGORY_LABELS[preset.category] ?? preset.category).toLowerCase().includes(needle),
-    );
-    const byCategory = new Map<string, ProviderPresetEntry[]>();
-    for (const preset of matching)
-      byCategory.set(preset.category, [...(byCategory.get(preset.category) ?? []), preset]);
-    return Object.keys(CATEGORY_LABELS)
-      .concat([...byCategory.keys()].filter((key) => !(key in CATEGORY_LABELS)))
-      .filter((key) => byCategory.has(key))
-      .map((key) => ({ key, label: CATEGORY_LABELS[key] ?? key, presets: byCategory.get(key)! }));
-  }, [presets, query]);
-
-  if (chosen !== null) {
-    const preset = chosen === 'custom' ? undefined : chosen;
-    return (
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">
-          {preset ? `Add ${preset.name}` : 'Custom OpenAI-compatible server'}
-        </h2>
-        <p className="mb-4 mt-1 text-sm text-muted-foreground">
-          {preset?.category === 'local'
-            ? 'The address is filled in from the preset. Local servers usually need no key.'
-            : preset
-            ? 'The address is filled in from the preset. Paste your API key to connect.'
-            : 'Connect any server that speaks the OpenAI API, such as a local model runner or a company gateway.'}
-        </p>
-        {error && (
-          <p role="alert" className="mb-3 flex items-center gap-1.5 text-sm text-destructive">
-            <CircleAlert className="size-4 shrink-0" />
-            {error}
+        !setup &&
+        !provider.isCustom && (
+          <p className="border-t pt-4 text-xs text-muted-foreground">
+            Built-in providers can&apos;t be removed. Turn it off to hide its models.
           </p>
-        )}
-        <ProviderForm
-          mode="add"
-          initial={{ name: preset?.id ?? '', ...presetDefaults(preset), noKey: preset?.category === 'local' }}
-          providerTypes={providerTypes}
-          docsUrl={preset?.docsUrl}
-          onCancel={() => {
-            setChosen(null);
-            setError(null);
-          }}
-          onSubmit={async (draft) => {
-            setError(null);
-            try {
-              const result = await data.providers.saveProvider({ action: 'save', ...draft });
-              if (!result.ok) {
-                setError(firstError(result) ?? 'The provider was not added.');
-                return false;
-              }
-              await onAdded(existingIds);
-              return true;
-            } catch (reason) {
-              setError(errorText(reason, 'The provider was not added.'));
-              return false;
-            }
-          }}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <h2 className="text-lg font-semibold text-foreground">Add a provider</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Pick a service, or connect your own server.</p>
-      <div className="relative mt-4">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter providers"
-          aria-label="Filter providers"
-          className="pl-8"
-        />
-      </div>
-      {allowCustom && (
-        <button
-          type="button"
-          onClick={() => setChosen('custom')}
-          className="mt-4 flex w-full items-center gap-3 rounded-lg border border-dashed px-3 py-3 text-left transition-colors hover:bg-muted"
-        >
-          <Server className="size-4 shrink-0 text-muted-foreground" />
-          <span>
-            <span className="block text-sm font-medium text-foreground">Custom OpenAI-compatible server</span>
-            <span className="block text-xs text-muted-foreground">Any base URL, with or without a key.</span>
-          </span>
-        </button>
+        )
       )}
-      {groups.map((group) => (
-        <div key={group.key} className="mt-5">
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.label}</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {group.presets.map((preset) => {
-              // Built-in services are already in the list; a preset already added opens that provider.
-              const existing = preset.builtinProviderId ?? (existingIds.has(preset.id) ? preset.id : null);
-              const added = existing !== null && !preset.builtinProviderId;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => (existing !== null ? onOpenExisting(existing) : setChosen(preset))}
-                  className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted"
-                >
-                  <span className="min-w-0 font-medium leading-snug text-foreground">{preset.name}</span>
-                  {preset.builtinProviderId ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">Built in</span>
-                  ) : added ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">Added</span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-      {groups.length === 0 && <p className="mt-4 text-sm text-muted-foreground">No presets match.</p>}
     </div>
   );
 }

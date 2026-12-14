@@ -8,6 +8,10 @@
   ],
   "unusedExports": [
     {
+      "export": "shared/types/user-turn.ts attachedSkill",
+      "reason": "UserContent.tsx and MessageActions.tsx in web-client/components/term2 use this parser to display skill attachments and preserve them on edit. The src-only check misses both imports. Remove this entry when the check counts web-client imports or both components stop using the parser."
+    },
+    {
       "export": "app/settings/settings-command.ts formatSettingsSummary",
       "reason": "Pre-existing unused export \"formatSettingsSummary\" in app/settings-command.ts, retained during this metadata-only conversion so code removal can be reviewed separately. No current consumer is asserted. Remove this exception after a caller and behavior audit deletes the unused declaration or establishes a required consumer."
     },

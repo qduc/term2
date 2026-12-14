@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { attachedSkill } from '../../../src/shared/types/user-turn';
 import { UserContent } from './UserContent';
 
 /**
@@ -55,6 +56,8 @@ export function UserMessage({
   laterTurns: number;
   onResend: ResendFromTurn;
 }) {
+  const original = content?.length ? content.map((part) => part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string' ? part.text : '').join('') : text;
+  const skill = attachedSkill(original);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [busy, setBusy] = useState(false);
@@ -87,7 +90,8 @@ export function UserMessage({
     if ((!next && !hasImages) || busy || disabled) return;
     setBusy(true);
     setError(null);
-    const failure = await onResend(turnId, next, images.flatMap((_, index) => removedImages.includes(index) ? [] : [index]));
+    const edited = skill ? skill.prefix + (next ? '\n\n' + next : '') : next;
+    const failure = await onResend(turnId, edited, images.flatMap((_, index) => removedImages.includes(index) ? [] : [index]));
     setBusy(false);
     if (failure) setError(failure);
     else setEditing(false);
@@ -104,6 +108,7 @@ export function UserMessage({
               onClick={() => setRemovedImages((current) => [...current, index])}><X className="h-3.5 w-3.5" /></Button>
           </div>)}
         </div>}
+        {skill && <p className="mb-2 truncate text-sm text-muted-foreground">Skill: {skill.label}</p>}
         <textarea
           ref={textareaRef}
           value={draft}
@@ -168,7 +173,7 @@ export function UserMessage({
           className="text-muted-foreground"
           onClick={() => {
             setRemovedImages([]);
-            setDraft(content?.length ? content.map((part) => part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string' ? part.text : '').join('') : text);
+            setDraft(skill?.request ?? original);
             setError(null);
             setEditing(true);
           }}

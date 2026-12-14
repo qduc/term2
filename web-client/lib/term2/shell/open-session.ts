@@ -1,3 +1,4 @@
+import { userRequest } from '../../../../src/shared/types/user-turn';
 /**
  * The open chat: its `Term2SessionStore` (stream, checkpoint, snapshot), its presented view and the requests that act
  * on it, with their feedback (docs/plans/web-client/web-shell-decomposition.md, section 4.5). It replaces the
@@ -52,7 +53,7 @@ const COMMAND_ERROR_MESSAGES: Record<string, string> = {
 const NOTHING_TO_RETRY_MESSAGES: Record<Term2CommandId, string> = {
   compact: 'Nothing to compact yet.',
   rollover: 'Nothing to roll over yet.',
-  'retry-tool': 'No tool output is available to retry.',
+  'retry-tool': 'This result is no longer available. Send a follow-up instead.',
   'retry-turn': 'No failed turn is available to retry.',
 };
 
@@ -242,7 +243,7 @@ export class OpenSession {
         )) throw error;
       }
       if (owner !== this.#store || this.#sessionId !== id) return 'refused';
-      const firstLine = text.trim().split('\n')[0]?.trim().slice(0, 120);
+      const firstLine = userRequest(text).trim().split('\n')[0]?.trim().slice(0, 120);
       if (firstLine) this.#chatTitled(id, firstLine);
       // Until the accepted turn arrives, show the chat as running (the next accepted frame clears this).
       const now = this.#currentView();
@@ -271,13 +272,13 @@ export class OpenSession {
 
   // Command results never render a turn: an accepted retry arrives through the
   // session event stream, so only outcomes and failures need local state.
-  async invokeCommand(commandId: Term2CommandId): Promise<void> {
+  async invokeCommand(commandId: Term2CommandId, executionId?: string): Promise<void> {
     const id = this.#sessionId;
     if (!id) return;
     this.#setPending(id);
     this.#setCommand(null);
     try {
-      const result = await term2Client.commands(id, commandId, crypto.randomUUID());
+      const result = await term2Client.commands(id, commandId, crypto.randomUUID(), undefined, executionId);
       if (result.outcome !== 'accepted') this.#setCommand({ sessionId: id, ...commandNoticeFor(commandId, result) });
     } catch (error) {
       const message =

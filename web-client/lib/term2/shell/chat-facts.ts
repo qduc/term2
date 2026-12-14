@@ -1,3 +1,4 @@
+import { userRequest } from '../../../../src/shared/types/user-turn';
 /**
  * Everything the chat page derives from the machine, the open chat's view and the server data, computed in one pure
  * place (docs/plans/web-client/web-shell-decomposition.md, section 4.8), so a handler and the screen cannot disagree
@@ -79,7 +80,6 @@ export type ChatFacts = {
   readonly missingCredential: boolean;
   readonly modelBlocked: boolean;
   readonly sendBlocked: boolean;
-  readonly suggestedModel: ModelSummary | undefined;
   // feeds and status
   readonly firstMessageVisible: boolean;
   readonly drainBoundary: string | null;
@@ -125,7 +125,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
           ? contentText?.trim() ? contentText : content.some((part) => part && typeof part === 'object' && 'type' in part && part.type === 'image') ? '[image]' : ''
           : turn.userText;
         if (text?.trim()) {
-          map[sessionId] = text;
+          map[sessionId] = userRequest(text);
           break;
         }
       }
@@ -295,7 +295,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const sessionPickerConfig = sessionPickerConfigOf(sessionConfig, stagedForChat);
     const pickerNote = isDraft
       ? 'A model you pick here becomes the default for new chats.'
-      : 'Changes apply when you send your next message.';
+      : 'Changes apply when you send or retry.';
     const firstSend = isDraft || !lastTurn;
     const modelDefault = settings?.settings.safeDefaults['agent.modelSelection'];
     const implicitModel =
@@ -351,12 +351,6 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const pickerWarning = modelBlocked
       ? `${pickerConfig?.modelId} isn’t ready to reply. Choose another model or check its connection.`
       : undefined;
-    const suggestedModel = models.find(
-      (item) =>
-        configuredProviderIds.has(item.provider) &&
-        (item.provider !== pickerConfig?.providerId || item.id !== pickerConfig.modelId),
-    );
-
     // feeds and status
     const drainBoundary = drainBoundaryOf(view, sessionId);
     // Like the TUI's working line: while a turn runs there is always one status, so the line never blinks out.
@@ -418,7 +412,6 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       missingCredential,
       modelBlocked,
       sendBlocked,
-      suggestedModel,
       firstMessageVisible,
       drainBoundary,
       liveStatus,

@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, Loader2, RefreshCw, Search, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -27,6 +27,7 @@ export { REASONING_LEVELS, chipModelName } from './ModelPickerSections';
 const providerCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 export interface ModelPickerProps {
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   config: SessionConfigRecord;
   models: ModelSummary[];
   loadingModels: boolean;
@@ -51,6 +52,7 @@ export interface ModelPickerProps {
 }
 
 export const ModelPicker = memo(function ModelPicker({
+  triggerRef,
   config,
   models,
   loadingModels,
@@ -92,7 +94,7 @@ export const ModelPicker = memo(function ModelPicker({
   const handleClose = useCallback(() => setOpen(false), []);
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    <div className="flex min-w-0 items-center @max-[30rem]/composer:basis-[calc(100%-2.375rem)]">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -100,12 +102,13 @@ export const ModelPicker = memo(function ModelPicker({
             variant="outline"
             size="xs"
             disabled={disabled || busy}
+            ref={triggerRef}
             aria-label="Choose model and reasoning effort"
             title={`Provider: ${chipProvider} · Model: ${config.modelId} · Reasoning effort: ${effortLabel}${
-              pending ? ' · applies when you send your next message' : ''
+              pending ? ' · applies when you send or retry' : ''
             }${warning ? ` · ${warning}` : ''}`}
             className={cn(
-              'max-w-[min(20rem,42vw)] rounded-full',
+              'h-auto min-h-6 max-w-full rounded-xl py-0.5 text-foreground disabled:opacity-75',
               pending && 'border-dashed',
               warning && 'border-amber-500/60 text-amber-800 dark:text-amber-300',
             )}
@@ -115,8 +118,8 @@ export const ModelPicker = memo(function ModelPicker({
             {pending && !busy && (
               <span aria-label="Pending change" className="size-1.5 shrink-0 rounded-full bg-amber-500" />
             )}
-            <span className="max-w-[8rem] shrink-0 truncate text-muted-foreground">{chipProvider}</span>
-            <span className="min-w-0 truncate">{config.modelId ? chipName : 'Choose a model'}</span>
+            <span className="max-w-[min(8rem,40%)] shrink-0 truncate text-muted-foreground">{chipProvider}</span>
+            <span className="min-w-0 text-left whitespace-normal [overflow-wrap:anywhere]">{config.modelId ? chipName : 'Choose a model'}</span>
             {showEffortInChip && <EffortBars effort={effortValue} label={effortLabel} />}
             <ChevronDown aria-hidden className="text-muted-foreground" />
           </Button>

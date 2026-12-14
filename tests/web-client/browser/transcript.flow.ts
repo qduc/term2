@@ -242,20 +242,89 @@ test('a failed turn shows the provider error before and after a reload', async (
   await openDraftChat(page, app);
   await send(page, prompt);
   const turn = turns(page).first();
-  await expect(turn.getByText('Turn failed')).toBeVisible();
+  await expect(turn.getByText('Couldn’t start a reply')).toBeVisible();
   await expectNoRunningTurn(page);
 
   await expect(turns(page)).toHaveCount(1);
   await expect(turn.getByRole('paragraph').first()).toHaveText(prompt);
   // The provider's own words, not a generic "could not reply".
   await expect(turn).toContainText(providerMessage);
+  await expect(turn.getByRole('button', { name: 'Continue', exact: true })).toHaveCount(0);
+  await expect(turn.getByRole('button', { name: 'Provider settings' })).toHaveCount(0);
+  await expect(turn.getByRole('button', { name: /Retry with/ })).toHaveCount(0);
   // A 400 is not retried: the provider saw the turn once.
   expect(app.model.turn(prompt)).toHaveLength(1);
 
   await expectSameTranscriptAfterReload(page, await transcript(page));
   await expect(turns(page).first()).toContainText(providerMessage);
-  await expect(turns(page).first().getByText('Turn failed')).toBeVisible();
+  await expect(turns(page).first().getByText('Couldn’t start a reply')).toBeVisible();
   expect(app.model.unscripted()).toEqual([]);
+});
+
+test('a mid-turn failure can continue from the exact saved result without restarting the turn', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'read notes then recover';
+  const detail = 'provider diagnostic 314';
+  const app = await launch({
+    files: { 'notes.txt': 'the quick brown fox\n' },
+    scripts: {
+      [prompt]: [
+        { call: { tool: 'read_file', args: { path: 'notes.txt' } } },
+        { error: { status: 400, message: detail } },
+        { text: 'Recovered from the saved result.' },
+      ],
+    },
+  });
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  const panel = page.getByRole('region', { name: 'Request status' });
+  await expect(panel.getByText('Reply interrupted')).toBeVisible();
+  await expectNoRunningTurn(page);
+  await expect(panel.getByText(detail, { exact: false })).toBeHidden();
+  await panel.getByText('Error details').click();
+  await expect(panel.getByText(detail, { exact: false })).toBeVisible();
+  await page.reload();
+  await panel.getByRole('button', { name: 'Restart turn' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  expect(app.model.turn(prompt)).toHaveLength(2);
+  const command = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/commands'));
+  await panel.getByRole('button', { name: 'Continue' }).click();
+  expect((await command).postDataJSON()).toMatchObject({ commandId: 'retry-tool', executionId: expect.any(String) });
+  await expect(page.getByText('Recovered from the saved result.')).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(app.model.turn(prompt)).toHaveLength(3);
+  expect(app.model.turn(prompt)[2]!.messages.at(-1)).toEqual(app.model.turn(prompt)[1]!.messages.at(-1));
+  await expect(panel).toHaveCount(0);
+  await expectSameTranscriptAfterReload(page, await transcript(page));
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('a second failure replaces the first and remains actionable after reload', async ({ page, launch }) => {
+  const prompt = 'retry twice';
+  const app = await launch({
+    scripts: {
+      [prompt]: [
+        { error: { status: 400, message: 'first failure' } },
+        { error: { status: 400, message: 'second failure' } },
+        { text: 'Recovered on the third request.' },
+      ],
+    },
+  });
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  const panel = page.getByRole('region', { name: 'Request status' });
+  await expect(panel).toContainText('first failure');
+  await panel.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(panel).toContainText('second failure', { timeout: 5000 });
+  await page.reload();
+  await expect(panel).toContainText('second failure');
+  await expect(page.getByText('first failure', { exact: false })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByText('Recovered on the third request.')).toBeVisible();
+  await expectNoRunningTurn(page);
+  await expect(panel).toHaveCount(0);
 });
 
 test('retrying a failed turn clears its error once the retry succeeds', async ({ page, launch }) => {
@@ -279,7 +348,7 @@ test('retrying a failed turn clears its error once the retry succeeds', async ({
 
   // The failure the retry recovered from is no longer reported anywhere in the transcript.
   await expect(page.getByText(providerMessage)).toHaveCount(0);
-  await expect(page.getByText('Turn failed')).toHaveCount(0);
+  await expect(page.getByText('Couldn’t start a reply')).toHaveCount(0);
   await expectSameTranscriptAfterReload(page, await transcript(page));
   await expect(page.getByText(providerMessage)).toHaveCount(0);
   expect(app.model.unscripted()).toEqual([]);

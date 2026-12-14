@@ -128,16 +128,11 @@ export function ModelBlockedCard() {
       hasAnyConfiguredProvider: facts.hasAnyConfiguredProvider,
       missingCredential: facts.missingCredential,
       pickerWarning: facts.pickerWarning,
-      suggestedModel: facts.suggestedModel,
-      pickerDisabled: facts.pickerDisabled,
-      lastTurnFailed: facts.lastTurn?.status === 'failed',
     }),
     shallowEqual,
   );
   const settingsLoaded = useStoreSelector(shell.data.settings, (s) => Boolean(s.data));
-  const configBusy = useShellState((s) => s.configApply !== null);
   if (!(f.modelBlocked || (f.needsModelChoice && settingsLoaded))) return null;
-  const { suggestedModel } = f;
   return (
     <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-100">
       <h2 className="font-semibold">
@@ -149,24 +144,10 @@ export function ModelBlockedCard() {
           ? 'Connect an AI service to send'
           : 'This model isn’t ready to reply'}
       </h2>
-      <p className="mt-1">{f.pickerWarning} You can keep drafting your message.</p>
+      <p className="mt-1">{f.pickerWarning} {f.hasAnyConfiguredProvider ? 'Select a model in the message box.' : 'You can keep drafting your message.'}</p>
       <div className="mt-2.5 flex flex-wrap gap-2">
-        {!f.needsModelChoice && suggestedModel && (
-          <Button
-            type="button"
-            disabled={f.pickerDisabled || configBusy}
-            onClick={() => {
-              if (f.lastTurnFailed) void ops.retryLastTurn(suggestedModel);
-              else
-                void ops.updateSessionConfig({
-                  modelSelection: { provider: suggestedModel.provider, model: suggestedModel.id },
-                });
-            }}
-            size="sm"
-          >
-            {f.lastTurnFailed ? 'Switch and retry with' : 'Use'}{' '}
-            {suggestedModel.name ?? suggestedModel.id}
-          </Button>
+        {f.hasAnyConfiguredProvider && (
+          <Button type="button" size="sm" onClick={() => shell.composer.current?.openModelPicker()}>Choose model</Button>
         )}
         <Button type="button" onClick={ops.openProviderSetup} variant="outline" size="sm">
           {f.hasAnyConfiguredProvider ? 'Open provider settings' : 'Connect an AI service'}

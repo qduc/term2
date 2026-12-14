@@ -208,13 +208,7 @@ export function ToolGroup({
         onClick={() => setUserOpen(!open)}
       >
         <span className="flex h-5 shrink-0 items-center">
-          {active.length > 0 ? (
-            <span aria-hidden className="flex h-4 w-4 items-center justify-center">
-              <span className="t2-heartbeat h-2 w-2 rounded-full bg-teal-500 ring-2 ring-teal-500/25" />
-            </span>
-          ) : (
-            <Layers aria-hidden className="h-4 w-4" strokeWidth={1.75} />
-          )}
+          <Layers aria-hidden className="h-4 w-4" strokeWidth={1.75} />
         </span>
         <span className="min-w-0">
           <span className="flex items-center gap-1.5 leading-5">
@@ -235,7 +229,7 @@ export function ToolGroup({
       {live && !open && (
         <p
           className={`truncate pl-6 text-xs leading-5 ${
-            active.length > 0 ? 't2-shimmer text-muted-foreground' : 'text-muted-foreground'
+            active.length > 0 ? 'text-foreground' : 'text-muted-foreground'
           }`}
         >
           {currentText}

@@ -39,7 +39,7 @@ export function LiveStatusLine() {
   const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));
   const { dispatch } = useShell();
   if (firstSendPending && confirmationUnknown) return (
-    <div className="-mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+    <div className="flex items-center gap-2 text-sm text-muted-foreground">
       <span role="status">Message delivery not confirmed.</span>
       <Button variant="outline" size="sm" onClick={() => dispatch({ type: 'RETRY_FIRST_SEND' })}>Retry delivery</Button>
     </div>
@@ -50,7 +50,7 @@ export function LiveStatusLine() {
   // The 1-line slot (16px gap + 24px height) matches the reply action bar, so turn completion doesn't bounce the transcript.
   if (!((hasStreamingTurn || status) && !interactionPending)) return null;
   return (
-    <p role="status" className={`-mt-2 flex h-6 items-center gap-2.5 text-sm ${status ? '' : 'invisible'}`}>
+    <p role="status" className={`flex min-w-0 h-6 items-center gap-2.5 text-sm ${status ? '' : 'invisible'}`}>
       {status && (
         <>
           <span

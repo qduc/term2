@@ -72,7 +72,7 @@ export function ChatColumn() {
               isEmptyDraft
                 ? 'shrink-0 px-3 sm:px-6'
                 : `flex-1 overflow-y-auto px-4 pt-6 scrollbar-thin [scrollbar-gutter:stable] sm:px-6 ${
-                    hasConversation ? 'pb-60' : 'pb-12'
+                    hasConversation ? 'pb-2' : 'pb-12'
                   }`
             }
           >
@@ -90,10 +90,12 @@ export function ChatColumn() {
               ) : <TranscriptTurns scrollRef={scrollRef} lastScrollTopRef={lastScrollTopRef} />}
               <FirstMessagePreview />
               <SessionNotices />
-              <LiveStatusLine />
+              <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
+                <LiveStatusLine />
+                <RunningTasksIndicator />
+              </div>
               <PendingInteraction />
               <DiagnosticsDetails />
-              <RunningTasksIndicator />
               <div data-transcript-spacer aria-hidden="true" />
             </div>
           </div>

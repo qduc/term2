@@ -1,3 +1,4 @@
+import { userRequest } from '../shared/types/user-turn.js';
 /** Encode the direct public read model for the private HTTP client; never replay provider history. */
 import type { WireSnapshot, WireTool } from '../protocol/wire.js';
 import { activeTaskStatus } from '../session/activity.js';
@@ -70,7 +71,7 @@ export function deriveSnapshotSummary(snapshot: WireSnapshot): DerivedSnapshotSu
       ? '[image]'
       : ''
     : firstUser?.text ?? '';
-  const firstLine = text.trim().split('\n')[0]!.trim();
+  const firstLine = userRequest(text).trim().split('\n')[0]!.trim();
   const title = firstLine ? projectionText(firstLine, 120) : undefined;
   const pendingBudgets = snapshot.pendingBudgets?.length ?? 0;
   const pendingInteractions = snapshot.pendingInteractions.length;

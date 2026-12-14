@@ -1,3 +1,5 @@
+import { isExecutionId } from '../../../src/shared/types/execution-id';
+
 export class RequestValidationError extends Error {
   code = 'validation_error';
   status = 400;
@@ -67,9 +69,12 @@ export function validateCommandBody(body: Record<string, unknown>) {
   if (body.executionId !== undefined && body.commandId !== 'retry-tool') {
     throw new RequestValidationError('executionId is only valid for retry-tool');
   }
+  if (body.executionId !== undefined && !isExecutionId(body.executionId)) {
+    throw new RequestValidationError('Invalid execution ID');
+  }
   return {
     commandId: body.commandId,
     clientRequestId: opaqueId(body.clientRequestId, 'client request ID'),
-    ...(body.executionId !== undefined ? { executionId: opaqueId(body.executionId, 'execution ID') } : {}),
+    ...(body.executionId !== undefined ? { executionId: body.executionId } : {}),
   };
 }

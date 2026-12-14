@@ -97,6 +97,9 @@ export function failureReason(kind: string | undefined): string {
       return 'rate_limit';
     case 'cancelled':
       return 'cancelled';
+    case 'context_overflow':
+    case 'invalid_request':
+      return kind;
     case 'validation':
       return 'validation_error';
     case 'compaction':
@@ -371,7 +374,7 @@ function presentTurn(turnId: string, inputs: TurnInputs, snapshot: WireSnapshot)
           },
         }
       : {}),
-    ...(result?.outcome === 'failed' || fault ? { error: failureReason(error?.kind) } : {}),
+    ...(status === 'failed' ? { error: failureReason(error?.kind) } : {}),
     ...(fault ? { interruptedByFault: true } : {}),
     ...(error?.message?.trim() ? { errorMessage: cap(error.message, ERROR_MESSAGE_CAP) } : {}),
   };
@@ -679,6 +682,15 @@ export function present(
     tailCompletions,
   } = placeNotices(snapshot, grouped);
   const results = new Map((snapshot.turnResults ?? []).map((result) => [result.turnId, result]));
+  // A retry has no new user bubble. If it fails before writing a single row, the
+  // retained exchange still needs its new outcome. Never revive a rewound turn.
+  const latest = snapshot.turnResults?.at(-1);
+  if (!unordered && latest && !latest.retried && latest.outcome !== 'completed' &&
+      snapshot.terminal?.turnId === latest.turnId && !grouped.has(latest.turnId) &&
+      snapshot.turnResults?.at(-2)?.retried && !snapshot.activeTurnId) {
+    const retained = Array.from(grouped.keys()).at(-1);
+    if (retained && results.get(retained)?.retried) results.set(retained, latest);
+  }
   const progressTurns = backgroundProgressTurns(snapshot);
   const usageByTurn = new Map((snapshot.turnUsage ?? []).map((entry) => [entry.turnId, entry.usage]));
   const blocksByTurn = new Map<string, WireReasoningBlock[]>();

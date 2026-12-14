@@ -23,7 +23,7 @@ type RenderSegment =
   | { kind: 'reasoning'; id: string; text: string; streaming?: boolean }
   | { kind: 'text'; id: string; text: string }
   | { kind: 'tools'; key: string; commands: Term2Command[]; entries: ToolGroupEntry[] }
-  | { kind: 'notice'; id: string; text: string }
+  | { kind: 'notice'; id: string; text: string; count: number }
   | { kind: 'completion'; notice: Term2CompletionNotice };
 
 /**
@@ -130,7 +130,9 @@ function buildChronologicalSegments(
         segments.push({ kind: 'text', id: entry.id, text: entry.text });
       } else if (entry.kind === 'notice') {
         if (!entry.text.trim()) continue;
-        segments.push({ kind: 'notice', id: entry.id, text: entry.text });
+        const previous = segments.at(-1);
+        if (previous?.kind === 'notice' && previous.text === entry.text) previous.count++;
+        else segments.push({ kind: 'notice', id: entry.id, text: entry.text, count: 1 });
       } else if (entry.kind === 'completion') {
         segments.push({ kind: 'completion', notice: entry.notice });
       }
@@ -213,7 +215,7 @@ function ReasoningBlock({ text, streaming }: { text: string; streaming: boolean 
 }
 
 /** A calm runtime line (retry, compaction, history edit); amber when it reports a failure. */
-export function NoticeLine({ text }: { text: string }) {
+export function NoticeLine({ text, count = 1 }: { text: string; count?: number }) {
   const failed = /fail/iu.test(text);
   return (
     <p
@@ -222,7 +224,7 @@ export function NoticeLine({ text }: { text: string }) {
       }`}
     >
       <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <span className="min-w-0 break-words">{text}</span>
+      <span className="min-w-0 break-words">{text}{count > 1 && <span className="ml-1.5 font-medium tabular-nums">×{count}</span>}</span>
     </p>
   );
 }
@@ -269,7 +271,7 @@ export const TurnTimeline = memo(function TurnTimeline({
           );
         }
 
-        if (segment.kind === 'notice') return <NoticeLine key={segment.id} text={segment.text} />;
+        if (segment.kind === 'notice') return <NoticeLine key={segment.id} text={segment.text} count={segment.count} />;
 
         if (segment.kind === 'completion') {
           return <CompletionNoticeCard key={`completion:${segment.notice.id}`} notice={segment.notice} />;

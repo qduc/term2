@@ -127,6 +127,8 @@ export function ProvidersSection({
   routeProvider,
   onNavigate,
   setupPath,
+  onModelChosen,
+  chosenModelId = null,
 }: {
   projection: SettingsProjection;
   models: ModelSummary[];
@@ -138,6 +140,9 @@ export function ProvidersSection({
   routeProvider: string | null;
   onNavigate: (provider: string | null) => void;
   setupPath?: 'sign-in' | 'api-key' | 'server';
+  /** Setup only: report the model picked in the detail's model list. */
+  onModelChosen?: (modelId: string) => void;
+  chosenModelId?: string | null;
 }) {
   const data = useServerData();
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -258,6 +263,8 @@ export function ProvidersSection({
             onConfirm={setConfirm}
             onRemoved={() => onNavigate(null)}
             setup={Boolean(setupPath)}
+            onModelChosen={onModelChosen}
+            chosenModelId={chosenModelId}
           />
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -316,6 +323,8 @@ function ProviderDetail({
   onConfirm,
   onRemoved,
   setup = false,
+  onModelChosen,
+  chosenModelId = null,
 }: {
   provider: Provider;
   state: ProviderState;
@@ -329,11 +338,15 @@ function ProviderDetail({
   onConfirm: (request: ConfirmRequest) => void;
   onRemoved: () => void;
   setup?: boolean;
+  onModelChosen?: (modelId: string) => void;
+  chosenModelId?: string | null;
 }) {
   const data = useServerData();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [showAllModels, setShowAllModels] = useState(false);
+  // In setup the model list is the next step, not a reference table: show it right after connecting.
+  const showSetupModels = setup && provider.credential.configured && !provider.disabled;
   const [editingConnection, setEditingConnection] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [pendingLogin, setPendingLogin] = useState<{
@@ -555,18 +568,29 @@ function ProviderDetail({
               </Badge>
             )}
           </div>
-          <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <span aria-hidden className={cn('size-2 shrink-0 rounded-full', DOT[state.tone])} />
             {state.text}
           </p>
         </div>
-        <Switch
-          checked={!provider.disabled}
-          disabled={busy}
-          aria-label={provider.disabled ? `Turn ${provider.label} on` : `Turn ${provider.label} off`}
-          onCheckedChange={toggle}
-          className="mt-1.5"
-        />
+        {/* First connect has one job; on/off, test and remove live in Settings.
+            The one exception: a provider that already exists but is turned off must be
+            turnable-on here, or setup would dead-end with no way forward. */}
+        {setup && provider.disabled ? (
+          <Button type="button" size="sm" disabled={busy} onClick={() => toggle(true)} className="mt-1 shrink-0">
+            Turn on {provider.label}
+          </Button>
+        ) : (
+          !setup && (
+            <Switch
+              checked={!provider.disabled}
+              disabled={busy}
+              aria-label={provider.disabled ? `Turn ${provider.label} on` : `Turn ${provider.label} off`}
+              onCheckedChange={toggle}
+              className="mt-1.5"
+            />
+          )
+        )}
       </div>
 
       {notice && (
@@ -827,18 +851,19 @@ function ProviderDetail({
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy || modelsLoading || provider.disabled}
-            onClick={testConnection}
-          >
-            {modelsLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            Test connection
-          </Button>
-          {provider.disabled && <span className="text-xs text-muted-foreground">Turn the provider on to test it.</span>}
+        {!setup && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || modelsLoading || provider.disabled}
+              onClick={testConnection}
+            >
+              {modelsLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+              Test connection
+            </Button>
+            {provider.disabled && <span className="text-xs text-muted-foreground">Turn the provider on to test it.</span>}
           {docsUrl && (
             <a
               href={docsUrl}
@@ -850,24 +875,42 @@ function ProviderDetail({
               <ExternalLink className="size-3.5" />
             </a>
           )}
-        </div>
+          </div>
+        )}
       </SectionBlock>
 
-      {!setup && !provider.disabled && models.length > 0 && (
-        <SectionBlock title={`Models (${models.length})`}>
-          <ul className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+      {showSetupModels && models.length > 0 ? (
+        <SectionBlock title={`Choose a model (${models.length})`}>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Connected. Pick the model your new chats will use — you can change it later.
+          </p>
+          <ul aria-label="Models from this provider" className="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
             {visibleModels.map((model) => {
               const showId = !model.name || !modelNameMatchesId(model.name, model.id);
+              const isChosen = model.id === chosenModelId;
               return (
-                <li key={model.id} className="truncate text-xs text-foreground" title={model.id}>
-                  {model.name ? (
-                    <>
-                      <span>{model.name}</span>
-                      {showId && <span className="ml-1.5 font-mono text-muted-foreground">{model.id}</span>}
-                    </>
-                  ) : (
-                    <span className="font-mono">{model.id}</span>
-                  )}
+                <li key={model.id}>
+                  <button
+                    type="button"
+                    aria-pressed={isChosen}
+                    onClick={() => onModelChosen?.(model.id)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      isChosen && 'bg-muted font-medium text-foreground',
+                    )}
+                  >
+                    <span className="min-w-0 truncate">
+                      {model.name ? (
+                        <>
+                          <span>{model.name}</span>
+                          {showId && <span className="ml-1.5 font-mono text-xs text-muted-foreground">{model.id}</span>}
+                        </>
+                      ) : (
+                        <span className="font-mono">{model.id}</span>
+                      )}
+                    </span>
+                    {isChosen && <span className="shrink-0 text-xs text-muted-foreground">Selected</span>}
+                  </button>
                 </li>
               );
             })}
@@ -884,9 +927,44 @@ function ProviderDetail({
             </Button>
           )}
         </SectionBlock>
+      ) : (
+        !setup &&
+        !provider.disabled &&
+        models.length > 0 && (
+          <SectionBlock title={`Models (${models.length})`}>
+            <ul className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+              {visibleModels.map((model) => {
+                const showId = !model.name || !modelNameMatchesId(model.name, model.id);
+                return (
+                  <li key={model.id} className="truncate text-xs text-foreground" title={model.id}>
+                    {model.name ? (
+                      <>
+                        <span>{model.name}</span>
+                        {showId && <span className="ml-1.5 font-mono text-muted-foreground">{model.id}</span>}
+                      </>
+                    ) : (
+                      <span className="font-mono">{model.id}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {models.length > 10 && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="mt-1 h-auto p-0"
+                onClick={() => setShowAllModels((value) => !value)}
+              >
+                {showAllModels ? 'Show fewer' : `Show all ${models.length}`}
+              </Button>
+            )}
+          </SectionBlock>
+        )
       )}
 
-      {provider.isCustom ? (
+      {!setup && provider.isCustom ? (
         <SectionBlock title="Remove">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-muted-foreground">Delete this provider and its saved key from term2.</p>
@@ -916,9 +994,12 @@ function ProviderDetail({
           </div>
         </SectionBlock>
       ) : (
-        <p className="border-t pt-4 text-xs text-muted-foreground">
-          Built-in providers can&apos;t be removed. Turn it off to hide its models.
-        </p>
+        !setup &&
+        !provider.isCustom && (
+          <p className="border-t pt-4 text-xs text-muted-foreground">
+            Built-in providers can&apos;t be removed. Turn it off to hide its models.
+          </p>
+        )
       )}
     </div>
   );
@@ -944,6 +1025,7 @@ function ProviderForm({
   initial,
   providerTypes,
   docsUrl,
+  preset = false,
   onCancel,
   onSubmit,
 }: {
@@ -951,6 +1033,8 @@ function ProviderForm({
   initial: { name?: string; type?: string; baseUrl?: string; noKey?: boolean };
   providerTypes: string[];
   docsUrl?: string;
+  /** Adding a named service: the address and format come from the preset, so the key is the only input. */
+  preset?: boolean;
   onCancel: () => void;
   onSubmit: (draft: ProviderDraft) => Promise<boolean>;
 }) {
@@ -961,6 +1045,8 @@ function ProviderForm({
   // Saving replaces the whole stored entry, so an empty key field would delete the saved key.
   // Asking explicitly keeps that from happening by accident.
   const [noKey, setNoKey] = useState(initial.noKey ?? false);
+  // A named preset's address is the provider's own, not a choice to weigh over the key.
+  const [editingAddress, setEditingAddress] = useState(!preset || !initial.baseUrl);
   const [saving, setSaving] = useState(false);
   const keyMissing = !noKey && !apiKey.trim();
   const types = providerTypes.includes(type) ? providerTypes : [type, ...providerTypes];
@@ -990,42 +1076,55 @@ function ProviderForm({
           together.
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-foreground">Name</span>
-          <Input
-            required
-            value={name}
-            readOnly={mode === 'edit'}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. my-server"
-          />
-        </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-foreground">API format</span>
-          <Select value={type} onValueChange={setType}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {types.map((value) => (
-                <SelectItem key={value} value={value}>
-                  {TYPE_LABELS[value] ?? value}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-      </div>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium text-foreground">Server address (base URL)</span>
-        <Input
-          value={baseUrl}
-          onChange={(event) => setBaseUrl(event.target.value)}
-          placeholder="https://api.example.com/v1"
-          inputMode="url"
-        />
-      </label>
+      {preset && !editingAddress ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          <span>
+            Connects to <span className="font-mono text-foreground">{baseUrl}</span> · {TYPE_LABELS[type] ?? type}
+          </span>
+          <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setEditingAddress(true)}>
+            Edit address
+          </Button>
+        </p>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-foreground">Name</span>
+              <Input
+                required
+                value={name}
+                readOnly={mode === 'edit'}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="e.g. my-server"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-foreground">API format</span>
+              <Select value={type} onValueChange={setType}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {types.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {TYPE_LABELS[value] ?? value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+          </div>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-foreground">Server address (base URL)</span>
+            <Input
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              placeholder="https://api.example.com/v1"
+              inputMode="url"
+            />
+          </label>
+        </>
+      )}
       {/* Lets password managers file the key under the provider name, not the Name field. */}
       <input type="text" name="username" value={name} readOnly autoComplete="username" hidden />
       <label className="block text-sm">
@@ -1130,6 +1229,7 @@ function AddProvider({
           initial={{ name: preset?.id ?? '', ...presetDefaults(preset), noKey: preset?.category === 'local' }}
           providerTypes={providerTypes}
           docsUrl={preset?.docsUrl}
+          preset={Boolean(preset)}
           onCancel={() => {
             setChosen(null);
             setError(null);

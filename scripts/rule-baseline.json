@@ -967,69 +967,9 @@
   ],
   "webUiTokens": [
     {
-      "file": "web-client/components/term2/FilePreview.tsx",
-      "count": 47,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/ImagePreview.tsx",
-      "count": 5,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/Markdown.tsx",
-      "count": 84,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/MessageActions.tsx",
-      "count": 14,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/NativeEvidence.tsx",
-      "count": 1,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/shell/SavedEdit.tsx",
-      "count": 2,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/shell/TranscriptTail.tsx",
-      "count": 41,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/shell/TranscriptTurns.tsx",
-      "count": 24,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/shell/TurnRecovery.tsx",
-      "count": 13,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
       "file": "web-client/components/term2/shell/WelcomeChecklist.tsx",
       "count": 1,
       "reason": "viewport-relative welcome spacing; no numeric equivalent (pt-[7vh], plan Appendix B)"
-    },
-    {
-      "file": "web-client/components/term2/SubagentCard.tsx",
-      "count": 38,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/TurnTimeline.tsx",
-      "count": 25,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/UserContent.tsx",
-      "count": 6,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     }
   ]
 }

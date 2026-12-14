@@ -140,12 +140,12 @@ function CodePreview({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {truncated && (
-        <div className="border-b border-border bg-muted/50 px-4 py-1.5 text-xs text-muted-foreground">
+        <div className="border-b border-border bg-muted px-4 py-1.5 text-meta text-muted-foreground">
           Showing the first 1 MB of a {formatByteSize(size)} file.
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto bg-zinc-50 dark:bg-zinc-950/70">
-        <table className="w-full border-collapse font-mono text-[13px] leading-[1.6]">
+      <div className="min-h-0 flex-1 overflow-auto bg-muted">
+        <table className="w-full border-collapse font-mono text-ui">
           <tbody>
             {Array.from({ length: count }, (_, index) => {
               const lineNumber = index + 1;
@@ -156,11 +156,11 @@ function CodePreview({
                 <tr
                   key={lineNumber}
                   ref={isFirstTarget ? targetRowRef : undefined}
-                  className={isHighlighted ? 'bg-teal-500/15 dark:bg-teal-400/15' : undefined}
+                  className={isHighlighted ? 'bg-brand-subtle' : undefined}
                 >
                   <td
-                    className={`w-[1%] select-none whitespace-nowrap border-r border-black/[0.06] px-3 text-right align-top text-xs text-zinc-400 dark:border-white/[0.06] dark:text-zinc-500 ${
-                      isHighlighted ? 'font-medium text-teal-700 dark:text-teal-300' : ''
+                    className={`w-[1%] select-none whitespace-nowrap border-r border-border px-3 text-right align-top text-meta text-muted-foreground ${
+                      isHighlighted ? 'font-medium text-brand-text' : ''
                     }`}
                   >
                     {lineNumber}
@@ -225,14 +225,14 @@ function FilePreviewBody({ target }: { target: ActivePreview }) {
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <DialogTitle className="truncate text-sm font-medium">{displayName}</DialogTitle>
+              <DialogTitle className="truncate text-ui font-medium">{displayName}</DialogTitle>
               {lineBadge && (
-                <span className="shrink-0 rounded bg-teal-500/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                <span className="shrink-0 rounded-sm bg-brand-subtle px-1.5 py-0.5 font-mono text-meta font-medium text-brand-text">
                   {lineBadge}
                 </span>
               )}
             </div>
-            <DialogDescription className="mt-0.5 truncate font-mono text-xs">{displayPath}</DialogDescription>
+            <DialogDescription className="mt-0.5 truncate font-mono text-meta">{displayPath}</DialogDescription>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -267,7 +267,7 @@ function FilePreviewBody({ target }: { target: ActivePreview }) {
       </DialogHeader>
 
       {state.status === 'loading' && (
-        <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+        <div className="flex items-center justify-center gap-2 py-16 text-ui text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading file…
         </div>
@@ -277,7 +277,7 @@ function FilePreviewBody({ target }: { target: ActivePreview }) {
         <div className="p-6">
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+            className="rounded-control border border-destructive-border bg-destructive-subtle px-3.5 py-2.5 text-ui text-destructive"
           >
             {state.message}
           </p>
@@ -285,13 +285,13 @@ function FilePreviewBody({ target }: { target: ActivePreview }) {
       )}
 
       {file?.kind === 'image' && (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto bg-zinc-50 p-6 dark:bg-zinc-950/70">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto bg-muted p-6">
           <img
             src={`data:${file.mimeType};base64,${file.content}`}
             alt={file.name}
-            className="max-h-[70vh] max-w-full rounded-md object-contain"
+            className="max-h-[70vh] max-w-full rounded-control object-contain"
           />
-          <p className="mt-3 text-xs text-muted-foreground">
+          <p className="mt-3 text-meta text-muted-foreground">
             {file.mimeType} · {formatByteSize(file.size)}
           </p>
         </div>
@@ -309,12 +309,12 @@ function FilePreviewBody({ target }: { target: ActivePreview }) {
       )}
 
       {(file?.kind === 'binary' || file?.kind === 'too_large') && (
-        <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center text-ui text-muted-foreground">
           <FileQuestion aria-hidden className="h-8 w-8 opacity-60" />
           <p className="font-medium text-foreground">
             {file.kind === 'too_large' ? 'File is too large to preview' : 'Binary file cannot be previewed'}
           </p>
-          <p className="text-xs">
+          <p className="text-meta">
             {file.name} ({formatByteSize(file.size)})
           </p>
         </div>

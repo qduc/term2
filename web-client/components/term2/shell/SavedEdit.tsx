@@ -13,7 +13,7 @@ export function SavedEdit() {
   const { edit, error, busy, settled } = useStoreSelector(session.edits.state, (value) => value);
   const [open, setOpen] = useState(false);
   if (!edit) return null;
-  return <div className="pointer-events-auto mx-auto mb-2 max-w-[46rem] text-sm">
+  return <div className="pointer-events-auto mx-auto mb-2 max-w-[46rem] text-ui">
     <Button variant="outline" size="sm" disabled={busy} onClick={() => setOpen(true)}>Review saved edit</Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[85vh] overflow-y-auto">
@@ -27,7 +27,7 @@ export function SavedEdit() {
         <UserContent text={edit.request.text} content={[
           { type: 'text', text: edit.request.text }, ...(edit.request.attachments ?? []),
         ]} />
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-ui text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
           {settled ? <Button variant="outline" onClick={() => void session.edits.dismiss()}>Dismiss saved edit</Button> :
             <Button disabled={busy} onClick={() => void session.edits.recover()}>Continue saved edit</Button>}

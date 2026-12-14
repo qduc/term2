@@ -15,15 +15,15 @@ export function ImagePreview({ src, alt, className, imageClassName }: {
   // An attachment is never an arbitrary network request, even if persisted data is malformed. The only URL
   // allowed is this app's own content-addressed route for an image the session stream named by reference.
   if (!/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(src) && !SESSION_IMAGE_URL.test(src)) {
-    return <span className="text-sm text-muted-foreground">[Attachment unavailable]</span>;
+    return <span className="text-ui text-muted-foreground">[Attachment unavailable]</span>;
   }
 
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <button type="button" aria-label="Enlarge attached image" className={`group relative overflow-hidden rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${className}`}>
+        <button type="button" aria-label="Enlarge attached image" className={`group relative overflow-hidden rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${className}`}>
           <img src={src} alt={alt} className={imageClassName} />
-          <span aria-hidden="true" className="absolute bottom-2 right-2 rounded-md bg-black/55 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+          <span aria-hidden="true" className="absolute bottom-2 right-2 rounded-control bg-primary p-1.5 text-primary-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
             <Maximize2 className="size-3.5" />
           </span>
         </button>

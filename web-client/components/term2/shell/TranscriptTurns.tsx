@@ -62,7 +62,7 @@ function OpenedTranscript(position: TranscriptPosition) {
           type="button"
           aria-expanded={showEarlier}
           onClick={() => setShowEarlier((open) => !open)}
-          className="-ml-2 flex min-h-7 w-fit items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04]"
+          className="-ml-2 flex min-h-7 w-fit items-center gap-2 rounded-control px-2 py-1 text-ui text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <History aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
           <span>{showEarlier ? 'Hide earlier context' : 'Show earlier context'}</span>
@@ -155,7 +155,7 @@ function RolloverSeparator() {
     <div
       role="separator"
       aria-label="Continued in a fresh context"
-      className="flex items-center gap-3 py-1 text-xs text-muted-foreground"
+      className="flex items-center gap-3 py-1 text-meta text-muted-foreground"
     >
       <span className="h-px flex-1 bg-border" />
       <span>Continued in a fresh context</span>
@@ -168,7 +168,7 @@ function RolloverSeparator() {
 function RolloverBriefCard({ text }: { text: string }) {
   return (
     <details className="group/brief" aria-label="Rollover handoff">
-      <summary className="-ml-2 flex min-h-7 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1 text-sm leading-5 text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04] [&::-webkit-details-marker]:hidden">
+      <summary className="-ml-2 flex min-h-7 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-control px-2 py-1 text-ui text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden">
         <History aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
         <span>Handoff from the previous context</span>
         <ChevronRight
@@ -176,7 +176,7 @@ function RolloverBriefCard({ text }: { text: string }) {
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-open/brief:rotate-90"
         />
       </summary>
-      <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-words pl-6 text-xs text-muted-foreground">
+      <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-words pl-6 text-meta text-muted-foreground">
         {text}
       </pre>
     </details>
@@ -229,10 +229,10 @@ const TranscriptTurn = memo(function TranscriptTurn({
       <div
         className={
           turn.backgroundProgress
-            ? 'pointer-events-none absolute right-0 top-full z-10 mt-0.5 rounded-md bg-background opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)_and_(pointer:coarse)]:hidden'
+            ? 'pointer-events-none absolute right-0 top-full z-10 mt-0.5 rounded-control bg-background opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)_and_(pointer:coarse)]:hidden'
             : followedByBackgroundWakeup
-            ? 'pointer-events-none absolute left-0 top-full z-10 -ml-1.5 mt-0.5 flex items-center gap-1 rounded-md bg-white/90 px-0.5 text-zinc-400 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 dark:bg-zinc-900/90'
-            : '-ml-1.5 flex items-center gap-1 text-zinc-400 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
+            ? 'pointer-events-none absolute left-0 top-full z-10 -ml-1.5 mt-0.5 flex items-center gap-1 rounded-control bg-card px-0.5 text-muted-foreground opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
+            : '-ml-1.5 flex items-center gap-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
         }
       >
         <Button
@@ -256,7 +256,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           />
         ) : null}
         {!turn.backgroundProgress && turn.usage?.totalTokens ? (
-          <span className="text-xs tabular-nums">{turn.usage.totalTokens.toLocaleString()} tokens</span>
+          <span className="text-meta tabular-nums">{turn.usage.totalTokens.toLocaleString()} tokens</span>
         ) : null}
       </div>
     ) : null;
@@ -297,12 +297,12 @@ const TranscriptTurn = memo(function TranscriptTurn({
           )}
           {!floatingReplyActions && replyActions}
           {local.retryError !== null && (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-meta text-destructive">
               {local.retryError}
             </p>
           )}
           {retryDraft && turn.userText && (
-            <div className="space-y-2 text-sm text-muted-foreground">
+            <div className="space-y-2 text-ui text-muted-foreground">
               <p>
                 This chat couldn’t switch models. You can copy the last prompt into a new draft without
                 changing this chat.

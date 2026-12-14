@@ -15,7 +15,7 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
     <button
       type="button"
       aria-label={copied ? 'Copied' : label}
-      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-zinc-500 transition-colors hover:bg-black/[0.06] hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+      className="inline-flex items-center gap-1 rounded-control px-1.5 py-0.5 text-meta text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       onClick={() => {
         void navigator.clipboard
           ?.writeText(text)
@@ -46,12 +46,12 @@ function highlight(code: string, language: string | undefined): string | null {
 export function CodeBlock({ code, language }: { code: string; language?: string }) {
   const html = useMemo(() => highlight(code, language), [code, language]);
   return (
-    <div className="my-4 overflow-hidden rounded-xl border border-black/[0.06] bg-zinc-50 dark:border-white/[0.07] dark:bg-zinc-950/70">
+    <div className="my-4 overflow-hidden rounded-card border border-border bg-muted">
       <div className="flex items-center justify-between py-1 pl-4 pr-1.5">
-        <span className="font-mono text-[11.5px] text-zinc-500">{language || 'text'}</span>
+        <span className="font-mono text-meta text-muted-foreground">{language || 'text'}</span>
         <CopyButton text={code} label="Copy code" />
       </div>
-      <pre className="overflow-x-auto px-4 pb-3.5 pt-0.5 text-[13px] leading-[1.6]">
+      <pre className="overflow-x-auto px-4 pb-3.5 pt-0.5 text-ui">
         {html ? (
           <code className="hljs md-code block" dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
@@ -81,7 +81,7 @@ const baseComponents: Components = {
   code({ className, children }) {
     return (
       <code
-        className={`rounded-md border border-black/[0.06] bg-zinc-100/80 px-[0.35em] py-[0.1em] font-mono text-[0.86em] dark:border-white/[0.08] dark:bg-white/[0.06] ${className ?? ''}`}
+        className={`rounded-control border border-border bg-muted px-1 py-px font-mono text-code ${className ?? ''}`}
       >
         {children}
       </code>
@@ -89,37 +89,37 @@ const baseComponents: Components = {
   },
   table({ children }) {
     return (
-      <div className="my-4 overflow-x-auto rounded-xl border border-black/[0.07] dark:border-white/[0.08]">
-        <table className="w-full border-collapse text-sm">{children}</table>
+      <div className="my-4 overflow-x-auto rounded-card border border-border">
+        <table className="w-full border-collapse text-ui">{children}</table>
       </div>
     );
   },
   th({ children }) {
     return (
-      <th className="border-b border-black/[0.07] bg-zinc-50 px-3 py-2 text-left font-medium text-zinc-600 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300">
+      <th className="border-b border-border bg-muted px-3 py-2 text-left font-medium text-muted-foreground">
         {children}
       </th>
     );
   },
   td({ children }) {
-    return <td className="border-t border-black/[0.05] px-3 py-2 dark:border-white/[0.06]">{children}</td>;
+    return <td className="border-t border-border px-3 py-2">{children}</td>;
   },
-  h1: ({ children }) => <h1 className="md-h1 mb-3 mt-6 text-[1.4rem] font-semibold tracking-tight first:mt-0">{children}</h1>,
-  h2: ({ children }) => <h2 className="md-h2 mb-2 mt-6 text-[1.18rem] font-semibold tracking-tight first:mt-0">{children}</h2>,
-  h3: ({ children }) => <h3 className="md-h3 mb-1.5 mt-5 text-base font-semibold tracking-tight first:mt-0">{children}</h3>,
+  h1: ({ children }) => <h1 className="md-h1 mb-3 mt-6 text-title font-semibold first:mt-0">{children}</h1>,
+  h2: ({ children }) => <h2 className="md-h2 mb-2 mt-6 text-body font-semibold first:mt-0">{children}</h2>,
+  h3: ({ children }) => <h3 className="md-h3 mb-1.5 mt-5 text-body font-semibold first:mt-0">{children}</h3>,
   p: ({ children }) => <p className="md-p my-3 first:mt-0 last:mb-0">{children}</p>,
-  ul: ({ children }) => <ul className="my-3 list-disc space-y-1.5 pl-6 marker:text-zinc-400">{children}</ul>,
-  ol: ({ children }) => <ol className="my-3 list-decimal space-y-1.5 pl-6 marker:text-zinc-400">{children}</ol>,
+  ul: ({ children }) => <ul className="my-3 list-disc space-y-1.5 pl-6 marker:text-muted-foreground">{children}</ul>,
+  ol: ({ children }) => <ol className="my-3 list-decimal space-y-1.5 pl-6 marker:text-muted-foreground">{children}</ol>,
   blockquote: ({ children }) => (
-    <blockquote className="my-4 border-l-2 border-teal-500/40 pl-4 text-zinc-600 dark:text-zinc-400">
+    <blockquote className="my-4 border-l-2 border-brand-border pl-4 text-muted-foreground">
       {children}
     </blockquote>
   ),
-  hr: () => <hr className="my-6 border-black/[0.07] dark:border-white/[0.08]" />,
+  hr: () => <hr className="my-6 border-border" />,
 };
 
 const LINK_CLASS =
-  'md-link font-medium text-teal-700 underline decoration-teal-700/30 underline-offset-[3px] hover:decoration-teal-700 dark:text-teal-400 dark:decoration-teal-400/30 dark:hover:decoration-teal-400';
+  'md-link font-medium text-brand-text underline decoration-brand-text underline-offset-4 hover:decoration-brand-text';
 
 function buildComponents(filePreview: FilePreviewContextValue | null): Components {
   return {
@@ -167,11 +167,11 @@ function buildComponents(filePreview: FilePreviewContextValue | null): Component
             src={rawSrc}
             alt={alt ?? ''}
             onClick={() => filePreview.openFile(local)}
-            className="my-3 max-h-96 max-w-full cursor-zoom-in rounded-xl border border-black/[0.06] object-contain dark:border-white/[0.08]"
+            className="my-3 max-h-96 max-w-full cursor-zoom-in rounded-card border border-border object-contain"
           />
         );
       }
-      return <img src={srcString} alt={alt ?? ''} className="my-3 max-h-96 max-w-full rounded-xl object-contain" />;
+      return <img src={srcString} alt={alt ?? ''} className="my-3 max-h-96 max-w-full rounded-card object-contain" />;
     },
   };
 }
@@ -254,7 +254,7 @@ export const Markdown = memo(function Markdown({
   return (
     <div
       data-reply-start={replyStart || undefined}
-      className={`md-content text-[15px] leading-[1.7] text-zinc-800 dark:text-zinc-200 ${className ?? ''}`}
+      className={`md-content text-body text-foreground ${className ?? ''}`}
     >
       <ReactMarkdown
         remarkPlugins={remarkPlugins}

@@ -12,7 +12,7 @@ type Frame = { kind?: string; seq?: number | null; events?: readonly { type?: st
 export function NativeEvidence({ view, frames }: { view: Term2SessionView; frames: readonly unknown[] | null }) {
   const session = view.session;
   return (
-    <div className="space-y-3 text-xs text-muted-foreground" aria-label="Session diagnostics">
+    <div className="space-y-3 text-meta text-muted-foreground" aria-label="Session diagnostics">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt>Accepted through</dt>
         <dd>seq {view.lastAppliedSequence}</dd>

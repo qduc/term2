@@ -61,7 +61,11 @@ check against `VALID_REASONING_EFFORTS`.
 host's public `SettingsProjection` rather than maintaining another projection
 type. Reads redact values through `safeValue`; writes enforce the allowlist,
 revision, and persistence result before returning a new projection. The public
-value union is not permission to serialize arbitrary settings objects.
+value union is not permission to serialize arbitrary settings objects. Provider
+rows also carry only non-secret custom-provider display metadata (`type`, a
+display-safe `baseUrl`, and `hasBaseUrl`); provider writes accept the v1.1
+`keepApiKey`/`keepBaseUrl` retention flags so a client edit can change the form
+without resending stored secrets.
 `launchServe` also asks this owner for the default model of a new session: the
 launch selection is a stale copy once the browser changes global settings, so a
 new chat must start from the value the settings API just wrote.

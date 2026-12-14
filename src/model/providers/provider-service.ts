@@ -39,6 +39,18 @@ export interface ProviderSelectionItem {
   isDisabled: boolean;
 }
 
+/** A stored base URL that is safe to send to a client: no embedded credentials, query or fragment. */
+export const safeDisplayBaseUrl = (raw: string | undefined): string | undefined => {
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return undefined;
+    return raw;
+  } catch {
+    return undefined;
+  }
+};
+
 export const PROVIDER_TYPES: CustomProviderDraft['type'][] = [...KNOWN_CUSTOM_PROVIDER_TYPES];
 
 export const PROVIDER_NAME_REGEX = /^[a-zA-Z0-9][-a-zA-Z0-9_.]*$/;

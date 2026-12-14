@@ -99,7 +99,7 @@ function providerKeywords(
  * the URL (`?settings=<section>&provider=<id>`), so Back and refresh return to the same place.
  */
 const NO_PRESETS: ProviderPresetEntry[] = [];
-const DEFAULT_PROVIDER_TYPES = ['openai-compatible', 'anthropic', 'google', 'openai', 'llama.cpp'];
+const DEFAULT_PROVIDER_TYPES = ['openai-compatible', 'anthropic', 'google', 'openai', 'llama.cpp', 'opencode'];
 
 export function SettingsPage({
   section,

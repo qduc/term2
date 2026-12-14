@@ -79,7 +79,16 @@ export interface ProviderPresetEntry {
 
 export type ProviderWriteInput =
   | { action: 'toggle'; id: string; disabled: boolean }
-  | { action: 'save'; originalId?: string | null; name: string; type: string; baseUrl?: string; apiKey?: string };
+  | {
+      action: 'save';
+      originalId?: string | null;
+      name: string;
+      type: string;
+      baseUrl?: string;
+      apiKey?: string;
+      keepApiKey?: boolean;
+      keepBaseUrl?: boolean;
+    };
 
 export interface SkillSummary {
   name: string;
@@ -308,6 +317,9 @@ export interface SettingsProjection {
       disabled?: boolean;
       credential: SecretFreeCredential;
       endpoint?: { host: string; path?: string };
+      type?: string;
+      hasBaseUrl?: boolean;
+      baseUrl?: string;
     }>;
     oauthAccounts: Record<string, OAuthAccountSummary[]>;
     safety: {

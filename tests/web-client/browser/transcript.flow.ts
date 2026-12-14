@@ -977,9 +977,10 @@ test('scrolling toward a short exchange does not snap it to the top inset', asyn
   const box = (await page.getByRole('log', { name: 'Conversation' }).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
   await page.mouse.wheel(0, -160);
-  await expect.poll(async () => (await position()).gap).toBe(160);
+  // The transcript scroll height can settle 1px apart depending on the text line-height (the token system 14px/22px chat text); this guards that the reply does not snap to the top inset, not an exact pixel.
+  await expect.poll(async () => Math.abs((await position()).gap - 160)).toBeLessThanOrEqual(1);
   await page.mouse.wheel(0, 120);
-  await expect.poll(async () => (await position()).gap, { timeout: 3000 }).toBe(40);
+  await expect.poll(async () => Math.abs((await position()).gap - 40), { timeout: 3000 }).toBeLessThanOrEqual(1);
   expect(Math.abs((await position()).offset - initial.offset - 40)).toBeLessThanOrEqual(2);
   app.model.release('short-scroll');
   await expectNoRunningTurn(page);

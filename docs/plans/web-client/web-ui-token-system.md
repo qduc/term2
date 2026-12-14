@@ -1,7 +1,7 @@
 # Plan: rebuild the web UI on one token system
 
-Status: plan. Phase 0 (choosing the values) is done; the owner chose neutral greys, an indigo accent,
-compact density and crisp corners on 2026-12-14. Waiting on Phase 1. Section 11 tracks each PR.
+Status: shipped (2026-12-15). Phase 0 (choosing the values) was done on 2026-12-14; Phase 1 and migration groups
+2a to 3b are merged, and the Phase 4 lock is the final PR in section 11. Section 11 tracks each PR.
 
 Paths are relative to `web-client/` unless they start with `scripts/`, `tests/`, `docs/` or `.claude/`; `AGENTS.md`
 means the repository root's.
@@ -683,15 +683,23 @@ rebase and keep both sides' lowered numbers.
 
 | PR | Scope | PR link | Merge commit |
 | --- | --- | --- | --- |
-| Phase 1 | Tokens, `components/ui/`, primitives, guard, codemod, capture, gallery, Appendix B | | |
-| 2a | Frame and sidebar | | |
-| 2b | Tool output | | |
-| 2c | Transcript | | |
-| 2d | Composer | | |
-| 2e | Prompts and notices | | |
-| 3a | Settings and setup | | |
-| 3b | Folders, dialogs and panels | | |
-| Phase 4 | Lock | | |
+| Phase 1 | Tokens, `components/ui/`, primitives, guard, codemod, capture, gallery, Appendix B | #670 | 0628424f9 |
+| 2a | Frame and sidebar | #671 | 0f036b584 |
+| 2b | Tool output | #672 | bd1628226 |
+| 2c | Transcript | #674 | cc8aeb6a4 |
+| 2d | Composer | #673 | b1b9bcf80 |
+| 2e | Prompts and notices | #675 | deca63c5c |
+| 3a | Settings and setup | #676 | 2a7d4d076 |
+| 3b | Folders, dialogs and panels | #677 | 568e52efa |
+| Phase 4 | Lock | (this PR) | |
+
+### What we learned
+
+- **(a) Guard counts differ from the inventory.** The guard counts a `dark:` raw colour twice (dark-variant and raw-colour) and reads class lists in object literals, so its numbers are the authoritative ones, not Appendix A's.
+- **(b) The `!`-prefix blind spot.** Tailwind's important flag (`!text-xs`, `dark:!text-zinc-400`, and v4's `text-xs!`) hid the base class from the guard. The guard now strips it; the codemod still leaves `!` tokens untouched, so they are reported by the guard, not as codemod residue.
+- **(c) Capture folders are named by sha.** `TERM2_UI_SNAPSHOTS_OUT` is stripped by `tests/helpers/isolate-test-env.ts`, so each capture lands in `.handoff/web-ui-system/shots/<short sha>/`, which must be renamed before the next capture.
+- **(d) Short-exchange scroll flow.** The chat text went from 15px/1.7 (25.5px lines) to 14px/22px `text-body`, so the scroll height settles 1px apart; the two exact polls in "scrolling toward a short exchange does not snap it to the top inset" (`transcript.flow.ts`, ~lines 981 and 983) now allow `Math.abs(gap - 160/40) <= 1`.
+- **(e) Dark mode nesting.** `bg-muted` is close to `card` in dark mode, so a box nested inside a card loses its fill. The owner may want a token tweak; no change made here.
 
 ## Appendix A: how the inventory was taken
 

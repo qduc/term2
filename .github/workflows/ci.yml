@@ -468,6 +468,10 @@ jobs:
           # Quality generates Next's route types and typechecks the same sources.
           TERM2_WEB_SKIP_TYPECHECK: '1'
         run: node scripts/build-web.mjs
+      # Token resets in web-client/app/globals.css (docs/plans/web-client/web-ui-token-system.md, section 9.3): every
+      # class the web UI uses must still generate CSS. Reads sources only; the build above is not needed for it.
+      - name: Check web classes still generate CSS
+        run: node scripts/check-web-classes.mjs
       - name: Save the packaged web build before tests
         if: matrix.shard == 1 && steps.web-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6

@@ -95,6 +95,13 @@ where should my eye focus?" Every screen needs a clear answer.
 - **Put direct actions where the eye already is**: Edit under the user's message, Retry under
   each reply (asking first when it would remove later turns).
 
+## 7. Colour, size and shape come from tokens
+
+Screens never pick a colour, size, radius or shadow. They use the token vocabulary in
+`web-client/components/ui/README.md`; a value the vocabulary does not have is a design
+decision for the owner, not a class to add in one component. The theme reset and
+`scripts/check-web-classes.mjs` keep that vocabulary closed (plan `web-ui-token-system.md`, Phase 4).
+
 ## How to work with the owner on UI
 
 - **Show, don't describe.** "Seeing it is easier to decide than reading." For a layout

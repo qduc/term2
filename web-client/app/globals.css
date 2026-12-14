@@ -85,7 +85,6 @@
    --ring and --selection are defined once in :root and follow the theme, because they mix variables
    .dark redefines. */
 :root {
-  --radius: 0.625rem; /* shadcn legacy, deleted in Phase 4; the vocabulary is --radius-sm/control/card */
   /* surfaces */
   --background: oklch(1 0 0); /* main reading surface */
   --sidebar: oklch(0.982 0 0); /* app frame, sidebar, settings nav, panel backgrounds */
@@ -121,13 +120,7 @@
   --overlay: oklch(0 0 0 / 0.4); /* dialog and image scrim */
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.05), 0 4px 16px -6px oklch(0 0 0 / 0.08);
   --shadow-popover: 0 2px 6px oklch(0 0 0 / 0.06), 0 12px 32px -12px oklch(0 0 0 / 0.18);
-  /* shadcn alias names, kept until Phase 4 so unmigrated files keep rendering (plan section 2.3) */
-  --secondary: var(--muted);
-  --secondary-foreground: var(--foreground);
-  --popover: var(--card);
-  --popover-foreground: var(--foreground);
-  --card-foreground: var(--foreground);
-  --accent-foreground: var(--foreground);
+  /* scrollbar colours for the hand-written .scrollbar-thin rules below; not a Tailwind name */
   --scrollbar-thumb: var(--input);
   --scrollbar-thumb-hover: var(--muted-foreground);
 }
@@ -163,11 +156,19 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  /* Colour vocabulary (plan section 2.3). The shadcn aliases stay until Phase 4. */
+  /* Namespace resets (plan section 9.2). Tailwind's defaults in these namespaces are not part of the
+     vocabulary, so a class outside section 2.3 generates no CSS. transparent, current, rounded-full,
+     rounded-none, shadow-none, font-*, leading-none and the spacing scale are not reset. */
+  --color-*: initial;
+  --radius-*: initial;
+  --text-*: initial;
+  --shadow-*: initial;
+  --tracking-*: initial;
+
+  /* Colour vocabulary (plan section 2.3). */
   --color-background: var(--background);
   --color-sidebar: var(--sidebar);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-selected: var(--selected);
@@ -177,11 +178,6 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-accent-foreground: var(--accent-foreground);
   --color-brand: var(--brand);
   --color-brand-text: var(--brand-text);
   --color-brand-subtle: var(--brand-subtle);
@@ -196,8 +192,6 @@
   --color-destructive-border: var(--destructive-border);
   --color-ring: var(--ring);
   --color-overlay: var(--overlay);
-  --color-scrollbar-thumb: var(--scrollbar-thumb);
-  --color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
   /* Text scale. Line height, weight and tracking come with the size; text-code goes with font-mono. */
   --text-meta: 0.75rem;
   --text-meta--line-height: 1rem;
@@ -211,15 +205,10 @@
   --text-title--letter-spacing: -0.01em;
   --text-code: 0.75rem;
   --text-code--line-height: 1rem;
-  /* Radius vocabulary. rounded-sm is 4px (Tailwind's own step); the shadcn-derived steps stay for
-     unmigrated files and are deleted with the resets in Phase 4. */
+  /* Radius vocabulary. rounded-sm is 4px (Tailwind's own step). */
   --radius-sm: 0.25rem;
   --radius-control: 0.375rem;
   --radius-card: 0.625rem;
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
   /* Shadow vocabulary */
   --shadow-card: var(--shadow-card);
   --shadow-popover: var(--shadow-popover);

@@ -17,7 +17,7 @@ import { splitToken, classifyBase, suggestForToken } from '../web-ui-translation
 const SCAN_FOLDERS = ['components', 'app'];
 const CLASS_CALLS = new Set(['cn', 'clsx', 'cva']);
 
-function scannedFiles(repo) {
+export function scannedFiles(repo) {
   const files = [];
   const walk = (folder) => {
     if (!fs.existsSync(folder)) return;
@@ -32,7 +32,7 @@ function scannedFiles(repo) {
   return files;
 }
 
-const parse = (full) =>
+export const parse = (full) =>
   ts.createSourceFile(full, fs.readFileSync(full, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
 const isClassCall = (node) =>
@@ -46,11 +46,16 @@ const isClassCall = (node) =>
 const UTILITY_TOKEN =
   /^(?:(?:[a-z*][a-z0-9-]*|\[[^\]]*\]|&[a-z-]*):)*(?:bg|text|border|ring|shadow|rounded|fill|stroke|outline|decoration|font|leading|tracking|opacity|flex|grid|inline|block|hidden|absolute|relative|fixed|sticky|static|overflow|truncate|uppercase|lowercase|capitalize|italic|underline|cursor|select|sr-only|pointer-events|appearance|antialiased|isolate|transition|transform|translate|rotate|scale|animate|blur|backdrop|object|aspect|columns|divide|space|place|items|justify|self|content|order|grow|shrink|basis|w|h|size|min|max|p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|z|inset|top|right|bottom|left|start|end|line-clamp|list|placeholder|marker|accent|caret|scroll|snap|visible|invisible|contents|table|resize|filter|grayscale|sepia|invert|saturate|brightness|contrast|mix-blend)(?:[-\]/]|$)/u;
 
+// Tailwind's important flag: `!text-xs` (v3 prefix, also on a variant: `dark:!text-zinc-400`) and
+// `text-xs!` (v4 suffix). The guard classifies the bare utility, so the flag must not hide it.
+// The codemod does not use this: splitToken keeps the flag, so a `!` token is never rewritten.
+export const stripImportant = (token) => token.replace(/(^|:)!/gu, '$1').replace(/!$/u, '');
+
 const looksLikeClassList = (text) =>
   text
     .split(/\s+/u)
     .filter(Boolean)
-    .some((token) => UTILITY_TOKEN.test(token));
+    .some((token) => UTILITY_TOKEN.test(stripImportant(token)));
 
 /** Every class-string node of one source file: string literals and template parts that are a
  *  className attribute value, sit inside a cn()/clsx()/cva() call (including nested), or are a
@@ -179,7 +184,7 @@ export function checkWebUiTokens(repo, report, baseline) {
       for (const token of text.split(/\s+/u).filter(Boolean)) {
         const { variants, base } = splitToken(token);
         const isDark = variants.includes('dark');
-        const category = classifyBase(base);
+        const category = classifyBase(stripImportant(base));
         if (isDark) findings.push({ line, token, category: 'dark-variant', suggestion: undefined });
         if (category) {
           const suggestion = suggestForToken(token);

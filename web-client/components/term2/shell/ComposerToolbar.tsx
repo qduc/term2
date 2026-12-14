@@ -208,7 +208,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
         </>
       )}
 
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
         <UsageChip canCompact={!f.commandDisabled} />
 
         {f.streaming && hasContent && !isGoalCommand && (

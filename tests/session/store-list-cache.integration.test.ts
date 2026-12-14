@@ -14,6 +14,7 @@ import { expect, it } from 'vitest';
 import type { TurnId } from '../../src/engine/index.js';
 import type { ItemId, ModelRegistry } from '../../src/model/index.js';
 import type { AssistantInstructions } from '../../src/shared/contracts/assistant-instructions.js';
+import { injectSkillIntoTurn } from '../../src/shared/types/user-turn.js';
 import { createLog } from '../../src/session/log.js';
 import { forkDirectConversation } from '../../src/session/fork.js';
 import { createDirectSessionStore, type DirectRuntimeContext } from '../../src/session/store.js';
@@ -83,6 +84,14 @@ it('rebuilds old cached titles from persisted image-first sessions on store reop
       },
     });
   const cases = [
+    {
+      id: 'conv_00000000-0000-4000-8000-000000000014',
+      caption: injectSkillIntoTurn({
+        text: 'Review this draft',
+        skill: { name: 'review', description: 'Review drafts', body: '# Review' },
+      }).text,
+      expected: 'Review this draft',
+    },
     { id: 'conv_00000000-0000-4000-8000-000000000011', caption: 'A caption', expected: 'A caption' },
     { id: 'conv_00000000-0000-4000-8000-000000000012', caption: '[image]', expected: '[image]' },
     { id: 'conv_00000000-0000-4000-8000-000000000013', caption: '', expected: '[image]' },
@@ -141,7 +150,7 @@ it('rebuilds old cached titles from persisted image-first sessions on store reop
       { stamp: string; summary: { fullTitle?: string } },
     ][];
     for (const [, row] of rows) {
-      row.stamp = row.stamp.replace(/^title-v2:/, '');
+      row.stamp = row.stamp.replace(/^title-v3:/, 'title-v2:');
       row.summary.fullTitle = 'Later follow-up';
     }
     writeFileSync(cachePath, JSON.stringify(rows));

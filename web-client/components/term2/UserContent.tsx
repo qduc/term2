@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, Sparkles } from 'lucide-react';
+import { attachedSkill } from '../../../src/shared/types/user-turn';
 import { ImagePreview } from './ImagePreview';
 
 function CollapsibleText({ children }: { children: ReactNode }) {
@@ -31,9 +33,35 @@ function CollapsibleText({ children }: { children: ReactNode }) {
   );
 }
 
+function Request({ text }: { text: string }) {
+  const skill = attachedSkill(text);
+  const request = skill?.request ?? text;
+  return (
+    <>
+      {skill && (
+        <details className="group/skill text-sm text-muted-foreground">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 py-0.5 hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <Sparkles aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">{skill.label}</span>
+            <ChevronRight aria-hidden className="size-3.5 shrink-0 group-open/skill:rotate-90" />
+          </summary>
+          <div className="my-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words border-l-2 pl-3 leading-relaxed" tabIndex={0}>
+            {skill.body}
+          </div>
+        </details>
+      )}
+      {request && (
+        <CollapsibleText>
+          <p className="whitespace-pre-wrap break-words text-[15px] leading-6">{request}</p>
+        </CollapsibleText>
+      )}
+    </>
+  );
+}
+
 /** Render the native parts rather than the text-only protocol summary. */
 export function UserContent({ text, content }: { text: string; content?: readonly unknown[] }) {
-  if (!content?.length) return <CollapsibleText><p className="whitespace-pre-wrap break-words text-[15px] leading-6">{text}</p></CollapsibleText>;
+  if (!content?.length) return <Request text={text} />;
 
   const parts = content.map((value) => value && typeof value === 'object' ? value as Record<string, unknown> : null);
   const images = parts.filter((part) => part?.type === 'image' && (typeof part.data === 'string' || typeof part.src === 'string') &&
@@ -49,17 +77,17 @@ export function UserContent({ text, content }: { text: string; content?: readonl
           ))}
         </div>
       )}
-      <CollapsibleText>{parts.map((part, index) => {
+      {parts.map((part, index) => {
         if (!part) return null;
         if (part.type === 'text' && typeof part.text === 'string') {
-          return <p key={index} className="whitespace-pre-wrap break-words text-[15px] leading-6">{part.text}</p>;
+          return <Request key={index} text={part.text} />;
         }
         if (part.type === 'image' && (typeof part.data === 'string' || typeof part.src === 'string') && typeof part.mediaType === 'string' &&
             /^(image\/png|image\/jpeg|image\/gif|image\/webp)$/.test(part.mediaType)) {
           return null;
         }
         return <p key={index} className="text-sm text-muted-foreground">[Attachment unavailable]</p>;
-      })}</CollapsibleText>
+      })}
     </div>
   );
 }

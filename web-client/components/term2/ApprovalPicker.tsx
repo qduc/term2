@@ -98,7 +98,7 @@ export function ApprovalPicker({
           aria-haspopup="menu"
           aria-label={`Approval mode: ${current.label}`}
           title={`Approval mode: ${current.label} — click to change`}
-          className={cn('rounded-full', toneClass)}
+          className={cn('rounded-full text-foreground disabled:opacity-75', toneClass)}
         >
           {busy ? <Loader2 aria-hidden className="animate-spin" /> : <ModeIcon mode={mode} />}
           <span>{current.shortLabel}</span>

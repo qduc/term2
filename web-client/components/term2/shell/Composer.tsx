@@ -177,7 +177,7 @@ export const Composer = memo(function Composer() {
       }}
       onDragLeave={() => setDraggingFile(false)}
       onDrop={handleDrop}
-      className={`pointer-events-auto relative mx-auto max-w-[46rem] overflow-visible rounded-3xl border bg-white shadow-[0_2px_6px_rgba(0,0,0,0.03),0_12px_32px_-12px_rgba(0,0,0,0.12)] transition-[border-color,box-shadow] focus-within:border-black/[0.16] focus-within:shadow-[0_2px_6px_rgba(0,0,0,0.04),0_16px_40px_-12px_rgba(0,0,0,0.18)] dark:bg-zinc-800/80 dark:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)] dark:focus-within:border-white/[0.18] ${
+      className={`@container/composer pointer-events-auto relative mx-auto max-w-[46rem] overflow-visible rounded-3xl border bg-white shadow-[0_2px_6px_rgba(0,0,0,0.03),0_12px_32px_-12px_rgba(0,0,0,0.12)] transition-[border-color,box-shadow] focus-within:border-black/[0.16] focus-within:shadow-[0_2px_6px_rgba(0,0,0,0.04),0_16px_40px_-12px_rgba(0,0,0,0.18)] dark:bg-zinc-800/80 dark:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)] dark:focus-within:border-white/[0.18] ${
         draggingFile
           ? 'border-teal-500 ring-2 ring-teal-500/20'
           : 'border-black/[0.08] dark:border-white/[0.09]'
@@ -314,15 +314,15 @@ export const Composer = memo(function Composer() {
           }
         }}
         disabled={composerDisabled}
-        className="block max-h-60 min-h-[52px] w-full resize-none bg-transparent px-5 pb-1 pt-4 text-base leading-6 outline-none placeholder:text-zinc-400 disabled:cursor-not-allowed dark:placeholder:text-zinc-500"
+        className="block max-h-60 min-h-[52px] @max-[20rem]/composer:min-h-[68px] w-full resize-none bg-transparent px-5 pb-1 pt-4 text-base leading-6 outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
         placeholder={
           interactionPending
-            ? 'Respond to the approval prompt above to continue…'
+            ? 'Respond to the approval above…'
             : startingChat
             ? 'Starting chat…'
             : hasStreamingTurn
-            ? 'Steer (Enter) or queue follow-up (Alt+Enter)…'
-            : 'Ask about your files… (@ files, / actions)'
+            ? 'Steer (Enter) or queue (Alt+Enter)'
+            : 'Ask about files… (@ files, / actions)'
         }
       />
       <input

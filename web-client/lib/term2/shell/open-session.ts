@@ -1,3 +1,4 @@
+import { userRequest } from '../../../../src/shared/types/user-turn';
 /**
  * The open chat: its `Term2SessionStore` (stream, checkpoint, snapshot), its presented view and the requests that act
  * on it, with their feedback (docs/plans/web-client/web-shell-decomposition.md, section 4.5). It replaces the
@@ -242,7 +243,7 @@ export class OpenSession {
         )) throw error;
       }
       if (owner !== this.#store || this.#sessionId !== id) return 'refused';
-      const firstLine = text.trim().split('\n')[0]?.trim().slice(0, 120);
+      const firstLine = userRequest(text).trim().split('\n')[0]?.trim().slice(0, 120);
       if (firstLine) this.#chatTitled(id, firstLine);
       // Until the accepted turn arrives, show the chat as running (the next accepted frame clears this).
       const now = this.#currentView();

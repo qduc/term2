@@ -21,7 +21,7 @@ export function RunningTasksIndicator() {
           : 'border-black/[0.08] text-zinc-700 hover:bg-black/[0.04] dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/[0.06]'
       }`}
     >
-      <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${needsYouCount ? 'bg-amber-500' : 'bg-teal-500'}`} />
+      {needsYouCount > 0 && <span aria-hidden className="size-2 shrink-0 rounded-full bg-amber-500" />}
       {needsYouCount ? `${needsYouCount} needs you` : `${runningCount} running`}
     </button>
   );

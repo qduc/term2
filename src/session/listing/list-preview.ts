@@ -1,3 +1,4 @@
+import { userRequest } from '../../shared/types/user-turn.js';
 /** Lightweight title projection and bounded reads for resume rows. */
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -40,7 +41,7 @@ export function canonicalTitleFromFacts(facts: readonly Fact[]): string | undefi
         if (item.content.some((part) => part.type === 'image')) return '[image]';
         continue;
       }
-      const firstLine = raw.split('\n')[0]!.trim();
+      const firstLine = userRequest(raw).split('\n')[0]!.trim();
       if (firstLine) return firstLine.slice(0, 120).replace(/[\u0000-\u001f\u007f]/gu, '\uFFFD');
     }
   }

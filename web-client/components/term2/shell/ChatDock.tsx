@@ -24,12 +24,12 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
       className={
         isEmptyDraft
           ? 'relative z-20 shrink-0 px-3 pb-8 sm:px-6'
-          : 'pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-visible bg-gradient-to-t from-white from-65% to-transparent px-3 pb-3 pt-10 dark:from-zinc-900 sm:px-6 sm:pb-4'
+          : 'relative z-20 shrink-0 px-3 pb-3 sm:px-6 sm:pb-4'
       }
     >
       {isEmptyDraft && <DraftIntro />}
       {!isEmptyDraft && !pinned && (
-        <div className="mb-2 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 bottom-full mb-3 flex justify-center">
           <Button
             type="button"
             aria-label="Jump to latest"

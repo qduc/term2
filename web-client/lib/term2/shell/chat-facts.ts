@@ -1,3 +1,4 @@
+import { userRequest } from '../../../../src/shared/types/user-turn';
 /**
  * Everything the chat page derives from the machine, the open chat's view and the server data, computed in one pure
  * place (docs/plans/web-client/web-shell-decomposition.md, section 4.8), so a handler and the screen cannot disagree
@@ -125,7 +126,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
           ? contentText?.trim() ? contentText : content.some((part) => part && typeof part === 'object' && 'type' in part && part.type === 'image') ? '[image]' : ''
           : turn.userText;
         if (text?.trim()) {
-          map[sessionId] = text;
+          map[sessionId] = userRequest(text);
           break;
         }
       }

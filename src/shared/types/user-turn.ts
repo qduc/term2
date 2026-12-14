@@ -43,22 +43,38 @@ export function normalizeUserTurn(input: string | UserTurn): UserTurn {
   };
 }
 
+const SKILL_PREFIX = [
+  '<system-notice>',
+  'The user wants you to use this skill for the following request',
+  '</system-notice>',
+  '<skill>',
+  '',
+].join('\n');
+const SKILL_SUFFIX = '\n</skill>\n\n---\n';
+
+/** Recognize only the complete envelope emitted below. Keep the original prefix for edited resends. */
+export function attachedSkill(text: string) {
+  if (!text.startsWith(SKILL_PREFIX)) return;
+  const end = text.indexOf(SKILL_SUFFIX, SKILL_PREFIX.length);
+  if (end < 0) return;
+  const offset = end + SKILL_SUFFIX.length;
+  if (offset !== text.length && !text.startsWith('\n\n', offset)) return;
+  const body = text.slice(SKILL_PREFIX.length, end);
+  const label = /^#\s+(.+)$/m.exec(body)?.[1]?.trim() || 'Attached skill';
+  return { label, body, prefix: text.slice(0, offset), request: text.slice(offset + 2) };
+}
+
+export function userRequest(text: string): string {
+  const skill = attachedSkill(text);
+  return skill ? skill.request.trim() || skill.label : text;
+}
+
 export function injectSkillIntoTurn(turn: UserTurn): UserTurn {
   if (!turn.skill) {
     return turn;
   }
 
-  const wrapped = [
-    '<system-notice>',
-    'The user wants you to use this skill for the following request',
-    '</system-notice>',
-    '<skill>',
-    turn.skill.body,
-    '</skill>',
-    '',
-    '---',
-    '',
-  ].join('\n');
+  const wrapped = SKILL_PREFIX + turn.skill.body + SKILL_SUFFIX;
 
   return {
     ...turn,

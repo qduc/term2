@@ -4,6 +4,7 @@ import { Check, ChevronRight, CircleAlert, Copy, History, RotateCcw } from 'luci
 import { Fragment, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
+import { userRequest } from '../../../../src/shared/types/user-turn';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
 import type { Term2CompletionNotice, Term2TurnView } from '../../../lib/term2/types';
@@ -235,6 +236,13 @@ const TranscriptTurn = memo(function TranscriptTurn({
   const { configBusy, retryDraft } = local;
   const foldLeadingCompletions = Boolean(leadingCompletions?.length && turnStartsWithToolGroup(turn, displayMode));
 
+  const serviceFailure = turn.error === 'provider_error' || turn.error === 'runtime_error';
+  const canRetry = isLast && !commandDisabled && !sendBlocked;
+  const failureText = turn.errorMessage || (serviceFailure
+    ? canRetry ? 'The AI service could not reply. Check your provider settings or click Retry to try again.'
+      : 'The AI service could not reply.'
+    : turn.error);
+
   const floatingReplyActions = turn.backgroundProgress || followedByBackgroundWakeup;
   const replyActions =
     turn.text && turn.status !== 'streaming' ? (
@@ -287,7 +295,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           text={turn.userText}
           content={turn.userContent}
           copied={copiedUser}
-          onCopy={() => copyTurn(`${turn.turnId}:user`, turn.userText ?? '')}
+          onCopy={() => copyTurn(`${turn.turnId}:user`, userRequest(turn.userText ?? ''))}
           disabled={commandDisabled}
           laterTurns={laterTurns}
           onResend={ops.resendFromTurn}
@@ -348,51 +356,51 @@ const TranscriptTurn = memo(function TranscriptTurn({
                 )}
             </div>
           )}
-          {(turn.error || turn.errorMessage) && (
-            <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2.5 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-              <p className="flex min-w-0 flex-1 items-start gap-2">
-                <CircleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  {turn.errorMessage
-                    ? turn.errorMessage
-                    : turn.error === 'provider_error' || turn.error === 'runtime_error'
-                      ? 'The AI service could not reply. Check your provider settings or click Retry to try again.'
-                      : turn.error}
-                </span>
+          {failureText && !isLast && (
+            <p className="flex items-start gap-2 text-xs text-muted-foreground">
+              <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0 break-words">{failureText}</span>
+            </p>
+          )}
+          {failureText && isLast && (
+            <div className="flex flex-col items-start gap-3 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+              <p className="flex min-w-0 max-w-full items-start gap-2">
+                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                <span className="min-w-0 break-words">{failureText}</span>
               </p>
-              <div className="flex shrink-0 items-center gap-2">
-                {isLast &&
-                  turn.status === 'failed' &&
-                  suggestedModel &&
-                  !modelBlocked &&
-                  retryDraft?.turnId !== turn.turnId &&
-                  !commandDisabled &&
-                  !configBusy &&
-                  (turn.error === 'provider_error' || turn.error === 'runtime_error') && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => void ops.retryLastTurn(suggestedModel)}
-                    >
-                      Switch and retry with {suggestedModel.name ?? suggestedModel.id}
-                    </Button>
-                  )}
-                {isLast && !commandDisabled && !sendBlocked && (
+              <div className="flex max-w-full flex-wrap items-center gap-1.5 text-foreground">
+                {canRetry && (
                   <Button
                     type="button"
                     onClick={() => void ops.retryLastTurn()}
-                    variant="destructive"
+                    variant="default"
                     size="xs"
                   >
                     Retry
                   </Button>
                 )}
+                {turn.status === 'failed' &&
+                  suggestedModel &&
+                  !modelBlocked &&
+                  retryDraft?.turnId !== turn.turnId &&
+                  !commandDisabled &&
+                  !configBusy &&
+                  serviceFailure && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-auto min-h-6 max-w-full whitespace-normal break-words"
+                      size="xs"
+                      onClick={() => void ops.retryLastTurn(suggestedModel)}
+                    >
+                      Retry with {suggestedModel.name ?? suggestedModel.id}
+                    </Button>
+                  )}
                 {localControlEnabled && (
                   <Button
                     type="button"
                     onClick={() => openSettings('providers', f.providerId || null)}
-                    variant="outline"
+                    variant="ghost"
                     size="xs"
                   >
                     Settings

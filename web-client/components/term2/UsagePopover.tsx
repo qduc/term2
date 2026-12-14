@@ -131,14 +131,14 @@ export function UsagePopover({
             >
               <span className="flex min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap pr-2.5">
                 {others.map((metric) => (
-                  <span key={metric.key} className={cn(isWarning(metric) && 'text-amber-800 dark:text-amber-200')}>
+                  <span key={metric.key} className={cn(isWarning(metric) && 'text-warning')}>
                     {percentLabel(metric)}
                   </span>
                 ))}
               </span>
             </span>
           )}
-          <span className={cn('flex items-center gap-1 whitespace-nowrap', primary && isWarning(primary) && 'text-amber-800 dark:text-amber-200')}>
+          <span className={cn('flex items-center gap-1 whitespace-nowrap', primary && isWarning(primary) && 'text-warning')}>
             {primary ? (
               <>
                 <UsageRing ratio={primary.ratio} />
@@ -150,27 +150,27 @@ export function UsagePopover({
           </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" aria-label="Usage and context details" className="block w-72 text-xs">
+      <PopoverContent side="top" align="end" aria-label="Usage and context details" className="block w-72 text-meta">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="shrink-0 font-semibold text-zinc-900 dark:text-zinc-100">Session usage</h3>
-            {config && <span className="min-w-0 truncate font-mono text-xs text-zinc-400">{config.modelId}</span>}
+            <h3 className="shrink-0 font-semibold text-foreground">Session usage</h3>
+            {config && <span className="min-w-0 truncate font-mono text-meta text-muted-foreground">{config.modelId}</span>}
           </div>
 
           {contextWindow && (
             <div className="mt-3">
-              <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="flex justify-between text-meta text-muted-foreground">
                 <span>Context window</span>
                 <span className="tabular-nums">
                   {lastTurnInput > 0 ? `${formatCompact(lastTurnInput)} / ` : ''}
                   {formatCompact(contextWindow)}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-selected">
                 <div
                   className={`h-full rounded-full transition-all ${
                     contextNearLimit
-                      ? 'bg-amber-500'
-                      : 'bg-teal-500'
+                      ? 'bg-warning'
+                      : 'bg-brand'
                   }`}
                   style={{ width: `${Math.max(contextRatio ? 3 : 0, Math.round((contextRatio ?? 0) * 100))}%` }}
                 />
@@ -178,38 +178,38 @@ export function UsagePopover({
             </div>
           )}
 
-          <dl className="mt-3 grid grid-cols-2 gap-y-1.5 text-xs">
-            <dt className="text-zinc-500 dark:text-zinc-400">Total tokens</dt>
-            <dd className="text-right font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+          <dl className="mt-3 grid grid-cols-2 gap-y-1.5 text-meta">
+            <dt className="text-muted-foreground">Total tokens</dt>
+            <dd className="text-right font-medium tabular-nums text-foreground">
               {totalTokens.toLocaleString()}
             </dd>
-            <dt className="text-zinc-500 dark:text-zinc-400">Input tokens</dt>
-            <dd className="text-right font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+            <dt className="text-muted-foreground">Input tokens</dt>
+            <dd className="text-right font-medium tabular-nums text-foreground">
               {totalInput.toLocaleString()}
             </dd>
             {totalCached > 0 && (
               <>
-                <dt className="text-zinc-500 dark:text-zinc-400">Cached input</dt>
-                <dd className="text-right font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
+                <dt className="text-muted-foreground">Cached input</dt>
+                <dd className="text-right font-medium tabular-nums text-success">
                   {totalCached.toLocaleString()} ({totalInput > 0 ? Math.round((totalCached / totalInput) * 100) : 0}%)
                 </dd>
               </>
             )}
-            <dt className="text-zinc-500 dark:text-zinc-400">Output tokens</dt>
-            <dd className="text-right font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+            <dt className="text-muted-foreground">Output tokens</dt>
+            <dd className="text-right font-medium tabular-nums text-foreground">
               {totalOutput.toLocaleString()}
             </dd>
-            <dt className="text-zinc-500 dark:text-zinc-400">Observed cost</dt>
-            <dd className="text-right font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+            <dt className="text-muted-foreground">Observed cost</dt>
+            <dd className="text-right font-medium tabular-nums text-foreground">
               {knownUsd !== null ? `$${knownUsd.toFixed(4)} USD` : subscription ? 'Included in plan' : 'Unavailable'}
             </dd>
           </dl>
 
           {(windows.length > 0 || subscription) && (
-            <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-              <h4 className="font-medium text-zinc-700 dark:text-zinc-300">Plan usage</h4>
+            <div className="mt-3 border-t border-border pt-3">
+              <h4 className="font-medium text-foreground">Plan usage</h4>
               {windows.length === 0 && (
-                <p className="mt-1 leading-4 text-zinc-400 dark:text-zinc-500">
+                <p className="mt-1 text-muted-foreground">
                   {quota?.provider === 'codex'
                     ? 'Codex reports its limits with each response; they appear after the next one.'
                     : 'This provider does not report its plan limits to term2.'}
@@ -217,15 +217,15 @@ export function UsagePopover({
               )}
               {windows.map((window) => (
                 <div key={window.key} className="mt-2">
-                  <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                  <div className="flex justify-between text-muted-foreground">
                     <span>{window.label}</span>
                     <span className="tabular-nums">
                       {Math.round(window.usedPercent)}% · resets {formatReset(window.resetAt)}
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-selected">
                     <div
-                      className={`h-full rounded-full ${window.usedPercent >= WARN_AT_PERCENT ? 'bg-amber-500' : 'bg-teal-500'}`}
+                      className={`h-full rounded-full ${window.usedPercent >= WARN_AT_PERCENT ? 'bg-warning' : 'bg-brand'}`}
                       style={{ width: `${Math.max(window.usedPercent > 0 ? 3 : 0, Math.round(window.usedPercent))}%` }}
                     />
                   </div>

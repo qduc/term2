@@ -104,7 +104,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   const handleOpenSettings = useCallback(() => openSettings(), []);
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5 pt-1 text-xs text-zinc-500 dark:text-zinc-400">
+    <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5 pt-1 text-meta text-muted-foreground">
       <Popover open={skillsOpen} onOpenChange={(open) => !open && dispatch({ type: 'SKILLS_SET', open: false })}>
         <PopoverAnchor asChild>
           <div className="min-w-0">

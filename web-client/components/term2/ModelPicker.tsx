@@ -108,15 +108,15 @@ export const ModelPicker = memo(function ModelPicker({
               pending ? ' · applies when you send or retry' : ''
             }${warning ? ` · ${warning}` : ''}`}
             className={cn(
-              'h-auto min-h-6 max-w-full rounded-xl py-0.5 text-foreground disabled:opacity-75',
+              'h-auto min-h-6 max-w-full rounded-card py-0.5 text-foreground disabled:opacity-75',
               pending && 'border-dashed',
-              warning && 'border-amber-500/60 text-amber-800 dark:text-amber-300',
+              warning && 'border-warning-border text-warning',
             )}
           >
-            {warning && !busy && <TriangleAlert aria-label="Model may be unavailable" className="text-amber-500" />}
+            {warning && !busy && <TriangleAlert aria-label="Model may be unavailable" className="text-warning" />}
             {busy ? <Loader2 aria-hidden className="animate-spin" /> : null}
             {pending && !busy && (
-              <span aria-label="Pending change" className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+              <span aria-label="Pending change" className="size-1.5 shrink-0 rounded-full bg-warning" />
             )}
             <span className="max-w-[min(8rem,40%)] shrink-0 truncate text-muted-foreground">{chipProvider}</span>
             <span className="min-w-0 text-left whitespace-normal [overflow-wrap:anywhere]">{config.modelId ? chipName : 'Choose a model'}</span>
@@ -387,11 +387,11 @@ function ModelPickerPanel({
       }}
     >
       {warning && (
-        <p role="status" className="border-b bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+        <p role="status" className="border-b bg-warning-subtle px-3 py-1.5 text-meta text-warning">
           {warning}
         </p>
       )}
-      {note && <p className="border-b bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">{note}</p>}
+      {note && <p className="border-b bg-muted px-3 py-1.5 text-meta text-muted-foreground">{note}</p>}
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <input
@@ -410,7 +410,7 @@ function ModelPickerPanel({
           }}
           placeholder="Search models or type provider/model…"
           aria-label="Filter models"
-          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+          className="min-w-0 flex-1 bg-transparent text-meta outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
         />
         <Button
           type="button"
@@ -454,7 +454,7 @@ function ModelPickerPanel({
         busy={busy}
         onSelectEffort={onSelectEffort}
       />
-      <div className="flex items-center justify-between border-t px-3 py-1.5 text-xs">
+      <div className="flex items-center justify-between border-t px-3 py-1.5 text-meta">
         <span className="text-muted-foreground">↑↓ navigate · ↵ select</span>
         <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={handleConnectProvider}>
           Manage providers

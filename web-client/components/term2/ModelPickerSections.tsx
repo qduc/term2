@@ -142,8 +142,8 @@ export function EffortBars({ effort, label }: { effort: string; label: string })
           key={height}
           style={{ height }}
           className={cn(
-            'w-[3px] rounded-[1px]',
-            index < filled ? (strong ? 'bg-primary' : 'bg-foreground/70') : 'bg-foreground/20',
+            'w-[3px] rounded-sm',
+            index < filled ? (strong ? 'bg-primary' : 'bg-overlay') : 'bg-input',
           )}
         />
       ))}
@@ -188,7 +188,7 @@ export function ProviderTabBar({
         role="tablist"
         aria-label="Filter models by provider"
         onScroll={updateFade}
-        className="flex items-center gap-1 overflow-x-auto px-3 py-1.5 text-xs scrollbar-thin"
+        className="flex items-center gap-1 overflow-x-auto px-3 py-1.5 text-meta scrollbar-thin"
         onKeyDown={(event) => {
           if (
             event.key !== 'ArrowLeft' &&
@@ -244,13 +244,13 @@ export function ProviderTabBar({
       {fade.left && (
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-popover to-transparent"
+          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent"
         />
       )}
       {fade.right && (
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-popover to-transparent"
+          className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-card to-transparent"
         />
       )}
     </div>
@@ -289,8 +289,8 @@ export const ModelOptionRow = memo(function ModelOptionRow({
   return (
     <div
       className={cn(
-        'flex w-full items-center gap-1 rounded-md pr-1 transition-colors',
-        isActive && 'bg-accent text-accent-foreground ring-1 ring-inset ring-foreground/10',
+        'flex w-full items-center gap-1 rounded-control pr-1 transition-colors',
+        isActive && 'bg-accent text-foreground ring-1 ring-inset ring-border',
       )}
     >
       <Tooltip delayDuration={350}>
@@ -308,14 +308,14 @@ export const ModelOptionRow = memo(function ModelOptionRow({
             }}
             onClick={() => onSelectModel(model.provider, model.id)}
             className={cn(
-              'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none focus-visible:bg-accent',
+              'flex min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-1.5 text-left text-meta outline-none focus-visible:bg-accent',
               isCurrent && 'font-medium',
             )}
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate font-mono">{model.id}</span>
               {model.name && model.name !== model.id && (
-                <span className="block truncate text-xs text-muted-foreground">{model.name}</span>
+                <span className="block truncate text-meta text-muted-foreground">{model.name}</span>
               )}
             </span>
             {ctx && (
@@ -323,7 +323,7 @@ export const ModelOptionRow = memo(function ModelOptionRow({
                 variant="secondary"
                 className={cn(
                   'shrink-0 font-mono',
-                  isActive && 'border border-foreground/10 bg-background/80 text-foreground',
+                  isActive && 'border border-border bg-background text-foreground',
                 )}
               >
                 {ctx}
@@ -332,7 +332,7 @@ export const ModelOptionRow = memo(function ModelOptionRow({
             {isCurrent && <Check className="h-3.5 w-3.5 shrink-0" />}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="right" align="start" sideOffset={10} className="w-64 text-xs">
+        <TooltipContent side="right" align="start" sideOffset={10} className="w-64 text-meta">
           <ModelDetails model={model} providerLabel={providerLabel} />
         </TooltipContent>
       </Tooltip>
@@ -343,7 +343,7 @@ export const ModelOptionRow = memo(function ModelOptionRow({
           size="icon-xs"
           aria-label={isFav ? `Remove ${model.id} from favorites` : `Favorite ${model.id}`}
           onClick={() => onToggleFavorite(favKey)}
-          className={cn('shrink-0', isFav ? 'text-amber-500' : 'text-muted-foreground')}
+          className={cn('shrink-0', isFav ? 'text-warning' : 'text-muted-foreground')}
         >
           <Star className={isFav ? 'fill-current' : ''} />
         </Button>
@@ -368,7 +368,7 @@ export function ReasoningEffortSection({
   const effortOffered = PICKER_LEVELS.some((level) => level.value === effortValue);
   return (
     <div className="border-t px-3 py-2.5">
-      <div className="flex items-baseline justify-between gap-2 text-xs">
+      <div className="flex items-baseline justify-between gap-2 text-meta">
         <span id="term2-effort-label" className="font-medium">
           Reasoning effort
         </span>
@@ -377,7 +377,7 @@ export function ReasoningEffortSection({
       <div
         role="radiogroup"
         aria-labelledby="term2-effort-label"
-        className="mt-1.5 grid grid-cols-5 gap-0.5 rounded-lg bg-muted p-0.5"
+        className="mt-1.5 grid grid-cols-5 gap-0.5 rounded-control bg-muted p-0.5"
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
@@ -408,8 +408,8 @@ export function ReasoningEffortSection({
                 if (!selected) onSelectEffort(level.value);
               }}
               className={cn(
-                'rounded-md py-1 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50',
-                selected && 'bg-background font-medium text-foreground shadow-sm',
+                'rounded-control py-1 text-meta text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+                selected && 'bg-background font-medium text-foreground',
               )}
             >
               {EFFORT_SHORT_LABELS[level.value] ?? level.label}

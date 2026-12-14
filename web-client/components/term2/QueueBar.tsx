@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { PauseCircle, Pencil, Play, Trash2, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import type { QueueManageAction, Term2SessionView } from '../../lib/term2/types';
 import { readQueueEntries } from '../../lib/term2/queue';
 
@@ -40,27 +41,28 @@ export function QueueBar({
       {paused && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/80 bg-amber-50/90 px-3.5 py-2 text-xs text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/60 dark:text-amber-100"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-warning-border bg-warning-subtle px-3.5 py-2 text-meta text-foreground"
         >
           <span className="flex items-center gap-2 font-medium">
-            <PauseCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <PauseCircle className="h-4 w-4 shrink-0 text-warning" />
             Message queue is paused ({entries.length} waiting)
           </span>
           <div className="flex items-center gap-1.5">
-            <button
+            <Button
               type="button"
+              variant="warning"
+              size="sm"
               disabled={busy}
               onClick={() => void runAction({ action: 'resume' })}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-2.5 py-1 font-medium text-white hover:bg-amber-800 disabled:opacity-50"
             >
               <Play className="h-3 w-3" />
               Resume
-            </button>
+            </Button>
             <button
               type="button"
               disabled={busy}
               onClick={() => void runAction({ action: 'discard' })}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/70 px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:text-amber-100 dark:hover:bg-amber-900/40"
+              className="inline-flex items-center gap-1 rounded-control border border-warning-border px-2.5 py-1 font-medium text-foreground hover:bg-warning-subtle disabled:opacity-50"
             >
               <Trash2 className="h-3 w-3" />
               Discard all
@@ -72,9 +74,9 @@ export function QueueBar({
       {entries.length > 0 && (
         <div
           aria-label="Queued messages"
-          className="rounded-2xl border border-black/[0.08] bg-zinc-50/95 px-3 py-2 text-xs shadow-sm dark:border-white/10 dark:bg-zinc-900/95"
+          className="rounded-card border border-border bg-muted px-3 py-2 text-meta"
         >
-          <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+          <div className="mb-1 flex items-center justify-between text-meta font-medium text-muted-foreground">
             <span>Queued messages ({entries.length})</span>
             <span>Runs automatically when ready</span>
           </div>
@@ -82,13 +84,13 @@ export function QueueBar({
             {entries.map((entry) => (
               <li
                 key={entry.messageId}
-                className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 dark:bg-zinc-800/70"
+                className="flex items-center gap-2 rounded-control bg-card px-2.5 py-1.5"
               >
                 <span
-                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-meta font-medium ${
                     entry.delivery === 'steering'
-                      ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
-                      : 'bg-zinc-200/80 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300'
+                      ? 'bg-brand-subtle text-brand-text'
+                      : 'bg-selected text-muted-foreground'
                   }`}
                 >
                   {entry.delivery === 'steering' ? 'Steer' : 'Next'}
@@ -115,19 +117,19 @@ export function QueueBar({
                       }}
                       disabled={busy}
                       aria-label="Edit queued message"
-                      className="min-w-0 flex-1 rounded border border-teal-500/50 bg-transparent px-2 py-0.5 text-xs outline-none"
+                      className="min-w-0 flex-1 rounded-sm border border-brand-border bg-transparent px-2 py-0.5 text-meta outline-none"
                     />
                     <button
                       type="submit"
                       disabled={busy || !editDraft.trim()}
-                      className="rounded bg-teal-600 px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-40"
+                      className="rounded-sm bg-brand px-2 py-0.5 text-meta font-medium text-primary-foreground disabled:opacity-40"
                     >
                       Save
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
-                      className="rounded p-0.5 text-zinc-400 hover:text-zinc-700"
+                      className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
                       aria-label="Cancel edit"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -135,7 +137,7 @@ export function QueueBar({
                   </form>
                 ) : (
                   <>
-                    <span className="min-w-0 flex-1 truncate text-zinc-800 dark:text-zinc-200">{entry.text}</span>
+                    <span className="min-w-0 flex-1 truncate text-foreground">{entry.text}</span>
                     <button
                       type="button"
                       disabled={busy}
@@ -144,7 +146,7 @@ export function QueueBar({
                         setEditingId(entry.messageId);
                         setEditDraft(entry.text);
                       }}
-                      className="rounded p-1 text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-700 dark:hover:bg-white/[0.07] dark:hover:text-zinc-200"
+                      className="rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       <Pencil className="h-3 w-3" />
                     </button>
@@ -153,7 +155,7 @@ export function QueueBar({
                       disabled={busy}
                       aria-label="Remove queued message"
                       onClick={() => void runAction({ action: 'retract', messageId: entry.messageId })}
-                      className="rounded p-1 text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                      className="rounded-sm p-1 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>

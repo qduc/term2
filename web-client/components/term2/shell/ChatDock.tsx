@@ -35,7 +35,7 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
             aria-label="Jump to latest"
             variant="outline"
             size="icon"
-            className="t2-enter pointer-events-auto rounded-full shadow-md"
+            className="t2-enter pointer-events-auto rounded-full shadow-card"
             onClick={scrollToLatest}
           >
             <ArrowDown className="h-4 w-4" />
@@ -49,7 +49,7 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
       {(goalError || submitError || configError || attachmentError || resendNotice) && (
         <div
           role="alert"
-          className="pointer-events-auto mx-auto mb-2 flex max-w-[46rem] items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/60 dark:text-red-300"
+          className="pointer-events-auto mx-auto mb-2 flex max-w-[46rem] items-center justify-between gap-2 rounded-card border border-destructive-border bg-destructive-subtle px-3 py-2 text-meta text-destructive"
         >
           <span className="flex items-center gap-1.5">
             <CircleAlert className="h-3.5 w-3.5 shrink-0" />
@@ -59,7 +59,7 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
             type="button"
             aria-label="Dismiss error"
             onClick={shell.ops.dismissNotices}
-            className="rounded p-0.5 hover:bg-red-100 dark:hover:bg-red-900/50"
+            className="rounded-sm p-0.5 hover:bg-destructive-subtle"
           >
             <X className="h-3.5 w-3.5" />
           </button>

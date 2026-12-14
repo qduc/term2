@@ -7,8 +7,12 @@ component-facing contract. Update it when a variant, size or primitive changes.
 
 ## The vocabulary (section 2.3 of the plan)
 
-Components may use only these styling classes; `scripts/gates/web-ui-tokens.mjs` enforces it
-(`node scripts/check-rules.mjs`), and `scripts/web-ui-codemod.mjs` translates legacy classes.
+Components may use only these styling classes. Two checks enforce it. The theme resets in `globals.css`
+(Phase 4) make every name outside this list generate no CSS, so it renders unstyled rather than with
+Tailwind's default. `scripts/gates/web-ui-tokens.mjs` (`node scripts/check-rules.mjs`) reports the
+forbidden names in source, and `scripts/check-web-classes.mjs` fails if a class the source uses no
+longer generates CSS (it runs in the web-browser CI lane). `scripts/web-ui-codemod.mjs` translates
+legacy classes.
 
 | Kind | Allowed |
 | --- | --- |
@@ -25,10 +29,10 @@ default scales. Every custom text, radius and shadow name above is registered th
 `text-meta` reads as a colour, and `cn()` drops whichever of the size or the colour comes first. Add a
 new name to `globals.css` and `lib/utils.ts` in the same change; the guard checks the two agree.
 
-Dark mode lives only in the token file: no `dark:` classes in components. Transitional shadcn
-aliases (`secondary`, `secondary-foreground`, `popover`, `popover-foreground`,
-`card-foreground`, `accent-foreground`) stay defined in `globals.css` until Phase 4 so
-unmigrated files keep rendering; the guard flags them.
+Dark mode lives only in the token file: no `dark:` classes in components. The shadcn colour and
+radius aliases (`secondary`, `popover`, `card-foreground`, `accent-foreground`, the derived
+`rounded-md`/`lg`/`xl`/`2xl`) were deleted in Phase 4; the theme reset means they no longer exist.
+The guard's `!`-prefixed (important) classes are checked too: `!text-xs` is reported like `text-xs`.
 
 ## shadcn components, on the vocabulary
 

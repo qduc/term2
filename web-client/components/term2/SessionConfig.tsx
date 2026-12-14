@@ -70,7 +70,7 @@ export function SessionConfig({ config, settings, sessionId, onDiscovered, onCre
   const outcome = result && 'receipt' in result ? result.receipt.outcome : undefined;
   const blocked = busy || original !== null;
   return (
-    <section aria-labelledby="term2-session-config-heading" className="border-b border-zinc-200 bg-white px-4 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-950">
+    <section aria-labelledby="term2-session-config-heading" className="border-b border-border bg-card px-4 py-2 text-meta">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <h2 id="term2-session-config-heading" className="font-semibold">Current session configuration (discovery)</h2>
         <span>Model: {config.modelId}</span><span>Reasoning: {config.reasoningEffort}</span><span>Mode: {config.mode}</span><span>Approval: {config.approvalMode ?? 'off'}</span>
@@ -81,7 +81,7 @@ export function SessionConfig({ config, settings, sessionId, onDiscovered, onCre
         <summary className="cursor-pointer">Change session configuration</summary>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <label>Model <input aria-label="Session model" key={`${config.configRevision}:model`} defaultValue={config.modelId} disabled={blocked}
-            onBlur={(event) => { if (event.target.value !== config.modelId) update({ modelSelection: { model: event.target.value, provider: config.providerId } }); }} className="ml-1 rounded border px-1 py-0.5" /></label>
+            onBlur={(event) => { if (event.target.value !== config.modelId) update({ modelSelection: { model: event.target.value, provider: config.providerId } }); }} className="ml-1 rounded-sm border px-1 py-0.5" /></label>
           <label className="flex items-center gap-1">Reasoning <Select value={config.reasoningEffort} disabled={blocked}
             onValueChange={(value) => update({ reasoningEffort: value as SessionConfigUpdate['reasoningEffort'] })}>
             <SelectTrigger size="sm" aria-label="Session reasoning effort"><SelectValue /></SelectTrigger>
@@ -113,7 +113,7 @@ export function SessionConfig({ config, settings, sessionId, onDiscovered, onCre
       }}>Refresh current configuration (separate discovery)</Button>}
       {original && <details><summary>Original request retained for retry</summary><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify(original, null, 2)}</pre></details>}
       {original && <p className="mt-2">Keep this request until its outcome is known. <Button type="button" variant="link" size="xs" className="h-auto p-0" disabled={busy} onClick={() => void submit(original)}>Check / retry original command</Button></p>}
-      {error && <p role="alert" className="mt-1 text-red-700">{error}</p>}
+      {error && <p role="alert" className="mt-1 text-destructive">{error}</p>}
     </section>
   );
 }

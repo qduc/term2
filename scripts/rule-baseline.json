@@ -972,28 +972,8 @@
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
-      "file": "web-client/components/term2/ContextDialog.tsx",
-      "count": 23,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/ContextPresetPanel.tsx",
-      "count": 3,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
       "file": "web-client/components/term2/FilePreview.tsx",
       "count": 47,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/FolderSelector.tsx",
-      "count": 259,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/HelpContent.tsx",
-      "count": 56,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
@@ -1029,26 +1009,6 @@
     {
       "file": "web-client/components/term2/RememberFooter.tsx",
       "count": 91,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/RewindContent.tsx",
-      "count": 60,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/RunningTasksPanel.tsx",
-      "count": 27,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/SavedFolderMenu.tsx",
-      "count": 7,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/SessionConfig.tsx",
-      "count": 9,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
@@ -1144,11 +1104,6 @@
     {
       "file": "web-client/components/term2/VersionWarning.tsx",
       "count": 11,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/WorkspacePicker.tsx",
-      "count": 23,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     }
   ]

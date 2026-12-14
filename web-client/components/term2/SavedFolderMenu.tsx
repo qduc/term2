@@ -124,13 +124,13 @@ export function SavedFolderMenu({
             </>
           )}
           {workspace.kind === 'host' ? (
-            <p className="px-2 py-1.5 text-xs leading-snug text-muted-foreground">
+            <p className="px-2 py-1.5 text-meta text-muted-foreground">
               Free-roaming mode · starts in ~ and can access any directory you approve (
               {workspace.access === 'read_write' ? 'read & write' : 'read only'}).
             </p>
           ) : (
             <>
-              <DropdownMenuLabel className="text-xs text-muted-foreground">Access</DropdownMenuLabel>
+              <DropdownMenuLabel className="text-meta text-muted-foreground">Access</DropdownMenuLabel>
               <DropdownMenuRadioGroup value={workspace.access}>
                 <DropdownMenuRadioItem
                   value="read_write"
@@ -154,10 +154,10 @@ export function SavedFolderMenu({
                   Read only
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
-              <p className="px-2 pb-1.5 pt-1 text-xs leading-snug text-muted-foreground">
+              <p className="px-2 pb-1.5 pt-1 text-meta text-muted-foreground">
                 Open chats in this folder restart. Existing chats never get more access than they started with.
               </p>
-              {error && !confirmingRemove && <p className="px-2 pb-1.5 text-xs text-destructive">{error}</p>}
+              {error && !confirmingRemove && <p className="px-2 pb-1.5 text-meta text-destructive">{error}</p>}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
@@ -183,7 +183,7 @@ export function SavedFolderMenu({
               Its chats will no longer open, even if you add the folder again. Files in the folder aren&apos;t touched.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="text-ui text-destructive">{error}</p>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
             <AlertDialogAction

@@ -356,13 +356,13 @@ export function FolderSelector({
 
   return (
     <section aria-labelledby="term2-folder-heading" className="space-y-3.5">
-      <p id="term2-folder-heading" className="text-xs text-zinc-500 dark:text-zinc-400">
-        Pick a folder for Term2 to work in. Click a folder to open it, or click <strong className="font-medium text-zinc-700 dark:text-zinc-200">Select</strong> on any subfolder.
+      <p id="term2-folder-heading" className="text-meta text-muted-foreground">
+        Pick a folder for Term2 to work in. Click a folder to open it, or click <strong className="font-medium text-foreground">Select</strong> on any subfolder.
       </p>
 
       {savedWorkspaces.length > 0 && onSelectExisting && (
         <div className="space-y-1.5">
-          <div className="text-xs font-medium uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+          <div className="text-meta font-medium uppercase tracking-wide text-muted-foreground">
             Saved folders
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -375,18 +375,18 @@ export function FolderSelector({
                   type="button"
                   title={workspace.label}
                   onClick={() => onSelectExisting(workspace.workspaceId)}
-                  className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                  className={`inline-flex max-w-full items-center gap-1.5 rounded-control border px-2.5 py-1.5 text-meta transition-colors ${
                     active
-                      ? 'border-teal-500/50 bg-teal-500/10 font-medium text-teal-800 dark:border-teal-400/40 dark:bg-teal-500/15 dark:text-teal-200'
-                      : 'border-black/[0.08] bg-zinc-50/70 text-zinc-700 hover:border-black/[0.16] hover:bg-zinc-100/80 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-200 dark:hover:bg-white/[0.06]'
+                      ? 'border-brand-border bg-brand-subtle font-medium text-brand-text'
+                      : 'border-border bg-muted text-foreground hover:border-input hover:bg-accent'
                   }`}
                 >
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <Folder className="h-3.5 w-3.5 shrink-0 text-brand-text" />
                   <span className="max-w-[12rem] truncate">{shortName}</span>
-                  <span className="rounded bg-black/[0.05] px-1 py-0.5 text-xs font-normal text-zinc-500 dark:bg-white/[0.07] dark:text-zinc-400">
+                  <span className="rounded-sm bg-muted px-1 py-0.5 text-meta font-normal text-muted-foreground">
                     {workspace.access === 'read_write' ? 'R/W' : 'Read'}
                   </span>
-                  {active && <Check className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />}
+                  {active && <Check className="h-3 w-3 shrink-0 text-brand-text" />}
                 </button>
                 {onSavedFolderChanged && (
                   <SavedFolderMenu
@@ -404,9 +404,9 @@ export function FolderSelector({
       )}
 
       {/* Main file browser surface */}
-      <div className="overflow-hidden rounded-xl border border-black/[0.09] bg-white dark:border-white/[0.09] dark:bg-zinc-950/40">
+      <div className="overflow-hidden rounded-card border border-border bg-card">
         {/* Path / breadcrumb navigation header */}
-        <div className="flex items-center gap-1 border-b border-black/[0.07] bg-zinc-50/80 px-2 py-1.5 dark:border-white/[0.07] dark:bg-white/[0.02]">
+        <div className="flex items-center gap-1 border-b border-border bg-muted px-2 py-1.5">
           {homeFolder && (
             <Button
               type="button"
@@ -462,7 +462,7 @@ export function FolderSelector({
                   }
                 }}
                 placeholder="/absolute/path/to/folder"
-                className="min-w-0 flex-1 rounded-md border border-teal-500/50 bg-white px-2 py-1 font-mono text-xs text-zinc-900 outline-none ring-2 ring-teal-500/15 dark:bg-zinc-900 dark:text-zinc-100"
+                className="min-w-0 flex-1 rounded-control border border-brand-border bg-card px-2 py-1 font-mono text-meta text-foreground outline-none ring-2 ring-ring"
               />
               <Button
                 type="submit"
@@ -489,7 +489,7 @@ export function FolderSelector({
             <div className="flex min-w-0 flex-1 items-center gap-1">
               <nav
                 aria-label="Folder breadcrumbs"
-                className="flex min-h-6 min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1 py-0.5 text-xs scrollbar-thin"
+                className="flex min-h-6 min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1 py-0.5 text-meta scrollbar-thin"
               >
                 {rootPath && (
                   <button
@@ -497,10 +497,10 @@ export function FolderSelector({
                     disabled={busy || breadcrumbs.length === 0}
                     title={rootPath}
                     onClick={() => void browseWithinRoot([], rootPath, undefined)}
-                    className={`shrink-0 rounded px-1.5 py-0.5 transition-colors ${
+                    className={`shrink-0 rounded-sm px-1.5 py-0.5 transition-colors ${
                       breadcrumbs.length === 0
-                        ? 'font-semibold text-zinc-900 dark:text-zinc-100'
-                        : 'text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100'
+                        ? 'font-semibold text-foreground'
+                        : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                     }`}
                   >
                     {rootLabel}
@@ -510,7 +510,7 @@ export function FolderSelector({
                   const isLast = index === breadcrumbs.length - 1;
                   return (
                     <span key={`${crumb.folderPath}-${index}`} className="flex shrink-0 items-center gap-0.5">
-                      <ChevronRight aria-hidden className="h-3 w-3 text-zinc-300 dark:text-zinc-600" />
+                      <ChevronRight aria-hidden className="h-3 w-3 text-muted-foreground" />
                       <button
                         type="button"
                         disabled={busy || isLast}
@@ -518,10 +518,10 @@ export function FolderSelector({
                         onClick={() =>
                           void browseWithinRoot(breadcrumbs.slice(0, index + 1), crumb.folderPath, crumb.childToken)
                         }
-                        className={`max-w-[10rem] truncate rounded px-1.5 py-0.5 transition-colors ${
+                        className={`max-w-[10rem] truncate rounded-sm px-1.5 py-0.5 transition-colors ${
                           isLast
-                            ? 'font-semibold text-zinc-900 dark:text-zinc-100'
-                            : 'text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100'
+                            ? 'font-semibold text-foreground'
+                            : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                         }`}
                       >
                         {crumb.label}
@@ -547,8 +547,8 @@ export function FolderSelector({
         </div>
 
         {/* Filter & view options bar */}
-        <div className="flex items-center gap-2 border-b border-black/[0.06] px-2.5 py-1.5 text-xs dark:border-white/[0.06]">
-          <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+        <div className="flex items-center gap-2 border-b border-border px-2.5 py-1.5 text-meta">
+          <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <input
             ref={filterInputRef}
             type="text"
@@ -560,7 +560,7 @@ export function FolderSelector({
             onKeyDown={handleFilterKeyDown}
             placeholder="Filter folders… (↑↓ Enter to open)"
             aria-label="Filter folders"
-            className="min-w-0 flex-1 bg-transparent text-xs text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            className="min-w-0 flex-1 bg-transparent text-meta text-foreground outline-none placeholder:text-muted-foreground"
           />
           {filter && (
             <button
@@ -570,7 +570,7 @@ export function FolderSelector({
                 setFilter('');
                 filterInputRef.current?.focus();
               }}
-              className="rounded p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+              className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
             >
               <X className="h-3 w-3" />
             </button>
@@ -580,10 +580,10 @@ export function FolderSelector({
             onClick={() => setShowHidden((v) => !v)}
             aria-pressed={showHidden}
             title={showHidden ? 'Hide dot-folders' : 'Show hidden dot-folders'}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-control px-2 py-0.5 text-meta transition-colors ${
               showHidden
-                ? 'bg-teal-500/12 font-medium text-teal-700 dark:bg-teal-500/20 dark:text-teal-300'
-                : 'text-zinc-500 hover:bg-black/[0.04] hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-white/[0.06]'
+                ? 'bg-brand-subtle font-medium text-brand-text'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
             }`}
           >
             {showHidden ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
@@ -595,7 +595,7 @@ export function FolderSelector({
         {(error || (failedValidation && !failedValidation.valid)) && (
           <div
             role="alert"
-            className="border-b border-red-200 bg-red-50/80 px-3 py-2.5 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-200"
+            className="border-b border-destructive-border bg-destructive-subtle px-3 py-2.5 text-meta text-destructive"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 space-y-1">
@@ -621,7 +621,7 @@ export function FolderSelector({
               )}
             </div>
             {failedValidation && !failedValidation.valid && failedValidation.checks.length > 0 && (
-              <details className="mt-1.5 text-xs">
+              <details className="mt-1.5 text-meta">
                 <summary className="cursor-pointer opacity-80 hover:opacity-100">Folder checks</summary>
                 <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                   {failedValidation.checks.map((check) => (
@@ -638,16 +638,16 @@ export function FolderSelector({
         {/* Directory list, at a fixed height: showing hidden folders or a fuller folder never resizes the dialog. */}
         <div className="relative h-64 overflow-y-auto scrollbar-thin">
           {busy ? (
-            <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-500">
-              <Loader2 className="h-4 w-4 animate-spin text-teal-600 dark:text-teal-400" />
+            <div className="flex h-full items-center justify-center gap-2 text-meta text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin text-brand-text" />
               Loading folders…
             </div>
           ) : directoryEntries.selectable.length === 0 && directoryEntries.unavailable.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center">
-              <FolderOpen className="h-7 w-7 text-zinc-300 dark:text-zinc-600" strokeWidth={1.5} />
+              <FolderOpen className="h-7 w-7 text-muted-foreground" strokeWidth={1.5} />
               {filter ? (
                 <>
-                  <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                  <p className="text-meta font-medium text-muted-foreground">
                     No folders match “{filter}”
                   </p>
                   <Button
@@ -660,8 +660,8 @@ export function FolderSelector({
                 </>
               ) : (
                 <>
-                  <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">No subfolders here</p>
-                  <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                  <p className="text-meta font-medium text-muted-foreground">No subfolders here</p>
+                  <p className="text-meta text-muted-foreground">
                     {directoryEntries.hiddenCount > 0 && !showHidden
                       ? `${directoryEntries.hiddenCount} hidden folder${directoryEntries.hiddenCount === 1 ? '' : 's'} · click “Use ${currentName || 'this folder'}” below to select it.`
                       : `Click “Use ${currentName || 'this folder'}” below to work in this folder.`}
@@ -670,7 +670,7 @@ export function FolderSelector({
               )}
             </div>
           ) : (
-            <ul role="listbox" aria-label="Subfolders" className="divide-y divide-black/[0.04] p-1 dark:divide-white/[0.04]">
+            <ul role="listbox" aria-label="Subfolders" className="divide-y divide-border p-1">
               {directoryEntries.selectable.map((entry, idx) => {
                 const entryPath = resolveEntryPath(entry);
                 const isHighlighted = idx === clampedActiveIndex && Boolean(filter);
@@ -680,10 +680,10 @@ export function FolderSelector({
                     key={`${entry.name}-${entry.type}`}
                     role="option"
                     aria-selected={isHighlighted}
-                    className={`group flex items-center gap-1 rounded-lg transition-colors ${
+                    className={`group flex items-center gap-1 rounded-control transition-colors ${
                       isHighlighted
-                        ? 'bg-teal-500/10 dark:bg-teal-500/15'
-                        : 'hover:bg-zinc-100/90 dark:hover:bg-white/[0.05]'
+                        ? 'bg-brand-subtle'
+                        : 'hover:bg-accent'
                     }`}
                   >
                     <button
@@ -691,16 +691,16 @@ export function FolderSelector({
                       disabled={busy || Boolean(selectingPath)}
                       aria-label={`Open ${entry.name}`}
                       onClick={() => enterDirectory(entry)}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left text-sm text-zinc-800 dark:text-zinc-200"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left text-ui text-foreground"
                     >
                       {entry.type === 'symlink' ? (
-                        <FolderSymlink className="h-4 w-4 shrink-0 text-teal-600/80 dark:text-teal-400/80" />
+                        <FolderSymlink className="h-4 w-4 shrink-0 text-brand-text" />
                       ) : (
-                        <Folder className="h-4 w-4 shrink-0 text-amber-500/80 dark:text-amber-400/80" />
+                        <Folder className="h-4 w-4 shrink-0 text-warning" />
                       )}
                       <span className="min-w-0 truncate font-medium">{entry.name}</span>
                       {entry.targetDisplay && (
-                        <span className="truncate font-mono text-xs text-zinc-400">→ {entry.targetDisplay}</span>
+                        <span className="truncate font-mono text-meta text-muted-foreground">→ {entry.targetDisplay}</span>
                       )}
                     </button>
                     <Button
@@ -717,7 +717,7 @@ export function FolderSelector({
                     </Button>
                     <ChevronRight
                       aria-hidden
-                      className="mr-1.5 h-3.5 w-3.5 shrink-0 text-zinc-300 transition-colors group-hover:text-zinc-500 dark:text-zinc-600 dark:group-hover:text-zinc-400"
+                      className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-muted-foreground"
                     />
                   </li>
                 );
@@ -731,13 +731,13 @@ export function FolderSelector({
                 return (
                   <li
                     key={`unavail-${entry.name}-${entry.type}`}
-                    className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-zinc-400 dark:text-zinc-500"
+                    className="flex items-center justify-between gap-2 px-2.5 py-2 text-meta text-muted-foreground"
                   >
                     <span className="flex min-w-0 items-center gap-2.5 truncate">
                       <Folder className="h-4 w-4 shrink-0 opacity-50" />
                       <span className="truncate">{entry.name}</span>
                     </span>
-                    <span className="shrink-0 text-xs">{cleanReason}</span>
+                    <span className="shrink-0 text-meta">{cleanReason}</span>
                   </li>
                 );
               })}
@@ -747,7 +747,7 @@ export function FolderSelector({
 
         {/* Subtle status strip */}
         {currentPath && !busy && (
-          <div className="flex items-center justify-between border-t border-black/[0.05] bg-zinc-50/50 px-3 py-1 text-xs text-zinc-400 dark:border-white/[0.05] dark:bg-white/[0.015] dark:text-zinc-500">
+          <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-1 text-meta text-muted-foreground">
             <span className="truncate font-mono" title={currentPath}>
               {currentPath}
             </span>
@@ -761,23 +761,23 @@ export function FolderSelector({
 
       {/* Action footer */}
       {currentPath && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/[0.07] bg-zinc-50/70 px-3.5 py-2.5 dark:border-white/[0.07] dark:bg-white/[0.02]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-muted px-3.5 py-2.5">
           <div className="flex items-center gap-2">
             {allowWrite ? (
               <div
                 role="radiogroup"
                 aria-label="Folder permissions"
-                className="inline-flex rounded-lg border border-black/[0.09] bg-white p-0.5 text-xs dark:border-white/10 dark:bg-zinc-900"
+                className="inline-flex rounded-control border border-border bg-card p-0.5 text-meta"
               >
                 <button
                   type="button"
                   role="radio"
                   aria-checked={access === 'read_write'}
                   onClick={() => setAccess('read_write')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  className={`rounded-control px-2.5 py-1 text-meta font-medium transition-colors ${
                     access === 'read_write'
-                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                      : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Read &amp; write
@@ -787,10 +787,10 @@ export function FolderSelector({
                   role="radio"
                   aria-checked={access === 'read'}
                   onClick={() => setAccess('read')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  className={`rounded-control px-2.5 py-1 text-meta font-medium transition-colors ${
                     access === 'read'
-                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                      : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Read only
@@ -799,7 +799,7 @@ export function FolderSelector({
             ) : (
               <span
                 title="term2-web was started with --read-only. Restart it without that flag to allow editing files."
-                className="rounded-md bg-black/[0.05] px-2 py-1 text-xs font-medium text-zinc-600 dark:bg-white/[0.07] dark:text-zinc-400"
+                className="rounded-control bg-muted px-2 py-1 text-meta font-medium text-muted-foreground"
               >
                 Read only
               </span>

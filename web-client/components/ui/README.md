@@ -20,6 +20,11 @@ Components may use only these styling classes; `scripts/gates/web-ui-tokens.mjs`
 | Leading / tracking | `leading-none`; `tracking-wide` (0.04em, uppercase meta labels) only |
 | Spacing, layout | Tailwind's numeric spacing scale, flex/grid/position/sizing/overflow, `opacity-*`, transitions. Arbitrary values on layout properties only (plan section 3, rule 9). |
 
+`cn()` (`web-client/lib/utils.ts`) merges classes with tailwind-merge, which only knows Tailwind's
+default scales. Every custom text, radius and shadow name above is registered there; an unregistered
+`text-meta` reads as a colour, and `cn()` drops whichever of the size or the colour comes first. Add a
+new name to `globals.css` and `lib/utils.ts` in the same change; the guard checks the two agree.
+
 Dark mode lives only in the token file: no `dark:` classes in components. Transitional shadcn
 aliases (`secondary`, `secondary-foreground`, `popover`, `popover-foreground`,
 `card-foreground`, `accent-foreground`) stay defined in `globals.css` until Phase 4 so

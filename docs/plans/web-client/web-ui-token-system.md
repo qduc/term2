@@ -212,6 +212,11 @@ change and `components/ui/` is rewritten. That is expected. The screenshot evide
 - Extend `@theme inline` to map every token to its Tailwind name, and add the text, radius, shadow and tracking
   tokens of section 2.3. **Do not reset Tailwind's default namespaces yet**: unmigrated files still use them.
   The reset is Phase 4.
+- Register every custom text, radius and shadow name with `cn()`'s tailwind-merge in `web-client/lib/utils.ts`
+  (`extendTailwindMerge`, `theme.text` / `theme.radius` / `theme.shadow`). Unregistered, tailwind-merge reads
+  `text-meta` as a text colour and `cn('text-meta text-muted-foreground')` silently drops the size (or, in the
+  other order, the colour). The guard checks the registration against the `@theme` block. A token added later is
+  registered in the same change.
 - Point `::selection` at `var(--selection)`. Point the scrollbar variables at `--input` and `--muted-foreground`.
   Point `.t2-shimmer`'s base and peak at `--muted-foreground` and `--foreground`. Delete
   `font-feature-settings: 'ss01', 'cv11'`: those are Inter features, and the font is `system-ui`, so it does nothing.
@@ -715,6 +720,7 @@ files) is covered by a row below or by an Unresolved row; a residue with no row 
 | Pattern or file:symbol | Replacement | Why |
 | --- | --- | --- |
 | `border-black/[0.04–0.1]` resting hairlines, incl. `lg:border-black/[0.06]` | `border-border` (same variant prefix); delete the `dark:border-white/[0.05–0.09]` twin | Dividers and card edges; the border token already flips in dark. The bracket-opacity form is why the codemod left these. |
+| `divide-black/[0.04]` (`FolderSelector.tsx:673`) | `divide-border`; delete the `dark:divide-white/[0.04]` twin | The same hairline as the row above, drawn between list children instead of on one edge. |
 | `border-black/[0.1]` on controls: `InteractionPanel.tsx:172,174,300`, `RememberFooter.tsx:13` (`outline` const) | `border-input`; delete `dark:border-white/10` twin | These are input and button outlines, the `--input` token's job (section 5.1, `border-{300,400}`). |
 | `hover:border-black/[0.16]` (`FolderSelector.tsx:381`, folder chip) | `hover:border-input`; delete the dark twin | Hover should strengthen the resting `border-border` to the control-outline step, as the alpha did. |
 | `hover:bg-black/[0.025–0.1]` | `hover:bg-accent`; delete the `dark:hover:bg-white/…` twin | The hover-fill row of section 5.1; bracket opacity (`/[0.05]`) instead of `/5` is the only reason these are residue. |

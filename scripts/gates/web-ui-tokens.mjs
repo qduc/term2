@@ -125,11 +125,41 @@ export function classStringNodes(sf) {
   }));
 }
 
+// Tailwind's own scale names, which tailwind-merge already knows.
+const TAILWIND_SCALE_NAMES = new Set(['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl', 'base']);
+
+/** cn() merges classes with tailwind-merge, which reads an unregistered `text-meta` as a colour and
+ *  drops whichever of size or colour comes first. Every custom text, radius and shadow name of the
+ *  @theme block must be registered in lib/utils.ts. */
+function checkMergeRegistration(repo, violations) {
+  const css = fs.readFileSync(path.join(repo, 'web-client', 'app', 'globals.css'), 'utf8');
+  const utils = fs.readFileSync(path.join(repo, 'web-client', 'lib', 'utils.ts'), 'utf8');
+  const theme = css.match(/@theme inline \{([\s\S]*?)\n\}/u)?.[1] ?? '';
+  for (const [scale, group] of [
+    ['text', 'text'],
+    ['radius', 'radius'],
+    ['shadow', 'shadow'],
+  ]) {
+    const declared = [...theme.matchAll(new RegExp(`--${scale}-([a-z0-9]+):`, 'gu'))]
+      .map((m) => m[1])
+      .filter((name) => !TAILWIND_SCALE_NAMES.has(name));
+    const list = utils.match(new RegExp(`\\b${group}:\\s*\\[([^\\]]*)\\]`, 'u'))?.[1] ?? '';
+    const registered = new Set([...list.matchAll(/'([^']+)'/gu)].map((m) => m[1]));
+    for (const name of declared)
+      if (!registered.has(name))
+        violations(
+          `web-client/lib/utils.ts: ${scale}-${name} is in globals.css @theme but not in cn()'s ` +
+            `extendTailwindMerge ${group} list; cn() would drop it or the class it meets`,
+        );
+  }
+}
+
 /** Runs the rule; `report(finding)` records one violation. Findings are compared against the
  *  per-file ceilings in baseline.webUiTokens. */
 export function checkWebUiTokens(repo, report, baseline) {
   const rel = (file) => path.relative(repo, file).split(path.sep).join('/');
   const violations = report('web-ui-tokens');
+  checkMergeRegistration(repo, violations);
 
   const ceilings = new Map();
   for (const entry of baseline.webUiTokens ?? []) {

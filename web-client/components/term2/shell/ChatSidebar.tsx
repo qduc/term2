@@ -37,7 +37,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
       aria-hidden={sidebarOpen !== true ? 'true' : undefined}
       className={`${
         settingsOpen ? 'hidden! ' : ''
-      }fixed inset-y-0 left-0 z-[70] flex w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col bg-[#f7f7f8] shadow-2xl transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-zinc-950 lg:relative lg:z-auto lg:shadow-none ${
+      }fixed inset-y-0 left-0 z-[70] flex w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col bg-sidebar shadow-2xl transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:relative lg:z-auto lg:shadow-none ${
         sidebarOpen === true
           ? 'translate-x-0'
           : sidebarOpen === false

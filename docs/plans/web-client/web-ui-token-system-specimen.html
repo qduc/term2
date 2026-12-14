@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en" class="theme" data-grey="neutral" data-accent="indigo" data-density="compact" data-radius="crisp">
+<head>
+<meta charset="utf-8">
+<title>term2 web — Phase 0 token specimen</title>
+<style>
+/* ===================================================================
+   ROLE TOKENS. Components below may only use these variables.
+   Raw values live here and nowhere else.
+   =================================================================== */
+
+/* --- grey family: one hue + chroma for every grey ------------------ */
+[data-grey="neutral"] { --gh: 0;   --gc: 0; }
+[data-grey="zinc"]    { --gh: 286; --gc: 0.006; }
+[data-grey="stone"]   { --gh: 70;  --gc: 0.007; }
+
+.theme {
+  /* surfaces */
+  --background: oklch(1 0 0);                       /* main reading surface */
+  --sidebar:    oklch(0.982 var(--gc) var(--gh));   /* app frame, sidebar, settings nav */
+  --card:       oklch(1 0 0);                       /* composer, popovers, dialogs */
+  --muted:      oklch(0.965 var(--gc) var(--gh));   /* code, user message, quiet fills */
+  --accent:     oklch(0.955 var(--gc) var(--gh));   /* hover fill (shadcn meaning) */
+  --selected:   oklch(0.932 var(--gc) var(--gh));   /* selected row */
+  --border:     oklch(0.915 var(--gc) var(--gh));   /* dividers, card edges */
+  --input:      oklch(0.87 var(--gc) var(--gh));    /* control outlines */
+  /* text: two levels only */
+  --foreground:       oklch(0.17 var(--gc) var(--gh));
+  --muted-foreground: oklch(0.5 var(--gc) var(--gh));
+  /* actions */
+  --primary:            oklch(0.2 var(--gc) var(--gh));
+  --primary-foreground: oklch(0.985 0 0);
+  /* status */
+  --success:        oklch(0.55 0.13 155);
+  --success-subtle: oklch(0.962 0.035 155);
+  --warning:        oklch(0.52 0.12 65);
+  --warning-subtle: oklch(0.972 0.04 85);
+  --danger:         oklch(0.56 0.2 27);
+  --danger-subtle:  oklch(0.965 0.022 27);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.05), 0 4px 16px -6px oklch(0 0 0 / 0.08);
+}
+.theme.dark {
+  --background: oklch(0.175 var(--gc) var(--gh));
+  --sidebar:    oklch(0.145 var(--gc) var(--gh));
+  --card:       oklch(0.21 var(--gc) var(--gh));
+  --muted:      oklch(0.235 var(--gc) var(--gh));
+  --accent:     oklch(0.25 var(--gc) var(--gh));
+  --selected:   oklch(0.28 var(--gc) var(--gh));
+  --border:     oklch(0.27 var(--gc) var(--gh));
+  --input:      oklch(0.35 var(--gc) var(--gh));
+  --foreground:       oklch(0.955 var(--gc) var(--gh));
+  --muted-foreground: oklch(0.7 var(--gc) var(--gh));
+  --primary:            oklch(0.93 var(--gc) var(--gh));
+  --primary-foreground: oklch(0.2 var(--gc) var(--gh));
+  --success:        oklch(0.76 0.14 155);
+  --success-subtle: oklch(0.29 0.045 155);
+  --warning:        oklch(0.82 0.13 80);
+  --warning-subtle: oklch(0.3 0.045 80);
+  --danger:         oklch(0.72 0.17 25);
+  --danger-subtle:  oklch(0.3 0.06 25);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 4px 16px -6px oklch(0 0 0 / 0.4);
+}
+
+/* --- accent ("brand"): links, focus ring, selection, active/working
+       indicators, interactive prompts. Nothing else. ----------------- */
+.theme[data-accent="none"]        { --brand: var(--foreground); --brand-text: var(--foreground); --brand-subtle: var(--muted); }
+.theme[data-accent="teal"]        { --brand: oklch(0.6 0.11 186);  --brand-text: oklch(0.47 0.085 192); --brand-subtle: oklch(0.962 0.028 186); }
+.theme.dark[data-accent="teal"]   { --brand: oklch(0.72 0.11 183); --brand-text: oklch(0.79 0.1 183);   --brand-subtle: oklch(0.29 0.045 186); }
+.theme[data-accent="indigo"]      { --brand: oklch(0.56 0.19 274); --brand-text: oklch(0.5 0.18 274);   --brand-subtle: oklch(0.962 0.025 274); }
+.theme.dark[data-accent="indigo"] { --brand: oklch(0.68 0.15 274); --brand-text: oklch(0.77 0.12 274);  --brand-subtle: oklch(0.29 0.06 274); }
+.theme { --ring: color-mix(in oklch, var(--brand) 55%, transparent); --selection: color-mix(in oklch, var(--brand) 24%, transparent); }
+
+/* --- type: four sans sizes + one mono size -------------------------- */
+.theme { --text-meta: 12px; --lh-meta: 16px; --text-title: 22px; --lh-title: 28px; }
+[data-density="comfortable"] { --text-ui: 14px; --lh-ui: 20px; --text-body: 15px; --lh-body: 24px; --text-code: 13px; --row: 32px; --chip: 26px; }
+[data-density="compact"]     { --text-ui: 13px; --lh-ui: 18px; --text-body: 14px; --lh-body: 22px; --text-code: 12px; --row: 28px; --chip: 24px; }
+
+/* --- radius: sm (code, badges), control (buttons, rows, inputs),
+       card (composer, cards, dialogs), pill (chips, send) ------------ */
+[data-radius="crisp"]    { --radius-sm: 4px; --radius-control: 6px;  --radius-card: 10px; }
+[data-radius="balanced"] { --radius-sm: 4px; --radius-control: 8px;  --radius-card: 12px; }
+[data-radius="soft"]     { --radius-sm: 6px; --radius-control: 10px; --radius-card: 16px; }
+.theme { --radius-pill: 999px; }
+
+/* ===================================================================
+   SPECIMEN CHROME (the page around the mockups — not part of the system)
+   =================================================================== */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background: var(--sidebar); color: var(--foreground);
+  font-size: var(--text-ui); line-height: var(--lh-ui);
+}
+::selection { background: var(--selection); }
+.bar {
+  position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center;
+  padding: 12px 24px; background: var(--background); border-bottom: 1px solid var(--border);
+}
+.bar h1 { font-size: var(--text-ui); font-weight: 600; margin: 0 8px 0 0; }
+.seg { display: inline-flex; align-items: center; gap: 6px; }
+.seg > span { font-size: var(--text-meta); color: var(--muted-foreground); }
+.seg .opts { display: inline-flex; padding: 2px; background: var(--muted); border-radius: var(--radius-control); }
+.seg button {
+  font: inherit; font-size: var(--text-meta); border: 0; background: transparent; color: var(--muted-foreground);
+  padding: 3px 9px; border-radius: calc(var(--radius-control) - 2px); cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px oklch(0 0 0 / 0.08); font-weight: 500; }
+.presets button { font-weight: 500; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px; display: grid; gap: 32px; }
+.label { font-size: var(--text-meta); line-height: var(--lh-meta); color: var(--muted-foreground); margin: 0 0 8px; }
+.label b { color: var(--foreground); font-weight: 600; }
+.note { font-size: var(--text-meta); color: var(--muted-foreground); max-width: 760px; }
+
+/* ===================================================================
+   MOCK APP — built only from role tokens
+   =================================================================== */
+.frame { display: grid; grid-template-columns: 264px 1fr; height: 720px; background: var(--sidebar); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
+.ico { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ico.sm { width: 14px; height: 14px; }
+
+/* sidebar */
+.side { display: flex; flex-direction: column; min-height: 0; padding: 8px; }
+.brandrow { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 6px; }
+.wordmark { font-weight: 600; font-family: ui-monospace, "SF Mono", Monaco, monospace; font-size: var(--text-ui); }
+.wordmark small { font-family: ui-sans-serif, system-ui; font-weight: 400; font-size: var(--text-meta); color: var(--muted-foreground); margin-left: 6px; }
+.iconbtn { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; background: transparent; color: var(--muted-foreground); border-radius: var(--radius-control); cursor: pointer; }
+.iconbtn:hover { background: var(--accent); color: var(--foreground); }
+.navrow { display: flex; align-items: center; gap: 8px; height: var(--row); padding: 0 8px; border-radius: var(--radius-control); color: var(--foreground); cursor: pointer; }
+.navrow:hover { background: var(--accent); }
+.tabs { display: flex; gap: 16px; padding: 8px 8px 0; border-bottom: 1px solid var(--border); margin: 4px 0 6px; }
+.tab { font-size: var(--text-meta); padding-bottom: 6px; color: var(--muted-foreground); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab.on { color: var(--foreground); font-weight: 500; border-color: var(--foreground); }
+.list { overflow: auto; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; }
+.side { min-width: 0; }
+.sess { position: relative; padding: 6px 8px; border-radius: var(--radius-control); cursor: pointer; }
+.sess:hover { background: var(--accent); }
+.sess.on { background: var(--selected); }
+.sess.on .t { font-weight: 500; }
+.sess .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 14px; }
+.sess .m { font-size: var(--text-meta); line-height: var(--lh-meta); color: var(--muted-foreground); }
+.dot { position: absolute; right: 10px; top: 13px; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--brand); }
+.foot { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; color: var(--muted-foreground); }
+
+/* main */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 8px 8px 8px 0; background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
+.head { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); flex: none; }
+.crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.crumbs .f { display: inline-flex; gap: 6px; align-items: center; color: var(--muted-foreground); }
+.crumbs .sep { color: var(--border); }
+.crumbs .ttl { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scroll { flex: 1; overflow: auto; min-height: 0; }
+.col { max-width: 760px; margin: 0 auto; padding: 24px 24px 8px; }
+
+.user { display: flex; justify-content: flex-end; margin: 8px 0 20px; }
+.user div { background: var(--muted); padding: 8px 14px; border-radius: var(--radius-card); font-size: var(--text-body); line-height: var(--lh-body); max-width: 80%; }
+.prose { font-size: var(--text-body); line-height: var(--lh-body); }
+.prose p { margin: 0 0 12px; }
+.prose ul { margin: 0 0 12px; padding-left: 20px; }
+.prose li { margin: 4px 0; }
+.prose code { font-family: ui-monospace, "SF Mono", Monaco, monospace; font-size: var(--text-code); background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1px 5px; }
+.prose a { color: var(--brand-text); text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--brand-text) 35%, transparent); text-underline-offset: 3px; }
+.prose a:hover { text-decoration-color: currentColor; }
+.tool { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px -8px; padding: 4px 8px; border-radius: var(--radius-control); color: var(--muted-foreground); font-size: var(--text-ui); cursor: pointer; }
+.tool:hover { background: var(--accent); color: var(--foreground); }
+.toolbox { margin: -4px 0 14px; border: 1px solid var(--border); border-radius: var(--radius-control); overflow: hidden; }
+.toolbox .cmd { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-family: ui-monospace, "SF Mono", Monaco, monospace; font-size: var(--text-code); border-bottom: 1px solid var(--border); }
+.toolbox .cmd .ok { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--success); flex: none; }
+.toolbox .cmd .dur { margin-left: auto; font-family: ui-sans-serif, system-ui; font-size: var(--text-meta); color: var(--muted-foreground); }
+pre.code { margin: 0; padding: 10px 12px; background: var(--muted); font-family: ui-monospace, "SF Mono", Monaco, monospace; font-size: var(--text-code); line-height: 1.55; overflow: auto; }
+.del { background: var(--danger-subtle); display: block; margin: 0 -12px; padding: 0 12px; }
+.add { background: var(--success-subtle); display: block; margin: 0 -12px; padding: 0 12px; }
+.del b { background: color-mix(in oklch, var(--danger) 22%, transparent); font-weight: inherit; border-radius: 2px; }
+.add b { background: color-mix(in oklch, var(--success) 24%, transparent); font-weight: inherit; border-radius: 2px; }
+.actions { display: flex; gap: 2px; margin: -4px 0 24px -6px; }
+.actions .iconbtn { width: 26px; height: 26px; }
+
+/* approval prompt (interactive -> brand) */
+.ask { border: 1px solid color-mix(in oklch, var(--brand) 40%, var(--border)); background: var(--card); border-radius: var(--radius-card); padding: 12px 14px; margin: 4px 0 16px; box-shadow: var(--shadow-card); }
+.ask .q { font-weight: 500; margin-bottom: 4px; }
+.ask code { font-family: ui-monospace, "SF Mono", Monaco, monospace; font-size: var(--text-code); }
+.ask .row { display: flex; gap: 8px; margin-top: 10px; }
+
+/* composer */
+.dock { padding: 8px 24px 16px; flex: none; }
+.composer { max-width: 760px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 12px 12px 10px 14px; }
+.composer:focus-within { border-color: var(--input); box-shadow: var(--shadow-card), 0 0 0 3px var(--ring); }
+.composer textarea { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--foreground); font: inherit; font-size: var(--text-body); line-height: var(--lh-body); height: calc(var(--lh-body) * 1); padding: 0; }
+.composer textarea::placeholder { color: var(--muted-foreground); }
+.ctools { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: var(--chip); padding: 0 10px; border-radius: var(--radius-pill); font-size: var(--text-meta); color: var(--foreground); background: transparent; border: 1px solid var(--border); cursor: pointer; font-weight: 500; }
+.chip:hover { background: var(--accent); }
+.chip .sub { color: var(--muted-foreground); font-weight: 400; }
+.chip.warn { color: var(--warning); border-color: color-mix(in oklch, var(--warning) 30%, var(--border)); }
+.chip.warn:hover { background: var(--warning-subtle); }
+.chip.round { width: var(--chip); padding: 0; justify-content: center; color: var(--muted-foreground); }
+.bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; }
+.bars i { width: 2.5px; background: currentColor; border-radius: 1px; }
+.bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 7px; } .bars i:nth-child(3) { height: 10px; opacity: .3; }
+.spacer { flex: 1; }
+.tokens { font-size: var(--text-meta); color: var(--muted-foreground); margin-right: 6px; }
+.send { width: 32px; height: 32px; border-radius: var(--radius-pill); border: 0; display: grid; place-items: center; background: var(--primary); color: var(--primary-foreground); cursor: pointer; }
+
+/* settings */
+.sframe { display: grid; grid-template-columns: 240px 1fr; height: 640px; background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
+.snav { background: var(--sidebar); border-right: 1px solid var(--border); padding: 12px 10px; }
+.search { display: flex; align-items: center; gap: 8px; height: var(--row); padding: 0 10px; background: var(--card); border: 1px solid var(--input); border-radius: var(--radius-control); color: var(--muted-foreground); margin-bottom: 10px; }
+.search kbd { margin-left: auto; font: inherit; font-size: var(--text-meta); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 5px; }
+.snav .navrow { justify-content: space-between; }
+.snav .navrow.on { background: var(--selected); font-weight: 500; }
+.snav .navrow .m { font-size: var(--text-meta); color: var(--muted-foreground); font-weight: 400; }
+.sbody { padding: 28px 36px; overflow: auto; }
+.sbody h2 { font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+.sbody .lead { color: var(--muted-foreground); margin: 0 0 24px; max-width: 620px; }
+.group { margin-bottom: 24px; }
+.ghead { font-size: var(--text-meta); line-height: var(--lh-meta); color: var(--muted-foreground); padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.ghead b { color: var(--foreground); font-weight: 600; }
+.srow { display: grid; grid-template-columns: 140px 1fr auto; align-items: center; gap: 16px; min-height: 40px; padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-control); cursor: pointer; }
+.srow:hover { background: var(--accent); }
+.srow .k { color: var(--muted-foreground); }
+.srow .v b { font-weight: 500; }
+.srow .v span { color: var(--muted-foreground); margin-left: 6px; }
+.srow .r { color: var(--muted-foreground); }
+
+/* controls */
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 20px; background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.btn { font: inherit; font-weight: 500; height: var(--row); padding: 0 12px; border-radius: var(--radius-control); border: 1px solid transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.btn.primary { background: var(--primary); color: var(--primary-foreground); }
+.btn.outline { background: var(--card); color: var(--foreground); border-color: var(--input); }
+.btn.outline:hover, .btn.ghost:hover { background: var(--accent); }
+.btn.ghost { background: transparent; color: var(--foreground); }
+.btn.danger { background: transparent; color: var(--danger); border-color: color-mix(in oklch, var(--danger) 30%, var(--border)); }
+.btn.danger:hover { background: var(--danger-subtle); }
+.input { height: var(--row); padding: 0 10px; border: 1px solid var(--input); border-radius: var(--radius-control); background: var(--card); color: var(--foreground); font: inherit; width: 200px; }
+.input:focus { outline: 0; box-shadow: 0 0 0 3px var(--ring); border-color: var(--brand); }
+.badge { font-size: var(--text-meta); line-height: var(--lh-meta); padding: 1px 7px; border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); font-weight: 500; }
+.badge.brand { background: var(--brand-subtle); color: var(--brand-text); }
+.switch { width: 34px; height: 20px; border-radius: var(--radius-pill); background: var(--input); position: relative; flex: none; cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: var(--radius-pill); background: var(--background); box-shadow: 0 1px 2px oklch(0 0 0 / .2); transition: left .15s; }
+.switch.on { background: var(--primary); }
+.switch.on::after { left: 16px; }
+.sdot { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: var(--text-meta); }
+.sdot i { width: 7px; height: 7px; border-radius: var(--radius-pill); }
+
+/* token sheet */
+.sheet { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; padding: 20px; background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sw div { border: 1px solid var(--border); border-radius: var(--radius-control); overflow: hidden; font-size: var(--text-meta); line-height: var(--lh-meta); }
+.sw div i { display: block; height: 36px; border-bottom: 1px solid var(--border); }
+.sw div span { display: block; padding: 4px 8px; }
+.typescale div { display: flex; align-items: baseline; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.typescale code { font-size: var(--text-meta); color: var(--muted-foreground); width: 150px; flex: none; font-family: ui-monospace, "SF Mono", Monaco, monospace; }
+.radii { display: flex; gap: 12px; margin-top: 16px; }
+.radii div { width: 80px; height: 48px; border: 1px solid var(--input); display: grid; place-items: end start; padding: 4px 6px; font-size: var(--text-meta); color: var(--muted-foreground); background: var(--muted); }
+textarea.export { width: 100%; height: 340px; font-family: ui-monospace, "SF Mono", Monaco, monospace; font-size: 11px; line-height: 1.5; background: var(--muted); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 10px; resize: vertical; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <h1>Phase 0 specimen</h1>
+  <div class="seg presets"><span>Direction</span><div class="opts" data-preset>
+    <button data-p="A">A · Monochrome</button><button data-p="B">B · Neutral + teal</button><button data-p="C">C · Cool &amp; compact</button><button data-p="Chosen">Chosen</button>
+  </div></div>
+  <div class="seg"><span>Theme</span><div class="opts" data-axis="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="seg"><span>Greys</span><div class="opts" data-axis="grey"><button data-v="neutral">Neutral</button><button data-v="zinc">Zinc (cool)</button><button data-v="stone">Stone (warm)</button></div></div>
+  <div class="seg"><span>Accent</span><div class="opts" data-axis="accent"><button data-v="none">None</button><button data-v="teal">Teal</button><button data-v="indigo">Indigo</button></div></div>
+  <div class="seg"><span>Density</span><div class="opts" data-axis="density"><button data-v="comfortable">Comfortable</button><button data-v="compact">Compact</button></div></div>
+  <div class="seg"><span>Corners</span><div class="opts" data-axis="radius"><button data-v="crisp">Crisp</button><button data-v="balanced">Balanced</button><button data-v="soft">Soft</button></div></div>
+</div>
+
+<div class="wrap">
+
+<section>
+  <p class="label"><b>Chat</b> — real sidebar titles and a real turn from the "diff render" session</p>
+  <div class="frame">
+    <aside class="side">
+      <div class="brandrow"><span class="wordmark">term2<small>v2.6.0</small></span><button class="iconbtn"><svg class="ico"><use href="#i-panel"/></svg></button></div>
+      <div class="navrow" style="justify-content:space-between"><span style="display:inline-flex;gap:8px;align-items:center"><svg class="ico"><use href="#i-pen"/></svg>New chat</span><svg class="ico" style="color:var(--muted-foreground)"><use href="#i-search"/></svg></div>
+      <div class="tabs"><span class="tab on">Recent</span><span class="tab">Folders</span></div>
+      <div class="list">
+        <div class="sess"><div class="t">Continue from where this session pause: Rewo…</div><div class="m">term2</div><i class="dot"></i></div>
+        <div class="sess"><div class="t"># Continuation briefing</div><div class="m">term2</div></div>
+        <div class="sess"><div class="t">&lt;system-notice&gt;</div><div class="m">term2</div></div>
+        <div class="sess on"><div class="t">can you improve the diff render by highlight the difference</div><div class="m">branchwork</div></div>
+        <div class="sess"><div class="t">```</div><div class="m">term2</div></div>
+        <div class="sess"><div class="t">good day</div><div class="m">This machine (~)</div></div>
+        <div class="sess"><div class="t">https://github.com/fcitx/fcitx5-unikey/pull/…</div><div class="m">This machine (~)</div></div>
+        <div class="sess"><div class="t">setup this repo</div><div class="m">branchwork</div></div>
+        <div class="sess"><div class="t">why openrouter meta/muse-ember-1.1:free mode…</div><div class="m">term2</div></div>
+        <div class="sess"><div class="t">&gt; error cannot reach the term2 daemon: Term2…</div><div class="m">term2</div></div>
+        <div class="sess"><div class="t">the .github/workflows/windows-smoke.yml is r…</div><div class="m">term2</div></div>
+        <div class="sess"><div class="t">term2 chat</div><div class="m">term2</div></div>
+        <div class="sess"><div class="t">I want to release, are we ready</div><div class="m">term2</div></div>
+      </div>
+      <div class="foot"><div class="navrow" style="color:var(--muted-foreground)"><svg class="ico"><use href="#i-gear"/></svg>Settings</div></div>
+    </aside>
+
+    <section class="main">
+      <div class="head">
+        <div class="crumbs"><span class="f"><svg class="ico sm"><use href="#i-folder"/></svg>branchwork</span><span class="sep">/</span><span class="ttl">can you improve the diff render by highlight the difference</span></div>
+        <div style="display:flex;gap:2px"><button class="iconbtn"><svg class="ico"><use href="#i-help"/></svg></button><button class="iconbtn" data-toggle-theme><svg class="ico"><use href="#i-moon"/></svg></button></div>
+      </div>
+      <div class="scroll"><div class="col">
+        <div class="user"><div>can you improve the diff render by highlight the difference</div></div>
+        <div class="prose">
+          <div class="tool"><svg class="ico sm"><use href="#i-layers"/></svg>Ran 7 commands, read 4 files<svg class="ico sm"><use href="#i-chev"/></svg></div>
+          <p>Now let me check the existing tests and <code>DESIGN.md</code> for diff conventions.</p>
+          <div class="tool"><svg class="ico sm"><use href="#i-layers"/></svg>Ran 1 command<svg class="ico sm"><use href="#i-chev"/></svg></div>
+          <p>The design is clear. Implementing word-level (intra-line) diff highlighting for paired add/del lines in both layouts:</p>
+          <div class="tool" style="color:var(--foreground)"><svg class="ico sm"><use href="#i-layers"/></svg>Ran 1 command, edited 1 file<svg class="ico sm" style="transform:rotate(90deg)"><use href="#i-chev"/></svg></div>
+          <div class="toolbox">
+            <div class="cmd"><i class="ok"></i>src/lib/diff/diffBlock.ts<span class="dur">+18 −4</span></div>
+<pre class="code"><span>  const pairs = pairLines(hunk);</span><span class="del">- return pairs.map(<b>renderLine</b>);</span><span class="add">+ return pairs.map(<b>(p) =&gt; renderLine(p, wordDiff(p))</b>);</span><span>  // highlights never swallow a trailing space</span></pre>
+          </div>
+          <p>All 356 tests pass. Now type check, design guard and build:</p>
+          <div class="tool"><svg class="ico sm"><use href="#i-layers"/></svg>Ran 1 command<svg class="ico sm"><use href="#i-chev"/></svg></div>
+          <div class="ask">
+            <div class="q">Run this command?</div>
+            <div><code>gh pr create --base main --head diff/word-highlight</code></div>
+            <div class="row"><button class="btn primary">Allow once</button><button class="btn outline">Always for gh pr</button><button class="btn ghost">Deny</button></div>
+          </div>
+          <p>PR opened: <a href="#">https://github.com/qduc/branchwork/pull/9</a></p>
+          <ul>
+            <li>Branch <code>diff/word-highlight</code> off <code>main</code>, two commits:</li>
+            <li><code>dd10809</code> — Highlight changed words inside diff lines (wordDiff module, diffBlock rendering, styles, tests)</li>
+            <li><code>387040f</code> — Verify skill refresh + the two defects it surfaced</li>
+          </ul>
+        </div>
+        <div class="actions"><button class="iconbtn"><svg class="ico sm"><use href="#i-copy"/></svg></button><button class="iconbtn"><svg class="ico sm"><use href="#i-retry"/></svg></button></div>
+      </div></div>
+      <div class="dock"><div class="composer">
+        <textarea placeholder="Ask about files… (@ files, / actions)"></textarea>
+        <div class="ctools">
+          <button class="chip round"><svg class="ico sm"><use href="#i-plus"/></svg></button>
+          <button class="chip"><span class="sub">basalt</span>qwen4<span class="bars"><i></i><i></i><i></i></span><svg class="ico sm" style="color:var(--muted-foreground)"><use href="#i-down"/></svg></button>
+          <button class="chip warn"><svg class="ico sm"><use href="#i-shieldoff"/></svg>Auto-approve all<svg class="ico sm"><use href="#i-down"/></svg></button>
+          <span class="spacer"></span><span class="tokens">8.6M tokens</span>
+          <button class="send"><svg class="ico"><use href="#i-up"/></svg></button>
+        </div>
+      </div></div>
+    </section>
+  </div>
+</section>
+
+<section>
+  <p class="label"><b>Settings</b> — Models page as it exists today</p>
+  <div class="sframe">
+    <nav class="snav">
+      <div class="search"><svg class="ico sm"><use href="#i-search"/></svg>Search settings<kbd>/</kbd></div>
+      <div class="navrow">Providers</div>
+      <div class="navrow on">Models<span class="m">5 modified</span></div>
+      <div class="navrow">Approvals and safety<span class="m">4 modified</span></div>
+      <div class="navrow">Conversation</div>
+      <div class="navrow">Tools<span class="m">1 modified</span></div>
+      <div class="navrow">Web search</div>
+      <div class="navrow">Appearance</div>
+      <div class="navrow">Advanced</div>
+    </nav>
+    <div class="sbody">
+      <h2>Models</h2>
+      <p class="lead">Models for helper agents, the mentor and the verifier, and shortcuts in the model picker. Changes apply to new and reopened chats.</p>
+      <div class="group">
+        <div class="ghead"><b>Helper models</b> · Used for side tasks, so the chat's model stays on your work.</div>
+        <div class="srow"><span class="k">Smart</span><span class="v"><b>gpt-6.2-astra</b><span>Codex</span></span><span class="r">Medium</span></div>
+        <div class="srow"><span class="k">Balanced</span><span class="v"><b>gpt-6.2-sol</b><span>Codex</span></span><span class="r">Medium</span></div>
+        <div class="srow"><span class="k">Cheap</span><span class="v"><b>gpt-6-luna</b><span>Codex</span></span><span class="r">High</span></div>
+        <div class="srow"><span class="k">Chore</span><span class="v"><b>gemma-4-31b</b><span>Neuralwatt</span></span><span class="r"></span></div>
+      </div>
+      <div class="group">
+        <div class="ghead"><b>Second opinions</b></div>
+        <div class="srow"><span class="k">Mentor</span><span class="v">None</span><span></span></div>
+        <div class="srow"><span class="k">Verifier</span><span class="v">Same as the chat</span><span></span></div>
+      </div>
+      <div class="group">
+        <div class="ghead"><b>OpenAI</b></div>
+        <div class="srow"><span class="k">Flex tier</span><span class="v" style="color:var(--muted-foreground)">Use OpenAI's cheaper, slower Flex tier. OpenAI models only.</span><span class="switch"></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <p class="label"><b>Controls</b> — every state the shadcn components would take from these tokens</p>
+  <div class="controls">
+    <button class="btn primary">Save</button>
+    <button class="btn outline"><svg class="ico sm"><use href="#i-retry"/></svg>Test connection</button>
+    <button class="btn outline">Replace</button>
+    <button class="btn ghost">Cancel</button>
+    <button class="btn danger">Remove</button>
+    <input class="input" placeholder="API key" value="">
+    <span class="switch on"></span><span class="switch"></span>
+    <span class="badge">custom</span><span class="badge brand">Default</span>
+    <span class="sdot"><i style="background:var(--success)"></i>Connected</span>
+    <span class="sdot"><i style="background:var(--warning)"></i>Not signed in</span>
+    <span class="sdot"><i style="background:var(--input)"></i>Off</span>
+  </div>
+</section>
+
+<section>
+  <p class="label"><b>Tokens</b> — the complete system for the current selection. This list is what Phase 1 implements.</p>
+  <div class="sheet">
+    <div>
+      <div class="sw" id="swatches"></div>
+      <div class="typescale" style="margin-top:20px">
+        <div><code>title · <span data-v="--text-title"></span></code><span style="font-size:var(--text-title);line-height:var(--lh-title);font-weight:600">What would you like to work on?</span></div>
+        <div><code>body · <span data-v="--text-body"></span></code><span style="font-size:var(--text-body)">Chat replies, composer, user messages</span></div>
+        <div><code>ui · <span data-v="--text-ui"></span></code><span>Sidebar, settings rows, buttons, tool rows</span></div>
+        <div><code>meta · <span data-v="--text-meta"></span></code><span style="font-size:var(--text-meta)">Chips, timestamps, counts, group headings</span></div>
+        <div><code>code · <span data-v="--text-code"></span></code><span style="font-family:ui-monospace,'SF Mono',Monaco,monospace;font-size:var(--text-code)">diffBlock.ts · gh pr create</span></div>
+      </div>
+      <div class="radii">
+        <div style="border-radius:var(--radius-sm)">sm</div>
+        <div style="border-radius:var(--radius-control)">control</div>
+        <div style="border-radius:var(--radius-card)">card</div>
+        <div style="border-radius:var(--radius-pill)">pill</div>
+      </div>
+    </div>
+    <div>
+      <p class="label" style="margin-bottom:6px">Generated token file (light + dark, resolved values)</p>
+      <textarea class="export" id="export" readonly></textarea>
+    </div>
+  </div>
+</section>
+
+<p class="note">Applied the same in every direction: two text colours only (foreground, muted); the accent is limited to links, focus ring, text selection, the working dot, interactive prompts and the "Default" badge; auto-approve keeps warning-coloured text but no fill, so the content stays the loudest thing; inline code, badges and kbd share one small radius; chips and the send button are true pills.</p>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+  <symbol id="i-shieldoff" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.86-3.71"/><path d="M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+</svg>
+
+<script>
+const root = document.documentElement;
+const PRESETS = {
+  A: { grey: 'neutral', accent: 'none',   density: 'comfortable', radius: 'balanced' },
+  B: { grey: 'neutral', accent: 'teal',   density: 'comfortable', radius: 'balanced' },
+  C: { grey: 'zinc',    accent: 'indigo', density: 'compact',     radius: 'crisp' },
+  Chosen: { grey: 'neutral', accent: 'indigo', density: 'compact', radius: 'crisp' },
+};
+const COLOR_TOKENS = ['background','sidebar','card','muted','accent','selected','border','input','foreground','muted-foreground','primary','primary-foreground','brand','brand-text','brand-subtle','success','success-subtle','warning','warning-subtle','danger','danger-subtle'];
+const SIZE_TOKENS = ['text-meta','lh-meta','text-ui','lh-ui','text-body','lh-body','text-title','lh-title','text-code','row','chip','radius-sm','radius-control','radius-card','radius-pill'];
+
+function state() {
+  return { theme: root.classList.contains('dark') ? 'dark' : 'light', grey: root.dataset.grey, accent: root.dataset.accent, density: root.dataset.density, radius: root.dataset.radius };
+}
+function set(axis, v) {
+  if (axis === 'theme') root.classList.toggle('dark', v === 'dark'); else root.dataset[axis] = v;
+  const s = state(); const q = new URLSearchParams(s); history.replaceState(null, '', '#' + q);
+  render();
+}
+function resolve(dark) {
+  const p = document.createElement('div');
+  p.className = 'theme' + (dark ? ' dark' : '');
+  Object.assign(p.dataset, { grey: root.dataset.grey, accent: root.dataset.accent, density: root.dataset.density, radius: root.dataset.radius });
+  p.style.display = 'none'; document.body.appendChild(p);
+  const cs = getComputedStyle(p); const out = {};
+  for (const t of [...COLOR_TOKENS, ...SIZE_TOKENS]) out[t] = cs.getPropertyValue('--' + t).trim();
+  p.remove(); return out;
+}
+function render() {
+  const s = state();
+  document.querySelectorAll('[data-axis]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === s[g.dataset.axis]))));
+  document.querySelectorAll('[data-preset] button').forEach(b => {
+    const p = PRESETS[b.dataset.p];
+    b.setAttribute('aria-pressed', String(Object.keys(p).every(k => p[k] === s[k])));
+  });
+  const L = resolve(false), D = resolve(true), cur = s.theme === 'dark' ? D : L;
+  document.getElementById('swatches').innerHTML = COLOR_TOKENS.map(t => `<div><i style="background:${cur[t]}"></i><span>${t}</span></div>`).join('');
+  document.querySelectorAll('[data-v^="--"]').forEach(e => { const t = e.dataset.v.slice(2); const lh = cur[t.replace('text-', 'lh-')]; e.textContent = lh ? cur[t] + ' / ' + lh : cur[t]; });
+  const pick = `/* selection: greys=${s.grey} accent=${s.accent} density=${s.density} corners=${s.radius} */`;
+  const block = (sel, o, keys) => `${sel} {\n${keys.map(k => `  --${k}: ${o[k]};`).join('\n')}\n}`;
+  document.getElementById('export').value = [pick, block(':root', { ...L }, [...COLOR_TOKENS, ...SIZE_TOKENS]), block('.dark', D, COLOR_TOKENS)].join('\n\n');
+}
+document.querySelectorAll('[data-axis] button').forEach(b => b.addEventListener('click', () => set(b.parentElement.dataset.axis, b.dataset.v)));
+document.querySelectorAll('[data-preset] button').forEach(b => b.addEventListener('click', () => { const p = PRESETS[b.dataset.p]; for (const k in p) root.dataset[k] = p[k]; set('theme', state().theme); }));
+document.querySelector('[data-toggle-theme]').addEventListener('click', () => set('theme', state().theme === 'dark' ? 'light' : 'dark'));
+// restore selection from the URL hash so a choice can be shared as a link
+const h = new URLSearchParams(location.hash.slice(1));
+for (const k of ['grey','accent','density','radius']) if (h.get(k)) root.dataset[k] = h.get(k);
+if (h.get('theme') === 'dark') root.classList.add('dark');
+render();
+</script>
+</body>
+</html>

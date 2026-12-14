@@ -19,7 +19,7 @@ export function Spinner({
       aria-label={ariaLabel}
       aria-hidden={ariaLabel ? undefined : true}
       className={cn(
-        't2-spinner inline-block size-3.5 shrink-0 animate-spin rounded-full border-[1.75px] border-current border-t-transparent',
+        't2-spinner inline-block size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent',
         className,
       )}
     />

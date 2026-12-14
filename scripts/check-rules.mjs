@@ -24,6 +24,9 @@
 //   11-13. The web client's components (scripts/gates/web-shell-rules.mjs): no state setter or dispatch directly in
 //      a shell component's effect body (per-file ceiling in rule-baseline.json webShellEffects); no component imports
 //      the HTTP facade (recorded exceptions in webShellRequests); only the command runner imports chat-navigation.
+//   13b. The web UI token vocabulary (scripts/gates/web-ui-tokens.mjs, docs/plans/web-client/web-ui-token-system.md):
+//      class strings in components/ and app/ use only the token system's closed set (per-file ceiling in
+//      rule-baseline.json webUiTokens).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +37,7 @@ import { findInferredAbsence, inferredAbsenceFiles } from './gates/inferred-abse
 import { findRawSubmits } from './gates/raw-submits.mjs';
 import { checkArchitecture } from './gates/architecture-rules.mjs';
 import { checkWebShell } from './gates/web-shell-rules.mjs';
+import { checkWebUiTokens } from './gates/web-ui-tokens.mjs';
 import { checkSettingWiring } from './gates/setting-wiring.mjs';
 import { checkTestHygiene } from './gates/test-hygiene.mjs';
 import { checkAgentDocs } from './gates/agent-docs.mjs';
@@ -354,6 +358,9 @@ checkArchitecture(repo, (rule) => add(rule));
 
 // 11-13. The web client's components (scripts/gates/web-shell-rules.mjs).
 checkWebShell(repo, (rule) => add(rule), baseline);
+
+// 13b. The web UI token vocabulary (scripts/gates/web-ui-tokens.mjs).
+checkWebUiTokens(repo, (rule) => add(rule), baseline);
 
 // 14. Setting wiring completeness (scripts/gates/setting-wiring.mjs).
 checkSettingWiring(repo, (rule) => add(rule));

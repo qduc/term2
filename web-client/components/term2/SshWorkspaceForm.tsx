@@ -59,14 +59,14 @@ export function SshWorkspaceForm({
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-      <p className="text-xs leading-relaxed text-muted-foreground">
+      <p className="text-meta text-muted-foreground">
         Uses this server’s existing <code>~/.ssh/config</code>, SSH agent, and key files. Leave the remote directory
         blank to start in the remote home directory (<code>~</code>).
       </p>
 
       {!loadingHosts && hosts.length > 0 && (
         <div className="space-y-1.5">
-          <span className="block text-xs font-medium text-muted-foreground">From ~/.ssh/config</span>
+          <span className="block text-meta font-medium text-muted-foreground">From ~/.ssh/config</span>
           <div className="flex flex-wrap gap-1.5">
             {hosts.map((entry) => (
               <Button
@@ -74,7 +74,7 @@ export function SshWorkspaceForm({
                 type="button"
                 size="sm"
                 variant={target.trim() === entry.alias ? 'default' : 'outline'}
-                className="h-7 gap-1.5 px-2.5 text-xs"
+                className="h-7 gap-1.5 px-2.5 text-meta"
                 onClick={() => {
                   setTarget(entry.alias);
                   setPort(entry.port ? String(entry.port) : '');
@@ -91,7 +91,7 @@ export function SshWorkspaceForm({
 
       <div className="grid gap-3 sm:grid-cols-[1fr_5.5rem]">
         <div className="space-y-1">
-          <label htmlFor="ssh-target" className="block text-xs font-medium text-foreground">
+          <label htmlFor="ssh-target" className="block text-meta font-medium text-foreground">
             Host or user@host
           </label>
           <Input
@@ -104,7 +104,7 @@ export function SshWorkspaceForm({
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor="ssh-port" className="block text-xs font-medium text-foreground">
+          <label htmlFor="ssh-port" className="block text-meta font-medium text-foreground">
             Port
           </label>
           <Input
@@ -120,7 +120,7 @@ export function SshWorkspaceForm({
       </div>
 
       <div className="space-y-1">
-        <label htmlFor="ssh-directory" className="block text-xs font-medium text-foreground">
+        <label htmlFor="ssh-directory" className="block text-meta font-medium text-foreground">
           Remote directory <span className="font-normal text-muted-foreground">(optional)</span>
         </label>
         <Input
@@ -134,7 +134,7 @@ export function SshWorkspaceForm({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-        <div role="radiogroup" aria-label="Folder access" className="inline-flex rounded-lg bg-muted p-0.5 text-xs">
+        <div role="radiogroup" aria-label="Folder access" className="inline-flex rounded-control bg-muted p-0.5 text-meta">
           <button
             type="button"
             role="radio"
@@ -142,9 +142,9 @@ export function SshWorkspaceForm({
             disabled={!allowWrite || connecting}
             title={!allowWrite ? 'Server was started with --read-only' : undefined}
             onClick={() => setAccess('read_write')}
-            className={`rounded-md px-2.5 py-1 transition-colors disabled:opacity-50 ${
+            className={`rounded-control px-2.5 py-1 transition-colors disabled:opacity-50 ${
               access === 'read_write'
-                ? 'bg-background font-medium text-foreground shadow-sm'
+                ? 'bg-background font-medium text-foreground'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -156,9 +156,9 @@ export function SshWorkspaceForm({
             aria-checked={access === 'read'}
             disabled={connecting}
             onClick={() => setAccess('read')}
-            className={`rounded-md px-2.5 py-1 transition-colors disabled:opacity-50 ${
+            className={`rounded-control px-2.5 py-1 transition-colors disabled:opacity-50 ${
               access === 'read'
-                ? 'bg-background font-medium text-foreground shadow-sm'
+                ? 'bg-background font-medium text-foreground'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -179,7 +179,7 @@ export function SshWorkspaceForm({
       </div>
 
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-meta text-destructive">
           {error}
         </p>
       )}

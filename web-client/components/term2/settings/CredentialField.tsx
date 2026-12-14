@@ -53,23 +53,23 @@ export function CredentialField({
 
   if (fromEnvironment) {
     return (
-      <p className="text-sm text-muted-foreground">
-        <span className="font-mono tracking-widest text-foreground">••••••••</span>{' '}
+      <p className="text-ui text-muted-foreground">
+        <span className="font-mono tracking-wide text-foreground">••••••••</span>{' '}
         <span>from an environment variable</span>
       </p>
     );
   }
 
   if (!showInput && !credential.configured && !credential.writable) {
-    return <p className="text-sm text-muted-foreground">Not set, and it can’t be set from here.</p>;
+    return <p className="text-ui text-muted-foreground">Not set, and it can’t be set from here.</p>;
   }
 
   if (!showInput) {
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
         {credential.configured && (
-          <span className="text-sm text-muted-foreground">
-            <span className="font-mono tracking-widest text-foreground">••••••••</span>{' '}
+          <span className="text-ui text-muted-foreground">
+            <span className="font-mono tracking-wide text-foreground">••••••••</span>{' '}
             {credentialSourceText(credential.source)}
           </span>
         )}

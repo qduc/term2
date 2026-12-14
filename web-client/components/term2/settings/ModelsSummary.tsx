@@ -58,9 +58,9 @@ export function ModelsSummary({
   /** The bold part of a line, with quieter extras after it. */
   const summary = (item: SettingItem): ReactNode => {
     const stored = value(itemKeys(item)[0] ?? item.id);
-    const empty = (text: string) => <span className="text-[15px] font-normal text-muted-foreground">{text}</span>;
+    const empty = (text: string) => <span className="text-body font-normal text-muted-foreground">{text}</span>;
     const more = (count: number) =>
-      count > 0 ? <span className="text-sm font-normal text-muted-foreground"> · +{count} more</span> : null;
+      count > 0 ? <span className="text-ui font-normal text-muted-foreground"> · +{count} more</span> : null;
     if (item.kind === 'model-tier' || item.kind === 'model-pool') {
       const pool = Array.isArray(stored) ? (stored as PoolEntry[]).filter((entry) => entry?.model) : [];
       if (pool.length === 0) return empty(item.kind === 'model-tier' ? 'Same as the chat' : 'None');
@@ -69,7 +69,7 @@ export function ModelsSummary({
         <>
           {shortModel(first!.model!)}
           {first!.provider && (
-            <span className="ml-1.5 text-sm font-normal text-muted-foreground">{providerLabel(first!.provider)}</span>
+            <span className="ml-1.5 text-ui font-normal text-muted-foreground">{providerLabel(first!.provider)}</span>
           )}
           {more(pool.length - 1)}
         </>
@@ -111,10 +111,10 @@ export function ModelsSummary({
     const state = status(item);
     const locked = lockedReason(item);
     return (
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
         {state?.state === 'saving' && <Loader2 aria-label="Saving" className="size-3.5 animate-spin text-muted-foreground" />}
         {state?.state === 'saved' && (
-          <span role="status" className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+          <span role="status" className="inline-flex items-center gap-1 text-success">
             <Check className="size-3.5" />
             Saved
           </span>
@@ -144,8 +144,8 @@ export function ModelsSummary({
     if (item.kind === 'boolean') {
       return (
         <div key={item.id} className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-4 px-2.5 py-2.5">
-          <span className="text-sm text-muted-foreground">{item.label}</span>
-          <span className="text-sm text-muted-foreground">{item.description}</span>
+          <span className="text-ui text-muted-foreground">{item.label}</span>
+          <span className="text-ui text-muted-foreground">{item.description}</span>
           <Switch
             aria-label={item.label}
             checked={value(item.id) === true}
@@ -165,17 +165,17 @@ export function ModelsSummary({
           aria-controls={panelId}
           onClick={() => setOpenId(open ? null : item.id)}
           className={cn(
-            'grid w-full grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-4 px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60',
-            open ? 'rounded-t-lg bg-muted/60' : 'rounded-lg',
+            'grid w-full grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-4 px-2.5 py-2.5 text-left transition-colors hover:bg-accent',
+            open ? 'rounded-t-control bg-muted' : 'rounded-control',
           )}
         >
-          <span className="text-sm text-muted-foreground">{item.label}</span>
-          <span className="truncate text-[15px] font-medium text-foreground">{summary(item)}</span>
-          <span className="min-w-16 text-right text-sm text-muted-foreground">{effort(item)}</span>
+          <span className="text-ui text-muted-foreground">{item.label}</span>
+          <span className="truncate text-body font-medium text-foreground">{summary(item)}</span>
+          <span className="min-w-16 text-right text-ui text-muted-foreground">{effort(item)}</span>
         </button>
         {open && (
-          <div id={panelId} data-settings-inline-open="" className="mb-1 rounded-b-lg bg-muted/60 px-2.5 pb-3.5 pt-1 sm:pl-[8.5rem]">
-            <p className="mb-2.5 text-sm text-muted-foreground">{item.description}</p>
+          <div id={panelId} data-settings-inline-open="" className="mb-1 rounded-b-control bg-muted px-2.5 pb-3.5 pt-1 sm:pl-34">
+            <p className="mb-2.5 text-ui text-muted-foreground">{item.description}</p>
             {item.kind === 'text' ? (
               <InlineText
                 value={value(item.id)}
@@ -199,7 +199,7 @@ export function ModelsSummary({
       {groups.map((group, index) => (
         <section key={group.key} className={index > 0 ? 'mt-7' : 'mt-5'}>
           {group.copy && (
-            <h3 className="mb-1.5 px-2.5 text-xs text-muted-foreground">
+            <h3 className="mb-1.5 px-2.5 text-meta text-muted-foreground">
               <span className="font-medium uppercase tracking-wide">{group.copy.label}</span>
               {group.copy.note && <span> · {group.copy.note}</span>}
             </h3>

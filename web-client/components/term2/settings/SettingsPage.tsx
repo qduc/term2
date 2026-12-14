@@ -420,7 +420,7 @@ export function SettingsPage({
     const saving = rowStatus[item.id]?.state === 'saving';
     const locked = Boolean(lockedReason(item));
     return (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+          <div className="flex flex-wrap items-center gap-2 text-ui text-foreground">
             <span>Compact when the context is</span>
             <NumberField
               id={controlId(thresholdKey)}
@@ -448,7 +448,7 @@ export function SettingsPage({
     const locked = Boolean(lockedReason(item));
     return (
       <div className="flex flex-col items-start gap-2 sm:items-end">
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+        <label className="flex items-center gap-2 text-ui text-muted-foreground">
           No limit
           <Switch
             checked={unlimited}
@@ -516,7 +516,7 @@ export function SettingsPage({
     const value = stored(effortKey);
     const disabled = Boolean(lockedReason(item)) || rowStatus[item.id]?.state === 'saving';
     return (
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
+      <label className="flex items-center gap-2 text-ui text-muted-foreground">
         Effort
         <Select
           value={typeof value === 'string' ? value : ''}
@@ -560,12 +560,12 @@ export function SettingsPage({
           : 'Sandboxed network access follows your term2 configuration.';
     return (
       <div key="info:sandbox" className="py-4">
-        {breadcrumb && <p className="mb-0.5 text-xs text-muted-foreground">{breadcrumb}</p>}
-        <h3 className="text-sm font-medium text-foreground">Sandbox and network</h3>
-        <p className="mt-0.5 text-sm text-muted-foreground">
+        {breadcrumb && <p className="mb-0.5 text-meta text-muted-foreground">{breadcrumb}</p>}
+        <h3 className="text-ui font-medium text-foreground">Sandbox and network</h3>
+        <p className="mt-0.5 text-ui text-muted-foreground">
           What applies right now. Change it with the settings below.
         </p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-ui text-foreground">
           <li>{sandboxLine}</li>
           <li>{networkLine}</li>
           {safety.backgroundShell === 'disabled-by-gateway' && (
@@ -647,7 +647,7 @@ export function SettingsPage({
         className="pl-8 [&::-webkit-search-cancel-button]:hidden"
       />
       {!query && (
-        <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border px-1 text-[10px] text-muted-foreground md:block">
+        <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded-sm border px-1 text-meta text-muted-foreground md:block">
           /
         </kbd>
       )}
@@ -665,9 +665,9 @@ export function SettingsPage({
       className="flex w-full items-center justify-between gap-4 py-4 text-left"
     >
       <span>
-        <span className="block text-xs text-muted-foreground">{crumb}</span>
-        <span className="block text-sm font-medium text-foreground">{title}</span>
-        <span className="block text-sm text-muted-foreground">{detail}</span>
+        <span className="block text-meta text-muted-foreground">{crumb}</span>
+        <span className="block text-ui font-medium text-foreground">{title}</span>
+        <span className="block text-ui text-muted-foreground">{detail}</span>
       </span>
       <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
     </button>
@@ -676,12 +676,12 @@ export function SettingsPage({
   let body: React.ReactNode;
   if (!projection) {
     body = loading ? (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <p className="flex items-center gap-2 text-ui text-muted-foreground">
         <Loader2 className="size-4 animate-spin" />
         Loading settings…
       </p>
     ) : (
-      <div className="space-y-2 text-sm">
+      <div className="space-y-2 text-ui">
         <p role="alert" className="text-destructive">
           {loadError ?? 'Settings could not be loaded.'}
         </p>
@@ -693,8 +693,8 @@ export function SettingsPage({
   } else if (needle) {
     body = (
       <div>
-        <h2 className="text-lg font-semibold text-foreground">Search results</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <h2 className="text-body font-semibold text-foreground">Search results</h2>
+        <p className="mt-1 text-ui text-muted-foreground">
           {resultCount === 0
             ? `Nothing matches “${query.trim()}”.`
             : `${resultCount} result${resultCount === 1 ? '' : 's'} for “${query.trim()}”.`}
@@ -763,7 +763,7 @@ export function SettingsPage({
         {groups.map((group, index) => (
           <Fragment key={group.key}>
             {group.copy && (
-              <h3 className={cn('text-xs font-medium uppercase tracking-wide text-muted-foreground', index > 0 ? 'mt-8' : 'mt-6')}>
+              <h3 className={cn('text-meta font-medium uppercase tracking-wide text-muted-foreground', index > 0 ? 'mt-8' : 'mt-6')}>
                 {group.copy.label}
               </h3>
             )}
@@ -776,8 +776,8 @@ export function SettingsPage({
 
   const heading = needle ? null : (
     <div className="mb-2">
-      <h2 className="text-xl font-semibold text-foreground">{sectionLabel(section)}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{SECTION_DESCRIPTIONS[section]}</p>
+      <h2 className="text-title font-semibold text-foreground">{sectionLabel(section)}</h2>
+      <p className="mt-1 text-ui text-muted-foreground">{SECTION_DESCRIPTIONS[section]}</p>
     </div>
   );
 
@@ -789,7 +789,7 @@ export function SettingsPage({
           Back to chat
         </Button>
         <span aria-hidden className="h-4 w-px bg-border" />
-        <h1 className="text-sm font-semibold">Settings</h1>
+        <h1 className="text-ui font-semibold">Settings</h1>
       </header>
       <div className="flex min-h-0 flex-1">
         <nav aria-label="Settings sections" className="hidden w-64 shrink-0 flex-col gap-3 border-r p-3 md:flex">
@@ -808,13 +808,13 @@ export function SettingsPage({
                       onNavigate(entry.id);
                     }}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted',
+                      'flex w-full items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-left text-ui transition-colors hover:bg-muted',
                       active ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground',
                     )}
                   >
                     <span className="truncate">{entry.label}</span>
                     {count > 0 && (
-                      <span className="shrink-0 text-xs font-normal text-muted-foreground">{count} modified</span>
+                      <span className="shrink-0 text-meta font-normal text-muted-foreground">{count} modified</span>
                     )}
                   </button>
                 </li>
@@ -852,7 +852,7 @@ export function SettingsPage({
             {approvalWaiting && (
               <div
                 role="status"
-                className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-100"
+                className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-control border border-warning-border bg-warning-subtle px-3 py-2 text-ui text-foreground"
               >
                 A chat is waiting for your approval.
                 <Button type="button" size="xs" variant="outline" onClick={onClose}>

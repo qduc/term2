@@ -1002,48 +1002,8 @@
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
-      "file": "web-client/components/term2/ProviderSetup.tsx",
-      "count": 13,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
       "file": "web-client/components/term2/RememberFooter.tsx",
       "count": 91,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/settings/CredentialField.tsx",
-      "count": 5,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/settings/ListSettingControls.tsx",
-      "count": 10,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/settings/ModelsSummary.tsx",
-      "count": 21,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/settings/ProviderForm.tsx",
-      "count": 23,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/settings/ProvidersSection.tsx",
-      "count": 41,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/settings/SettingRow.tsx",
-      "count": 14,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/settings/SettingsPage.tsx",
-      "count": 34,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
@@ -1074,11 +1034,6 @@
     {
       "file": "web-client/components/term2/shell/WelcomeChecklist.tsx",
       "count": 56,
-      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
-    },
-    {
-      "file": "web-client/components/term2/SshWorkspaceForm.tsx",
-      "count": 14,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {

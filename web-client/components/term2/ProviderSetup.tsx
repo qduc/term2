@@ -105,14 +105,14 @@ export function ProviderSetup({
       : 'Step 1 of 2 · Connect';
 
   const footer = !path ? (
-    <span className="text-xs text-muted-foreground">API keys are stored on this machine.</span>
+    <span className="text-meta text-muted-foreground">API keys are stored on this machine.</span>
   ) : connected && available.length > 0 ? (
     <>
       <div className="min-w-0">
-        <p className="text-xs font-medium text-foreground">
+        <p className="text-meta font-medium text-foreground">
           {stepLabel} · {currentProvider?.label}
         </p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground" aria-live="polite">
+        <p className="mt-0.5 truncate text-meta text-muted-foreground" aria-live="polite">
           {model ? `New chats will use ${model.name ?? model.id}.` : 'Choose the model for your new chats.'}
         </p>
       </div>
@@ -123,8 +123,8 @@ export function ProviderSetup({
   ) : connected ? (
     <>
       <div className="min-w-0">
-        <p className="text-xs font-medium text-foreground">{stepLabel}</p>
-        <p className="mt-0.5 text-xs text-muted-foreground" role="status">
+        <p className="text-meta font-medium text-foreground">{stepLabel}</p>
+        <p className="mt-0.5 text-meta text-muted-foreground" role="status">
           {modelsLoading || checking
             ? 'Looking for models from the service you just connected…'
             : `Couldn’t load models${currentProvider ? ` from ${currentProvider.label}` : ''}. Check the key or the server address, then try again.`}
@@ -137,8 +137,8 @@ export function ProviderSetup({
     </>
   ) : (
     <>
-      <p className="text-xs text-muted-foreground">{stepLabel} · Next you’ll choose a model.</p>
-      <span className="text-xs text-muted-foreground">You can close this and finish later in Settings.</span>
+      <p className="text-meta text-muted-foreground">{stepLabel} · Next you’ll choose a model.</p>
+      <span className="text-meta text-muted-foreground">You can close this and finish later in Settings.</span>
     </>
   );
 
@@ -153,19 +153,19 @@ export function ProviderSetup({
     >
       {!path ? (
         <>
-          <p className="mb-4 text-sm text-muted-foreground">Choose how Term2 will get replies:</p>
+          <p className="mb-4 text-ui text-muted-foreground">Choose how Term2 will get replies:</p>
           <div className="space-y-2">
             {paths.map((option) => (
               <button
                 key={option.id}
                 type="button"
                 onClick={() => choosePath(option.id)}
-                className="flex w-full items-start gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex w-full items-start gap-3 rounded-control border px-3.5 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option.Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0">
-                  <span className="block text-sm font-medium text-foreground">{option.label}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">{option.hint}</span>
+                  <span className="block text-ui font-medium text-foreground">{option.label}</span>
+                  <span className="mt-0.5 block text-meta text-muted-foreground">{option.hint}</span>
                 </span>
               </button>
             ))}
@@ -179,7 +179,7 @@ export function ProviderSetup({
           {!catalog && provider === ADD_PROVIDER_ROUTE ? (
             catalogError ? (
               <div className="space-y-2">
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-ui text-destructive">
                   Couldn’t load the available services.
                 </p>
                 <Button type="button" variant="outline" onClick={opened.reload}>
@@ -187,7 +187,7 @@ export function ProviderSetup({
                 </Button>
               </div>
             ) : (
-              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <p role="status" className="flex items-center gap-2 text-ui text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" aria-hidden />
                 Loading services…
               </p>

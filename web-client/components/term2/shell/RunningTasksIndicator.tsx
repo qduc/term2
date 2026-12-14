@@ -1,5 +1,6 @@
 'use client';
 
+import { StatusDot } from '@/components/ui/status-dot';
 import { useRunningTaskCounts } from './RunningTasksContext';
 import { useChatFacts, useShell } from './ShellContext';
 
@@ -15,13 +16,13 @@ export function RunningTasksIndicator() {
       onClick={() => shell.dispatch({ type: 'TASKS_PANEL_TOGGLED' })}
       aria-expanded={panelOpen}
       title={panelOpen ? 'Hide running tasks' : 'Show running tasks'}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-meta font-medium transition-colors ${
         needsYouCount > 0
-          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
-          : 'border-black/[0.08] text-zinc-700 hover:bg-black/[0.04] dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/[0.06]'
+          ? 'border-warning-border bg-warning-subtle text-warning hover:bg-warning-subtle'
+          : 'border-border text-foreground hover:bg-accent'
       }`}
     >
-      {needsYouCount > 0 && <span aria-hidden className="size-2 shrink-0 rounded-full bg-amber-500" />}
+      {needsYouCount > 0 && <StatusDot aria-hidden tone="warning" />}
       {needsYouCount ? `${needsYouCount} needs you` : `${runningCount} running`}
     </button>
   );

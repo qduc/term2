@@ -37,7 +37,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
       aria-hidden={sidebarOpen !== true ? 'true' : undefined}
       className={`${
         settingsOpen ? 'hidden! ' : ''
-      }fixed inset-y-0 left-0 z-[70] flex w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col bg-sidebar shadow-2xl transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:relative lg:z-auto lg:shadow-none ${
+      }fixed inset-y-0 left-0 z-[70] flex w-[var(--sidebar-width)] max-w-[85vw] shrink-0 flex-col bg-sidebar shadow-popover transition-[transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:relative lg:z-auto lg:shadow-none ${
         sidebarOpen === true
           ? 'translate-x-0'
           : sidebarOpen === false
@@ -54,13 +54,13 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
             onClick={() => {
               dispatch({ type: 'DRAFT_DISCARDED' });
             }}
-            className="shrink-0 text-[15px] hover:opacity-80"
+            className="shrink-0 text-body hover:opacity-80"
             title="Go to welcome screen"
           >
             <Wordmark />
           </button>
           {uiVersion && (
-            <span className="truncate text-xs text-muted-foreground" title={`Web UI version ${uiVersion}`}>
+            <span className="truncate text-meta text-muted-foreground" title={`Web UI version ${uiVersion}`}>
               v{uiVersion}
             </span>
           )}
@@ -82,7 +82,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
         {/* Chats and folders arrive separately; drawing the list once both are first in keeps Recent from pushing
             Folders down. A later reload keeps the list on screen. */}
         {loadingSessions || loadingWorkspaces ? (
-          <p className="mb-2 px-2.5 text-xs text-muted-foreground">Loading chats…</p>
+          <p className="mb-2 px-2.5 text-meta text-muted-foreground">Loading chats…</p>
         ) : (
         <SessionList
           sessions={chats.sessions}
@@ -111,7 +111,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
             size="sm"
             aria-label="Open settings"
             onClick={() => openSettings()}
-            className="w-full justify-start text-muted-foreground hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
+            className="w-full justify-start text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <Settings aria-hidden strokeWidth={1.75} />
             Settings
@@ -132,7 +132,7 @@ export function SidebarScrim() {
     <button
       type="button"
       aria-label="Dismiss chat history"
-      className="fixed inset-0 z-[60] bg-black/30 backdrop-blur-[2px] lg:hidden"
+      className="fixed inset-0 z-[60] bg-overlay lg:hidden"
       onClick={() => dispatch({ type: 'SIDEBAR_SET', open: false })}
     />
   );

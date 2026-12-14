@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, Loader2, RefreshCw, Search, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -27,6 +27,7 @@ export { REASONING_LEVELS, chipModelName } from './ModelPickerSections';
 const providerCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 export interface ModelPickerProps {
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   config: SessionConfigRecord;
   models: ModelSummary[];
   loadingModels: boolean;
@@ -51,6 +52,7 @@ export interface ModelPickerProps {
 }
 
 export const ModelPicker = memo(function ModelPicker({
+  triggerRef,
   config,
   models,
   loadingModels,
@@ -100,9 +102,10 @@ export const ModelPicker = memo(function ModelPicker({
             variant="outline"
             size="xs"
             disabled={disabled || busy}
+            ref={triggerRef}
             aria-label="Choose model and reasoning effort"
             title={`Provider: ${chipProvider} · Model: ${config.modelId} · Reasoning effort: ${effortLabel}${
-              pending ? ' · applies when you send your next message' : ''
+              pending ? ' · applies when you send or retry' : ''
             }${warning ? ` · ${warning}` : ''}`}
             className={cn(
               'h-auto min-h-6 max-w-full rounded-xl py-0.5 text-foreground disabled:opacity-75',

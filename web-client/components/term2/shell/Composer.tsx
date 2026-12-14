@@ -11,6 +11,7 @@ import { PathPopover, QuickPalette } from '../ComposerPopovers';
 import { ComposerAttachments } from './ComposerAttachments';
 import { ComposerToolbar } from './ComposerToolbar';
 import { useChatFacts, useShell, useShellState } from './ShellContext';
+import { RecoveryDialog } from './TurnRecovery';
 import { useQuickActions } from './useQuickActions';
 
 /**
@@ -38,6 +39,7 @@ export const Composer = memo(function Composer() {
   const [draggingFile, setDraggingFile] = useState(false);
   const [cursorPos, setCursorPos] = useState(0);
   const [popoverIndex, setPopoverIndex] = useState(0);
+  const modelTrigger = useRef<HTMLButtonElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const restoreFocusRef = useRef(false);
   const savedDraftRef = useRef<string>('');
@@ -59,6 +61,7 @@ export const Composer = memo(function Composer() {
   // Other regions reach the message box through this handle (starter prompts, Cmd/Ctrl+K, focus after a pick).
   useEffect(() => {
     shell.composer.current = {
+      openModelPicker: () => modelTrigger.current?.click(),
       focus: () => composerRef.current?.focus(),
       setText: (text) => {
         editComposer({ input: text });
@@ -133,7 +136,14 @@ export const Composer = memo(function Composer() {
     setPaletteOpen(false);
     if (slashQuery !== null) setInput('');
   }, [setPaletteOpen, setInput, slashQuery]);
-  const quickActions = useQuickActions(slashQuery, clearPalette);
+  const generation = useShellState((s) => s.generation);
+  const [recovery, setRecovery] = useState<{ generation: number; turnId: string; action: 'retry-tool' | 'retry-turn' } | null>(null);
+  const lastTurnId = useChatFacts((f) => f.lastTurn?.turnId);
+  const onRecovery = useCallback((action: 'retry-tool' | 'retry-turn') => {
+    if (lastTurnId) setRecovery({ generation, turnId: lastTurnId, action });
+  }, [generation, lastTurnId]);
+  const onRestart = useCallback(() => onRecovery('retry-turn'), [onRecovery]);
+  const quickActions = useQuickActions(slashQuery, clearPalette, onRestart);
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const items = event.clipboardData?.items;
@@ -336,7 +346,12 @@ export const Composer = memo(function Composer() {
           event.target.value = '';
         }}
       />
+      {recovery?.generation === generation && recovery.turnId === lastTurnId && (
+        <RecoveryDialog turnId={recovery.turnId} action={recovery.action} dismiss={() => setRecovery(null)} />
+      )}
       <ComposerToolbar
+        modelTrigger={modelTrigger}
+        onRecovery={onRecovery}
         composerRef={composerRef}
         skillPickedRef={skillPickedRef}
         onAttachImage={handleAttachImage}

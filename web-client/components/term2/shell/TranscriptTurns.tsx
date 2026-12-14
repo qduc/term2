@@ -1,16 +1,16 @@
 'use client';
 
-import { Check, ChevronRight, CircleAlert, Copy, History, RotateCcw } from 'lucide-react';
+import { Check, ChevronRight, Copy, History } from 'lucide-react';
 import { Fragment, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { userRequest } from '../../../../src/shared/types/user-turn';
-import { openSettings } from '../../../lib/term2/navigation';
+import { TurnRecovery } from './TurnRecovery';
 import { shallowEqual } from '../../../lib/term2/store';
 import type { Term2CompletionNotice, Term2TurnView } from '../../../lib/term2/types';
 import { RetryReply, UserMessage } from '../MessageActions';
 import { CompletionNoticeCard, TurnTimeline, turnEndsWithToolGroup, turnStartsWithToolGroup } from '../TurnTimeline';
-import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
 import { usePrependTranscript, type TranscriptPosition } from './TranscriptScroll';
 import { currentTag } from '../../../lib/term2/shell-machine';
 
@@ -209,40 +209,20 @@ const TranscriptTurn = memo(function TranscriptTurn({
 }) {
   const shell = useShell();
   const { ops } = shell;
-  const { localControlEnabled } = useShellEnv();
-  const f = useChatFacts(
-    (facts) => ({
-      sessionId: facts.sessionId,
-      commandDisabled: facts.commandDisabled,
-      sendBlocked: facts.sendBlocked,
-      suggestedModel: facts.suggestedModel,
-      modelBlocked: facts.modelBlocked,
-      providerId: facts.providerId,
-    }),
-    shallowEqual,
-  );
+  const commandDisabled = useChatFacts((facts) => facts.commandDisabled) || readOnly;
   // What this turn reads of the chat's own intent; it goes when the page shows something else.
   const local = useShellState(
     (s) => ({
-      configBusy: s.configApply !== null,
       retryError: s.retryError?.turnId === turn.turnId ? s.retryError.message : null,
       retryDraft: s.retryDraft?.turnId === turn.turnId ? s.retryDraft : null,
     }),
     shallowEqual,
   );
   const displayMode = useStoreSelector(shell.prefs, (p) => p.displayMode);
-  const commandDisabled = f.commandDisabled || readOnly;
-  const { sendBlocked, suggestedModel, modelBlocked } = f;
-  const { configBusy, retryDraft } = local;
+  const { retryDraft } = local;
   const foldLeadingCompletions = Boolean(leadingCompletions?.length && turnStartsWithToolGroup(turn, displayMode));
 
-  const serviceFailure = turn.error === 'provider_error' || turn.error === 'runtime_error';
-  const canRetry = isLast && !commandDisabled && !sendBlocked;
-  const failureText = turn.errorMessage || (serviceFailure
-    ? canRetry ? 'The AI service could not reply. Check your provider settings or click Retry to try again.'
-      : 'The AI service could not reply.'
-    : turn.error);
-
+  const interrupted = turn.status === 'failed' || turn.status === 'aborted';
   const floatingReplyActions = turn.backgroundProgress || followedByBackgroundWakeup;
   const replyActions =
     turn.text && turn.status !== 'streaming' ? (
@@ -266,7 +246,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
         >
           {copiedReply ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
-        {!readOnly && !turn.backgroundProgress && turn.userText ? (
+        {!readOnly && !(isLast && interrupted) && !turn.backgroundProgress && turn.userText ? (
           <RetryReply
             turnId={turn.turnId}
             userText={turn.userText}
@@ -312,102 +292,8 @@ const TranscriptTurn = memo(function TranscriptTurn({
             leadingCompletions={foldLeadingCompletions ? leadingCompletions : undefined}
             trailingCompletions={trailingCompletions}
           />
-          {turn.status !== 'completed' && turn.status !== 'streaming' && turn.status !== 'pending' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 py-0.5 text-xs text-zinc-500 dark:bg-white/[0.06] dark:text-zinc-400">
-                {turn.interruptedByFault
-                  ? 'Interrupted by an error (reload to check saved state)'
-                  : turn.status === 'aborted'
-                  ? 'Stopped'
-                  : `Turn ${turn.status}`}
-              </span>
-              {isLast &&
-                (turn.status === 'failed' || turn.status === 'aborted') &&
-                !turn.error &&
-                !commandDisabled &&
-                !sendBlocked && (
-                  <Button
-                    type="button"
-                    onClick={() => void ops.retryLastTurn()}
-                    variant="outline"
-                    size="xs"
-                    className="rounded-full"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Retry turn
-                  </Button>
-                )}
-              {isLast &&
-                turn.status === 'failed' &&
-                !turn.error &&
-                suggestedModel &&
-                !modelBlocked &&
-                !commandDisabled &&
-                !configBusy &&
-                retryDraft?.turnId !== turn.turnId && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => void ops.retryLastTurn(suggestedModel)}
-                  >
-                    Switch and retry with {suggestedModel.name ?? suggestedModel.id}
-                  </Button>
-                )}
-            </div>
-          )}
-          {failureText && !isLast && (
-            <p className="flex items-start gap-2 text-xs text-muted-foreground">
-              <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-              <span className="min-w-0 break-words">{failureText}</span>
-            </p>
-          )}
-          {failureText && isLast && (
-            <div className="flex flex-col items-start gap-3 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-              <p className="flex min-w-0 max-w-full items-start gap-2">
-                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span className="min-w-0 break-words">{failureText}</span>
-              </p>
-              <div className="flex max-w-full flex-wrap items-center gap-1.5 text-foreground">
-                {canRetry && (
-                  <Button
-                    type="button"
-                    onClick={() => void ops.retryLastTurn()}
-                    variant="default"
-                    size="xs"
-                  >
-                    Retry
-                  </Button>
-                )}
-                {turn.status === 'failed' &&
-                  suggestedModel &&
-                  !modelBlocked &&
-                  retryDraft?.turnId !== turn.turnId &&
-                  !commandDisabled &&
-                  !configBusy &&
-                  serviceFailure && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-auto min-h-6 max-w-full whitespace-normal break-words"
-                      size="xs"
-                      onClick={() => void ops.retryLastTurn(suggestedModel)}
-                    >
-                      Retry with {suggestedModel.name ?? suggestedModel.id}
-                    </Button>
-                  )}
-                {localControlEnabled && (
-                  <Button
-                    type="button"
-                    onClick={() => openSettings('providers', f.providerId || null)}
-                    variant="ghost"
-                    size="xs"
-                  >
-                    Settings
-                  </Button>
-                )}
-              </div>
-            </div>
+          {(interrupted || turn.status === 'rejected' || turn.status === 'unknown') && (
+            <TurnRecovery turn={turn} current={isLast && !readOnly} />
           )}
           {!floatingReplyActions && replyActions}
           {local.retryError !== null && (

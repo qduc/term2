@@ -158,6 +158,14 @@ Retry reads back just the images kept for the resend through `imageData`.
 `app/api/agent/sessions/[sessionId]/images/[ref]/route.ts` serves the bytes with
 immutable caching.
 
+The transcript's `TurnRecovery` shows one outcome per interruption. It keeps provider
+diagnostics expandable and only offers actions on the current turn. Continue targets
+the final completed root tool's execution ID, preserving that result. A turn restart
+replaces history after the last retained user input and leaves filesystem changes intact.
+A retry that fails before producing a row shows its outcome on the retained exchange.
+Explicit history commands in the composer also ask before replacing history. Model
+choices stay in the composer and apply to the next send or retry.
+
 Runtime notices (retry, compaction, history edits) render inside their turn, after the row each followed
 (`present.ts` `placeNotices`, the TUI's rule): a retry line stays where the retry happened instead of
 reading as the latest event. A notice whose row left the history is not shown; only one with no recorded

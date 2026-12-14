@@ -22,6 +22,7 @@ import { createCommandRunner } from './shell-commands';
 import { createShellOperations, type ShellOperations } from './shell-operations';
 
 export interface ComposerHandle {
+  openModelPicker(): void;
   focus(): void;
   /** Replaces the text, puts the cursor at its end and focuses (a starter prompt). */
   setText(text: string): void;

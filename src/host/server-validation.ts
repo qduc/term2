@@ -1,3 +1,4 @@
+import { isExecutionId } from '../shared/types/execution-id.js';
 /** Gateway-compatible ingress validation, independent of all runtime/session persistence. */
 import type { CommandBody } from './server-contracts.js';
 import { ServerHttpError } from './server-errors.js';
@@ -206,7 +207,7 @@ export function isCommandBody(body: unknown): body is CommandBody {
     )
   )
     return false;
-  if (value.executionId !== undefined && (value.commandId !== 'retry-tool' || !isOpaqueId(value.executionId)))
+  if (value.executionId !== undefined && (value.commandId !== 'retry-tool' || !isExecutionId(value.executionId)))
     return false;
   return (
     (value.admission === undefined || value.admission === 'idle') &&

@@ -8,7 +8,7 @@ import type { QuickActionItem } from '../ComposerPopovers';
 import { useChatFacts, useSessionView, useShell, useShellEnv } from './ShellContext';
 
 /** The slash / Cmd+K quick actions, filtered by what follows the slash. */
-export function useQuickActions(slashQuery: string | null, clearPalette: () => void): QuickActionItem[] {
+export function useQuickActions(slashQuery: string | null, clearPalette: () => void, onRestart: () => void): QuickActionItem[] {
   const shell = useShell();
   const { localControlEnabled } = useShellEnv();
   const f = useChatFacts(
@@ -83,8 +83,8 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
       },
       {
         id: 'retry-turn',
-        label: 'Retry failed turn',
-        hint: 'Regenerate the last failed reply',
+        label: 'Restart last turn',
+        hint: 'Replace the reply. File changes stay in place.',
         icon: RotateCcw,
         disabled:
           f.commandDisabled ||
@@ -93,7 +93,7 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
           !['failed', 'aborted'].includes(f.lastTurnStatus),
         run: () => {
           clearPalette();
-          void ops.retryLastTurn();
+          onRestart();
         },
       },
       {
@@ -133,5 +133,5 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
     return needle
       ? items.filter((item) => item.label.toLowerCase().includes(needle) || item.id.includes(needle))
       : items;
-  }, [shell, f, hasTurns, localControlEnabled, slashQuery, clearPalette]);
+  }, [shell, f, hasTurns, localControlEnabled, slashQuery, clearPalette, onRestart]);
 }

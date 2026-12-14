@@ -34,15 +34,15 @@ import { TERM2_COMMAND_IDS, type Term2CommandId } from '../../lib/term2/types';
 const COMMAND_LABELS: Record<Term2CommandId, string> = {
   compact: 'Compact context',
   rollover: 'Roll over context',
-  'retry-tool': 'Retry last tool',
-  'retry-turn': 'Retry failed turn',
+  'retry-tool': 'Continue from last tool result',
+  'retry-turn': 'Restart last turn',
 };
 
 const COMMAND_HINTS: Record<Term2CommandId, string> = {
   compact: 'Summarise history to free up context',
   rollover: 'Start a fresh context window in this chat',
-  'retry-tool': 'Run the last tool call again',
-  'retry-turn': 'Start the failed turn over',
+  'retry-tool': 'Keep the result and replace everything after it',
+  'retry-turn': 'Replace the reply. File changes stay in place.',
 };
 
 const COMMAND_ICONS: Record<Term2CommandId, typeof Archive> = {

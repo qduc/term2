@@ -20,14 +20,18 @@ import { useChatFacts, useSessionView, useShell, useShellState } from './ShellCo
 /** Under the message box: skills and commands, the model and approval pickers, usage, and send/steer/stop. */
 export const ComposerToolbar = memo(function ComposerToolbar({
   composerRef,
+  modelTrigger,
   skillPickedRef,
   onAttachImage,
   onMentionFile,
+  onRecovery,
 }: {
   composerRef: RefObject<HTMLTextAreaElement | null>;
+  modelTrigger: RefObject<HTMLButtonElement | null>;
   skillPickedRef: RefObject<boolean>;
   onAttachImage: () => void;
   onMentionFile: () => void;
+  onRecovery: (action: 'retry-tool' | 'retry-turn') => void;
 }) {
   const shell = useShell();
   const { dispatch, ops, session } = shell;
@@ -125,7 +129,10 @@ export const ComposerToolbar = memo(function ComposerToolbar({
                     }
                   : undefined
               }
-              onCommand={(commandId) => void session.invokeCommand(commandId)}
+              onCommand={(commandId) => {
+                if (commandId === 'retry-tool' || commandId === 'retry-turn') onRecovery(commandId);
+                else void session.invokeCommand(commandId);
+              }}
             />
           </div>
         </PopoverAnchor>
@@ -164,6 +171,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
       {pickerConfig && (
         <>
           <ModelPicker
+            triggerRef={modelTrigger}
             config={pickerConfig}
             models={models.data}
             loadingModels={models.loading || models.refreshing}

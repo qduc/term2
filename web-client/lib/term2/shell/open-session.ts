@@ -53,7 +53,7 @@ const COMMAND_ERROR_MESSAGES: Record<string, string> = {
 const NOTHING_TO_RETRY_MESSAGES: Record<Term2CommandId, string> = {
   compact: 'Nothing to compact yet.',
   rollover: 'Nothing to roll over yet.',
-  'retry-tool': 'No tool output is available to retry.',
+  'retry-tool': 'This result is no longer available. Send a follow-up instead.',
   'retry-turn': 'No failed turn is available to retry.',
 };
 
@@ -272,13 +272,13 @@ export class OpenSession {
 
   // Command results never render a turn: an accepted retry arrives through the
   // session event stream, so only outcomes and failures need local state.
-  async invokeCommand(commandId: Term2CommandId): Promise<void> {
+  async invokeCommand(commandId: Term2CommandId, executionId?: string): Promise<void> {
     const id = this.#sessionId;
     if (!id) return;
     this.#setPending(id);
     this.#setCommand(null);
     try {
-      const result = await term2Client.commands(id, commandId, crypto.randomUUID());
+      const result = await term2Client.commands(id, commandId, crypto.randomUUID(), undefined, executionId);
       if (result.outcome !== 'accepted') this.#setCommand({ sessionId: id, ...commandNoticeFor(commandId, result) });
     } catch (error) {
       const message =

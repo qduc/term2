@@ -47,7 +47,7 @@ export interface ShellOperations {
   toggleFavorite(favoriteKey: string): Promise<void>;
   addImages(files: FileList | File[]): Promise<void>;
   send(delivery?: Delivery, overrideText?: string, options?: { textOnly?: boolean }): Promise<boolean>;
-  retryLastTurn(model?: ModelSummary): Promise<void>;
+  retryLastTurn(turnId: string, executionId?: string): Promise<void>;
   resendFromTurn: ResendFromTurn;
   /** Retry under a reply: resendFromTurn, and its failure shown under that turn until the page shows something else. */
   retryReply: ResendFromTurn;
@@ -372,28 +372,28 @@ export function createShellOperations(runtime: {
       waiter?.(accepted);
     },
 
-    async retryLastTurn(model) {
+    async retryLastTurn(turnId, executionId) {
       const { sessionId, lastTurn, commandDisabled, modelBlocked, stagedForChat } = facts.get();
       const configBusy = store.get().configApply !== null;
       const tag = currentTag(store.get());
       const models = data.models.get().data;
-      if (commandDisabled || configBusy || !lastTurn || !['failed', 'aborted'].includes(lastTurn.status)) return;
-      if (!model && modelBlocked) return;
-      const modelSelection = model ? { provider: model.provider, model: model.id } : stagedForChat?.modelSelection;
+      if (commandDisabled || configBusy || !lastTurn || lastTurn.turnId !== turnId || !['failed', 'aborted'].includes(lastTurn.status)) return;
+      if (modelBlocked || facts.get().sendBlocked) return;
+      const modelSelection = stagedForChat?.modelSelection;
       const reasoningEffort = stagedForChat?.reasoningEffort;
       if (modelSelection || reasoningEffort) {
         if (!(await ops.applySessionConfig({ modelSelection, reasoningEffort }))) {
-          const replacement =
-            model ??
-            models.find((item) => item.provider === modelSelection?.provider && item.id === modelSelection.model);
+          const replacement = models.find((item) => item.provider === modelSelection?.provider && item.id === modelSelection.model);
           if (sessionId && replacement && lastTurn.userText)
             dispatch({ type: 'RETRY_DRAFT', tag, draft: { turnId: lastTurn.turnId, model: replacement } });
           return;
         }
+        if (!isCurrentTag(store.get(), tag) || facts.get().lastTurn?.turnId !== turnId) return;
         dispatch({ type: 'STAGED_CHANGED', staged: null });
       }
       dispatch({ type: 'RETRY_DRAFT', tag, draft: null });
-      await session.invokeCommand('retry-turn');
+      if (executionId) await session.invokeCommand('retry-tool', executionId);
+      else await session.invokeCommand('retry-turn');
     },
 
     // Edit and Retry preserve the original admission through one durable native command.

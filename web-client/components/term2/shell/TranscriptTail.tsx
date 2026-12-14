@@ -39,7 +39,7 @@ export function LiveStatusLine() {
   const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));
   const { dispatch } = useShell();
   if (firstSendPending && confirmationUnknown) return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+    <div className="flex items-center gap-2 text-ui text-muted-foreground">
       <span role="status">Message delivery not confirmed.</span>
       <Button variant="outline" size="sm" onClick={() => dispatch({ type: 'RETRY_FIRST_SEND' })}>Retry delivery</Button>
     </div>
@@ -50,12 +50,12 @@ export function LiveStatusLine() {
   // The 1-line slot (16px gap + 24px height) matches the reply action bar, so turn completion doesn't bounce the transcript.
   if (!((hasStreamingTurn || status) && !interactionPending)) return null;
   return (
-    <p role="status" className={`flex min-w-0 h-6 items-center gap-2.5 text-sm ${status ? '' : 'invisible'}`}>
+    <p role="status" className={`flex min-w-0 h-6 items-center gap-2.5 text-ui ${status ? '' : 'invisible'}`}>
       {status && (
         <>
           <span
             aria-hidden
-            className="t2-heartbeat h-2 w-2 shrink-0 rounded-full bg-teal-500 ring-2 ring-teal-400/30"
+            className="t2-heartbeat h-2 w-2 shrink-0 rounded-full bg-brand ring-2 ring-ring"
           />
           <span className="t2-shimmer truncate">{status}</span>
           {runningTurnId && <TurnElapsed turnId={runningTurnId} />}
@@ -78,7 +78,7 @@ function TurnElapsed({ turnId }: { turnId: string }) {
     return () => window.clearInterval(id);
   }, []);
   return (
-    <span className="shrink-0 tabular-nums text-zinc-400 dark:text-zinc-500">
+    <span className="shrink-0 tabular-nums text-muted-foreground">
       {Math.max(0, Math.floor((now - startedAt) / 1000))}s
     </span>
   );
@@ -128,10 +128,10 @@ export function PendingInteraction() {
           id="term2-pending-interaction"
           role="region"
           aria-label="Run budget paused"
-          className="scroll-mt-4 rounded-2xl border border-amber-300 bg-amber-50/70 p-4 text-sm dark:border-amber-700/60 dark:bg-amber-950/40"
+          className="scroll-mt-4 rounded-card border border-warning-border bg-warning-subtle p-4 text-ui"
         >
-          <p className="font-medium text-amber-950 dark:text-amber-100">Run budget paused</p>
-          <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
+          <p className="font-medium text-foreground">Run budget paused</p>
+          <p className="mt-1 text-meta text-foreground">
             {budget.evidence.type === 'tool_stall'
               ? `Repeated tool calls detected (${budget.evidence.toolName}).`
               : `Run budget limit reached (${budget.evidence.stage}).`}
@@ -143,7 +143,7 @@ export function PendingInteraction() {
               onClick={() =>
                 void shell.session.resolveInteraction({ interactionId: budget.requestId, revision: 1, answer: 'approve' })
               }
-              className="rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-90 disabled:opacity-50"
+              className="rounded-control bg-foreground px-3 py-1.5 text-meta font-medium text-background hover:opacity-90 disabled:opacity-50"
             >
               Extend budget
             </button>
@@ -153,7 +153,7 @@ export function PendingInteraction() {
               onClick={() =>
                 void shell.session.resolveInteraction({ interactionId: budget.requestId, revision: 1, answer: 'reject' })
               }
-              className="rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              className="rounded-control border px-3 py-1.5 text-meta font-medium text-foreground hover:bg-muted disabled:opacity-50"
             >
               Stop
             </button>
@@ -168,7 +168,7 @@ export function PendingInteraction() {
       <div
         role="status"
         aria-label="Safety review in progress"
-        className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground"
+        className="flex items-center justify-between gap-3 rounded-card border bg-muted px-3.5 py-2.5 text-meta text-muted-foreground"
       >
         <span className="min-w-0 truncate">
           AI reviewer is checking <span className="font-medium text-foreground">{activeReview.toolName}</span>…
@@ -184,7 +184,7 @@ export function PendingInteraction() {
                 answer: 'take_over_review',
               })
             }
-            className="shrink-0 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            className="shrink-0 rounded-control border bg-background px-2.5 py-1 text-meta font-medium text-foreground hover:bg-muted disabled:opacity-50"
           >
             Decide myself
           </button>
@@ -206,11 +206,11 @@ export function DiagnosticsDetails() {
   const view = useSessionView((v) => v);
   if (!(showDiagnostics && sessionId && (view.turns.length > 0 || Boolean(view.error)))) return null;
   return (
-    <details className="pt-2 text-xs text-zinc-400 dark:text-zinc-500">
-      <summary className="cursor-pointer hover:text-zinc-700 dark:hover:text-zinc-300">
+    <details className="pt-2 text-meta text-muted-foreground">
+      <summary className="cursor-pointer hover:text-foreground">
         Diagnostics &amp; raw session state
       </summary>
-      <div className="mt-2 space-y-2 text-zinc-600 dark:text-zinc-400">
+      <div className="mt-2 space-y-2 text-muted-foreground">
         {localControlEnabled && (
           <SessionConfig
             key={sessionId}

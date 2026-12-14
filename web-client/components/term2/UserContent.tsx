@@ -24,7 +24,7 @@ function CollapsibleText({ children }: { children: ReactNode }) {
     <div>
       <div ref={ref} className={expanded ? '' : 'max-h-36 overflow-hidden'}>{children}</div>
       {long && (
-        <button type="button" className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-auto"
+        <button type="button" className="mt-1 text-meta font-medium text-muted-foreground hover:text-foreground focus-visible:outline-auto"
           aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
           {expanded ? 'Show less' : 'Show more'}
         </button>
@@ -39,20 +39,20 @@ function Request({ text }: { text: string }) {
   return (
     <>
       {skill && (
-        <details className="group/skill text-sm text-muted-foreground">
+        <details className="group/skill text-ui text-muted-foreground">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 py-0.5 hover:text-foreground [&::-webkit-details-marker]:hidden">
             <Sparkles aria-hidden className="size-3.5 shrink-0" />
             <span className="truncate">{skill.label}</span>
             <ChevronRight aria-hidden className="size-3.5 shrink-0 group-open/skill:rotate-90" />
           </summary>
-          <div className="my-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words border-l-2 pl-3 leading-relaxed" tabIndex={0}>
+          <div className="my-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words border-l-2 pl-3" tabIndex={0}>
             {skill.body}
           </div>
         </details>
       )}
       {request && (
         <CollapsibleText>
-          <p className="whitespace-pre-wrap break-words text-[15px] leading-6">{request}</p>
+          <p className="whitespace-pre-wrap break-words text-body">{request}</p>
         </CollapsibleText>
       )}
     </>
@@ -86,7 +86,7 @@ export function UserContent({ text, content }: { text: string; content?: readonl
             /^(image\/png|image\/jpeg|image\/gif|image\/webp)$/.test(part.mediaType)) {
           return null;
         }
-        return <p key={index} className="text-sm text-muted-foreground">[Attachment unavailable]</p>;
+        return <p key={index} className="text-ui text-muted-foreground">[Attachment unavailable]</p>;
       })}
     </div>
   );

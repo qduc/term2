@@ -188,11 +188,11 @@ function ReasoningBlock({ text, streaming }: { text: string; streaming: boolean 
   const [open, setOpen] = useState(false);
   return (
     <details
-      className="group/reason text-sm"
+      className="group/reason text-ui"
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="-ml-2 inline-flex min-h-7 cursor-pointer list-none select-none items-center gap-2 rounded-lg px-2 py-1 leading-5 text-zinc-500 transition-colors hover:bg-black/[0.035] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.04] dark:hover:text-zinc-100 [&::-webkit-details-marker]:hidden">
+      <summary className="-ml-2 inline-flex min-h-7 cursor-pointer list-none select-none items-center gap-2 rounded-control px-2 py-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden">
         <Brain aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
         <span className={streaming ? 't2-shimmer' : undefined}>
           {streaming ? 'Thinking…' : 'Thought process'}
@@ -203,10 +203,10 @@ function ReasoningBlock({ text, streaming }: { text: string; streaming: boolean 
         />
       </summary>
       {open && (
-        <div className="ml-[7px] mt-1.5 max-h-72 overflow-y-auto border-l-2 border-zinc-200 pl-4 scrollbar-thin dark:border-zinc-800">
+        <div className="ml-2 mt-1.5 max-h-72 overflow-y-auto border-l-2 border-border pl-4 scrollbar-thin">
           <Markdown
             text={text}
-            className="md-compact !text-[13px] !leading-6 !text-zinc-500 dark:!text-zinc-400"
+            className="md-compact !text-ui !text-muted-foreground"
           />
         </div>
       )}
@@ -219,8 +219,8 @@ export function NoticeLine({ text, count = 1 }: { text: string; count?: number }
   const failed = /fail/iu.test(text);
   return (
     <p
-      className={`flex items-start gap-2 text-xs ${
-        failed ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'
+      className={`flex items-start gap-2 text-meta ${
+        failed ? 'text-warning' : 'text-muted-foreground'
       }`}
     >
       <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -264,7 +264,7 @@ export const TurnTimeline = memo(function TurnTimeline({
         if (segment.kind === 'user') {
           return (
             <div key={`user:${segment.id}`} className="flex flex-col items-end gap-1">
-              <div className="max-w-[85%] rounded-3xl bg-zinc-100 px-4 py-2.5 dark:bg-white/[0.07]">
+              <div className="max-w-[85%] rounded-card bg-muted px-4 py-2.5">
                 <UserContent text={segment.text} content={segment.content} />
               </div>
             </div>

@@ -29,7 +29,7 @@ function laterTurnsNote(laterTurns: number): string {
 
 export function UserBubble({ text, content }: { text: string; content?: readonly unknown[] }) {
   return (
-    <div className="max-w-[85%] rounded-3xl bg-zinc-100 px-4 py-2.5 dark:bg-white/[0.07]">
+    <div className="max-w-[85%] rounded-card bg-muted px-4 py-2.5">
       <UserContent text={text} content={content} />
     </div>
   );
@@ -99,16 +99,16 @@ export function UserMessage({
 
   if (editing) {
     return (
-      <div className="ml-auto w-full max-w-[85%] rounded-3xl bg-zinc-100 px-4 py-3 dark:bg-white/[0.07]">
+      <div className="ml-auto w-full max-w-[85%] rounded-card bg-muted px-4 py-3">
         {hasImages && <div className="mb-3 grid grid-cols-2 gap-2">
           {images.map((image, index) => removedImages.includes(index) ? null : <div key={index} className="relative min-w-0">
             <UserContent text="" content={[image]} />
-            <Button type="button" variant="secondary" size="icon-xs" className="absolute right-1.5 top-1.5 rounded-full shadow-sm"
+            <Button type="button" variant="secondary" size="icon-xs" className="absolute right-1.5 top-1.5 rounded-full"
               aria-label={`Remove image ${index + 1}`} disabled={busy}
               onClick={() => setRemovedImages((current) => [...current, index])}><X className="h-3.5 w-3.5" /></Button>
           </div>)}
         </div>}
-        {skill && <p className="mb-2 truncate text-sm text-muted-foreground">Skill: {skill.label}</p>}
+        {skill && <p className="mb-2 truncate text-ui text-muted-foreground">Skill: {skill.label}</p>}
         <textarea
           ref={textareaRef}
           value={draft}
@@ -125,13 +125,13 @@ export function UserMessage({
               void send();
             }
           }}
-          className="block w-full resize-none bg-transparent text-[15px] leading-6 outline-none"
+          className="block w-full resize-none bg-transparent text-body outline-none"
         />
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-meta text-muted-foreground">
           Replaces this message and its reply{laterTurnsNote(laterTurns)}. File changes the agent made stay as they are.
         </p>
         {error && (
-          <p role="alert" className="mt-1 text-xs text-destructive">
+          <p role="alert" className="mt-1 text-meta text-destructive">
             {error}
           </p>
         )}

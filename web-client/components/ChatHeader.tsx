@@ -77,10 +77,10 @@ export function ChatHeader({
   };
 
   const iconButton =
-    'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100';
+    'flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-accent hover:text-foreground';
 
   return (
-    <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-black/[0.04] px-2 sm:px-3 dark:border-white/[0.05]">
+    <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-2 sm:px-3">
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {showLeftSidebarButton && onToggleLeftSidebar && (
           <button
@@ -94,7 +94,7 @@ export function ChatHeader({
           </button>
         )}
 
-        <div className="ml-1 flex min-w-0 items-center gap-1.5 text-sm">
+        <div className="ml-1 flex min-w-0 items-center gap-1.5 text-ui">
           {subtitle && (
             <>
               {onOpenFolder ? (
@@ -102,25 +102,25 @@ export function ChatHeader({
                   type="button"
                   onClick={onOpenFolder}
                   title={subtitleTooltip || 'Switch or add folder'}
-                  className="hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-zinc-500 transition-colors hover:bg-black/[0.04] hover:text-zinc-900 sm:inline-flex dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-100"
+                  className="hidden shrink-0 items-center gap-1 rounded-control px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:inline-flex"
                 >
                   <Folder className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span className="max-w-[10rem] truncate">{subtitle}</span>
                 </button>
               ) : (
                 <span
-                  className="hidden shrink-0 text-zinc-500 sm:inline dark:text-zinc-400"
+                  className="hidden shrink-0 text-muted-foreground sm:inline"
                   title={subtitleTooltip || undefined}
                 >
                   {subtitle}
                 </span>
               )}
-              <span aria-hidden className="hidden text-zinc-300 sm:inline dark:text-zinc-600">
+              <span aria-hidden className="hidden text-muted-foreground sm:inline">
                 /
               </span>
             </>
           )}
-          <h1 className="truncate font-medium text-zinc-900 dark:text-zinc-100">{title}</h1>
+          <h1 className="truncate font-medium text-foreground">{title}</h1>
         </div>
       </div>
 
@@ -128,7 +128,7 @@ export function ChatHeader({
         {onNewChat && (
           <button
             onClick={onNewChat}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-black/[0.08] px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-black/[0.04] hover:text-zinc-950 dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/[0.06] dark:hover:text-white"
+            className="inline-flex h-8 items-center gap-1 rounded-control border border-border px-2.5 text-meta font-medium text-foreground transition-colors hover:bg-accent hover:text-foreground"
             title={newChatLabel}
             aria-label={newChatLabel}
             type="button"
@@ -140,7 +140,7 @@ export function ChatHeader({
         {onExit && (
           <button
             onClick={onExit}
-            className="h-8 rounded-lg px-2.5 text-sm text-zinc-500 transition-colors hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-zinc-100"
+            className="h-8 rounded-control px-2.5 text-ui text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             type="button"
           >
             {exitLabel}

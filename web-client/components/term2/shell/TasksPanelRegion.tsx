@@ -22,13 +22,13 @@ export function TasksPanelRegion() {
       <button
         type="button"
         aria-label="Close running tasks"
-        className="fixed inset-0 z-[60] bg-black/30 lg:hidden"
+        className="fixed inset-0 z-[60] bg-overlay lg:hidden"
         onClick={close}
       />
       <aside
         style={resize.style}
         aria-label="Running tasks"
-        className="fixed inset-y-0 right-0 z-[70] w-[var(--sidebar-width)] max-w-[85vw] shrink-0 bg-sidebar shadow-2xl lg:relative lg:z-auto lg:shadow-none"
+        className="fixed inset-y-0 right-0 z-[70] w-[var(--sidebar-width)] max-w-[85vw] shrink-0 bg-sidebar shadow-popover lg:relative lg:z-auto lg:shadow-none"
       >
         {resize.handle}
         <RunningTasksPanel

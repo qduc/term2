@@ -63,15 +63,15 @@ export function Term2Entry({
 
   if (requested && (!enabled || hasLegacyConflict))
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-white p-6 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-        <section role="alert" className="max-w-md rounded-2xl border border-amber-300 bg-amber-50 p-6 text-amber-950">
+      <main className="flex min-h-dvh items-center justify-center bg-card p-6 text-foreground">
+        <section role="alert" className="max-w-md rounded-card border border-warning-border bg-warning-subtle p-6 text-foreground">
           <h1 className="font-semibold">Agent mode unavailable</h1>
-          <p className="mt-2 text-sm">
+          <p className="mt-2 text-ui">
             Agent mode is not available for this URL. Return to Chat to continue with a regular conversation.
           </p>
           <a
             href={buildExitAgentModeUrl(pathname, searchParams)}
-            className="mt-4 inline-block rounded-lg border px-3 py-1.5 text-sm"
+            className="mt-4 inline-block rounded-control border px-3 py-1.5 text-ui"
             onClick={(event) => {
               event.preventDefault();
               handleExit();

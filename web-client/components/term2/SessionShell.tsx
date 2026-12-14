@@ -62,7 +62,7 @@ export function SessionShell({
       <FilePreviewProvider>
         <div className="flex h-dvh flex-col">
           {versionWarning}
-          <main className="relative flex min-h-0 flex-1 overflow-hidden bg-sidebar text-zinc-900 dark:text-zinc-100">
+          <main className="relative flex min-h-0 flex-1 overflow-hidden bg-sidebar text-foreground">
             <ChatSidebar uiVersion={uiVersion} />
             <SettingsRegion />
             <ChatColumn />

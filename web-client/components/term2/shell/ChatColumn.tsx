@@ -36,7 +36,7 @@ export function ChatColumn() {
         settingsOpen ? 'hidden!' : ''
       }`}
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900 lg:rounded-2xl lg:border lg:border-black/[0.06] lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] lg:dark:border-white/[0.06]">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card lg:rounded-card lg:border lg:border-border">
         <ChatHeaderRegion />
         <section
           aria-label={hasConversation ? 'Conversation' : isEmptyDraft ? 'New chat draft' : 'Chat setup'}

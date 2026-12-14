@@ -17,13 +17,13 @@ const VIEWS = ['Recent', 'Folders'] as const;
  */
 function StatusDot({ status, unread }: { status: SessionListItem['status']; unread: boolean }) {
   if (status === 'awaiting_interaction') {
-    return <span title="Waiting for approval" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />;
+    return <span title="Waiting for approval" className="h-2 w-2 shrink-0 rounded-full bg-warning" />;
   }
   if (status === 'running') {
-    return <span title="Running" className="t2-breathe h-2 w-2 shrink-0 rounded-full bg-blue-500" />;
+    return <span title="Running" className="t2-breathe h-2 w-2 shrink-0 rounded-full bg-brand" />;
   }
   if (unread) {
-    return <span title="Done, not yet viewed" className="h-2 w-2 shrink-0 rounded-full bg-green-500" />;
+    return <span title="Done, not yet viewed" className="h-2 w-2 shrink-0 rounded-full bg-success" />;
   }
   return null;
 }
@@ -102,21 +102,21 @@ function ChatRow({
         aria-label={`${title}, ${folderName ? `${folderName}, ` : ''}${when}`}
         title={`${title} · ${session.status.replace('_', ' ')} · ${when}`}
         className={cn(
-          'flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm transition-colors',
+          'flex w-full items-center gap-2 rounded-control py-1.5 pr-2 text-left text-ui transition-colors',
           indent ? 'pl-8' : 'pl-2.5',
           active
-            ? 'bg-black/[0.06] font-medium text-foreground dark:bg-white/[0.08]'
-            : 'text-muted-foreground hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.04]',
+            ? 'bg-selected font-medium text-foreground'
+            : 'text-muted-foreground hover:bg-accent hover:text-foreground',
         )}
         onClick={() => onSelect(session.id)}
       >
         <span className="min-w-0 flex-1">
-          <span className={cn('block truncate', meta === 'folder' && !active && 'text-foreground/85')}>{title}</span>
-          {showFolder && <span className="block truncate text-xs font-normal text-muted-foreground">{folderName}</span>}
+          <span className={cn('block truncate', meta === 'folder' && !active && 'text-foreground')}>{title}</span>
+          {showFolder && <span className="block truncate text-meta font-normal text-muted-foreground">{folderName}</span>}
         </span>
         <StatusDot status={session.status} unread={entry.unread} />
         {!showFolder && (
-          <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-meta font-normal tabular-nums text-muted-foreground">
             {shortTime(chatActivityAt(session))}
           </span>
         )}
@@ -270,7 +270,7 @@ export function SessionList({
     <section aria-label="Chats and folders" className="flex min-h-0 flex-1 flex-col">
       <div className="mx-1 mb-2 flex h-8 shrink-0 items-center gap-1">
         {sessions.length > 1 && searchOpen ? (
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-black/[0.05] pl-2.5 pr-1 text-sm transition-colors focus-within:bg-background focus-within:ring-1 focus-within:ring-ring/40 dark:bg-white/[0.07]">
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control bg-muted pl-2.5 pr-1 text-ui transition-colors focus-within:bg-background focus-within:ring-1 focus-within:ring-ring">
             <Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             <input
               type="search"
@@ -300,7 +300,7 @@ export function SessionList({
                 setQuery('');
                 setSearchOpen(false);
               }}
-              className="shrink-0 text-muted-foreground hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
+              className="shrink-0 text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <X strokeWidth={1.75} />
             </Button>
@@ -311,7 +311,7 @@ export function SessionList({
               <Button
                 type="button"
                 variant="ghost"
-                className="flex-1 justify-start hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
+                className="flex-1 justify-start hover:bg-accent"
                 disabled={startingChat}
                 aria-label={`New chat in ${selectedWorkspaceName}`}
                 onClick={() => onCreate(selectedWorkspaceId)}
@@ -327,7 +327,7 @@ export function SessionList({
                 aria-label="Search chats"
                 aria-expanded={false}
                 onClick={() => setSearchOpen(true)}
-                className="ml-auto text-muted-foreground hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
+                className="ml-auto text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <Search strokeWidth={1.75} />
               </Button>
@@ -379,9 +379,9 @@ export function SessionList({
       <div key={needle ? 'search' : view} className="min-h-0 flex-1 overflow-y-auto px-1 scrollbar-thin">
         {needle ? (
           <>
-            <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Results</h2>
+            <h2 className="px-2.5 pb-1 text-meta font-medium text-muted-foreground">Results</h2>
             {matches.length === 0 ? (
-              <p className="px-2.5 py-6 text-center text-xs text-muted-foreground">No matching chats.</p>
+              <p className="px-2.5 py-6 text-center text-meta text-muted-foreground">No matching chats.</p>
             ) : (
               <ul className="space-y-px">
                 {matches.map((entry) => (
@@ -399,7 +399,7 @@ export function SessionList({
         ) : view === 'Recent' ? (
           <>
             {entries.length === 0 ? (
-              <p className="px-2.5 py-1 text-sm text-muted-foreground">No chats yet.</p>
+              <p className="px-2.5 py-1 text-ui text-muted-foreground">No chats yet.</p>
             ) : (
               <ul className="space-y-px">
                 {entries.map((entry) => (
@@ -417,7 +417,7 @@ export function SessionList({
         ) : (
           <>
             {folders.length === 0 && (
-              <p className="px-2.5 py-1 text-sm text-muted-foreground">
+              <p className="px-2.5 py-1 text-ui text-muted-foreground">
                 {onAddFolder ? 'Add a folder to start chatting.' : 'No folders yet.'}
               </p>
             )}
@@ -435,15 +435,15 @@ export function SessionList({
                       : Folder;
                 return (
                   <li key={folder.workspaceId}>
-                    <div className="group/folder flex items-center rounded-md hover:bg-black/[0.035] dark:hover:bg-white/[0.04]">
+                    <div className="group/folder flex items-center rounded-control hover:bg-accent">
                       <button
                         type="button"
                         aria-expanded={open}
                         onClick={() => toggleFolder(folder.workspaceId)}
                         title={folder.fullPath || folder.name}
                         className={cn(
-                          'flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-1.5 text-left text-sm',
-                          current ? 'font-medium text-foreground' : 'text-foreground/80',
+                          'flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-1.5 text-left text-ui',
+                          current ? 'font-medium text-foreground' : 'text-foreground',
                         )}
                       >
                         <ChevronRight
@@ -453,7 +453,7 @@ export function SessionList({
                         <WorkspaceIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                         <span className="truncate">{folder.name}</span>
                         {folder.access && (
-                          <span className="shrink-0 rounded bg-black/[0.05] px-1 py-px text-xs font-normal text-muted-foreground dark:bg-white/[0.07]">
+                          <span className="shrink-0 rounded-sm bg-muted px-1 py-px text-meta font-normal text-muted-foreground">
                             {folder.access === 'read_write' ? 'R/W' : 'Read'}
                           </span>
                         )}
@@ -485,7 +485,7 @@ export function SessionList({
                     {open && (
                       <ul className="space-y-px">
                         {folder.chats.length === 0 ? (
-                          <li className="py-1 pl-8 text-xs text-muted-foreground">No chats yet</li>
+                          <li className="py-1 pl-8 text-meta text-muted-foreground">No chats yet</li>
                         ) : (
                           folder.chats.map((entry) => (
                             <ChatRow
@@ -509,7 +509,7 @@ export function SessionList({
         {!needle && onNextPage && nextCursor && (
           <button
             type="button"
-            className="mt-2 w-full rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.05]"
+            className="mt-2 w-full rounded-control px-2.5 py-1.5 text-left text-meta text-muted-foreground hover:bg-accent hover:text-foreground"
             onClick={onNextPage}
           >
             Load older chats

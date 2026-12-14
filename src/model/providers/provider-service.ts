@@ -184,6 +184,10 @@ export const saveProvider = (
     };
     if (draft.baseUrl) newEntry.baseUrl = draft.baseUrl;
     if (draft.apiKey) newEntry.apiKey = draft.apiKey;
+    // The editor does not expose declared context windows; an edit must not discard them.
+    const existing = originalName ? list.find((p: unknown) => resolveProviderId(p) === originalName) : undefined;
+    const declaredWindows = (existing as { contextWindows?: unknown } | undefined)?.contextWindows;
+    if (declaredWindows !== undefined) newEntry.contextWindows = declaredWindows;
 
     updatedList.push(newEntry);
     const writeResult: unknown = settingsService?.setPersistentDynamic('providers', updatedList);

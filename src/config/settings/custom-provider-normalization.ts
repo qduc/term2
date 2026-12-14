@@ -6,6 +6,8 @@ export interface StoredCustomProviderConfig {
   type: KnownCustomProviderType;
   baseUrl?: string;
   apiKey?: string;
+  /** Declared context window in tokens, keyed by model id. */
+  contextWindows?: Record<string, number>;
 }
 
 export const normalizeProviderIdentifier = (value: string): string => value.trim().replace(/\s+/g, '_');
@@ -39,6 +41,17 @@ export const resolveProviderName = (entry: unknown, fallbackId: string): string 
   return trimmed.length > 0 ? trimmed : fallbackId;
 };
 
+const decodeContextWindows = (value: unknown): Record<string, number> | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const windows: Record<string, number> = {};
+  for (const [model, tokens] of Object.entries(value)) {
+    if (model.length > 0 && typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0) {
+      windows[model] = tokens;
+    }
+  }
+  return Object.keys(windows).length > 0 ? windows : undefined;
+};
+
 const decodeStoredCustomProviderConfig = (entry: unknown): StoredCustomProviderConfig | null => {
   if (!entry || typeof entry !== 'object' || entry === null) return null;
 
@@ -56,12 +69,15 @@ const decodeStoredCustomProviderConfig = (entry: unknown): StoredCustomProviderC
   const apiKey =
     typeof record.apiKey === 'string' && record.apiKey.trim().length > 0 ? record.apiKey.trim() : undefined;
 
+  const contextWindows = decodeContextWindows(record.contextWindows);
+
   return {
     id,
     name,
     type,
     baseUrl,
     apiKey,
+    ...(contextWindows ? { contextWindows } : {}),
   };
 };
 

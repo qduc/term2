@@ -640,6 +640,8 @@ const CustomProviderSchema = z
     type: CustomProviderTypeSchema,
     baseUrl: z.string().url().optional(),
     apiKey: z.string().optional().meta({ secret: true }),
+    // Context window in tokens per model id, for endpoints the built-in catalogue cannot size.
+    contextWindows: z.record(z.string().min(1), z.number().int().positive()).optional(),
   })
   .passthrough()
   .superRefine((data, ctx) => {

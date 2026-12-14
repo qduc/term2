@@ -103,7 +103,7 @@ export function createProviderRegistry(deps: ProviderRegistryDeps): ModelRegistr
         deps.logger.warn(
           `Model context window unknown; automatic compaction assumes ${UNKNOWN_MODEL_CONTEXT_WINDOW.toLocaleString(
             'en-US',
-          )} tokens`,
+          )} tokens. A custom provider can declare it as "contextWindows": {"<model>": <tokens>} in its settings entry.`,
           ref,
         );
       models.set(key, model);
@@ -132,6 +132,17 @@ function configuredProviders(settings: ISettingsService): SourceProviderRegistry
     );
   }
   return providers;
+}
+
+/** The `contextWindows` entry a custom provider declares for `model`, if any. */
+function declaredContextWindow(
+  settings: ISettingsService,
+  provider: ProviderDefinition,
+  model: string,
+): number | undefined {
+  if (!provider.isRuntimeDefined) return undefined;
+  return decodeStoredCustomProviderConfigs(settings.getDynamic('providers')).find((entry) => entry.id === provider.id)
+    ?.contextWindows?.[model];
 }
 
 function lazyModel(
@@ -187,7 +198,10 @@ function lazyModel(
     variants.set(transport, created);
     return created;
   };
-  const catalogContextWindow = getModelContextWindow(ref.provider, ref.model);
+  // A window the user declared for this endpoint outranks the vendored catalogue, which
+  // describes the vendor's model and not what a particular gateway serves.
+  const catalogContextWindow =
+    declaredContextWindow(deps.settings, provider, ref.model) ?? getModelContextWindow(ref.provider, ref.model);
   const scope = effortUpdateScope(deps.settings.get('agent.cachePreservingEffort'));
   const declared = scope ? provider.effortUpdateLevels?.(ref.model, scope) : undefined;
   // Whether this session's endpoint refused a marker is the session log's to say (effort-fallback.ts).

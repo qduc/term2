@@ -615,6 +615,9 @@ Owner checkpoint after 2a: the first real screen on the new system.
 
 ### 3a · Settings and setup — 9 files, 160 findings
 
+`ProviderForm.tsx` arrived with the provider setup rework (#667) after the inventory; its 23 is the guard's
+count, which also moved `ProvidersSection.tsx` to 41 and `ProviderSetup.tsx` to 13 (`scripts/rule-baseline.json`).
+
 | File | Findings | raw colour | dark: | text size | radius | other |
 | --- | --: | --: | --: | --: | --: | --: |
 | `components/term2/settings/ProvidersSection.tsx` | 60 | 6 | 1 | 43 | 5 | 5 |
@@ -624,6 +627,7 @@ Owner checkpoint after 2a: the first real screen on the new system.
 | `components/term2/SshWorkspaceForm.tsx` | 13 | 0 | 0 | 8 | 3 | 2 |
 | `components/term2/settings/ListSettingControls.tsx` | 10 | 0 | 0 | 8 | 1 | 1 |
 | `components/term2/ProviderSetup.tsx` | 5 | 0 | 0 | 5 | 0 | 0 |
+| `components/term2/settings/ProviderForm.tsx` | 23 | — | — | — | — | — |
 | `components/term2/settings/CredentialField.tsx` | 5 | 0 | 0 | 3 | 0 | 2 |
 | `components/term2/SetupDialog.tsx` | 2 | 0 | 0 | 0 | 0 | 2 |
 
@@ -727,7 +731,7 @@ files) is covered by a row below or by an Unresolved row; a residue with no row 
 | Resting `bg-black/[0.04–0.06]` quiet fills (`CommandCard.tsx:174` meta chip, `FolderSelector.tsx:386,802` chips, `SessionList.tsx:273,456`, `StatusBanner.tsx:64` chip, `SubagentCard.tsx:21` status pill) | `bg-muted`; delete the `dark:bg-white/[0.06–0.07]` / `dark:bg-white/10` twin | Code, kbd and quiet-fill surfaces are `--muted`; the white-alpha dark form is the same step in dark. |
 | `bg-black/[0.06]` active session row (`SessionList.tsx:108`) | `bg-selected`; delete `dark:bg-white/[0.08]` | This fill marks the selected row, which is `--selected`'s job, not a quiet fill. |
 | Dark twins the codemod could not pair: `dark:border-{amber-700,amber-700/60,amber-700/70,red-900/50,teal-400/20,zinc-700,zinc-800}`, `dark:text-{zinc-200,zinc-300,zinc-500,zinc-600,emerald-400,red-100}`, `dark:bg-{teal-950/25,zinc-700}` | Delete the dark class; keep the codemod's light mapping | The `-border` mixes redefine through `--border` and `--warning`/`--destructive`, and every text token redefines in `.dark` (section 2.2). The codemod missed these because the twin sits in another `cn()` argument or its shade is outside section 5.1's dropped lists; the token makes the same decision in both modes. |
-| `leading-{4,5,snug,relaxed}` in a string with no text-size token (`CommandCard.tsx:140`, `ToolGroup.tsx:214`, `TurnTimeline.tsx:195`, `TurnRecovery.tsx:63,87,89`, `UsagePopover.tsx:212`, `ProvidersSection.tsx:1199`, `UserContent.tsx:48`) | Delete | Section 5.2 deletes these when a size is present; here the size token is on the ancestor (`text-sm` → `text-ui` after mapping) and carries the line height with it. One leading per size, no second opinion. |
+| `leading-{4,5,snug,relaxed}` in a string with no text-size token (`CommandCard.tsx:140`, `ToolGroup.tsx:214`, `TurnTimeline.tsx:195`, `TurnRecovery.tsx:63,87,89`, `UsagePopover.tsx:212`, `settings/ProviderForm.tsx:350`, `UserContent.tsx:48`) | Delete | Section 5.2 deletes these when a size is present; here the size token is on the ancestor (`text-sm` → `text-ui` after mapping) and carries the line height with it. One leading per size, no second opinion. |
 | `shell/ChatDock.tsx:38` `shadow-md` (jump-to-latest round button) | `shadow-card` | Section 5.3 names the composer's shadow `shadow-card`; this floating control sits on the composer and takes its elevation. |
 | `shell/Composer.tsx:190` composer shell: `shadow-[0_2px_6px…]`, `focus-within:shadow-[0_2px_6px…]`, `dark:shadow-[…]`, `dark:focus-within:border-white/[0.18]`, `focus-within:border-black/[0.16]`, resting `border-black/[0.08]` | `shadow-card`; `focus-within:shadow-popover`; delete both dark classes; `focus-within:border-input`; `border-border` | Section 5.3's composer row. The focus shadow stays the deeper of the two shadow tokens, preserving the lift-on-focus intent; the dark forms are the same tokens' dark values. |
 | `Markdown.tsx:107` h1 `text-[1.4rem]`, `:108` h2 `text-[1.18rem]` | h1 → `text-title`; h2 → `text-body` (both already carry `font-semibold`) | The heading scale section 5.2 deferred: 22.4px is the title step; like `text-lg` elsewhere, h2 drops to body-carried text. h3 already maps `text-base` → `text-body`; margins separate h2 from h3. |

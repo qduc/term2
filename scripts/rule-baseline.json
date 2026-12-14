@@ -1058,7 +1058,7 @@
     },
     {
       "file": "web-client/components/term2/ProviderSetup.tsx",
-      "count": 5,
+      "count": 13,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
@@ -1117,8 +1117,13 @@
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {
+      "file": "web-client/components/term2/settings/ProviderForm.tsx",
+      "count": 23,
+      "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
+    },
+    {
       "file": "web-client/components/term2/settings/ProvidersSection.tsx",
-      "count": 58,
+      "count": 41,
       "reason": "pending migration, see docs/plans/web-client/web-ui-token-system.md"
     },
     {

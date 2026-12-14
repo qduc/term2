@@ -187,7 +187,7 @@ export function CommandMenu({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                <DropdownMenuLabel className="text-xs text-muted-foreground">Session</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-meta text-muted-foreground">Session</DropdownMenuLabel>
                 {TERM2_COMMAND_IDS.map((commandId) => {
                   const Icon = COMMAND_ICONS[commandId];
                   return (
@@ -200,7 +200,7 @@ export function CommandMenu({
                       <Icon aria-hidden className="mt-0.5" strokeWidth={1.75} />
                       <span className="min-w-0">
                         <span className="block">{COMMAND_LABELS[commandId]}</span>
-                        <span className="block text-xs text-muted-foreground">{COMMAND_HINTS[commandId]}</span>
+                        <span className="block text-meta text-muted-foreground">{COMMAND_HINTS[commandId]}</span>
                       </span>
                     </DropdownMenuItem>
                   );
@@ -210,11 +210,11 @@ export function CommandMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {pending && <span className="text-xs text-zinc-500">Running…</span>}
+      {pending && <span className="text-meta text-muted-foreground">Running…</span>}
       {notice && (
         <p
           role="status"
-          className={`truncate text-xs ${notice.tone === 'error' ? 'text-red-700 dark:text-red-400' : 'text-zinc-500'}`}
+          className={`truncate text-meta ${notice.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}
         >
           {notice.message}
         </p>

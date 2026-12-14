@@ -264,15 +264,15 @@ export function RunningTasksPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
-        <h2 className="text-sm font-medium text-foreground">Running</h2>
-        <span className="text-xs text-muted-foreground">{runningCount}</span>
+        <h2 className="text-ui font-medium text-foreground">Running</h2>
+        <span className="text-meta text-muted-foreground">{runningCount}</span>
         <span className="flex-1" />
         <Button type="button" variant="ghost" size="icon-xs" aria-label="Close running tasks" onClick={onClose}>
           <X />
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {shown.length === 0 && <p className="px-3.5 py-3 text-sm text-muted-foreground">Nothing is running.</p>}
+        {shown.length === 0 && <p className="px-3.5 py-3 text-ui text-muted-foreground">Nothing is running.</p>}
         {shown.map(({ id, task, live, needsYou }) => {
           const shell = task.kind === 'shell';
           const background = task.mode === 'background';
@@ -289,35 +289,35 @@ export function RunningTasksPanel({
               key={id}
               className={cn(
                 'border-t px-3.5 py-3 transition-opacity',
-                needsYou && 'bg-amber-50 dark:bg-amber-950/30',
+                needsYou && 'bg-warning-subtle',
                 !live && 'opacity-60',
               )}
             >
-              <div className="flex items-center gap-1.5 text-sm">
+              <div className="flex items-center gap-1.5 text-ui">
                 {shell ? (
                   <Terminal className="size-3.5 shrink-0 text-muted-foreground" />
                 ) : (
-                  <Bot className={cn('size-3.5 shrink-0', needsYou ? 'text-amber-600' : 'text-primary')} />
+                  <Bot className={cn('size-3.5 shrink-0', needsYou ? 'text-warning' : 'text-primary')} />
                 )}
                 <span className="font-medium text-foreground">{name}</span>
-                <span className="min-w-0 truncate text-xs text-muted-foreground">
+                <span className="min-w-0 truncate text-meta text-muted-foreground">
                   {[!shell && model, background && 'background'].filter(Boolean).join(' · ')}
                 </span>
                 <span className="flex-1" />
-                {startedAt && live && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{elapsed(now - startedAt)}</span>}
+                {startedAt && live && <span className="shrink-0 text-meta tabular-nums text-muted-foreground">{elapsed(now - startedAt)}</span>}
               </div>
               {text && (
                 <p
                   title={text}
-                  className={cn('mt-1.5 line-clamp-2 break-words text-sm text-foreground', shell && 'font-mono text-xs')}
+                  className={cn('mt-1.5 line-clamp-2 break-words text-ui text-foreground', shell && 'font-mono text-meta')}
                 >
                   {text}
                 </p>
               )}
               <p
                 className={cn(
-                  'mt-1 flex items-center gap-1.5 text-sm',
-                  needsYou ? 'text-amber-800 dark:text-amber-200' : 'text-muted-foreground',
+                  'mt-1 flex items-center gap-1.5 text-ui',
+                  needsYou ? 'text-warning' : 'text-muted-foreground',
                 )}
               >
                 {live && !needsYou && status !== 'cancelling' && (
@@ -328,7 +328,7 @@ export function RunningTasksPanel({
                   const lastAt = num((task.lastObservation as Observation | undefined)?.at) ?? num(task.lastActivityAt) ?? startedAt;
                   const quietMs = lastAt !== undefined ? now - lastAt : 0;
                   return quietMs >= 30_000 ? (
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground/80">
+                    <span className="shrink-0 text-meta tabular-nums text-muted-foreground">
                       (quiet {elapsed(quietMs)})
                     </span>
                   ) : null;
@@ -338,7 +338,7 @@ export function RunningTasksPanel({
                 <button
                   type="button"
                   onClick={onGoToQuestion}
-                  className="mt-1 text-xs text-amber-800 underline underline-offset-4 dark:text-amber-200"
+                  className="mt-1 text-meta text-warning underline underline-offset-4"
                 >
                   Go to it in the chat
                 </button>
@@ -395,13 +395,13 @@ export function RunningTasksPanel({
                       type="button"
                       aria-expanded={openActivity === id}
                       onClick={() => setOpenActivity(openActivity === id ? null : id)}
-                      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                      className="flex items-center gap-1 text-meta text-muted-foreground hover:text-foreground"
                     >
                       <ChevronRight className={cn('size-3 transition-transform', openActivity === id && 'rotate-90')} />
                       {openActivity === id ? 'Hide output' : 'Show output'}
                     </button>
                     {openActivity === id && (
-                      <pre className="mt-2 max-h-48 overflow-auto rounded-md border bg-background p-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-words">
+                      <pre className="mt-2 max-h-48 overflow-auto rounded-control border bg-background p-2 font-mono text-meta text-foreground whitespace-pre-wrap break-words">
                         {shellOutput.length > 4_000 ? shellOutput.slice(-4_000) : shellOutput}
                       </pre>
                     )}
@@ -414,7 +414,7 @@ export function RunningTasksPanel({
                     type="button"
                     aria-expanded={openActivity === id}
                     onClick={() => setOpenActivity(openActivity === id ? null : id)}
-                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                    className="flex items-center gap-1 text-meta text-muted-foreground hover:text-foreground"
                   >
                     <ChevronRight className={cn('size-3 transition-transform', openActivity === id && 'rotate-90')} />
                     {openActivity === id ? 'Hide activity' : 'Show activity'}

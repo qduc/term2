@@ -61,27 +61,27 @@ export function RewindContent({
   };
 
   return (
-    <div className="space-y-4 text-sm">
-      <p className="text-zinc-600 dark:text-zinc-400">
+    <div className="space-y-4 text-ui">
+      <p className="text-muted-foreground">
         Choose a previous message to rewind to. Later turns in this conversation will be discarded, and you can edit and
         resend your prompt.
       </p>
 
       {loading && (
-        <div className="flex items-center gap-2 py-6 text-zinc-500">
+        <div className="flex items-center gap-2 py-6 text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading conversation checkpoints…
         </div>
       )}
 
       {error && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+        <p role="alert" className="rounded-control border border-destructive-border bg-destructive-subtle px-3 py-2 text-meta text-destructive">
           {error}
         </p>
       )}
 
       {!loading && targets.length === 0 && !error && (
-        <p className="rounded-xl bg-zinc-100 px-3.5 py-3 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+        <p className="rounded-card bg-muted px-3.5 py-3 text-muted-foreground">
           No earlier checkpoints are available to rewind to yet.
         </p>
       )}
@@ -119,18 +119,18 @@ export function RewindContent({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setSelectedId(target.targetId)}
-                  className={`flex w-full items-start gap-2.5 rounded-xl border p-3 text-left transition-colors ${
+                  className={`flex w-full items-start gap-2.5 rounded-card border p-3 text-left transition-colors ${
                     active
-                      ? 'border-teal-500/60 bg-teal-500/10 dark:border-teal-400/50 dark:bg-teal-500/15'
-                      : 'border-black/[0.08] hover:bg-zinc-50 dark:border-white/10 dark:hover:bg-white/[0.04]'
+                      ? 'border-brand-border bg-brand-subtle'
+                      : 'border-border hover:bg-accent'
                   }`}
                 >
-                  <History className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+                  <History className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-zinc-900 dark:text-zinc-100">
+                    <span className="block truncate font-medium text-foreground">
                       #{index + 1} · {target.text.trim().split('\n')[0] || '(empty prompt)'}
                     </span>
-                    <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">
+                    <span className="mt-0.5 block text-meta text-muted-foreground">
                       Discards {target.discardedTurns} turn{target.discardedTurns === 1 ? '' : 's'}
                       {(target.editedFiles?.length ?? target.affectedFiles?.length ?? 0) > 0
                         ? ` · ${(target.editedFiles ?? target.affectedFiles ?? []).length} file(s) touched after this point`
@@ -145,21 +145,21 @@ export function RewindContent({
       )}
 
       {selected && files.length > 0 && (
-        <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 p-3 text-xs text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-100">
+        <div className="rounded-card border border-warning-border bg-warning-subtle p-3 text-meta text-foreground">
           <p className="font-medium">Files changed after this message:</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-xs">
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-meta">
             {files.slice(0, 8).map((file) => (
               <li key={file}>{file}</li>
             ))}
             {files.length > 8 && <li>and {files.length - 8} more…</li>}
           </ul>
-          <p className="mt-1.5 text-xs opacity-80">
+          <p className="mt-1.5 text-meta opacity-80">
             Rewinding removes the conversation turns; verify file changes on disk if needed.
           </p>
         </div>
       )}
 
-      <div className="flex flex-wrap justify-end gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
         <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
           Cancel
         </Button>

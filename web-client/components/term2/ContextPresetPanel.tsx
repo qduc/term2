@@ -88,7 +88,7 @@ export function ContextPresetPanel({
               <li key={presetName} className="flex flex-wrap items-center justify-between gap-1 py-1.5">
                 <span className="min-w-0 break-words">
                   {presetName}
-                  {builtin && <span className="ml-1 text-xs text-muted-foreground">Built-in</span>}
+                  {builtin && <span className="ml-1 text-meta text-muted-foreground">Built-in</span>}
                 </span>
                 <div className="flex flex-wrap gap-1">
                   {builtin ? (
@@ -140,7 +140,7 @@ export function ContextPresetPanel({
         </ul>
         {action && (
           <form
-            className="grid gap-2 rounded-md border p-2"
+            className="grid gap-2 rounded-control border p-2"
             onSubmit={(event) => {
               event.preventDefault();
               confirm();
@@ -164,7 +164,7 @@ export function ContextPresetPanel({
               </p>
             )}
             {error && (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="text-meta text-destructive">
                 {error}
               </p>
             )}

@@ -205,11 +205,11 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
         open={helpOpen}
         onOpenChange={(open) => setOpenHelp((previous) => (open ? id : previous === id ? null : previous))}
       >
-        <div className="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm">
+        <div className="flex items-start gap-2 rounded-control px-2 py-1.5 text-ui">
           <div ref={helpOpen ? openHelpLabel : undefined} className="min-w-0 flex-1">
             <label htmlFor={`context-${id}`}>{label}</label>
             {note && (
-              <p id={`context-${id}-reason`} className="text-xs leading-4 text-muted-foreground">
+              <p id={`context-${id}-reason`} className="text-meta text-muted-foreground">
                 {note}
               </p>
             )}
@@ -250,7 +250,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                 </ContextTokenImpactStatus>
               ))}
             {showImpact && hasToolOutput && (
-              <p className="text-xs text-muted-foreground">Tool results can add tokens when the tool is used.</p>
+              <p className="text-meta text-muted-foreground">Tool results can add tokens when the tool is used.</p>
             )}
           </PopoverContent>
           <Switch
@@ -261,7 +261,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
             disabled={readOnly || !!note}
             onCheckedChange={(on) => change(withToggle(on))}
             // A started chat is read here, so a switched-off row must stay as legible as a switched-on one.
-            className="mt-0.5 shrink-0 disabled:opacity-70 data-[state=unchecked]:bg-zinc-300 dark:data-[state=unchecked]:bg-zinc-700"
+            className="mt-0.5 shrink-0 disabled:opacity-70 data-[state=unchecked]:bg-input"
           />
         </div>
       </Popover>
@@ -271,7 +271,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
   return (
     <SetupDialog title="Context" onClose={close} fixedHeight className="h-[min(44rem,90dvh)] sm:max-w-4xl">
       <div className="flex min-h-full flex-col gap-3 md:h-full md:min-h-0">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-ui">
           {readOnly ? (
             <p className="flex items-center gap-1.5 text-muted-foreground">
               <Lock aria-hidden className="h-3.5 w-3.5" />
@@ -307,7 +307,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
         </div>
 
         {current && opened.status === 'failed' && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-ui text-destructive">
             {opened.error || 'Could not load the default instructions.'}
           </p>
         )}
@@ -315,14 +315,14 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
         {view === 'prompt' ? (
           <pre
             aria-label="Full system prompt"
-            className="min-h-64 flex-1 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 font-mono text-xs leading-5 md:min-h-0"
+            className="min-h-64 flex-1 overflow-auto whitespace-pre-wrap rounded-control border bg-muted p-3 font-mono text-meta md:min-h-0"
           >
             {fullPrompt ?? (previewPending ? 'Loading…' : 'Prompt unavailable')}
           </pre>
         ) : (
           <div className="grid flex-1 gap-4 md:min-h-0 md:grid-cols-[minmax(0,1fr)_16rem]">
             <div className="flex flex-col gap-3 md:min-h-0">
-              <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium md:min-h-0">
+              <label className="flex flex-1 flex-col gap-1.5 text-ui font-medium md:min-h-0">
                 Instructions
                 <textarea
                   aria-label="Instructions"
@@ -338,11 +338,11 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                     // Text equal to the default is not stored, so it keeps following Term2's default.
                     change(value === defaultText ? rest : { ...rest, text: value });
                   }}
-                  className="min-h-48 w-full flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 font-mono text-sm font-normal leading-6 outline-none read-only:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
+                  className="min-h-48 w-full flex-1 resize-none rounded-control border border-input bg-background px-3 py-2 font-mono text-ui font-normal outline-none read-only:bg-accent focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
                 />
               </label>
               <fieldset>
-                <legend className="text-sm font-medium">Added by Term2</legend>
+                <legend className="text-ui font-medium">Added by Term2</legend>
                 <div className="mt-1 grid gap-x-4 sm:grid-cols-2">
                   {BLOCKS.map((block) =>
                     row(block.key, block.label, block.detail, choices.blocks?.[block.key] !== false, (on) => ({
@@ -361,7 +361,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
               </fieldset>
             </div>
             <section aria-label="Tools" className="flex flex-col md:min-h-0">
-              <div className="flex items-center justify-between text-sm">
+              <div className="flex items-center justify-between text-ui">
                 <h3 className="font-medium">Tools</h3>
                 {!readOnly && (
                   <span>
@@ -386,7 +386,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
                   </span>
                 )}
               </div>
-              <div className="mt-1 rounded-md border p-1 scrollbar-thin md:min-h-0 md:flex-1 md:overflow-y-auto">
+              <div className="mt-1 rounded-control border p-1 scrollbar-thin md:min-h-0 md:flex-1 md:overflow-y-auto">
                 {TOOL_PICKER_ITEMS.map((item) => {
                   const checked = effective[item.key] !== false;
                   const note =
@@ -438,7 +438,7 @@ function ContextPanel({ readOnly }: { readOnly: boolean }) {
             </Button>
             {!readOnly && (
               <span
-                className="text-xs text-muted-foreground tabular-nums"
+                className="text-meta text-muted-foreground tabular-nums"
                 title={
                   tokenCount?.estimated
                     ? 'Estimated with a fallback tokenizer. Provider counts can differ.'

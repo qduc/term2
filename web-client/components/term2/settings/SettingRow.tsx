@@ -118,10 +118,10 @@ export function NumberField({
           }}
           className="w-28 text-right"
         />
-        {unit && <span className="w-20 shrink-0 text-sm text-muted-foreground">{unit}</span>}
+        {unit && <span className="w-20 shrink-0 text-ui text-muted-foreground">{unit}</span>}
       </div>
       {error && (
-        <p role="alert" className="flex items-center gap-1.5 text-xs text-destructive">
+        <p role="alert" className="flex items-center gap-1.5 text-meta text-destructive">
           <CircleAlert className="size-3.5 shrink-0" />
           {error}
         </p>
@@ -275,31 +275,31 @@ export function SettingRow({
   return (
     <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div className="min-w-0 flex-1">
-        {breadcrumb && <p className="mb-0.5 text-xs text-muted-foreground">{breadcrumb}</p>}
+        {breadcrumb && <p className="mb-0.5 text-meta text-muted-foreground">{breadcrumb}</p>}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <label htmlFor={control ? undefined : id} className="text-sm font-medium text-foreground">
+          <label htmlFor={control ? undefined : id} className="text-ui font-medium text-foreground">
             {item.label}
           </label>
           {modified && (
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1 text-meta text-muted-foreground">
               <span aria-hidden className="size-1.5 rounded-full bg-primary" />
               Modified
             </span>
           )}
           {saving && <Loader2 aria-label="Saving" className="size-3.5 animate-spin text-muted-foreground" />}
           {status?.state === 'saved' && (
-            <span role="status" className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+            <span role="status" className="inline-flex items-center gap-1 text-meta text-success">
               <Check className="size-3.5" />
               Saved
             </span>
           )}
         </div>
-        <p className="mt-0.5 text-sm text-muted-foreground">{item.description}</p>
-        {selectedHint && <p className="mt-1 text-sm text-foreground/80">{selectedHint}</p>}
+        <p className="mt-0.5 text-ui text-muted-foreground">{item.description}</p>
+        {selectedHint && <p className="mt-1 text-ui text-foreground">{selectedHint}</p>}
         {below && <div className="mt-3">{below}</div>}
-        {lockedReason && <p className="mt-1 text-xs text-muted-foreground">{lockedReason}</p>}
+        {lockedReason && <p className="mt-1 text-meta text-muted-foreground">{lockedReason}</p>}
         {status?.state === 'error' && (
-          <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-destructive">
+          <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-meta text-destructive">
             <CircleAlert className="size-3.5 shrink-0" />
             {status.message}
           </p>

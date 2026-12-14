@@ -29,11 +29,11 @@ type Tone = 'ok' | 'warn' | 'error' | 'off' | 'pending';
 export const ADD_PROVIDER_ROUTE = 'new';
 
 const DOT: Record<Tone, string> = {
-  ok: 'bg-emerald-500',
-  warn: 'bg-amber-500',
-  error: 'bg-red-500',
-  off: 'bg-zinc-300 dark:bg-zinc-600',
-  pending: 'bg-zinc-400 animate-pulse',
+  ok: 'bg-success',
+  warn: 'bg-warning',
+  error: 'bg-destructive',
+  off: 'bg-input',
+  pending: 'bg-input animate-pulse',
 };
 
 function modelNameMatchesId(name: string, id: string): boolean {
@@ -166,7 +166,7 @@ export function ProvidersSection({
                   aria-current={isSelected ? 'true' : undefined}
                   onClick={() => onNavigate(provider.id)}
                   className={cn(
-                    'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted',
+                    'flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-ui transition-colors hover:bg-muted',
                     isSelected && 'bg-muted',
                   )}
                 >
@@ -175,12 +175,12 @@ export function ProvidersSection({
                     <span className="flex items-center gap-1.5">
                       <span className="truncate font-medium text-foreground">{provider.label}</span>
                       {provider.isCustom && (
-                        <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-normal text-muted-foreground">
+                        <Badge variant="outline" className="h-4 px-1.5 text-meta font-normal text-muted-foreground">
                           custom
                         </Badge>
                       )}
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="block truncate text-meta text-muted-foreground">
                       {provider.id === defaultProvider ? `Default · ${state.shortText}` : state.shortText}
                     </span>
                   </span>
@@ -247,7 +247,7 @@ export function ProvidersSection({
             chosenModelId={chosenModelId}
           />
         ) : (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-ui text-muted-foreground">
             That provider no longer exists.{' '}
             <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => onNavigate(null)}>
               Show all providers
@@ -284,7 +284,7 @@ export function ProvidersSection({
 function SectionBlock({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-t py-4">
-      <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <h3 className="mb-2 text-meta font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -547,7 +547,7 @@ function ProviderDetail({
       <div className="flex items-start justify-between gap-4 pb-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-foreground">{provider.label}</h2>
+            <h2 className="text-body font-semibold text-foreground">{provider.label}</h2>
             {isDefault && !setup && (
               <Badge variant="secondary" title="The saved default model comes from this provider">
                 Default
@@ -559,7 +559,7 @@ function ProviderDetail({
               </Badge>
             )}
           </div>
-          <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <p className="mt-1 flex items-center gap-2 text-ui text-muted-foreground" role="status">
             <span aria-hidden className={cn('size-2 shrink-0 rounded-full', DOT[state.tone])} />
             {state.text}
           </p>
@@ -588,7 +588,7 @@ function ProviderDetail({
         <p
           role={notice.tone === 'error' ? 'alert' : 'status'}
           className={cn(
-            'mb-3 flex items-center gap-1.5 text-sm',
+            'mb-3 flex items-center gap-1.5 text-ui',
             notice.tone === 'error' ? 'text-destructive' : 'text-muted-foreground',
           )}
         >
@@ -601,9 +601,9 @@ function ProviderDetail({
         {canEditKey && (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-medium text-foreground">API key</p>
+              <p className="text-ui font-medium text-foreground">API key</p>
               {!provider.credential.configured && (
-                <p className="text-sm text-muted-foreground">Paste a key from your {provider.label} account.</p>
+                <p className="text-ui text-muted-foreground">Paste a key from your {provider.label} account.</p>
               )}
             </div>
             <CredentialField
@@ -638,8 +638,8 @@ function ProviderDetail({
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-sm font-medium text-foreground">Sign-in accounts</p>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-ui font-medium text-foreground">Sign-in accounts</p>
+                <p className="text-ui text-muted-foreground">
                   {accounts.length === 0
                     ? `Sign in with your ${provider.label} subscription. A browser tab opens to finish.`
                     : 'term2 uses the active account.'}
@@ -663,7 +663,7 @@ function ProviderDetail({
               )}
             </div>
             {pendingLogin && (
-              <div className="mt-3 space-y-2.5 rounded-lg border bg-muted/30 p-3 text-sm">
+              <div className="mt-3 space-y-2.5 rounded-control border bg-muted p-3 text-ui">
                 <p className="flex items-center gap-2 text-foreground">
                   <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
                   {pendingLogin.popupBlocked
@@ -683,7 +683,7 @@ function ProviderDetail({
                   </Button>
                   <button
                     type="button"
-                    className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    className="text-meta text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                     onClick={() => setShowPasteCallback((v) => !v)}
                   >
                     {showPasteCallback ? 'Hide manual redirect' : 'Signing in from another device?'}
@@ -697,7 +697,7 @@ function ProviderDetail({
                       submitCallback();
                     }}
                   >
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-meta text-muted-foreground">
                       After signing in, the browser redirects to a localhost address that cannot be reached remotely.
                       Copy that full URL from the address bar and paste it here.
                     </p>
@@ -711,7 +711,7 @@ function ProviderDetail({
                         placeholder="http://localhost:1455/auth/callback?code=..."
                         disabled={submittingCallback}
                         aria-label="Redirected callback URL"
-                        className="h-8 text-xs"
+                        className="h-8 text-meta"
                       />
                       <Button
                         type="submit"
@@ -723,7 +723,7 @@ function ProviderDetail({
                       </Button>
                     </div>
                     {callbackError && (
-                      <p role="alert" className="text-xs text-destructive">
+                      <p role="alert" className="text-meta text-destructive">
                         {callbackError}
                       </p>
                     )}
@@ -732,9 +732,9 @@ function ProviderDetail({
               </div>
             )}
             {accounts.length > 0 && (
-              <ul className="mt-3 divide-y rounded-lg border">
+              <ul className="mt-3 divide-y rounded-control border">
                 {accounts.map((account) => (
-                  <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-ui">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate text-foreground">{account.label}</span>
                       {account.isSelected && <Badge variant="secondary">Active</Badge>}
@@ -817,7 +817,7 @@ function ProviderDetail({
             />
           ) : (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="text-sm">
+              <div className="text-ui">
                 <p className="font-medium text-foreground">Server and key</p>
                 <p className="text-muted-foreground">
                   {connectionAddress ? `${connectionAddress} · ` : ''}
@@ -841,7 +841,7 @@ function ProviderDetail({
           ))}
 
         {!canEditKey && !isOAuth && !provider.isCustom && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-ui text-muted-foreground">
             {provider.credential.configured
               ? `Credentials ${credentialSourceText(provider.credential.source)}.`
               : 'term2 cannot set up this provider from the web yet.'}
@@ -860,13 +860,13 @@ function ProviderDetail({
               {modelsLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
               Test connection
             </Button>
-            {provider.disabled && <span className="text-xs text-muted-foreground">Turn the provider on to test it.</span>}
+            {provider.disabled && <span className="text-meta text-muted-foreground">Turn the provider on to test it.</span>}
           {docsUrl && (
             <a
               href={docsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="inline-flex items-center gap-1 text-ui text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
               Documentation
               <ExternalLink className="size-3.5" />
@@ -878,7 +878,7 @@ function ProviderDetail({
 
       {showSetupModels && models.length > 0 ? (
         <SectionBlock title={`Choose a model (${models.length})`}>
-          <p className="mb-3 text-sm text-muted-foreground">
+          <p className="mb-3 text-ui text-muted-foreground">
             Connected. Pick the model your new chats will use — you can change it later.
           </p>
           <ul aria-label="Models from this provider" className="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
@@ -892,7 +892,7 @@ function ProviderDetail({
                     aria-pressed={isChosen}
                     onClick={() => onModelChosen?.(model.id)}
                     className={cn(
-                      'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'flex w-full items-center justify-between gap-3 rounded-control px-3 py-2 text-left text-ui transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       isChosen && 'bg-muted font-medium text-foreground',
                     )}
                   >
@@ -900,13 +900,13 @@ function ProviderDetail({
                       {model.name ? (
                         <>
                           <span>{model.name}</span>
-                          {showId && <span className="ml-1.5 font-mono text-xs text-muted-foreground">{model.id}</span>}
+                          {showId && <span className="ml-1.5 font-mono text-meta text-muted-foreground">{model.id}</span>}
                         </>
                       ) : (
                         <span className="font-mono">{model.id}</span>
                       )}
                     </span>
-                    {isChosen && <span className="shrink-0 text-xs text-muted-foreground">Selected</span>}
+                    {isChosen && <span className="shrink-0 text-meta text-muted-foreground">Selected</span>}
                   </button>
                 </li>
               );
@@ -933,7 +933,7 @@ function ProviderDetail({
               {visibleModels.map((model) => {
                 const showId = !model.name || !modelNameMatchesId(model.name, model.id);
                 return (
-                  <li key={model.id} className="truncate text-xs text-foreground" title={model.id}>
+                  <li key={model.id} className="truncate text-meta text-foreground" title={model.id}>
                     {model.name ? (
                       <>
                         <span>{model.name}</span>
@@ -964,7 +964,7 @@ function ProviderDetail({
       {!setup && provider.isCustom ? (
         <SectionBlock title="Remove">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">Delete this provider and its saved key from term2.</p>
+            <p className="text-ui text-muted-foreground">Delete this provider and its saved key from term2.</p>
             <Button
               type="button"
               variant="destructive"
@@ -993,7 +993,7 @@ function ProviderDetail({
       ) : (
         !setup &&
         !provider.isCustom && (
-          <p className="border-t pt-4 text-xs text-muted-foreground">
+          <p className="border-t pt-4 text-meta text-muted-foreground">
             Built-in providers can&apos;t be removed. Turn it off to hide its models.
           </p>
         )

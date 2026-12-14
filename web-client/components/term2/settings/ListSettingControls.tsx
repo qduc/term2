@@ -26,12 +26,12 @@ function ChipList({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {chips.length === 0 && <span className="text-sm text-muted-foreground">{empty}</span>}
+      {chips.length === 0 && <span className="text-ui text-muted-foreground">{empty}</span>}
       {chips.map((chip, index) => (
         <span
           key={chip.key}
           title={chip.title}
-          className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted/40 py-0.5 pl-2.5 pr-1 text-sm"
+          className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted py-0.5 pl-2.5 pr-1 text-ui"
         >
           <span className="min-w-0 truncate">{chip.label}</span>
           {onRemove && (
@@ -105,7 +105,7 @@ export function AddModelButton({
           className="h-8"
         />
         <ul className="mt-2 max-h-64 overflow-y-auto" role="listbox" aria-label="Models">
-          {matches.length === 0 && <li className="px-2 py-1.5 text-sm text-muted-foreground">No matching models</li>}
+          {matches.length === 0 && <li className="px-2 py-1.5 text-ui text-muted-foreground">No matching models</li>}
           {matches.map((entry) => (
             <li key={`${entry.provider}/${entry.id}`}>
               <button
@@ -117,10 +117,10 @@ export function AddModelButton({
                   setOpen(false);
                   setQuery('');
                 }}
-                className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-muted"
+                className="flex w-full flex-col items-start rounded-control px-2 py-1.5 text-left hover:bg-muted"
               >
-                <span className="truncate text-sm">{entry.name ?? entry.id}</span>
-                <span className="truncate text-xs text-muted-foreground">
+                <span className="truncate text-ui">{entry.name ?? entry.id}</span>
+                <span className="truncate text-meta text-muted-foreground">
                   {providerLabel(entry.provider)} · {entry.id}
                 </span>
               </button>
@@ -236,7 +236,7 @@ export function RevokeListControl({
   const entries = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
   return (
     <ChipList
-      chips={entries.map((entry) => ({ key: entry, label: <span className="font-mono text-xs">{entry}</span>, title: entry }))}
+      chips={entries.map((entry) => ({ key: entry, label: <span className="font-mono text-meta">{entry}</span>, title: entry }))}
       empty="No folders have Docker access."
       disabled={disabled}
       onRemove={(index) => onChange(entries.filter((_, at) => at !== index))}
@@ -290,7 +290,7 @@ export function NicknamesControl({
           placeholder="New nickname"
           aria-label="New nickname"
           onChange={(event) => setName(event.target.value)}
-          className="h-7 w-40 text-sm"
+          className="h-7 w-40 text-ui"
         />
         <AddModelButton
           models={models}
@@ -302,7 +302,7 @@ export function NicknamesControl({
             setName('');
           }}
         />
-        {trimmed && nameError && <span className="text-xs text-destructive">{nameError}</span>}
+        {trimmed && nameError && <span className="text-meta text-destructive">{nameError}</span>}
       </div>
     </div>
   );

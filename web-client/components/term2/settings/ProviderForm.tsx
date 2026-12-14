@@ -111,14 +111,14 @@ export function ProviderForm({
       }}
     >
       {mode === 'edit' && !noKey && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-ui text-muted-foreground">
           {initial.savedKey
             ? 'The saved API key isn’t shown. Leave it blank to keep it, or paste a new key to replace it.'
             : 'No API key is saved in term2. Paste one to save it, or leave it blank.'}
         </p>
       )}
       {preset && !editingAddress ? (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-muted-foreground">
           <span>
             Connects to <span className="font-mono text-foreground">{baseUrl}</span> · {TYPE_LABELS[type] ?? type}
           </span>
@@ -129,7 +129,7 @@ export function ProviderForm({
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm">
+            <label className="block text-ui">
               <span className="mb-1 block font-medium text-foreground">Name</span>
               <Input
                 required
@@ -139,7 +139,7 @@ export function ProviderForm({
                 placeholder="e.g. my-server"
               />
             </label>
-            <label className="block text-sm">
+            <label className="block text-ui">
               <span className="mb-1 block font-medium text-foreground">API format</span>
               <Select value={type} onValueChange={setType}>
                 <SelectTrigger className="w-full">
@@ -155,7 +155,7 @@ export function ProviderForm({
               </Select>
             </label>
           </div>
-          <label className="block text-sm">
+          <label className="block text-ui">
             <span className="mb-1 block font-medium text-foreground">Server address (base URL)</span>
             <Input
               value={baseUrl}
@@ -172,7 +172,7 @@ export function ProviderForm({
       )}
       {/* Lets password managers file the key under the provider name, not the Name field. */}
       <input type="text" name="username" value={name} readOnly autoComplete="username" hidden />
-      <label className="block text-sm">
+      <label className="block text-ui">
         <span className="mb-1 block font-medium text-foreground">API key</span>
         <Input
           type="password"
@@ -189,7 +189,7 @@ export function ProviderForm({
           }
         />
       </label>
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
+      <label className="flex items-center gap-2 text-ui text-muted-foreground">
         <Switch checked={noKey} onCheckedChange={setNoKey} aria-label="This server needs no API key" />
         This server needs no API key
       </label>
@@ -206,7 +206,7 @@ export function ProviderForm({
             href={docsUrl}
             target="_blank"
             rel="noreferrer"
-            className="ml-auto inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            className="ml-auto inline-flex items-center gap-1 text-ui text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
             Where to find a key
             <ExternalLink className="size-3.5" />
@@ -259,10 +259,10 @@ export function AddProvider({
     const preset = chosen === 'custom' ? undefined : chosen;
     return (
       <div>
-        <h2 className="text-lg font-semibold text-foreground">
+        <h2 className="text-body font-semibold text-foreground">
           {preset ? `Add ${preset.name}` : 'Custom OpenAI-compatible server'}
         </h2>
-        <p className="mb-4 mt-1 text-sm text-muted-foreground">
+        <p className="mb-4 mt-1 text-ui text-muted-foreground">
           {preset?.category === 'local'
             ? 'The address is filled in from the preset. Local servers usually need no key.'
             : preset
@@ -270,7 +270,7 @@ export function AddProvider({
             : 'Connect any server that speaks the OpenAI API, such as a local model runner or a company gateway.'}
         </p>
         {error && (
-          <p role="alert" className="mb-3 flex items-center gap-1.5 text-sm text-destructive">
+          <p role="alert" className="mb-3 flex items-center gap-1.5 text-ui text-destructive">
             <CircleAlert className="size-4 shrink-0" />
             {error}
           </p>
@@ -307,8 +307,8 @@ export function AddProvider({
 
   return (
     <div>
-      <h2 className="text-lg font-semibold text-foreground">Add a provider</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Pick a service, or connect your own server.</p>
+      <h2 className="text-body font-semibold text-foreground">Add a provider</h2>
+      <p className="mt-1 text-ui text-muted-foreground">Pick a service, or connect your own server.</p>
       <div className="relative mt-4">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -323,18 +323,18 @@ export function AddProvider({
         <button
           type="button"
           onClick={() => setChosen('custom')}
-          className="mt-4 flex w-full items-center gap-3 rounded-lg border border-dashed px-3 py-3 text-left transition-colors hover:bg-muted"
+          className="mt-4 flex w-full items-center gap-3 rounded-control border border-dashed px-3 py-3 text-left transition-colors hover:bg-muted"
         >
           <Server className="size-4 shrink-0 text-muted-foreground" />
           <span>
-            <span className="block text-sm font-medium text-foreground">Custom OpenAI-compatible server</span>
-            <span className="block text-xs text-muted-foreground">Any base URL, with or without a key.</span>
+            <span className="block text-ui font-medium text-foreground">Custom OpenAI-compatible server</span>
+            <span className="block text-meta text-muted-foreground">Any base URL, with or without a key.</span>
           </span>
         </button>
       )}
       {groups.map((group) => (
         <div key={group.key} className="mt-5">
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.label}</h3>
+          <h3 className="mb-2 text-meta font-medium uppercase tracking-wide text-muted-foreground">{group.label}</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             {group.presets.map((preset) => {
               // Built-in services are already in the list; a preset already added opens that provider.
@@ -345,13 +345,13 @@ export function AddProvider({
                   key={preset.id}
                   type="button"
                   onClick={() => (existing !== null ? onOpenExisting(existing) : setChosen(preset))}
-                  className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted"
+                  className="flex items-center justify-between gap-2 rounded-control border px-3 py-2.5 text-left text-ui transition-colors hover:bg-muted"
                 >
-                  <span className="min-w-0 font-medium leading-snug text-foreground">{preset.name}</span>
+                  <span className="min-w-0 font-medium text-foreground">{preset.name}</span>
                   {preset.builtinProviderId ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">Built in</span>
+                    <span className="shrink-0 text-meta text-muted-foreground">Built in</span>
                   ) : added ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">Added</span>
+                    <span className="shrink-0 text-meta text-muted-foreground">Added</span>
                   ) : null}
                 </button>
               );
@@ -359,7 +359,7 @@ export function AddProvider({
           </div>
         </div>
       ))}
-      {groups.length === 0 && <p className="mt-4 text-sm text-muted-foreground">No presets match.</p>}
+      {groups.length === 0 && <p className="mt-4 text-ui text-muted-foreground">No presets match.</p>}
     </div>
   );
 }

@@ -543,9 +543,17 @@ function ProviderDetail({
       setNotice(null);
       try {
         await data.models.load();
+        const failed =
+          provider.credential.configured &&
+          !provider.disabled &&
+          !data.models.get().data.some((model) => model.provider === provider.id);
+        setNotice(
+          failed
+            ? { tone: 'error', text: 'Could not load models. Check the key or the server address.' }
+            : { tone: 'ok', text: 'Checked just now. The status line above shows the result.' },
+        );
       } finally {
         setBusy(false);
-        setNotice({ tone: 'ok', text: 'Checked just now. The status line above shows the result.' });
       }
     })();
 

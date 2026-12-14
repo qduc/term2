@@ -259,7 +259,7 @@ export function createOpenAICompatibleProviderDefinition(config: CustomProviderC
         headers.Authorization = `Bearer ${resolvedApiKey}`;
       }
 
-      const response = await fetchImpl(url, { headers });
+      const response = await fetchImpl(url, { headers, ...(deps.signal ? { signal: deps.signal } : {}) });
       if (!response.ok) {
         throw new Error(`${label} models request failed (${response.status})`);
       }

@@ -167,7 +167,7 @@ async function fetchOpenRouterModels(
     headers.Authorization = `Bearer ${apiKey}`;
   }
 
-  const response = await fetchImpl(`${baseUrl}/models`, { headers });
+  const response = await fetchImpl(`${baseUrl}/models`, { headers, ...(deps.signal ? { signal: deps.signal } : {}) });
   if (!response.ok) {
     throw new Error(`OpenRouter models request failed (${response.status})`);
   }

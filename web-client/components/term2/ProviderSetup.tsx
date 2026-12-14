@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { useLoadOnOpen } from '../../hooks/useLoadOnOpen';
-import { useStoreSelector } from '../../hooks/useStoreSelector';
 import { ArrowLeft, KeyRound, Loader2, MonitorSmartphone, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ModelSummary, SettingsProjection } from '../../lib/term2/types';
@@ -60,7 +59,6 @@ export function ProviderSetup({
   const opened = useLoadOnOpen(data.providerCatalog);
   const catalog = opened.status === 'ready' ? opened.data : null;
   const catalogError = opened.status === 'failed' && !catalog;
-  const modelsError = useStoreSelector(data.models, (s) => s.error);
 
   const currentProvider = projection.settings.providers.find((item) => item.id === provider);
   const connected = Boolean(currentProvider?.credential.configured && !currentProvider.disabled);
@@ -129,9 +127,7 @@ export function ProviderSetup({
         <p className="mt-0.5 text-xs text-muted-foreground" role="status">
           {modelsLoading || checking
             ? 'Looking for models from the service you just connected…'
-            : modelsError
-              ? `Couldn’t load models${currentProvider ? ` from ${currentProvider.label}` : ''}. Check the key or the server address, then try again.`
-              : `Connected to ${currentProvider?.label}, but it returned no models. Check the key or the server address.`}
+            : `Couldn’t load models${currentProvider ? ` from ${currentProvider.label}` : ''}. Check the key or the server address, then try again.`}
         </p>
       </div>
       <Button type="button" variant="outline" disabled={modelsLoading || checking} onClick={checkAgain}>

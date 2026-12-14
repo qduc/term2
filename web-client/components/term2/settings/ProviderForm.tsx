@@ -20,6 +20,7 @@ const TYPE_LABELS: Record<string, string> = {
   anthropic: 'Anthropic',
   google: 'Google Gemini',
   'llama.cpp': 'llama.cpp',
+  opencode: 'OpenCode',
 };
 
 
@@ -41,6 +42,8 @@ interface ProviderDraft {
   type: string;
   baseUrl?: string;
   apiKey?: string;
+  keepApiKey?: boolean;
+  keepBaseUrl?: boolean;
 }
 
 function presetDefaults(preset: ProviderPresetEntry | undefined): { type?: string; baseUrl?: string } {
@@ -57,7 +60,14 @@ export function ProviderForm({
   onSubmit,
 }: {
   mode: 'add' | 'edit';
-  initial: { name?: string; type?: string; baseUrl?: string; noKey?: boolean };
+  initial: {
+    name?: string;
+    type?: string;
+    baseUrl?: string;
+    noKey?: boolean;
+    savedKey?: boolean;
+    hasBaseUrl?: boolean;
+  };
   providerTypes: string[];
   docsUrl?: string;
   /** Adding a named service: the address and format come from the preset, so the key is the only input. */
@@ -69,13 +79,13 @@ export function ProviderForm({
   const [type, setType] = useState(initial.type ?? 'openai-compatible');
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl ?? '');
   const [apiKey, setApiKey] = useState('');
-  // Saving replaces the whole stored entry, so an empty key field would delete the saved key.
-  // Asking explicitly keeps that from happening by accident.
+  // Turning this on saves the connection without a key, which removes any stored key.
   const [noKey, setNoKey] = useState(initial.noKey ?? false);
   // A named preset's address is the provider's own, not a choice to weigh over the key.
   const [editingAddress, setEditingAddress] = useState(!preset || !initial.baseUrl);
   const [saving, setSaving] = useState(false);
-  const keyMissing = !noKey && !apiKey.trim();
+  // Editing keeps the stored key when the field is left blank; adding still asks for one unless no key is chosen.
+  const keyMissing = mode === 'add' && !noKey && !apiKey.trim();
   const types = providerTypes.includes(type) ? providerTypes : [type, ...providerTypes];
 
   return (
@@ -86,21 +96,25 @@ export function ProviderForm({
         if (!name.trim() || saving || keyMissing) return;
         setSaving(true);
         try {
+          const nextBaseUrl = baseUrl.trim();
+          const nextApiKey = apiKey.trim();
           await onSubmit({
             name: name.trim(),
             type,
-            ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-            ...(!noKey && apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+            ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : mode === 'edit' ? { keepBaseUrl: true } : {}),
+            ...(!noKey && nextApiKey ? { apiKey: nextApiKey } : {}),
+            ...(mode === 'edit' && !noKey && !nextApiKey ? { keepApiKey: true } : {}),
           });
         } finally {
           setSaving(false);
         }
       }}
     >
-      {mode === 'edit' && (
+      {mode === 'edit' && !noKey && (
         <p className="text-sm text-muted-foreground">
-          term2 doesn&apos;t show the saved API format, address or key, so enter all three again. Saving replaces them
-          together.
+          {initial.savedKey
+            ? 'The saved API key isn’t shown. Leave it blank to keep it, or paste a new key to replace it.'
+            : 'No API key is saved in term2. Paste one to save it, or leave it blank.'}
         </p>
       )}
       {preset && !editingAddress ? (
@@ -146,7 +160,11 @@ export function ProviderForm({
             <Input
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="https://api.example.com/v1"
+              placeholder={
+                mode === 'edit' && initial.hasBaseUrl && !baseUrl
+                  ? 'Saved address is hidden; leave blank to keep it'
+                  : 'https://api.example.com/v1'
+              }
               inputMode="url"
             />
           </label>
@@ -162,7 +180,13 @@ export function ProviderForm({
           value={noKey ? '' : apiKey}
           disabled={noKey}
           onChange={(event) => setApiKey(event.target.value)}
-          placeholder={noKey ? 'No key will be saved' : 'Paste API key'}
+          placeholder={
+            noKey
+              ? 'No key will be saved'
+              : mode === 'edit' && initial.savedKey
+              ? 'Leave blank to keep the saved key'
+              : 'Paste API key'
+          }
         />
       </label>
       <label className="flex items-center gap-2 text-sm text-muted-foreground">

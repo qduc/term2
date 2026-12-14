@@ -344,6 +344,9 @@ function ProviderDetail({
   submittingCallbackRef.current = submittingCallback;
   const docsUrl = docsUrlFor(provider, presets);
   const isOAuth = accounts !== undefined;
+  const connectionAddress =
+    provider.baseUrl ??
+    (provider.endpoint ? `${provider.endpoint.host}${provider.endpoint.path ?? ''}` : undefined);
 
   useEffect(() => {
     if (!pendingLogin) return;
@@ -793,7 +796,13 @@ function ProviderDetail({
           (editingConnection ? (
             <ProviderForm
               mode="edit"
-              initial={{ name: provider.label }}
+              initial={{
+                name: provider.label,
+                type: provider.type,
+                baseUrl: provider.baseUrl,
+                hasBaseUrl: provider.hasBaseUrl === true,
+                savedKey: provider.credential.source === 'stored',
+              }}
               providerTypes={providerTypes}
               onCancel={() => setEditingConnection(false)}
               onSubmit={async (draft) => {
@@ -811,7 +820,7 @@ function ProviderDetail({
               <div className="text-sm">
                 <p className="font-medium text-foreground">Server and key</p>
                 <p className="text-muted-foreground">
-                  {provider.endpoint ? `${provider.endpoint.host}${provider.endpoint.path ?? ''} · ` : ''}
+                  {connectionAddress ? `${connectionAddress} · ` : ''}
                   {provider.credential.source === 'local'
                     ? 'Local server, no key needed'
                     : provider.credential.configured

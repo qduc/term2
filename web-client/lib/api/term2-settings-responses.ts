@@ -151,11 +151,23 @@ export function validateSettings(value: unknown): SettingsProjection {
   }
   const providers = settings.providers.map((raw) => {
     const item = object(raw);
-    only(item, ['id', 'label', 'isCustom', 'active', 'disabled', 'credential', 'endpoint']);
+    only(item, [
+      'id',
+      'label',
+      'isCustom',
+      'active',
+      'disabled',
+      'credential',
+      'endpoint',
+      'type',
+      'hasBaseUrl',
+      'baseUrl',
+    ]);
     if (
       typeof item.active !== 'boolean' ||
       (item.isCustom !== undefined && typeof item.isCustom !== 'boolean') ||
-      (item.disabled !== undefined && typeof item.disabled !== 'boolean')
+      (item.disabled !== undefined && typeof item.disabled !== 'boolean') ||
+      (item.hasBaseUrl !== undefined && typeof item.hasBaseUrl !== 'boolean')
     )
       throw new Term2ApiError(503, 'Invalid agent response');
     const credential = validateCredentialProjection(item.credential);
@@ -167,6 +179,9 @@ export function validateSettings(value: unknown): SettingsProjection {
       ...(item.isCustom === undefined ? {} : { isCustom: item.isCustom as boolean }),
       ...(item.disabled === undefined ? {} : { disabled: item.disabled as boolean }),
       ...(item.endpoint === undefined ? {} : { endpoint: validateEndpoint(item.endpoint) }),
+      ...(item.type === undefined ? {} : { type: text(item.type, 256) }),
+      ...(item.hasBaseUrl === undefined ? {} : { hasBaseUrl: item.hasBaseUrl as boolean }),
+      ...(item.baseUrl === undefined ? {} : { baseUrl: text(item.baseUrl, 2048) }),
     };
   });
   const oauthAccounts: SettingsProjection['settings']['oauthAccounts'] = {};

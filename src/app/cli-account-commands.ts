@@ -11,6 +11,7 @@ import {
   deleteCustomProvider,
   loadProviderItems,
   PROVIDER_TYPES,
+  safeDisplayBaseUrl,
   saveProvider,
 } from '../model/providers/provider-service.js';
 import { PROVIDER_PRESETS } from '../model/providers/provider-presets.js';
@@ -131,13 +132,23 @@ export function createDirectAccountPorts(service: ProductSettings): {
     providers: {
       list: () => {
         const activeProvider = service.get('agent.modelSelection').provider || 'openai';
-        const items = loadProviderItems(service).map((provider) => ({
-          id: provider.id,
-          label: provider.label,
-          isCustom: provider.isCustom,
-          active: provider.isActive,
-          disabled: provider.isDisabled,
-        }));
+        const stored = new Map(
+          decodeStoredCustomProviderConfigs(service.getDynamic('providers')).map((entry) => [entry.id, entry]),
+        );
+        const items = loadProviderItems(service).map((provider) => {
+          const config = stored.get(provider.id);
+          const baseUrl = safeDisplayBaseUrl(config?.baseUrl);
+          return {
+            id: provider.id,
+            label: provider.label,
+            isCustom: provider.isCustom,
+            active: provider.isActive,
+            disabled: provider.isDisabled,
+            ...(config ? { type: config.type } : {}),
+            ...(config?.baseUrl ? { hasBaseUrl: true } : {}),
+            ...(baseUrl ? { baseUrl } : {}),
+          };
+        });
         const seen = new Set(items.map((item) => item.id));
         for (const builtIn of getAllProviders()) {
           if (builtIn.isRuntimeDefined || seen.has(builtIn.id)) continue;

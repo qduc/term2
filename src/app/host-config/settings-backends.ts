@@ -38,7 +38,17 @@ export type DirectSettingsBackend = {
 export type CredentialDescription = { configured: boolean; required: boolean; source: CredentialSource };
 export type DirectCredentialBackend = { describe(providerId: string): CredentialDescription };
 export type DirectProviderBackend = {
-  list(): readonly { id: string; label: string; isCustom: boolean; active: boolean; disabled: boolean }[];
+  list(): readonly {
+    id: string;
+    label: string;
+    isCustom: boolean;
+    active: boolean;
+    disabled: boolean;
+    type?: string;
+    hasBaseUrl?: boolean;
+    /** Display-safe base URL; secrets in the URL are never projected. */
+    baseUrl?: string;
+  }[];
   presets?(): {
     presets: readonly import('../../host/server-contracts.js').ProviderPresetEntry[];
     types: readonly string[];
@@ -324,6 +334,9 @@ export class DirectGlobalConfiguration {
         active: provider.active === true,
         disabled: provider.disabled === true,
         credential: this.#credential(provider.id, false),
+        ...(provider.type ? { type: provider.type } : {}),
+        ...(provider.hasBaseUrl ? { hasBaseUrl: true } : {}),
+        ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
       }));
     } catch (error) {
       if (error instanceof DirectHostConfigError) throw error;

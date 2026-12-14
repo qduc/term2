@@ -270,7 +270,9 @@ export function isProviderWriteBody(body: unknown): body is import('./server-con
   if (v.action === 'save') {
     const validTypes = ['openai', 'openai-compatible', 'llama.cpp', 'anthropic', 'google', 'opencode'];
     return (
-      Object.keys(v).every((k) => ['action', 'originalId', 'name', 'type', 'baseUrl', 'apiKey'].includes(k)) &&
+      Object.keys(v).every((k) =>
+        ['action', 'originalId', 'name', 'type', 'baseUrl', 'apiKey', 'keepApiKey', 'keepBaseUrl'].includes(k),
+      ) &&
       typeof v.name === 'string' &&
       v.name.trim().length > 0 &&
       v.name.length <= 256 &&
@@ -280,7 +282,9 @@ export function isProviderWriteBody(body: unknown): body is import('./server-con
         v.originalId === null ||
         (typeof v.originalId === 'string' && v.originalId.length <= 256)) &&
       (v.baseUrl === undefined || (typeof v.baseUrl === 'string' && v.baseUrl.length <= 2048)) &&
-      (v.apiKey === undefined || (typeof v.apiKey === 'string' && v.apiKey.length <= 16_384))
+      (v.apiKey === undefined || (typeof v.apiKey === 'string' && v.apiKey.length <= 16_384)) &&
+      (v.keepApiKey === undefined || typeof v.keepApiKey === 'boolean') &&
+      (v.keepBaseUrl === undefined || typeof v.keepBaseUrl === 'boolean')
     );
   }
   return false;

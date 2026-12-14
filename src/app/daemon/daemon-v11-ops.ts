@@ -21,6 +21,7 @@ import { ModelCatalogSession } from '../../model/models/model-catalog-session.js
 import { getFavoriteModelInfos } from '../../model/models/model-favorites.js';
 import { getNicknameEntries } from '../../model/models/model-nicknames.js';
 import { catalogDetails } from '../../model/providers/model-catalog/catalog-details.js';
+import { safeDisplayBaseUrl } from '../../model/providers/provider-service.js';
 import type {
   ClientApiSessionListItem,
   ModelsListParamsV11,
@@ -55,17 +56,6 @@ const MAX_CACHED_RECEIPTS = 128;
 
 function isSafeTuiSettingKey(key: string): boolean {
   return SAFE_TUI_SETTING_SET.has(key);
-}
-
-function safeDisplayBaseUrl(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.username || parsed.password || parsed.search || parsed.hash) return undefined;
-    return raw;
-  } catch {
-    return undefined;
-  }
 }
 
 function sanitizeSettingProjectionValue(key: string, value: unknown): unknown {

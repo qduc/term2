@@ -227,6 +227,12 @@ export type SettingsProjection = {
       active: boolean;
       disabled: boolean;
       credential: { configured: boolean; required: boolean; source: string; writable: boolean };
+      /** Custom provider API format, so clients can edit it without guessing. */
+      type?: string;
+      /** Whether a custom provider has a saved base URL, even when `baseUrl` is redacted. */
+      hasBaseUrl?: boolean;
+      /** Custom provider base URL, redacted when it carries credentials, a query or a fragment. */
+      baseUrl?: string;
     }[];
     oauthAccounts: Record<string, readonly { id: string; label: string; isSelected: boolean; isInUse: boolean }[]>;
     safety: {

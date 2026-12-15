@@ -49,7 +49,8 @@ const fact = (value: unknown) => value as Fact;
 const user = (id: string, text: string) => ({ type: 'user_message', id, content: [{ type: 'text', text }] } as const);
 
 /** Section 3's facts, in order. `live` marks a transient; everything else is an accepted fact. */
-const SCRIPT: ({ fact: Fact } | { live: Extract<DirectSessionUpdate, { type: 'transient' }>['event'] })[] = [
+type ScriptStep = { fact: Fact; at?: string } | { live: Extract<DirectSessionUpdate, { type: 'transient' }>['event'] };
+const SCRIPT: ScriptStep[] = [
   { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('user-1', 'first prompt')] }) },
   { live: { type: 'reasoning_delta', delta: 'Plan' } },
   {
@@ -209,7 +210,7 @@ function scriptedSession(script: typeof SCRIPT = SCRIPT) {
       if ('fact' in step) {
         const seq = accepted.length + 1;
         state = reduceDirectFact(state, step.fact, seq);
-        update = { type: 'fact', position, seq, at: AT, fact: step.fact };
+        update = { type: 'fact', position, seq, at: step.at ?? AT, fact: step.fact };
         accepted.push(update);
       } else update = { type: 'transient', position, event: step.live };
       if (deferDelivery) {
@@ -460,6 +461,38 @@ it('a client that connects mid-turn folds the opening snapshot and every later f
     ['turn-1', 'completed', undefined],
     ['turn-2', 'failed', '429 slow down'],
   ]);
+});
+
+it('a snapshot carries the active turn start timestamp from its accepted fact and clears it when the turn ends', async () => {
+  const firstStart = '2026-11-26T00:00:01.000Z';
+  const secondStart = '2026-11-26T00:00:05.000Z';
+  const timerScript: ScriptStep[] = [
+    { fact: fact({ type: 'turn_started', turnId: 'turn-1', input: [user('timer-u1', 'first')] }), at: firstStart },
+    { fact: fact({ type: 'turn_ended', turnId: 'turn-1', outcome: 'completed' }) },
+    { fact: fact({ type: 'turn_started', turnId: 'turn-2', input: [user('timer-u2', 'second')] }), at: secondStart },
+  ];
+  const { session, publish } = scriptedSession(timerScript);
+  publish(1);
+  const live = new DirectAttachment(session);
+  cleanup.push(async () => live.close());
+  expect(live.snapshot.activeTurnId).toBe('turn-1');
+  expect(live.snapshot.activeTurnStartedAt).toBe(firstStart);
+
+  // A fresh attachment rebuilds the same timestamp from the accepted prefix.
+  const replayed = new DirectAttachment(session);
+  cleanup.push(async () => replayed.close());
+  expect(replayed.snapshot.activeTurnStartedAt).toBe(firstStart);
+
+  publish(1);
+  expect(live.snapshot.activeTurnId).toBeNull();
+  expect(live.snapshot.activeTurnStartedAt).toBeNull();
+
+  publish(1);
+  expect(live.snapshot.activeTurnId).toBe('turn-2');
+  expect(live.snapshot.activeTurnStartedAt).toBe(secondStart);
+  const replayedNext = new DirectAttachment(session);
+  cleanup.push(async () => replayedNext.close());
+  expect(replayedNext.snapshot.activeTurnStartedAt).toBe(secondStart);
 });
 
 it('a reconnect with a cursor gets the accepted tail, then the replay snapshot, and ends at the same state', async () => {

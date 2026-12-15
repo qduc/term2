@@ -161,8 +161,8 @@ function ShapeSpecimen() {
       <div className="flex flex-wrap gap-3">
         {[
           ['rounded-sm', 'rounded-sm · 4'],
-          ['rounded-control', 'rounded-control · 6'],
-          ['rounded-card', 'rounded-card · 10'],
+          ['rounded-control', 'rounded-control · 8'],
+          ['rounded-card', 'rounded-card · 12'],
           ['rounded-full', 'rounded-full'],
           ['rounded-none', 'rounded-none'],
         ].map(([className, label]) => (

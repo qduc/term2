@@ -36,6 +36,8 @@ export function LiveStatusLine() {
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
   const interactionPending = useChatFacts((f) => f.interactionPending);
   const runningTurnId = useChatFacts((f) => f.runningTurnId);
+  const runningTurnStartedAt = useChatFacts((f) => f.runningTurnStartedAt);
+  const sessionId = useChatFacts((f) => f.sessionId);
   const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));
   const { dispatch } = useShell();
   if (firstSendPending && confirmationUnknown) return (
@@ -46,6 +48,9 @@ export function LiveStatusLine() {
   );
   // A new chat's first send owns the line until its turn streams, so Enter is answered at once.
   const status = liveStatus ?? (firstSendPending ? 'Starting chat…' : null);
+  // Turn ids are per chat (`turn-1` repeats in every new chat), so the chat id is part of the identity.
+  const turnKey = runningTurnId ? `${sessionId ?? ''}:${runningTurnId}` : null;
+  const startedAtMs = runningTurnStartedAt ? Date.parse(runningTurnStartedAt) : Number.NaN;
   // While a prompt is pending the card below is the status; a second line would repeat it.
   // The 1-line slot (16px gap + 24px height) matches the reply action bar, so turn completion doesn't bounce the transcript.
   if (!((hasStreamingTurn || status) && !interactionPending)) return null;
@@ -58,25 +63,20 @@ export function LiveStatusLine() {
             className="t2-heartbeat h-2 w-2 shrink-0 rounded-full bg-brand ring-2 ring-ring"
           />
           <span className="t2-shimmer truncate">{status}</span>
-          {runningTurnId && <TurnElapsed turnId={runningTurnId} />}
+          {turnKey && Number.isFinite(startedAtMs) && <TurnElapsed key={turnKey} startedAt={startedAtMs} />}
         </>
       )}
     </p>
   );
 }
 
-/** When this page first saw the running turn, so hiding the line for an approval does not restart the count. */
-let turnSeen: { readonly turnId: string; readonly at: number } | null = null;
-
-/** Seconds since this page first saw the running turn. */
-function TurnElapsed({ turnId }: { turnId: string }) {
-  if (turnSeen?.turnId !== turnId) turnSeen = { turnId, at: Date.now() };
-  const startedAt = turnSeen.at;
+/** Seconds since the server-reported start of the running turn, ticked locally. */
+function TurnElapsed({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [startedAt]);
   return (
     <span className="shrink-0 tabular-nums text-muted-foreground">
       {Math.max(0, Math.floor((now - startedAt) / 1000))}s

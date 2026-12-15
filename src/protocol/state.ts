@@ -36,6 +36,7 @@ export function emptyWireSnapshot({
     model: { provider, model },
     configuration: { model: { provider, model } },
     activeTurnId: null,
+    activeTurnStartedAt: null,
     messages: [],
     tools: [],
     branches: [],
@@ -101,10 +102,12 @@ export function snapshotDirectState(state: DirectSessionState, folded: WireSnaps
   // A captured availability cut may remove a wait but cannot manufacture a request or alter its accepted advice.
   const available = inactiveRuntime && new Set(state.pendingInteractions.map(({ requestId }) => requestId as string));
   const budgetIds = inactiveRuntime && new Set(state.pendingBudgets.map(({ requestId }) => requestId as string));
+  const activeTurnId = inactiveRuntime ? null : folded.activeTurnId;
   return {
     ...folded,
     status: inactiveRuntime ? state.status : folded.status,
-    activeTurnId: inactiveRuntime ? null : folded.activeTurnId,
+    activeTurnId,
+    activeTurnStartedAt: activeTurnId === null ? null : folded.activeTurnStartedAt ?? null,
     messages,
     tools: state.tools.map((tool) => {
       const known = previousTools.get(tool.executionId);

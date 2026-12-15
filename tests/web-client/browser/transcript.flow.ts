@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import {
   conversation,
+  elapsedSeconds,
   expectNoRunningTurn,
   expectSameTranscriptAfterReload,
   hold,
@@ -449,6 +450,146 @@ test('a reload while a reply is streaming shows the same partial reply, then the
 
   await expectSameTranscriptAfterReload(page, await transcript(page));
   expect(app.model.turn(prompt)).toHaveLength(1);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('a new turn in the same chat restarts the working timer from its own server start', async ({ page, launch }) => {
+  const firstPrompt = 'hold the first turn open';
+  const secondPrompt = 'hold the second turn open';
+  const app = await launch({
+    scripts: {
+      [firstPrompt]: [{ text: 'first held reply', hold: 'first-turn' }],
+      [secondPrompt]: [{ text: 'second held reply', hold: 'second-turn' }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, firstPrompt);
+  await app.model.held('first-turn');
+  await expect.poll(() => elapsedSeconds(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
+  app.model.release('first-turn');
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await expectNoRunningTurn(page);
+
+  // The second turn has a new server start timestamp; its clock must start near zero.
+  await send(page, secondPrompt);
+  await app.model.held('second-turn');
+  await expect
+    .poll(
+      async () => {
+        const seconds = await elapsedSeconds(page);
+        return seconds !== null && seconds < 3;
+      },
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+
+  app.model.release('second-turn');
+  await expect(turns(page).last().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await expectNoRunningTurn(page);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('switching between running chats keeps each working timer on its own server start', async ({ page, launch }) => {
+  const firstPrompt = 'first running chat timer';
+  const secondPrompt = 'second running chat timer';
+  const app = await launch({
+    scripts: {
+      [firstPrompt]: [{ text: 'first held reply', hold: 'timer-a' }],
+      [secondPrompt]: [{ text: 'second held reply', hold: 'timer-b' }],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, firstPrompt);
+  await app.model.held('timer-a');
+  await expect.poll(() => elapsedSeconds(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
+  const firstBeforeSwitch = (await elapsedSeconds(page))!;
+
+  // Start a second running chat; its first turn (also turn-1) must not inherit the first chat's clock.
+  await page
+    .getByRole('button', { name: `New chat in ${app.workspaceName}` })
+    .first()
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New chat' })).toBeVisible();
+  await send(page, secondPrompt);
+  await app.model.held('timer-b');
+  await expect
+    .poll(
+      async () => {
+        const seconds = await elapsedSeconds(page);
+        return seconds !== null && seconds < 3;
+      },
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+  await expect.poll(() => elapsedSeconds(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+  const secondBeforeSwitch = (await elapsedSeconds(page))!;
+
+  // Switching back to each running chat resumes its own server-backed elapsed time, not zero.
+  const list = page.getByRole('region', { name: 'Chats and folders' });
+  await list.getByRole('button', { name: /^first running chat timer,/ }).click();
+  await expect(conversation(page)).toContainText('first held reply');
+  await expect.poll(() => elapsedSeconds(page), { timeout: 5_000 }).not.toBeNull();
+  expect((await elapsedSeconds(page))!).toBeGreaterThanOrEqual(firstBeforeSwitch);
+
+  await list.getByRole('button', { name: /^second running chat timer,/ }).click();
+  await expect(conversation(page)).toContainText('second held reply');
+  await expect.poll(() => elapsedSeconds(page), { timeout: 5_000 }).not.toBeNull();
+  expect((await elapsedSeconds(page))!).toBeGreaterThanOrEqual(secondBeforeSwitch);
+
+  app.model.release('timer-a');
+  app.model.release('timer-b');
+  await expectNoRunningTurn(page);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+test('the working timer survives reload and continues through an approval wait', async ({ page, launch }) => {
+  const prompt = 'approve the timer command';
+  const reply = 'approval timer reply';
+  const app = await launch({
+    scripts: {
+      [prompt]: [
+        {
+          call: {
+            tool: 'shell',
+            args: { command: 'echo timer-approved', sandbox: 'unsandboxed', description: 'Print timer approval' },
+          },
+          hold: 'timer-before-approval',
+        },
+        { text: reply, hold: 'timer-after-approval' },
+      ],
+    },
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await app.model.held('timer-before-approval');
+  await expect.poll(() => elapsedSeconds(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(5);
+  const beforeReload = (await elapsedSeconds(page))!;
+
+  // A reload reconnects to the same running turn and keeps its server-reported start.
+  await page.reload();
+  await expect.poll(() => elapsedSeconds(page), { timeout: 10_000 }).not.toBeNull();
+  const afterReload = (await elapsedSeconds(page))!;
+  expect(afterReload).toBeGreaterThanOrEqual(beforeReload);
+  const beforeApproval = afterReload;
+
+  // The status line hides while the approval waits, then returns on the same turn without restarting.
+  app.model.release('timer-before-approval');
+  const approval = page.getByRole('region', { name: 'Run this command?' });
+  await expect(approval).toBeVisible();
+  await expect(page.getByRole('log', { name: 'Conversation' }).locator('p[role="status"]')).toHaveCount(0);
+  await page.waitForTimeout(1_500);
+  await approval.getByRole('button', { name: 'Run unsandboxed once' }).click();
+  await app.model.held('timer-after-approval');
+  await expect.poll(() => elapsedSeconds(page), { timeout: 5_000 }).not.toBeNull();
+  const afterApproval = (await elapsedSeconds(page))!;
+  expect(afterApproval).toBeGreaterThanOrEqual(beforeApproval + 1);
+
+  app.model.release('timer-after-approval');
+  await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
+  await expectNoRunningTurn(page);
   expect(app.model.unscripted()).toEqual([]);
 });
 

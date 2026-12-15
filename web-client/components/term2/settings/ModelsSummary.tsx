@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { SettingRow, SUMMARY_GRID, SUMMARY_VALUE_INDENT, type RowStatus } from './SettingRow';
+import { SettingRow, SUMMARY_GRID, SUMMARY_LABEL, SUMMARY_VALUE_INDENT, type RowStatus } from './SettingRow';
 import { itemKeys, type SettingItem } from './settings-catalog';
 import { groupSettingItems } from './settings-groups';
 
@@ -169,7 +169,7 @@ export function ModelsSummary({
             open ? 'rounded-t-control bg-muted' : 'rounded-control',
           )}
         >
-          <span className="col-span-3 text-ui text-muted-foreground sm:col-span-1">{item.label}</span>
+          <span className={cn(SUMMARY_LABEL, 'text-ui text-muted-foreground')}>{item.label}</span>
           <span className="flex min-h-7 items-center truncate text-body font-medium text-foreground">{summary(item)}</span>
           <span className="min-w-16 text-right text-ui text-muted-foreground">{effort(item)}</span>
           <span aria-hidden className="w-6" />

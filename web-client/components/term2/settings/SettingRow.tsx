@@ -26,15 +26,27 @@ function valueText(value: unknown): string {
 /**
  * The grid every settings line shares, so labels and values start at the same place in every section:
  * label, value (the loudest part), a control on the right, and a fixed slot for save state and Reset.
- * On narrow screens the label takes its own line.
+ * It follows the width of the settings column (the `@container` in SettingsPage), not the window: with the
+ * section list beside it a tablet-wide column is narrow, so the label takes its own line until the column
+ * is 36rem wide.
  */
 export const SUMMARY_GRID =
-  'grid grid-cols-[minmax(0,1fr)_auto_1.5rem] items-start gap-x-4 gap-y-0.5 px-2 py-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto_1.5rem]';
+  'grid grid-cols-[minmax(0,1fr)_auto_1.5rem] items-start gap-x-4 gap-y-0.5 px-2 py-2 @xl:grid-cols-[12rem_minmax(0,1fr)_auto_1.5rem]';
+/** The label's cell: its own line in a narrow column, the first column otherwise. */
+export const SUMMARY_LABEL = 'col-span-3 @xl:col-span-1';
 /** Indent that lines an open editor up with the value column (px-2 + 12rem + gap-x-4). */
-export const SUMMARY_VALUE_INDENT = 'sm:pl-54';
+export const SUMMARY_VALUE_INDENT = '@xl:pl-54';
 
 /** Controls drawn as plain text until hovered or focused, so the value, not its box, is what the eye reads. */
 const QUIET_CONTROL = '-ml-1.5 border-transparent bg-transparent px-1.5 text-body font-medium hover:border-input';
+/**
+ * Typed values (numbers, paths) keep a faint dashed underline at rest: the one sign, without hover (touch has
+ * none), that the bold text can be edited. Hover and focus draw the full box.
+ */
+const EDITABLE_TEXT = 'border-dashed border-b-input hover:border-solid focus-visible:border-solid';
+/** No stepper arrows: they appear on focus and would push the unit sideways. Arrow keys still step. */
+const NO_STEPPER =
+  '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
 /**
  * A number in display units (seconds, percent) that saves on Enter or blur, in stored units.
@@ -79,8 +91,8 @@ export function NumberField({
   const commit = () => {
     if (draft === null) return;
     const raw = draft.trim();
-    setDraft(null);
     if (raw === '' || raw === shown) {
+      setDraft(null);
       setError(null);
       return;
     }
@@ -99,6 +111,8 @@ export function NumberField({
       setError('Enter a whole number.');
       return;
     }
+    // A rejected entry stays in the box beside its error, so it can be corrected; Escape restores the saved value.
+    setDraft(null);
     setError(null);
     // Seconds may have decimals; the stored milliseconds must still be whole.
     const stored = integer ? Math.round(fromDisplay(parsed, factor)) : fromDisplay(parsed, factor);
@@ -131,7 +145,7 @@ export function NumberField({
               setError(null);
             }
           }}
-          className={cn(QUIET_CONTROL, 'field-sizing-content w-auto min-w-10 max-w-32')}
+          className={cn(QUIET_CONTROL, EDITABLE_TEXT, NO_STEPPER, 'field-sizing-content w-auto min-w-8 max-w-32')}
         />
         {unit && <span className="text-ui text-muted-foreground">{unit}</span>}
       </span>
@@ -197,7 +211,7 @@ function TextField({
           commit();
         } else if (event.key === 'Escape') setDraft(null);
       }}
-      className={cn(QUIET_CONTROL, 'w-[calc(100%+0.375rem)]')}
+      className={cn(QUIET_CONTROL, EDITABLE_TEXT, 'w-[calc(100%+0.375rem)]')}
     />
   );
 }
@@ -355,7 +369,7 @@ export function SettingRow({
   return (
     <div role="group" aria-label={item.label} className={SUMMARY_GRID}>
       {breadcrumb && <p className="col-span-full text-meta text-muted-foreground">{breadcrumb}</p>}
-      <div className="col-span-3 pt-1 sm:col-span-1">
+      <div className={cn(SUMMARY_LABEL, 'pt-1')}>
         <p className="text-ui text-muted-foreground">{item.label}</p>
       </div>
       <div className="min-w-0">

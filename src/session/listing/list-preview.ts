@@ -1,4 +1,4 @@
-import { chatTitle, type ChatTitleMessage } from '../../shared/conversation/chat-title.js';
+import { CHAT_TITLE_MESSAGES, chatTitle, type ChatTitleMessage } from '../../shared/conversation/chat-title.js';
 /** Lightweight title projection and bounded reads for resume rows. */
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -7,25 +7,11 @@ import { directLogicalEnds } from '../log/rolling-log.js';
 
 const TITLE_CAP_BYTES = 8 * 1024 * 1024;
 
-/** Same shortening as the full-replay title in the session store. */
-function shorten(text: string): string {
-  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
-}
+/** The resume list's shorter title: the same chat title, cut for the TUI's narrower row. */
+const SHORT_TITLE_MAX = 60;
 
 export function firstPromptFromFacts(facts: readonly Fact[]): string | undefined {
-  for (const fact of facts) {
-    if (fact.type !== 'turn_started') continue;
-    for (const item of fact.input) {
-      if (item.type !== 'user_message') continue;
-      const text = item.content
-        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (text) return shorten(text);
-    }
-  }
-  return undefined;
+  return chatTitle(userMessagesOf(facts), SHORT_TITLE_MAX);
 }
 
 /** The Client API title: the shared chat title over the opening user messages. */
@@ -46,34 +32,39 @@ function* userMessagesOf(facts: readonly Fact[]): Generator<ChatTitleMessage> {
   }
 }
 
-function titleFromLine(line: Buffer): string | undefined {
+type LoggedTurnStart = {
+  type?: string;
+  input?: readonly { type?: string; content?: readonly { type?: string; text?: string }[] }[];
+};
+
+function turnStartFromLine(line: Buffer): LoggedTurnStart | undefined {
   if (!line.includes('turn_started')) return undefined;
-  let fact: {
-    type?: string;
-    input?: readonly { type?: string; content?: readonly { type?: string; text?: string }[] }[];
-  };
+  let fact: LoggedTurnStart;
   try {
     fact = JSON.parse(line.toString('utf8')).fact;
   } catch {
     return undefined;
   }
-  if (fact?.type !== 'turn_started' || !fact.input) return undefined;
-  for (const item of fact.input) {
-    if (item.type !== 'user_message' || !item.content) continue;
-    const text = item.content
-      .flatMap((part) => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : []))
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (text) return text;
-  }
-  return undefined;
+  return fact?.type === 'turn_started' && fact.input ? fact : undefined;
 }
 
-/** First user prompt, from the start of the root log, or absent when it is not in the cap. */
+function* loggedUserMessages(fact: LoggedTurnStart): Generator<readonly { type?: string; text?: string }[]> {
+  for (const item of fact.input ?? []) if (item.type === 'user_message' && item.content) yield item.content;
+}
+
+const partsText = (content: readonly { type?: string; text?: string }[], separator: string): string =>
+  content.flatMap((part) => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])).join(separator);
+
+/** The chat title from the start of the root log, or absent when its opening is not in the cap. */
 export function readDirectResumeTitle(filePath: string): string | undefined {
-  const text = readFirstPrompt(filePath);
-  return text === undefined ? undefined : shorten(text);
+  const messages: ChatTitleMessage[] = [];
+  scanTurnStarts(filePath, (fact) => {
+    for (const content of loggedUserMessages(fact)) {
+      messages.push({ text: partsText(content, ''), hasImage: content.some((part) => part.type === 'image') });
+    }
+    return messages.length >= CHAT_TITLE_MESSAGES;
+  });
+  return chatTitle(messages, SHORT_TITLE_MAX);
 }
 
 /**
@@ -107,7 +98,24 @@ export function readDirectListDetails(
   );
 }
 
+/** The whole first prompt, whitespace collapsed, as legacy `--resume ls` reads it. */
 function readFirstPrompt(filePath: string): string | undefined {
+  let prompt: string | undefined;
+  scanTurnStarts(filePath, (fact) => {
+    for (const content of loggedUserMessages(fact)) {
+      const text = partsText(content, ' ').replace(/\s+/g, ' ').trim();
+      if (text) {
+        prompt = text;
+        return true;
+      }
+    }
+    return false;
+  });
+  return prompt;
+}
+
+/** Visits each `turn_started` fact from the start of a log, within the cap, until `visit` returns true. */
+function scanTurnStarts(filePath: string, visit: (fact: LoggedTurnStart) => boolean): void {
   const fd = openSync(filePath, 'r');
   try {
     let pending = Buffer.alloc(0);
@@ -116,21 +124,20 @@ function readFirstPrompt(filePath: string): string | undefined {
       const want = Math.min(64 * 1024, TITLE_CAP_BYTES - position);
       const chunk = Buffer.alloc(want);
       const n = readSync(fd, chunk, 0, want, position);
-      if (n <= 0) return undefined;
+      if (n <= 0) return;
       position += n;
       pending = Buffer.concat([pending, chunk.subarray(0, n)]);
       let start = 0;
       while (start < pending.length) {
         const end = pending.indexOf(0x0a, start);
         if (end < 0) break;
-        const title = titleFromLine(pending.subarray(start, end));
-        if (title) return title;
+        const fact = turnStartFromLine(pending.subarray(start, end));
+        if (fact && visit(fact)) return;
         start = end + 1;
       }
       pending = pending.subarray(start);
-      if (pending.length >= TITLE_CAP_BYTES) return undefined;
+      if (pending.length >= TITLE_CAP_BYTES) return;
     }
-    return undefined;
   } finally {
     closeSync(fd);
   }

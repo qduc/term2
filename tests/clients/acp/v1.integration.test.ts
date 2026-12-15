@@ -448,7 +448,8 @@ describe.concurrent('ACP v1 built CLI compatibility for Air', () => {
       });
       const list = await context.request(acp.methods.agent.session.list, { cwd: workspace });
       const title = list.sessions.find((session) => session.sessionId === sessionId)?.title;
-      expect(title).toHaveLength(60);
+      // Cut at a word boundary within the 60-character resume-list width.
+      expect(title!.length).toBeLessThanOrEqual(60);
       expect(title).toMatch(/^Plan the implementation .*…$/);
       expect(updates.filter(({ update }) => update.sessionUpdate === 'session_info_update')).toEqual([
         { sessionId, update: { sessionUpdate: 'session_info_update', title } },

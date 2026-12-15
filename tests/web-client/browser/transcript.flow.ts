@@ -528,12 +528,12 @@ test('switching between running chats keeps each working timer on its own server
 
   // Switching back to each running chat resumes its own server-backed elapsed time, not zero.
   const list = page.getByRole('region', { name: 'Chats and folders' });
-  await list.getByRole('button', { name: /^first running chat timer,/ }).click();
+  await list.getByRole('button', { name: /^first running chat timer,/i }).click();
   await expect(conversation(page)).toContainText('first held reply');
   await expect.poll(() => elapsedSeconds(page), { timeout: 5_000 }).not.toBeNull();
   expect((await elapsedSeconds(page))!).toBeGreaterThanOrEqual(firstBeforeSwitch);
 
-  await list.getByRole('button', { name: /^second running chat timer,/ }).click();
+  await list.getByRole('button', { name: /^second running chat timer,/i }).click();
   await expect(conversation(page)).toContainText('second held reply');
   await expect.poll(() => elapsedSeconds(page), { timeout: 5_000 }).not.toBeNull();
   expect((await elapsedSeconds(page))!).toBeGreaterThanOrEqual(secondBeforeSwitch);

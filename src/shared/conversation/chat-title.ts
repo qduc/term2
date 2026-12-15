@@ -13,7 +13,7 @@ export type ChatTitleMessage = { readonly text: string; readonly hasImage?: bool
 /** Titles longer than this end at a word boundary with an ellipsis. */
 const CHAT_TITLE_MAX = 80;
 /** Only the opening messages decide a title, so it settles early and never tracks later turns. */
-const MESSAGES_CONSIDERED = 3;
+export const CHAT_TITLE_MESSAGES = 3;
 
 const SKILL_END = '</skill>';
 const BRIEFING_HEADING = '# Continuation briefing';
@@ -23,13 +23,13 @@ const FILLER =
   /^(?:(?:hey|hi|hello|ok(?:ay)?|so|now|alright)\b[,!.]?\s+)?(?:(?:can|could|would|will) (?:you|we) (?:please )?|please |i (?:want|need|would like) (?:you )?to |help me (?:to )?|let'?s )/i;
 
 /** Title for a chat from its user messages in order, or undefined when none says anything yet. */
-export function chatTitle(messages: Iterable<ChatTitleMessage>): string | undefined {
+export function chatTitle(messages: Iterable<ChatTitleMessage>, max = CHAT_TITLE_MAX): string | undefined {
   let smallTalk: string | undefined;
   let considered = 0;
   for (const message of messages) {
-    if (considered++ >= MESSAGES_CONSIDERED) break;
+    if (considered++ >= CHAT_TITLE_MESSAGES) break;
     const request = requestText(message.text);
-    const title = request === undefined ? undefined : shorten(compact(request));
+    const title = request === undefined ? undefined : shorten(compact(request), max);
     if (!title) {
       if (message.hasImage) return smallTalk ?? '[image]';
       continue;
@@ -84,7 +84,7 @@ function compact(text: string): string {
 }
 
 /** First sentence, without conversational lead-ins, cut at a word boundary. */
-function shorten(text: string): string | undefined {
+function shorten(text: string, max: number): string | undefined {
   let title = text
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -95,8 +95,8 @@ function shorten(text: string): string | undefined {
     .replace(FILLER, '')
     .trim()
     .replace(/[\s.,:;]+$/, '');
-  if (title.length > CHAT_TITLE_MAX) {
-    const cut = title.slice(0, CHAT_TITLE_MAX - 1).replace(/[\uD800-\uDBFF]$/, '');
+  if (title.length > max) {
+    const cut = title.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '');
     const space = cut.lastIndexOf(' ');
     title = `${(space > 20 ? cut.slice(0, space) : cut).replace(/[\s,.;:—-]+$/, '')}…`;
   }

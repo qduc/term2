@@ -43,7 +43,7 @@ test('settings compatibility: startup, mutation, unset helper pool and local the
   await page.goto(`${app.origin}/?settings=safety`);
   const network = page.getByRole('switch', { name: 'Network access from the sandbox' });
   await expect(network).toHaveAttribute('aria-checked', 'false');
-  const networkRow = page.getByText('Network access from the sandbox', { exact: true }).locator('xpath=../../..');
+  const networkRow = page.getByRole('group', { name: 'Network access from the sandbox' });
   await networkRow.getByRole('button', { name: 'Reset to default' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('Allow network access from the sandbox?');
@@ -122,7 +122,10 @@ test('settings reset to the gateway defaults, including an unset value, without 
   );
   await expect(reset).toHaveCount(1);
   await expect(retry).toHaveValue('0');
-  await expect(page.getByText('Modified', { exact: true })).toBeVisible();
+  // A changed value names its default beside it, and only its own line offers Reset.
+  const retryRow = page.getByRole('group', { name: 'Retries after network errors' });
+  await expect(retryRow.getByText(`· default ${defaults['agent.retryAttempts'].defaultValue} retries`)).toBeVisible();
+  await expect(retryRow.getByRole('button', { name: 'Reset to default' })).toBeVisible();
   await reset.click();
   await expect(retry).toHaveValue(String(defaults['agent.retryAttempts'].defaultValue));
   await page.reload();
@@ -137,8 +140,7 @@ test('settings reset to the gateway defaults, including an unset value, without 
   await address.fill('https://firecrawl.example');
   await address.press('Enter');
   const addressReset = page
-    .getByText('Firecrawl server address', { exact: true })
-    .locator('xpath=../../..')
+    .getByRole('group', { name: 'Firecrawl server address' })
     .getByRole('button', { name: 'Reset to default' });
   await expect(addressReset).toBeEnabled();
   await page.reload();
@@ -217,7 +219,11 @@ test('settings groups span catalog sources and keep consistent search labels', a
 
   const search = page.getByRole('searchbox', { name: 'Search settings' });
   await search.fill('background timeout tools', { timeout: 5_000 });
-  await expect(page.getByText('Advanced › Shell and tools › Background shell timeout', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Background shell timeout' })
+      .getByText('Advanced › Shell and tools', { exact: true }),
+  ).toBeVisible();
   await search.clear();
 
   await section(page, 'Models');

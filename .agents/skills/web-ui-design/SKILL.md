@@ -46,6 +46,12 @@ where should my eye focus?" Every screen needs a clear answer.
   (label, value in bold, extras in grey, a secondary value on the right); clicking opens
   the editor in place, one at a time (`ModelsSummary.tsx`). The owner preferred this over
   "same rows, quieter controls".
+- **Summary rows everywhere, one click to change** (December 2026). Every settings section
+  uses the same grid (`SUMMARY_GRID` in `SettingRow.tsx`): label, bold value, switch, and a
+  fixed slot for save state and Reset. A single value is a control drawn as text until
+  hover or focus, so one click edits it; only lists open an editor. A changed value names
+  its default beside it ("· default 120 seconds") instead of a "Modified" tag, and the
+  reserved slot means a change never moves the line.
 - **Say a group's explanation once**, under the group heading, not under every row.
 
 ## 3. Fewer controls, grouped by what they change

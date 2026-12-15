@@ -223,13 +223,16 @@ export function FavoriteModelsControl({
   );
 }
 
-/** Folders granted Docker control. The web can only take a grant away. */
+/** Docker grants (folders or commands). The web can only take a grant away. */
 export function RevokeListControl({
   value,
+  empty,
   disabled,
   onChange,
 }: {
   value: unknown;
+  /** What the empty list says; each list grants something different. */
+  empty: string;
   disabled?: boolean;
   onChange: (next: string[]) => void;
 }) {
@@ -237,7 +240,7 @@ export function RevokeListControl({
   return (
     <ChipList
       chips={entries.map((entry) => ({ key: entry, label: <span className="font-mono text-meta">{entry}</span>, title: entry }))}
-      empty="No folders have Docker access."
+      empty={empty}
       disabled={disabled}
       onRemove={(index) => onChange(entries.filter((_, at) => at !== index))}
     />

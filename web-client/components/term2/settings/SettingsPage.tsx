@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Loader2, Search } from 'lucide-react';
 import {
   AlertDialog,
@@ -38,6 +38,7 @@ import {
   matchesQuery,
   sectionLabel,
   textMatches,
+  toDisplay,
   visibleItems,
   type SettingItem,
   type SettingsSectionId,
@@ -399,81 +400,91 @@ export function SettingsPage({
     );
   };
 
-  /** One switch, and when it is on, the share of the context window at which compaction starts. */
-  const compactionControl = (item: SettingItem) => {
-    const [enabledKey] = itemKeys(item);
+  /** When compaction is on, the share of the context window at which it starts; the switch sits on the right. */
+  const compactionValue = (item: SettingItem) => {
+    const [enabledKey, thresholdKey] = itemKeys(item);
+    if (stored(enabledKey) !== true) return <span className="text-body text-muted-foreground">Off</span>;
     const saving = rowStatus[item.id]?.state === 'saving';
+    return (
+      <span className="inline-flex items-center gap-1 text-ui text-muted-foreground">
+        At
+        <NumberField
+          id={controlId(thresholdKey)}
+          label="Compaction threshold in percent"
+          value={stored(thresholdKey)}
+          factor={item.factor}
+          unit={item.unit}
+          min={item.min}
+          max={item.max}
+          step={item.step}
+          disabled={Boolean(lockedReason(item)) || saving}
+          saving={saving}
+          onCommit={(value) => requestServer(item, [{ key: thresholdKey, value }])}
+        />
+      </span>
+    );
+  };
+
+  const compactionSwitch = (item: SettingItem) => {
+    const [enabledKey] = itemKeys(item);
     return (
       <Switch
         id={controlId(item.id)}
         aria-label={item.label}
         checked={stored(enabledKey) === true}
-        disabled={Boolean(lockedReason(item)) || saving}
+        disabled={Boolean(lockedReason(item)) || rowStatus[item.id]?.state === 'saving'}
         onCheckedChange={(checked) => requestServer(item, [{ key: enabledKey, value: checked }])}
       />
     );
   };
 
-  const compactionThreshold = (item: SettingItem) => {
-    const [enabledKey, thresholdKey] = itemKeys(item);
-    if (stored(enabledKey) !== true) return undefined;
+  /** No limit is stored as 0. The switch turns the limit on; the value is the limit in seconds, or "No limit". */
+  const durationUnlimited = (item: SettingItem) => {
+    const value = stored(itemKeys(item)[0] ?? item.id);
+    return value === 0 || value === undefined || value === null;
+  };
+
+  const durationValue = (item: SettingItem) => {
+    const [key] = itemKeys(item);
+    if (durationUnlimited(item)) return <span className="text-body font-medium text-foreground">No limit</span>;
     const saving = rowStatus[item.id]?.state === 'saving';
-    const locked = Boolean(lockedReason(item));
     return (
-          <div className="flex flex-wrap items-center gap-2 text-ui text-foreground">
-            <span>Compact when the context is</span>
-            <NumberField
-              id={controlId(thresholdKey)}
-              label="Compaction threshold in percent"
-              value={stored(thresholdKey)}
-              factor={item.factor}
-              unit={item.unit}
-              min={item.min}
-              max={item.max}
-              step={item.step}
-              disabled={locked || saving}
-              saving={saving}
-              onCommit={(value) => requestServer(item, [{ key: thresholdKey, value }])}
-            />
-          </div>
+      <NumberField
+        id={controlId(item.id)}
+        label={`${item.label} in ${item.unit}`}
+        value={stored(key)}
+        factor={item.factor}
+        unit={item.unit}
+        min={item.min}
+        integer={item.integer}
+        disabled={Boolean(lockedReason(item)) || saving}
+        saving={saving}
+        onCommit={(next) => requestServer(item, [{ key, value: next }])}
+      />
     );
   };
 
-  /** A "No limit" switch (stored as 0) and, when limited, the limit in seconds. */
-  const durationLimitControl = (item: SettingItem) => {
+  const durationSwitch = (item: SettingItem) => {
     const [key] = itemKeys(item);
-    const value = stored(key);
-    const unlimited = value === 0 || value === undefined || value === null;
-    const saving = rowStatus[item.id]?.state === 'saving';
-    const locked = Boolean(lockedReason(item));
     return (
-      <div className="flex flex-col items-start gap-2 sm:items-end">
-        <label className="flex items-center gap-2 text-ui text-muted-foreground">
-          No limit
-          <Switch
-            checked={unlimited}
-            disabled={locked || saving}
-            onCheckedChange={(checked) =>
-              requestServer(item, [{ key, value: checked ? 0 : DEFAULT_REQUEST_LIMIT_MS }])
-            }
-          />
-        </label>
-        {!unlimited && (
-          <NumberField
-            id={controlId(item.id)}
-            label={`${item.label} in ${item.unit}`}
-            value={value}
-            factor={item.factor}
-            unit={item.unit}
-            min={item.min}
-            integer={item.integer}
-            disabled={locked || saving}
-            saving={saving}
-            onCommit={(next) => requestServer(item, [{ key, value: next }])}
-          />
-        )}
-      </div>
+      <Switch
+        aria-label={`Limit ${item.label.toLowerCase()}`}
+        checked={!durationUnlimited(item)}
+        disabled={Boolean(lockedReason(item)) || rowStatus[item.id]?.state === 'saving'}
+        onCheckedChange={(checked) => requestServer(item, [{ key, value: checked ? DEFAULT_REQUEST_LIMIT_MS : 0 }])}
+      />
     );
+  };
+
+  /** A setting's default in words, shown beside a changed number or choice. */
+  const defaultLabel = (item: SettingItem): string | undefined => {
+    if (item.kind !== 'number' && item.kind !== 'select') return undefined;
+    const fallback = item.source === 'local' ? LOCAL_DEFAULTS[item.id] : defaultValue(itemKeys(item)[0] ?? item.id);
+    if (fallback === undefined || fallback === null) return undefined;
+    if (item.kind === 'select') return item.options?.find((option) => option.value === fallback)?.label;
+    if (typeof fallback !== 'number') return undefined;
+    const shown = toDisplay(fallback, item.factor ?? 1).toLocaleString();
+    return item.unit ? `${shown} ${item.unit}` : shown;
   };
 
   const providerLabel = (id: string) =>
@@ -506,7 +517,7 @@ export function SettingsPage({
       );
     if (item.kind === 'nicknames')
       return <NicknamesControl value={value} models={models} providerLabel={providerLabel} disabled={disabled} onChange={save} />;
-    return <RevokeListControl value={value} disabled={disabled} onChange={save} />;
+    return <RevokeListControl value={value} empty={item.placeholder ?? 'None.'} disabled={disabled} onChange={save} />;
   };
 
   /** A helper tier's reasoning effort, beside its models; unset uses the chat's effort. */
@@ -559,7 +570,7 @@ export function SettingsPage({
           ? 'Sandboxed commands can use the network after you confirm.'
           : 'Sandboxed network access follows your term2 configuration.';
     return (
-      <div key="info:sandbox" className="py-4">
+      <div key="info:sandbox" className="px-2 py-3">
         {breadcrumb && <p className="mb-0.5 text-meta text-muted-foreground">{breadcrumb}</p>}
         <h3 className="text-ui font-medium text-foreground">Sandbox and network</h3>
         <p className="mt-0.5 text-ui text-muted-foreground">
@@ -586,15 +597,21 @@ export function SettingsPage({
       item.kind === 'credential'
         ? credentialControl(item)
         : item.kind === 'compaction'
-          ? compactionControl(item)
+          ? compactionValue(item)
           : item.kind === 'duration-limit'
-            ? durationLimitControl(item)
+            ? durationValue(item)
             : item.kind === 'model-tier'
-              ? tierEffortControl(item)
+              ? (
+                  <div className="w-full space-y-2 py-1">
+                    {listControl(item)}
+                    {tierEffortControl(item)}
+                  </div>
+                )
               : LIST_KINDS.has(item.kind)
-                ? // The list editor sits under the description; nothing on the right.
-                  <></>
+                ? <div className="w-full py-1">{listControl(item)}</div>
                 : undefined;
+    const trailing =
+      item.kind === 'compaction' ? compactionSwitch(item) : item.kind === 'duration-limit' ? durationSwitch(item) : undefined;
     return (
       <SettingRow
         key={item.id}
@@ -602,12 +619,13 @@ export function SettingsPage({
         breadcrumb={breadcrumb}
         value={item.source === 'local' ? localValue(item.id) : stored(item.id)}
         modified={isModified(item)}
+        defaultLabel={defaultLabel(item)}
         lockedReason={lockedReason(item)}
         status={rowStatus[item.id]}
         onCommit={(value) => commit(item, value)}
         onReset={() => reset(item)}
         control={control}
-        below={item.kind === 'compaction' ? compactionThreshold(item) : listControl(item)}
+        trailing={trailing}
       />
     );
   };
@@ -662,7 +680,7 @@ export function SettingsPage({
         setQuery('');
         onOpen();
       }}
-      className="flex w-full items-center justify-between gap-4 py-4 text-left"
+      className="flex w-full items-center justify-between gap-4 rounded-control px-2 py-2.5 text-left transition-colors hover:bg-accent"
     >
       <span>
         <span className="block text-meta text-muted-foreground">{crumb}</span>
@@ -692,14 +710,14 @@ export function SettingsPage({
     );
   } else if (needle) {
     body = (
-      <div>
-        <h2 className="text-body font-semibold text-foreground">Search results</h2>
-        <p className="mt-1 text-ui text-muted-foreground">
+      <div className="-mx-2">
+        <h2 className="px-2 text-body font-semibold text-foreground">Search results</h2>
+        <p className="mt-1 px-2 text-ui text-muted-foreground">
           {resultCount === 0
             ? `Nothing matches “${query.trim()}”.`
             : `${resultCount} result${resultCount === 1 ? '' : 's'} for “${query.trim()}”.`}
         </p>
-        <div className="mt-2 divide-y">
+        <div className="mt-3">
           {sectionResults.map((entry) =>
             linkRow(`section:${entry.id}`, 'Section', entry.label, SECTION_DESCRIPTIONS[entry.id], () =>
               onNavigate(entry.id),
@@ -717,7 +735,7 @@ export function SettingsPage({
           {searchResults.map((item) =>
             renderItem(
               item,
-              [sectionLabel(item.section), settingGroupLabel(item.groupId), item.label].filter(Boolean).join(' › '),
+              [sectionLabel(item.section), settingGroupLabel(item.groupId)].filter(Boolean).join(' › '),
             ),
           )}
         </div>
@@ -759,16 +777,17 @@ export function SettingsPage({
     const sectionItems = items.filter((item) => item.section === section);
     const groups = groupSettingItems(sectionItems);
     body = (
-      <div>
+      <div className="-mx-2 mt-2">
         {groups.map((group, index) => (
-          <Fragment key={group.key}>
+          <section key={group.key} className={index > 0 ? 'mt-7' : 'mt-5'}>
             {group.copy && (
-              <h3 className={cn('text-meta font-medium uppercase tracking-wide text-muted-foreground', index > 0 ? 'mt-8' : 'mt-6')}>
-                {group.copy.label}
+              <h3 className="mb-1.5 px-2 text-meta text-muted-foreground">
+                <span className="font-medium uppercase tracking-wide">{group.copy.label}</span>
+                {group.copy.note && <span> · {group.copy.note}</span>}
               </h3>
             )}
-            <div className="divide-y">{group.items.map((item) => renderItem(item))}</div>
-          </Fragment>
+            <div>{group.items.map((item) => renderItem(item))}</div>
+          </section>
         ))}
       </div>
     );

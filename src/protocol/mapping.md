@@ -88,7 +88,12 @@ the accepted boundary before applying a captured state. The fold owns usage
 (including optional cache-write counters), per-request freshness/speed, turn
 results and terminal, request costs, queue and submission reads, notifications,
 goals/verification, accepted notices, task results and accepted interaction
-payloads. In particular synchronization cannot replace the review on an open
+payloads. It also owns `activeTurnStartedAt`: the accepted `FactLine.at` of the
+active foreground turn's `turn_started` fact, carried through the event's
+`occurredAt`, preserved in snapshots reconstructed from the accepted prefix, and
+cleared on the turn terminal and session rotation. Absent/null means no active
+turn or an unavailable timestamp; clients must not replace it with a local
+first-seen time. In particular synchronization cannot replace the review on an open
 interaction with an unenriched native request. A cost display without a
 producer is not inferred from usage; settled cost records are independent.
 Native reconciliation still supplies transcript detail and timing-sensitive

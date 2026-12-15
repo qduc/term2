@@ -57,6 +57,8 @@ export type ChatFacts = {
   // turn and connection
   readonly lastTurn: Term2TurnView | undefined;
   readonly runningTurnId: string | null;
+  /** Server-reported start timestamp for the running turn, from its accepted turn_started fact. */
+  readonly runningTurnStartedAt: string | null;
   readonly hasStreamingTurn: boolean;
   readonly interactionPending: boolean;
   readonly aborting: boolean;
@@ -278,6 +280,8 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const canAbort = view.status === 'running' || view.status === 'connected';
     const activeStreamingTurn = view.turns.find((turn) => turn.status === 'streaming' || turn.status === 'pending');
     const hasStreamingTurn = Boolean(activeStreamingTurn);
+    const runningTurnStartedAt =
+      activeStreamingTurn && view.session?.activeTurnStartedAt ? view.session.activeTurnStartedAt : null;
     const lastTurn = view.turns[view.turns.length - 1];
     const firstMessageVisible = Boolean(
       shell.firstSend && sessionId && view.sessionId === sessionId &&
@@ -390,6 +394,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       firstMessages,
       lastTurn,
       runningTurnId: activeStreamingTurn?.turnId ?? null,
+      runningTurnStartedAt,
       hasStreamingTurn,
       interactionPending,
       aborting,

@@ -67,6 +67,7 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
           ? {
               status: 'running' as const,
               activeTurnId: event.turnId,
+              activeTurnStartedAt: event.occurredAt ?? null,
               reasoning: '',
               thinking: false,
               reasoningIdentity: null,
@@ -276,6 +277,7 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
         configuration: { ...event.payload.configuration },
         status: 'idle' as const,
         activeTurnId: null,
+        activeTurnStartedAt: null,
         messages: [],
         tools: [],
         unmatchedToolResults: [],
@@ -357,6 +359,7 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
         ...(state.activeTurnId === event.turnId || state.activeTurnId === null
           ? {
               activeTurnId: null,
+              activeTurnStartedAt: null,
               thinking: false,
               status: event.payload.outcome === 'interrupted' ? ('interrupted' as const) : ('idle' as const),
             }

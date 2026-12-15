@@ -52,6 +52,8 @@ export type WireSnapshot = {
   readonly model: WireModel;
   readonly configuration: WireConfiguration;
   readonly activeTurnId: string | null;
+  /** Accepted FactLine.at of the active foreground turn's turn_started fact; null when no turn is active or unavailable. */
+  readonly activeTurnStartedAt?: string | null;
   readonly messages: readonly WireMessage[];
   readonly tools: readonly WireTool[];
   /** Transcripts of earlier physical logs of this logical session, oldest first; each rollover appends one. */

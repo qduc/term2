@@ -84,6 +84,14 @@ export async function expectNoRunningTurn(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Send message' })).toBeVisible();
 }
 
+/** Whole seconds shown on the live status line, or null when the line or its timer is absent. */
+export async function elapsedSeconds(page: Page): Promise<number | null> {
+  const status = page.getByRole('log', { name: 'Conversation' }).locator('p[role="status"]');
+  if ((await status.count()) === 0) return null;
+  const match = (await status.textContent())?.match(/(\d+)s\s*$/u);
+  return match ? Number(match[1]) : null;
+}
+
 export async function sessionIds(page: Page, app: WebApp): Promise<string[]> {
   const response = await page.request.get(`${app.origin}/api/agent/sessions?limit=20`);
   expect(response.ok()).toBe(true);

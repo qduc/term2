@@ -227,6 +227,12 @@ hydration/stream contract failure and reload requirements. Abort is cancellation
 not evidence that a remote accepted mutation was undone. A stream protocol error
 or replay gap cannot authorize a v1 fallback or invented successful receipt.
 
+If `next dev` returns an HTML 404 for an API path, check `.next/dev/types/routes.d.ts`
+before debugging the gateway. Next 16.2.4 can finish a partial startup scan after
+a complete scan and lose nested routes such as `images/[ref]`. The pnpm patch
+serializes dev route updates. On Next upgrades, check that a second watcher event
+during slow proxy analysis leaves all API routes registered before dropping the patch.
+
 Browser paths under `app/api/agent/` and `app/api/term2/` are Node.js BFF handlers.
 `lib/server/proxy.ts#rpc` maps them to the private gateway API; a browser GET may
 become a purpose-bound POST control RPC (with per-route timeout override where

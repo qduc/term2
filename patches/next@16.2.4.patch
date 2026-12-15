@@ -1,0 +1,22 @@
+diff --git a/dist/server/lib/router-utils/setup-dev-bundler.js b/dist/server/lib/router-utils/setup-dev-bundler.js
+--- a/dist/server/lib/router-utils/setup-dev-bundler.js
++++ b/dist/server/lib/router-utils/setup-dev-bundler.js
+@@ -299,3 +299,12 @@
+         let initialWatchTime = performance.now() + performance.timeOrigin;
+-        wp.on('aggregated', async ()=>{
++        // Watchpack does not await listeners. A partial startup scan must not
++        // overwrite a newer scan's dynamic matchers and generated route types.
++        let scans = Promise.resolve();
++        wp.on('aggregated', ()=>{
++            scans = scans.then(refreshRoutes).catch((error)=>{
++                if (!resolved) reject(error);
++                else _log.warn('Failed to reload dynamic routes:', error);
++            });
++        });
++        async function refreshRoutes() {
+             var _serverFields_middleware, _serverFields_middleware1;
+@@ -858,3 +867,3 @@
+             }
+-        });
++        }
+         wp.watch({

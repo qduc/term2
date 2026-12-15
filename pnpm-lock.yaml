@@ -223,6 +223,7 @@ patchedDependencies:
   '@anthropic-ai/sandbox-runtime@0.0.83': ffdc8560198091fa598d876e0edbb4361b055eac4c92d19ac214377fb443b1c1
   ink-prompt@0.4.3: 9a2e81dec6a8878201fd23aa9fa2d0c30dfc6ad2b6d5c2709c8cf9bca45a5044
   ink@7.0.1: 6909b90a22bc668163e76d57ce5206652acdf6f94f1351a17d71e1b25fd690fc
+  next@16.2.4: 0ec2e3d63a6e1200102726034b8df20053e7183e507cf3711040526ffbf0daae
 
 importers:
 
@@ -293,7 +294,7 @@ importers:
         version: 11.0.0
       next:
         specifier: 16.2.4
-        version: 16.2.4(@babel/core@7.28.5(supports-color@7.2.0))(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+        version: 16.2.4(patch_hash=0ec2e3d63a6e1200102726034b8df20053e7183e507cf3711040526ffbf0daae)(@babel/core@7.28.5(supports-color@7.2.0))(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       node-forge:
         specifier: 1.4.0
         version: 1.4.0
@@ -441,7 +442,7 @@ importers:
         version: 0.462.0(react@19.2.5)
       next:
         specifier: 16.2.4
-        version: 16.2.4(@babel/core@7.28.5(supports-color@7.2.0))(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+        version: 16.2.4(patch_hash=0ec2e3d63a6e1200102726034b8df20053e7183e507cf3711040526ffbf0daae)(@babel/core@7.28.5(supports-color@7.2.0))(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       radix-ui:
         specifier: ^1.8.1
         version: 1.8.1(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -9057,7 +9058,7 @@ snapshots:
     dependencies:
       content-type: 2.1.0
 
-  next@16.2.4(@babel/core@7.28.5(supports-color@7.2.0))(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5):
+  next@16.2.4(patch_hash=0ec2e3d63a6e1200102726034b8df20053e7183e507cf3711040526ffbf0daae)(@babel/core@7.28.5(supports-color@7.2.0))(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5):
     dependencies:
       '@next/env': 16.2.4
       '@swc/helpers': 0.5.15

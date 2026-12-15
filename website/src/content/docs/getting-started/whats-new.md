@@ -7,6 +7,32 @@ description: Published release highlights and changes available only on main.
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.7.0 - December 15, 2026
+
+- Web provider setup is a guided two-step flow: connect, then pick a model.
+- A custom provider can declare model context windows with `contextWindows`; see [Custom Configured Providers](/term2/providers/#custom-configured-providers-anthropic-gemini-local-models).
+- Chats are titled by your request instead of the raw first line, and keep the title through a context rollover.
+- Web folders have one control per job, and every web settings section uses one-click summary rows.
+
+See the [2.7.0 changelog](https://github.com/qduc/term2/blob/v2.7.0/CHANGELOG.md) for details.
+
+## 2.6.0 - December 10, 2026
+
+- Detach from a running daemon session with `/detach` (or by closing the terminal) without stopping its turn or background tasks. `term2 --resume ls` and `/resume` list live daemon sessions first.
+- The web chat's instructions, tool toggles and presets live in one Context panel, with a token-impact estimate on each toggle.
+- Refresh provider model catalogs from the web model picker, edit model nicknames in the terminal pickers, and see a warning when the web UI and daemon versions differ.
+- **Breaking:** session handoff (`/handoff`) is retired in favour of context rollover.
+
+See the [2.6.0 changelog](https://github.com/qduc/term2/blob/v2.6.0/CHANGELOG.md) for details.
+
+## 2.5.0 - December 6, 2026
+
+- New web chats can edit their assistant instructions, pick enabled tool groups per chat, and start in Freehand mode from the new-chat menu. Set a durable goal from the composer with `/goal <your goal>`.
+- Web composer drafts survive folder switches, thread switches and reloads, and both web sidebars can be resized.
+- Better best-effort native Windows support (WSL2 is still recommended).
+
+See the [2.5.0 changelog](https://github.com/qduc/term2/blob/v2.5.0/CHANGELOG.md) for details.
+
 ## 2.4.0 - December 4, 2026
 
 - Explorer, reviewer and worker subagents can run on Claude Code or Google Antigravity. Both are off by default and need Linux; see [Run subagents on Claude Code or Antigravity](/term2/modes/subagents/#run-subagents-on-claude-code-or-antigravity-optional).

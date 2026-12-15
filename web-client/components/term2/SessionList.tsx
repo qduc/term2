@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Folder, Monitor, Plus, Search, Server, SquarePen, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -143,6 +143,7 @@ export function SessionList({
   firstMessages,
   nextCursor = null,
   onNextPage,
+  reveal = null,
 }: {
   sessions: SessionListItem[];
   selected: string | null;
@@ -162,6 +163,8 @@ export function SessionList({
   firstMessages?: Record<string, string>;
   nextCursor?: string | null;
   onNextPage?: () => void;
+  /** A request to show a folder: switch to Folders, expand it and scroll it into view. A new `seq` repeats it. */
+  reveal?: { workspaceId: string; seq: number } | null;
 }) {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -169,16 +172,19 @@ export function SessionList({
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   useEffect(() => setCollapsed(readCollapsed()), []);
 
+  const saveCollapsed = (next: Set<string>) => {
+    try {
+      window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Collapse state is a convenience; ignore storage failures.
+    }
+  };
   const toggleFolder = (workspaceId: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (next.has(workspaceId)) next.delete(workspaceId);
       else next.add(workspaceId);
-      try {
-        window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
-      } catch {
-        // Collapse state is a convenience; ignore storage failures.
-      }
+      saveCollapsed(next);
       return next;
     });
   };
@@ -256,6 +262,41 @@ export function SessionList({
     // folderName reads workspaces and workspaceMetadata, which are listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries, workspaces, workspaceMetadata]);
+
+  // A host folder with no chats starts collapsed, so "open" means opposite membership in `collapsed` for it.
+  const startsCollapsed = (folder: (typeof folders)[number]) =>
+    folder.saved?.kind === 'host' && folder.chats.length === 0 && folder.workspaceId !== selectedWorkspaceId;
+
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  // A request made before this list mounted (it remounts after loading) is not replayed: it is already stale.
+  const handledReveal = useRef(reveal?.seq);
+  useEffect(() => {
+    if (!reveal || reveal.seq === handledReveal.current) return;
+    handledReveal.current = reveal.seq;
+    setView('Folders');
+    setQuery('');
+    setSearchOpen(false);
+    const folder = folders.find((item) => item.workspaceId === reveal.workspaceId);
+    if (folder) {
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (startsCollapsed(folder)) next.add(folder.workspaceId);
+        else next.delete(folder.workspaceId);
+        saveCollapsed(next);
+        return next;
+      });
+    }
+    setScrollTo(reveal.workspaceId);
+    // Runs once per request; `seq` is what changes between requests.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal?.seq]);
+  useEffect(() => {
+    if (!scrollTo || view !== 'Folders') return;
+    document
+      .querySelector(`[data-folder-id="${CSS.escape(scrollTo)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+    setScrollTo(null);
+  }, [scrollTo, view]);
 
   const needle = query.trim().toLowerCase();
   const matches = needle
@@ -422,8 +463,7 @@ export function SessionList({
             <ul className="space-y-px">
               {folders.map((folder) => {
                 const current = folder.workspaceId === selectedWorkspaceId;
-                const defaultCollapsed =
-                  folder.saved?.kind === 'host' && folder.chats.length === 0 && !current;
+                const defaultCollapsed = startsCollapsed(folder);
                 const open = defaultCollapsed ? collapsed.has(folder.workspaceId) : !collapsed.has(folder.workspaceId);
                 const WorkspaceIcon =
                   folder.saved?.kind === 'host'
@@ -432,13 +472,17 @@ export function SessionList({
                       ? Server
                       : Folder;
                 return (
-                  <li key={folder.workspaceId}>
+                  <li key={folder.workspaceId} data-folder-id={folder.workspaceId}>
                     <div className="group/folder flex items-center rounded-control hover:bg-accent">
                       <button
                         type="button"
                         aria-expanded={open}
                         onClick={() => toggleFolder(folder.workspaceId)}
-                        title={folder.fullPath || folder.name}
+                        title={
+                          folder.saved?.kind === 'host'
+                            ? 'Free-roaming: starts in ~ and can reach any folder you approve'
+                            : folder.fullPath || folder.name
+                        }
                         className={cn(
                           'flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-1.5 text-left text-ui',
                           current ? 'font-medium text-foreground' : 'text-foreground',
@@ -450,9 +494,10 @@ export function SessionList({
                         />
                         <WorkspaceIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                         <span className="truncate">{folder.name}</span>
-                        {folder.access && (
+                        {/* Most folders are read and write; only the exception is worth a label. */}
+                        {folder.access === 'read' && (
                           <span className="shrink-0 rounded-sm bg-muted px-1 py-px text-meta font-normal text-muted-foreground">
-                            {folder.access === 'read_write' ? 'R/W' : 'Read'}
+                            Read only
                           </span>
                         )}
                       </button>
@@ -469,13 +514,12 @@ export function SessionList({
                           <Plus />
                         </Button>
                       )}
-                      {folder.saved && onSavedFolderChanged && (
+                      {folder.saved && folder.saved.kind !== 'host' && onSavedFolderChanged && (
                         <SavedFolderMenu
                           workspace={folder.saved}
                           displayName={folder.name}
                           allowWrite={allowWrite}
                           onChanged={onSavedFolderChanged}
-                          onNewChat={() => onCreate(folder.workspaceId)}
                           className="mr-1 opacity-0 focus-visible:opacity-100 group-hover/folder:opacity-100 data-[state=open]:opacity-100"
                         />
                       )}

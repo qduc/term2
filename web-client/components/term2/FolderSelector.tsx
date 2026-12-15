@@ -19,8 +19,7 @@ import {
 } from 'lucide-react';
 import { term2Client, Term2ApiError } from '../../lib/api/term2';
 import { filterNamedEntries } from '../../lib/term2/picker-filters';
-import type { BrowseEntry, CandidateValidation, WorkspaceAlias } from '../../lib/term2/types';
-import { SavedFolderMenu, type SavedFolderChange } from './SavedFolderMenu';
+import type { BrowseEntry, CandidateValidation } from '../../lib/term2/types';
 
 export interface SelectedTerm2Workspace {
   workspaceId: string;
@@ -69,31 +68,19 @@ function joinPath(base: string, segment: string): string {
   return `${pickerPath(base).replace(/\/+$/u, '')}/${segment}`;
 }
 
-function workspaceShortName(label: string): string {
-  if (!label) return 'Folder';
-  if (pickerPath(label).includes('/')) {
-    return baseName(label);
-  }
-  return label;
-}
-
+/**
+ * Browses to a folder and adds it. Only adding: switching between saved folders is the blank chat's folder menu,
+ * and managing them (access, removal) is the sidebar's. Clicking a row opens that folder; the footer adds the
+ * folder on screen.
+ */
 export function FolderSelector({
   homeFolder,
   allowWrite = false,
-  savedWorkspaces = [],
-  selectedWorkspaceId = null,
-  onSelectExisting,
   onSelected,
-  onSavedFolderChanged,
 }: {
   homeFolder?: string;
   allowWrite?: boolean;
-  savedWorkspaces?: WorkspaceAlias[];
-  selectedWorkspaceId?: string | null;
-  onSelectExisting?: (workspaceId: string) => void;
   onSelected?: (workspace: SelectedTerm2Workspace) => void;
-  /** When set, each saved folder gets a menu to change its access or remove it. */
-  onSavedFolderChanged?: (change: SavedFolderChange) => void;
 }) {
   const [rootPath, setRootPath] = useState<string>('');
   const [rootCandidateId, setRootCandidateId] = useState<string | null>(null);
@@ -355,58 +342,11 @@ export function FolderSelector({
   const rootLabel = homeFolder && rootPath === homeFolder ? '~' : rootPath ? baseName(rootPath) : '';
 
   return (
-    <section aria-labelledby="term2-folder-heading" className="space-y-3.5">
-      <p id="term2-folder-heading" className="text-meta text-muted-foreground">
-        Pick a folder for Term2 to work in. Click a folder to open it, or click <strong className="font-medium text-foreground">Select</strong> on any subfolder.
-      </p>
-
-      {savedWorkspaces.length > 0 && onSelectExisting && (
-        <div className="space-y-1.5">
-          <div className="text-meta font-medium uppercase tracking-wide text-muted-foreground">
-            Saved folders
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {savedWorkspaces.map((workspace) => {
-              const active = workspace.workspaceId === selectedWorkspaceId;
-              const shortName = workspaceShortName(workspace.label);
-              return (
-                <span key={workspace.workspaceId} className="inline-flex max-w-full items-center">
-                <button
-                  type="button"
-                  title={workspace.label}
-                  onClick={() => onSelectExisting(workspace.workspaceId)}
-                  className={`inline-flex max-w-full items-center gap-1.5 rounded-control border px-2.5 py-1.5 text-meta transition-colors ${
-                    active
-                      ? 'border-brand-border bg-brand-subtle font-medium text-brand-text'
-                      : 'border-border bg-muted text-foreground hover:border-input hover:bg-accent'
-                  }`}
-                >
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-brand-text" />
-                  <span className="max-w-[12rem] truncate">{shortName}</span>
-                  <span className="rounded-sm bg-muted px-1 py-0.5 text-meta font-normal text-muted-foreground">
-                    {workspace.access === 'read_write' ? 'R/W' : 'Read'}
-                  </span>
-                  {active && <Check className="h-3 w-3 shrink-0 text-brand-text" />}
-                </button>
-                {onSavedFolderChanged && (
-                  <SavedFolderMenu
-                    workspace={workspace}
-                    displayName={shortName}
-                    allowWrite={allowWrite}
-                    onChanged={onSavedFolderChanged}
-                  />
-                )}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
+    <section aria-label="Folder browser" className="flex min-h-0 flex-1 flex-col gap-3">
       {/* Main file browser surface */}
-      <div className="overflow-hidden rounded-card border border-border bg-card">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-card">
         {/* Path / breadcrumb navigation header */}
-        <div className="flex items-center gap-1 border-b border-border bg-muted px-2 py-1.5">
+        <div className="flex shrink-0 items-center gap-1 border-b border-border bg-muted px-2 py-1.5">
           {homeFolder && (
             <Button
               type="button"
@@ -547,7 +487,7 @@ export function FolderSelector({
         </div>
 
         {/* Filter & view options bar */}
-        <div className="flex items-center gap-2 border-b border-border px-2.5 py-1.5 text-meta">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5 text-meta">
           <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <input
             ref={filterInputRef}
@@ -558,7 +498,7 @@ export function FolderSelector({
               setActiveIndex(0);
             }}
             onKeyDown={handleFilterKeyDown}
-            placeholder="Filter folders… (↑↓ Enter to open)"
+            placeholder="Filter folders"
             aria-label="Filter folders"
             className="min-w-0 flex-1 bg-transparent text-meta text-foreground outline-none placeholder:text-muted-foreground"
           />
@@ -635,8 +575,9 @@ export function FolderSelector({
           </div>
         )}
 
-        {/* Directory list, at a fixed height: showing hidden folders or a fuller folder never resizes the dialog. */}
-        <div className="relative h-64 overflow-y-auto scrollbar-thin">
+        {/* The list takes the room the dialog's fixed height leaves, so the footer below is always on screen and a
+            fuller folder never resizes anything. */}
+        <div className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin">
           {busy ? (
             <div className="flex h-full items-center justify-center gap-2 text-meta text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin text-brand-text" />
@@ -663,8 +604,8 @@ export function FolderSelector({
                   <p className="text-meta font-medium text-muted-foreground">No subfolders here</p>
                   <p className="text-meta text-muted-foreground">
                     {directoryEntries.hiddenCount > 0 && !showHidden
-                      ? `${directoryEntries.hiddenCount} hidden folder${directoryEntries.hiddenCount === 1 ? '' : 's'} · click “Use ${currentName || 'this folder'}” below to select it.`
-                      : `Click “Use ${currentName || 'this folder'}” below to work in this folder.`}
+                      ? `${directoryEntries.hiddenCount} hidden folder${directoryEntries.hiddenCount === 1 ? '' : 's'}. To work here, add ${currentName || 'this folder'} below.`
+                      : `To work here, add ${currentName || 'this folder'} below.`}
                   </p>
                 </>
               )}
@@ -672,15 +613,13 @@ export function FolderSelector({
           ) : (
             <ul role="listbox" aria-label="Subfolders" className="divide-y divide-border p-1">
               {directoryEntries.selectable.map((entry, idx) => {
-                const entryPath = resolveEntryPath(entry);
                 const isHighlighted = idx === clampedActiveIndex && Boolean(filter);
-                const isSelectingThis = selectingPath === entryPath;
                 return (
                   <li
                     key={`${entry.name}-${entry.type}`}
                     role="option"
                     aria-selected={isHighlighted}
-                    className={`group flex items-center gap-1 rounded-control transition-colors ${
+                    className={`flex items-center rounded-control transition-colors ${
                       isHighlighted
                         ? 'bg-brand-subtle'
                         : 'hover:bg-accent'
@@ -703,22 +642,6 @@ export function FolderSelector({
                         <span className="truncate font-mono text-meta text-muted-foreground">→ {entry.targetDisplay}</span>
                       )}
                     </button>
-                    <Button
-                      type="button"
-                      disabled={busy || Boolean(selectingPath)}
-                      aria-label={`Select ${entry.name}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void selectFolderPath(entryPath);
-                      }}
-                      variant="outline" size="xs" className="shrink-0"
-                    >
-                      {isSelectingThis ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Select'}
-                    </Button>
-                    <ChevronRight
-                      aria-hidden
-                      className="mr-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-muted-foreground"
-                    />
                   </li>
                 );
               })}
@@ -747,7 +670,7 @@ export function FolderSelector({
 
         {/* Subtle status strip */}
         {currentPath && !busy && (
-          <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-1 text-meta text-muted-foreground">
+          <div className="flex shrink-0 items-center justify-between border-t border-border bg-muted px-3 py-1 text-meta text-muted-foreground">
             <span className="truncate font-mono" title={currentPath}>
               {currentPath}
             </span>
@@ -761,7 +684,7 @@ export function FolderSelector({
 
       {/* Action footer */}
       {currentPath && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-muted px-3.5 py-2.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             {allowWrite ? (
               <div
@@ -816,7 +739,7 @@ export function FolderSelector({
             ) : (
               <Check className="h-3.5 w-3.5" />
             )}
-            Use {currentName || 'this folder'}
+            Add {currentName || 'this folder'}
           </Button>
         </div>
       )}

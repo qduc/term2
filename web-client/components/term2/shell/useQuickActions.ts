@@ -2,6 +2,8 @@
 
 import { Archive, CircleHelp, Folder, History, Plus, RotateCcw, Settings, Target, Wand2 } from 'lucide-react';
 import { useMemo } from 'react';
+import { useStoreSelector } from '../../../hooks/useStoreSelector';
+import { folderInfo } from '../../../lib/term2/data/folder-info';
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
 import type { QuickActionItem } from '../ComposerPopovers';
@@ -23,6 +25,8 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
     shallowEqual,
   );
   const hasTurns = useSessionView((v) => v.turns.length > 0);
+  const folders = useStoreSelector(shell.data.folders, (s) => s.data);
+  const folderDetails = useStoreSelector(shell.data.folderDetails, (s) => s, shallowEqual);
   return useMemo(() => {
     const { dispatch, ops, session } = shell;
     const items: QuickActionItem[] = [
@@ -109,8 +113,8 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
       },
       {
         id: 'folder',
-        label: 'Choose a folder',
-        hint: 'Grant access to a different local project folder',
+        label: 'Add a folder…',
+        hint: 'Browse to a folder and give Term2 access to it',
         icon: Folder,
         disabled: !localControlEnabled,
         run: () => {
@@ -130,8 +134,24 @@ export function useQuickActions(slashQuery: string | null, clearPalette: () => v
       },
     ];
     const needle = (slashQuery ?? '').toLowerCase();
-    return needle
-      ? items.filter((item) => item.label.toLowerCase().includes(needle) || item.id.includes(needle))
-      : items;
-  }, [shell, f, hasTurns, localControlEnabled, slashQuery, clearPalette, onRestart]);
+    if (!needle) return items;
+    // One row per saved folder, only once the user types: listing every folder by default would bury the actions.
+    const folderItems: QuickActionItem[] = folders.map((folder) => {
+      const name = folderInfo(folder.workspaceId, folderDetails, folders).displayName || folder.label;
+      return {
+        id: `folder-chat-${folder.workspaceId}`,
+        label: `New chat in ${name}`,
+        hint: folder.access === 'read' ? 'Read only' : 'Start a fresh conversation in this folder',
+        icon: Folder,
+        disabled: f.startingChat,
+        run: () => {
+          clearPalette();
+          void ops.createNewChat(folder.workspaceId);
+        },
+      };
+    });
+    return [...items, ...folderItems].filter(
+      (item) => item.label.toLowerCase().includes(needle) || item.id.includes(needle),
+    );
+  }, [shell, f, hasTurns, localControlEnabled, slashQuery, clearPalette, onRestart, folders, folderDetails]);
 }

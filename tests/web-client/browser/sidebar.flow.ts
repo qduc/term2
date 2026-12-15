@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import {
+  addFolderFromDialog,
   expectNoRunningTurn,
   expectSameTranscriptAfterReload,
   openDraftChat,
@@ -67,13 +68,13 @@ test('Recent, Folders and search each show an open chat only once', async ({ pag
   const folders = list.getByRole('button', { name: 'Folders', exact: true });
   const review = list.getByRole('button', { name: /^Review the sidebar design,/ });
   const build = list.getByRole('button', { name: /^Investigate the build,/ });
-  const secondFolder = list.getByRole('button', { name: /^second-folder R\/W$/ });
+  const secondFolder = list.getByRole('button', { name: /^second-folder$/ });
 
   await openDraftChat(page, app);
   await send(page, 'Review the sidebar design');
   await expect(page.getByText('First folder reply.', { exact: true })).toBeVisible();
   await list.getByRole('button', { name: 'Add a folder' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Select second-folder' }).click();
+  await addFolderFromDialog(page, 'second-folder');
   await expect(page.getByRole('heading', { level: 1, name: 'New chat', exact: true })).toBeVisible();
   await send(page, 'Investigate the build');
   await expect(page.getByText('Second folder reply.', { exact: true })).toBeVisible();

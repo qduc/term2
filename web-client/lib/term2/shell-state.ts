@@ -108,6 +108,11 @@ export type ShellState = {
   /** The background-notice boundary last asked about, and whether its one retry was used. */
   readonly drain: { readonly boundary: string; readonly retried: boolean } | null;
   readonly panels: Panels;
+  /**
+   * The folder the sidebar was last asked to show (from the header breadcrumb). `seq` grows with each request, so
+   * asking for the same folder again scrolls to it again.
+   */
+  readonly sidebarReveal: { readonly workspaceId: string; readonly seq: number } | null;
   /** A settings change being applied to the open chat. Cleared when the page shows something else. */
   readonly configApply: { readonly requestId: string } | null;
   /** A Retry under a reply that could not be sent. Cleared when the page shows something else. */
@@ -178,6 +183,8 @@ export type ShellAction =
   | { readonly type: 'TASKS_PANEL_CLOSED' }
   /** The user opens or closes the sidebar (the page also closes it after a pick on a small screen). */
   | { readonly type: 'SIDEBAR_SET'; readonly open: boolean }
+  /** Open the sidebar on its Folders view, with this folder expanded and in view. */
+  | { readonly type: 'FOLDER_REVEALED'; readonly workspaceId: string }
   | { readonly type: 'DIALOG_OPENED'; readonly dialog: Dialog }
   | { readonly type: 'DIALOG_CLOSED' }
   | { readonly type: 'SKILLS_SET'; readonly open: boolean }
@@ -233,6 +240,7 @@ export const initialShellState = (openChat: string | null): ShellState => ({
   pinned: true,
   drain: null,
   panels: { ...CLOSED_PANELS, sidebar: null },
+  sidebarReveal: null,
   configApply: null,
   retryError: null,
   retryDraft: null,

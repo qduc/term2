@@ -420,6 +420,12 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       return state.panels.sidebar === action.open
         ? result(state)
         : result({ ...state, panels: { ...state.panels, sidebar: action.open } });
+    case 'FOLDER_REVEALED':
+      return result({
+        ...state,
+        panels: { ...state.panels, sidebar: true },
+        sidebarReveal: { workspaceId: action.workspaceId, seq: (state.sidebarReveal?.seq ?? 0) + 1 },
+      });
     case 'DIALOG_OPENED':
       return result({
         ...state,

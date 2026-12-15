@@ -1,12 +1,13 @@
 'use client';
 
-import { ChevronDown, Target } from 'lucide-react';
+import { Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
 import { NoticeLine } from '../TurnTimeline';
-import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
+import { FolderSwitcher } from './FolderSwitcher';
 
 const STARTER_PROMPTS = [
   { label: 'Explore this folder', prompt: 'What files are in this folder?' },
@@ -181,20 +182,11 @@ export function EmptyChatCard() {
 }
 
 export function DraftIntro() {
-  const { dispatch } = useShell();
-  const { localControlEnabled } = useShellEnv();
-  const folderName = useChatFacts((f) => f.selectedWorkspaceInfo.displayName);
   return (
     <div className="mx-auto mb-5 max-w-[46rem] text-center">
       <h2 className="text-title font-semibold">What would you like to work on?</h2>
       <div className="mt-1 text-ui text-muted-foreground">
-        {localControlEnabled ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => dispatch({ type: 'DIALOG_OPENED', dialog: 'folder' })}>
-            In {folderName || 'this folder'} <ChevronDown aria-hidden />
-          </Button>
-        ) : (
-          <span>In {folderName || 'this folder'}</span>
-        )}
+        <FolderSwitcher />
       </div>
     </div>
   );

@@ -19,8 +19,8 @@ export function HelpContent({ allowWrite }: { allowWrite: boolean }) {
             or a local server like Ollama / LM Studio).
           </li>
           <li>
-            <strong>Choose a folder</strong> from the sidebar or landing page. Term2 only accesses files inside the
-            folder you approve.
+            <strong>Add a folder</strong> with <em>+</em> in the sidebar&apos;s Folders view, then switch between folders
+            from the menu above a new chat. Term2 only accesses files inside the folder you approve.
           </li>
           <li>
             <strong>Start chatting</strong> — switch models or reasoning effort anytime right from the message bar, or

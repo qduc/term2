@@ -109,13 +109,15 @@ export function WelcomeChecklist() {
                       variant={hasAnyConfiguredProvider ? 'default' : 'outline'}
                       onClick={openFolderDialog}
                     >
-                      Browse
+                      Add folder
                     </Button>
                   </div>
                 )}
               </div>
 
-              {folders.length > 0 && (
+              {/* Where folders can be added, the blank chat's folder menu switches between them; this list is for a
+                  deployment whose folders were set up for the user. */}
+              {!localControlEnabled && folders.length > 0 && (
                 <div className="mt-3 pl-9">
                   <label className="sr-only" htmlFor="landing-workspace">
                     Saved folders

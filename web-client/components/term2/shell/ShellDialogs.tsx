@@ -40,60 +40,55 @@ export function FolderDialog() {
   const close = useCloseDialog();
   const { homeFolder } = useShellEnv();
   const open = useShellState((s) => s.panels.dialog === 'folder');
-  const folders = useStoreSelector(shell.data.folders, (s) => s.data);
   const sshHosts = useStoreSelector(shell.data.sshHosts, (s) => s);
-  const selectedWorkspaceId = useChatFacts((f) => f.selectedWorkspaceId);
   const allowWrite = useAllowWrite();
   const [tab, setTab] = useState<'local' | 'ssh'>('local');
   if (!open) return null;
   return (
-    <SetupDialog title="Choose a folder" wide fixedHeight onClose={close}>
-      <div className="mb-3 flex items-center gap-1 border-b border-border pb-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={tab === 'local' ? 'secondary' : 'ghost'}
-          onClick={() => setTab('local')}
-        >
-          Local folder
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={tab === 'ssh' ? 'secondary' : 'ghost'}
-          onClick={() => {
-            setTab('ssh');
-            shell.data.sshHosts.ensure();
-          }}
-        >
-          SSH remote
-        </Button>
+    <SetupDialog title="Add a folder" wide fixedHeight onClose={close}>
+      {/* A column at the body's full height, so the folder browser's list takes the spare room and its footer stays
+          on screen. */}
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="mb-3 flex shrink-0 items-center gap-1 border-b border-border pb-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === 'local' ? 'secondary' : 'ghost'}
+            onClick={() => setTab('local')}
+          >
+            Local folder
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === 'ssh' ? 'secondary' : 'ghost'}
+            onClick={() => {
+              setTab('ssh');
+              shell.data.sshHosts.ensure();
+            }}
+          >
+            SSH remote
+          </Button>
+        </div>
+        {tab === 'local' ? (
+          <FolderSelector
+            homeFolder={homeFolder}
+            allowWrite={allowWrite}
+            onSelected={shell.ops.folderSelected}
+          />
+        ) : (
+          <SshWorkspaceForm
+            allowWrite={allowWrite}
+            hosts={sshHosts.data}
+            loadingHosts={sshHosts.loading}
+            onConnect={(body) => shell.data.addSshWorkspace(body)}
+            onConnected={(workspace) => {
+              close();
+              shell.ops.createNewChat(workspace.workspaceId);
+            }}
+          />
+        )}
       </div>
-      {tab === 'local' ? (
-        <FolderSelector
-          homeFolder={homeFolder}
-          allowWrite={allowWrite}
-          savedWorkspaces={folders}
-          selectedWorkspaceId={selectedWorkspaceId}
-          onSelectExisting={(workspaceId) => {
-            close();
-            shell.ops.createNewChat(workspaceId);
-          }}
-          onSelected={shell.ops.folderSelected}
-          onSavedFolderChanged={(change) => void shell.ops.savedFolderChanged(change)}
-        />
-      ) : (
-        <SshWorkspaceForm
-          allowWrite={allowWrite}
-          hosts={sshHosts.data}
-          loadingHosts={sshHosts.loading}
-          onConnect={(body) => shell.data.addSshWorkspace(body)}
-          onConnected={(workspace) => {
-            close();
-            shell.ops.createNewChat(workspace.workspaceId);
-          }}
-        />
-      )}
     </SetupDialog>
   );
 }

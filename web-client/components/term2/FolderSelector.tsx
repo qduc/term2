@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { term2Client, Term2ApiError } from '../../lib/api/term2';
 import { filterNamedEntries } from '../../lib/term2/picker-filters';
+import { AccessToggle } from './AccessToggle';
 import type { BrowseEntry, CandidateValidation } from '../../lib/term2/types';
 
 export interface SelectedTerm2Workspace {
@@ -685,49 +686,7 @@ export function FolderSelector({
       {/* Action footer */}
       {currentPath && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            {allowWrite ? (
-              <div
-                role="radiogroup"
-                aria-label="Folder permissions"
-                className="inline-flex rounded-control border border-border bg-card p-0.5 text-meta"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={access === 'read_write'}
-                  onClick={() => setAccess('read_write')}
-                  className={`rounded-control px-2.5 py-1 text-meta font-medium transition-colors ${
-                    access === 'read_write'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Read &amp; write
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={access === 'read'}
-                  onClick={() => setAccess('read')}
-                  className={`rounded-control px-2.5 py-1 text-meta font-medium transition-colors ${
-                    access === 'read'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Read only
-                </button>
-              </div>
-            ) : (
-              <span
-                title="term2-web was started with --read-only. Restart it without that flag to allow editing files."
-                className="rounded-control bg-muted px-2 py-1 text-meta font-medium text-muted-foreground"
-              >
-                Read only
-              </span>
-            )}
-          </div>
+          <AccessToggle access={access} onChange={setAccess} allowWrite={allowWrite} />
 
           <Button
             type="button"

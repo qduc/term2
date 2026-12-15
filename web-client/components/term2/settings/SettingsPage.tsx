@@ -478,9 +478,10 @@ export function SettingsPage({
 
   /** A setting's default in words, shown beside a changed number or choice. */
   const defaultLabel = (item: SettingItem): string | undefined => {
-    if (item.kind !== 'number' && item.kind !== 'select') return undefined;
+    if (item.kind !== 'number' && item.kind !== 'select' && item.kind !== 'duration-limit') return undefined;
     const fallback = item.source === 'local' ? LOCAL_DEFAULTS[item.id] : defaultValue(itemKeys(item)[0] ?? item.id);
     if (fallback === undefined || fallback === null) return undefined;
+    if (item.kind === 'duration-limit' && fallback === 0) return 'no limit';
     if (item.kind === 'select') return item.options?.find((option) => option.value === fallback)?.label;
     if (typeof fallback !== 'number') return undefined;
     const shown = toDisplay(fallback, item.factor ?? 1).toLocaleString();

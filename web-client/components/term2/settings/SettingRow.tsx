@@ -38,7 +38,8 @@ export const SUMMARY_LABEL = 'col-span-3 @xl:col-span-1';
 export const SUMMARY_VALUE_INDENT = '@xl:pl-54';
 
 /** Controls drawn as plain text until hovered or focused, so the value, not its box, is what the eye reads. */
-const QUIET_CONTROL = '-ml-1.5 border-transparent bg-transparent px-1.5 text-body font-medium hover:border-input';
+const QUIET_CONTROL =
+  '-ml-1.5 border-transparent bg-transparent px-1.5 text-body font-medium placeholder:font-normal hover:border-input';
 /**
  * Typed values (numbers, paths) keep a faint dashed underline at rest: the one sign, without hover (touch has
  * none), that the bold text can be edited. Hover and focus draw the full box.
@@ -211,7 +212,7 @@ function TextField({
           commit();
         } else if (event.key === 'Escape') setDraft(null);
       }}
-      className={cn(QUIET_CONTROL, EDITABLE_TEXT, 'w-[calc(100%+0.375rem)]')}
+      className={cn(QUIET_CONTROL, EDITABLE_TEXT, 'field-sizing-content w-auto min-w-24 max-w-full')}
     />
   );
 }

@@ -149,12 +149,13 @@ export function ProvidersSection({
 
   const adding = routeProvider === ADD_PROVIDER_ROUTE;
   const selected = adding ? null : providers.find((p) => p.id === routeProvider) ?? (routeProvider ? null : sorted[0]);
-  // Narrow screens show the list until a provider is chosen, then only the detail page.
+  // A narrow settings column (the `@container` in SettingsPage, under 42rem) shows the list until a provider is chosen,
+  // then only the detail page; the section list beside it makes a tablet-wide column narrow.
   const detailOpen = routeProvider !== null;
 
   return (
-    <div className="flex min-h-0 flex-col gap-4 md:flex-row md:gap-6">
-      <div className={cn('md:w-60 md:shrink-0', setupPath ? 'hidden' : detailOpen && 'hidden md:block')}>
+    <div className="flex min-h-0 flex-col gap-4 @2xl:flex-row @2xl:gap-6">
+      <div className={cn('@2xl:w-60 @2xl:shrink-0', setupPath ? 'hidden' : detailOpen && 'hidden @2xl:block')}>
         <ul aria-label="Providers" className="space-y-0.5">
           {sorted.map((provider) => {
             const state = stateOf(provider);
@@ -201,13 +202,13 @@ export function ProvidersSection({
         </Button>
       </div>
 
-      <div className={cn('min-w-0 flex-1', !detailOpen && 'hidden md:block')}>
+      <div className={cn('min-w-0 flex-1', !detailOpen && 'hidden @2xl:block')}>
         {detailOpen && !setupPath && (
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="-ml-2 mb-3 md:hidden"
+            className="-ml-2 mb-3 @2xl:hidden"
             onClick={() => onNavigate(null)}
           >
             <ArrowLeft />

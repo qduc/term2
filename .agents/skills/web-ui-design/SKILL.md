@@ -1,6 +1,6 @@
 ---
 name: web-ui-design
-description: The repository owner's design intent for the term2 web UI (`web-client/`) — visual hierarchy, how many controls a surface may show, behaviour rules that keep the user informed, and how to propose and check UI changes with them. Use before designing, restyling or reviewing any web-client screen, settings row, menu, chip or dialog, before proposing UI options to the user, and when the user says a screen feels busy, unfocused, weird or "not like other apps".
+description: The repository owner's design intent for the term2 web UI (`web-client/`) — visual hierarchy, how many controls a surface may show, behaviour rules that keep the user informed, how surfaces relate (one control per job, controls whose shape matches their behaviour), and how to propose and check UI changes with them. Use before designing, restyling or reviewing any web-client screen, settings row, menu, chip or dialog, before adding an entry point to an existing dialog or menu, before proposing UI options to the user, and when the user says a screen feels busy, unfocused, weird or "not like other apps".
 ---
 
 # Web UI design intent
@@ -108,6 +108,38 @@ Screens never pick a colour, size, radius or shadow. They use the token vocabula
 decision for the owner, not a class to add in one component. The theme reset and
 `scripts/check-web-classes.mjs` keep that vocabulary closed (plan `web-ui-token-system.md`, Phase 4).
 
+## 8. How surfaces relate
+
+Sections 1–7 judge one surface at a time; every surface can pass them while the app as a
+whole drifts. A December 2026 review found the folder flow in that state: seven entry points
+(header breadcrumb, draft chip, sidebar "+", welcome card, command palette and others) all
+opened one "Choose a folder" dialog, which by then mixed three jobs. No single PR was wrong:
+the dialog started as a one-time setup step carried over from ChatForge, and each later
+feature (saved folders, the sidebar folder menu, free-roaming mode, the writing-first draft)
+added a door to it, because opening the existing dialog cost one line. The rules below exist
+so the next feature asks what the destination is for, not only how to reach it.
+
+- **Name the job, not the object.** Adding a folder (rare, grants access), switching folders
+  (frequent) and managing one (rare) are different jobs; calling all of them "Choose a folder"
+  let every new entry point reasonably point at the same place. Label controls, dialogs and
+  palette items with the job: "Add folder", "Switch folder". If you can't name a control's one
+  job, it has too many.
+- **One control per job on a screen.** A blank chat showed the header breadcrumb, the
+  `In <folder> ⌄` chip and the welcome card's saved-folder select, all for switching folders.
+  Keep the one where the eye already is and remove the others.
+- **The control's shape promises its behaviour.** A chevron opens a menu in place. A
+  breadcrumb segment navigates to that place (a chat's folder segment shows that folder in the
+  sidebar). A dialog is for a multi-step task, such as browsing to add a folder. A chevron chip
+  that opens a full dialog breaks the promise, and a screenshot review can't catch it, so
+  click every control you review.
+- **Count the doors before adding one.** Before wiring a new entry point, grep for the existing
+  ones to the same destination (for dialogs, `DIALOG_OPENED` and the dialog's name) and check
+  each still fits. Reusing a component is good; reusing a destination for a different job is
+  how the folder dialog ended up with seven doors.
+- **When a feature takes over a job, retire the old surface in the same change.** Saved-folder
+  management moved to the sidebar (#376), but the dialog kept its own copy of the folder menu.
+  Restyling (#677) then made the stale structure look deliberate.
+
 ## How to work with the owner on UI
 
 - **Show, don't describe.** "Seeing it is easier to decide than reading." For a layout
@@ -115,6 +147,10 @@ decision for the owner, not a class to add in one component. The theme reset and
   and give a recommendation. "Show me" means a visual, not more prose.
 - **Diagnose before proposing.** When the owner says a screen feels wrong, name the concrete
   causes first (equal weights, repeated labels, ragged column), then offer options.
+- **Audit by journey, not only by screen.** When a flow feels off, or before redesigning one,
+  list every place its object appears (folders, models, chats) and what each place does. A
+  table of entry points shows duplicate doors and broken promises that per-screen review
+  misses (section 8).
 - **Expect refinement rounds.** The owner picks a direction ("A is much better") and then
   refines it; carry forward what they liked and say what changed.
 - **Cheap to change? Build it.** When a change is easy to revert, build it and let the owner

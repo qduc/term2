@@ -714,6 +714,7 @@ WireSessionRotation.readonly handoff?: { readonly clientRequestId: string; reado
 WireSessionRotation.readonly logicalSessionId: string
 WireSessionRotation.readonly predecessor: { readonly sessionId: string; readonly throughSeq: number; }
 WireSnapshot.readonly activeTurnId: string | null
+WireSnapshot.readonly activeTurnStartedAt?: string | null | undefined
 WireSnapshot.readonly admissions: ReadonlyArray<WireAdmission>
 WireSnapshot.readonly backingSessionId: string
 WireSnapshot.readonly branches?: ReadonlyArray<WireBranchSnapshot> | undefined

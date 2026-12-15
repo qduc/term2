@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
-import { expectNoRunningTurn, send, test, turns } from './flow-helpers.js';
+import { addFolderFromDialog, expectNoRunningTurn, send, test, turns } from './flow-helpers.js';
 import { launchWebApp, type WebApp } from './launch.js';
 
 type Launch = typeof launchWebApp;
@@ -98,11 +98,11 @@ async function capturePass(page: Page, launch: Launch, theme: Theme): Promise<vo
   // 07 · Folder picker, the first dialog a new user meets.
   await page.goto(app.origin);
   await expectDark(page, theme);
-  await page.getByRole('button', { name: 'Browse' }).click();
-  const picker = page.getByRole('dialog', { name: 'Choose a folder' });
+  await page.getByRole('button', { name: 'Add folder', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Add a folder' });
   await expect(picker).toBeVisible();
   await shoot(page, '07-folder-picker', theme);
-  await picker.getByRole('button', { name: `Select ${app.workspaceName}` }).click();
+  await addFolderFromDialog(page, app.workspaceName);
   await expect(page.getByRole('heading', { level: 1, name: 'New chat' })).toBeVisible();
 
   // 01 · Landing: empty chat, composer, sidebar.

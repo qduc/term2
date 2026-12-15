@@ -101,7 +101,7 @@ export function ChatHeader({
                 <button
                   type="button"
                   onClick={onOpenFolder}
-                  title={subtitleTooltip || 'Switch or add folder'}
+                  title={subtitleTooltip ? `${subtitleTooltip} · Show in sidebar` : 'Show in sidebar'}
                   className="hidden shrink-0 items-center gap-1 rounded-control px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:inline-flex"
                 >
                   <Folder className="h-3.5 w-3.5" strokeWidth={1.75} />

@@ -27,6 +27,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
   const loadingWorkspaces = useStoreSelector(shell.data.folders, (s) => s.loading && !s.loaded);
   const folderDetails = useStoreSelector(shell.data.folderDetails, (s) => s);
   const allowWrite = useAllowWrite();
+  const sidebarReveal = useShellState((s) => s.sidebarReveal);
   const resize = useSidebarResize('left', 280);
 
   return (
@@ -100,6 +101,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
           allowWrite={allowWrite}
           nextCursor={chats.nextCursor}
           onNextPage={() => void shell.data.loadMoreChats()}
+          reveal={sidebarReveal}
         />
         )}
       </div>

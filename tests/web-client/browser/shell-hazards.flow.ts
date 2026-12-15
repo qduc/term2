@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import {
+  addFolderFromDialog,
   conversation,
   expectNoRunningTurn,
   hold,
@@ -313,10 +314,7 @@ test('a new chat opens in the folder just chosen, even while another chat is ope
 
   // With that chat open, choose another folder: the new chat is for that folder, not the open chat's.
   await page.getByRole('button', { name: 'Add a folder' }).click();
-  await page
-    .getByRole('dialog', { name: 'Choose a folder' })
-    .getByRole('button', { name: 'Select second-folder' })
-    .click();
+  await addFolderFromDialog(page, 'second-folder');
   await expect(page.getByRole('heading', { level: 1, name: 'New chat' })).toBeVisible();
   await send(page, 'second folder chat');
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();

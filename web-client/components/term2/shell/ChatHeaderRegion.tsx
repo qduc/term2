@@ -26,7 +26,10 @@ export function ChatHeaderRegion() {
       title={sessionTitle}
       subtitle={selectedWorkspaceInfo.displayName || undefined}
       subtitleTooltip={selectedWorkspaceInfo.fullPath || undefined}
-      onOpenFolder={localControlEnabled ? () => dispatch({ type: 'DIALOG_OPENED', dialog: 'folder' }) : undefined}
+      // The breadcrumb's folder segment goes to that folder, like any breadcrumb: its chats in the sidebar.
+      onOpenFolder={
+        selectedWorkspaceId ? () => dispatch({ type: 'FOLDER_REVEALED', workspaceId: selectedWorkspaceId }) : undefined
+      }
       onNewChat={sidebarOpen === false && selectedWorkspaceId ? () => void ops.createNewChat() : undefined}
       newChatLabel="New chat"
       onOpenHelp={() => dispatch({ type: 'DIALOG_OPENED', dialog: 'help' })}

@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { expectNoRunningTurn, openDraftChat, send, test, turns } from './flow-helpers.js';
+import { addFolderFromDialog, expectNoRunningTurn, openDraftChat, send, test, turns } from './flow-helpers.js';
 import { startModelDouble, type WebApp } from './launch.js';
 
 /** The chip's title is the exact selection; its visible text may be a model nickname. */
@@ -124,11 +124,9 @@ test('a model saved in a draft still reaches the first message in a newly chosen
 
   // Choosing another folder opens a fresh draft. Its picker falls back to the model
   // saved by the first pick; the first message must use that same model.
-  await page.getByRole('button', { name: app.workspaceName, exact: true }).click();
-  await page
-    .getByRole('dialog', { name: 'Choose a folder' })
-    .getByRole('button', { name: 'Select second-folder' })
-    .click();
+  await page.getByRole('button', { name: `In ${app.workspaceName}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Add folder…' }).click();
+  await addFolderFromDialog(page, 'second-folder');
   await expect(chip(page)).toHaveAttribute('title', /Model: mock-beta/);
 
   await send(page, 'hello');

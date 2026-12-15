@@ -62,14 +62,18 @@ export async function transcript(page: Page): Promise<string[]> {
   return children.filter((child) => child[0]!.startsWith('- article')).map((child) => child.join('\n'));
 }
 
-/** Opens the page and picks the launch's folder, which leaves an unsent draft chat. */
+/** In the open "Add a folder" dialog: opens the named subfolder of the folder on screen, then adds it. */
+export async function addFolderFromDialog(page: Page, name: string): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Add a folder' });
+  await dialog.getByRole('button', { name: `Open ${name}`, exact: true }).click();
+  await dialog.getByRole('button', { name: `Add ${name}`, exact: true }).click();
+}
+
+/** Opens the page and adds the launch's folder, which leaves an unsent draft chat. */
 export async function openDraftChat(page: Page, app: WebApp): Promise<void> {
   await page.goto(app.origin);
-  await page.getByRole('button', { name: 'Browse' }).click();
-  await page
-    .getByRole('dialog', { name: 'Choose a folder' })
-    .getByRole('button', { name: `Select ${app.workspaceName}` })
-    .click();
+  await page.getByRole('button', { name: 'Add folder', exact: true }).click();
+  await addFolderFromDialog(page, app.workspaceName);
   await expect(page.getByRole('heading', { level: 1, name: 'New chat' })).toBeVisible();
 }
 

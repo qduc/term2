@@ -1,5 +1,13 @@
 import { expect } from '@playwright/test';
-import { expectNoRunningTurn, openDraftChat, send, sessionIds, test, transcript } from './flow-helpers.js';
+import {
+  addFolderFromDialog,
+  expectNoRunningTurn,
+  openDraftChat,
+  send,
+  sessionIds,
+  test,
+  transcript,
+} from './flow-helpers.js';
 
 const DRAFT_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aAAAAABJRU5ErkJggg==',
@@ -249,13 +257,14 @@ test('composer drafts survive folder changes, thread switches, and reloads until
   const composer = page.getByRole('textbox', { name: 'Message' });
   const fileInput = page.locator('input[type=file]');
 
-  // 1. New-chat draft (text + image) survives changing folder via the folder dialog and a full page reload.
+  // 1. New-chat draft (text + image) survives changing folder (the folder menu's Add folder…) and a full page reload.
   await composer.fill(newChatDraft);
   await fileInput.setInputFiles({ name: 'draft.png', mimeType: 'image/png', buffer: DRAFT_PNG });
   await expect(page.getByRole('button', { name: 'Remove draft.png' })).toBeVisible();
 
   await page.getByRole('button', { name: `In ${app.workspaceName}`, exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Select second-folder' }).click();
+  await page.getByRole('menuitem', { name: 'Add folder…' }).click();
+  await addFolderFromDialog(page, 'second-folder');
   await expect(page.getByRole('button', { name: 'In second-folder', exact: true })).toBeVisible();
   await expect(composer).toHaveValue(newChatDraft);
   await expect(page.getByRole('button', { name: 'Remove draft.png' })).toBeVisible();

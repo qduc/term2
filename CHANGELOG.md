@@ -1,3 +1,25 @@
+## [2.7.0] - 2026-12-15
+
+### Features
+
+- Set up a web provider in a guided two-step flow (choose how, connect, then pick a model) with the next step pinned in a footer; a named preset needs only the key, a disabled provider has a Turn on path, and a provider with no models says so with a Check again action.
+- Declare model context windows for a custom provider with `"contextWindows": {"<model>": <tokens>}`; a declared window outranks the catalogue and drives automatic compaction. A 400/413/422 whose message names an exceeded context window now triggers recovery compaction.
+- Title chats by the person's request instead of the raw first line (skipping skill envelopes, rollover briefings, pasted fences, greetings and lead-ins), and keep the title through a context rollover, in the web UI, the saved-session list and the terminal resume picker.
+- Give each folder job one control in the web client: the blank chat's folder chip switches folders, the breadcrumb reveals the folder in the sidebar, and a browse-only "Add a folder" dialog (with a SSH tab laid out like the Local tab) adds one.
+- Use summary rows in every web settings section, with values you edit in one click and a changed value naming its default.
+
+### Improvements
+
+- Put the request first in skill chats and guide recovery after an interrupted web turn by failure and progress.
+- Show the web working timer from the server's turn-start time.
+- Rebuild the web UI's colours, spacing and corners on one token system, migrating the frame, sidebar, composer, transcript, tool output, dialogs, settings and prompts.
+
+### Bug Fixes
+
+- Keep Chat Completions tool results text-only when they carry images.
+- Stop provider model-catalog requests hanging on an unreachable address (30-second timeout), make Test connection report failure when models do not load, and pre-fill the custom provider edit form and keep it following a refreshed provider address until you edit the URL.
+- Keep nested API routes in the `web-client` dev server when route scans overlap at startup.
+
 ## [2.6.0] - 2026-12-10
 
 ### Features

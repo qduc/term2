@@ -1053,7 +1053,7 @@ test('reopening a thread lands at the end of its messages without the new-reply 
     .click();
   await expect(turns(page)).toHaveCount(0);
   await page
-    .getByRole('button', { name: /^write a long opening reply,/ })
+    .getByRole('button', { name: /^write a long opening reply,/i })
     .first()
     .click();
   await expectAtEnd();

@@ -34,7 +34,7 @@ test('switching chats retains the previous transcript until load or error', asyn
   const held = await hold(page, (url) => url.pathname === `/api/agent/sessions/${chatA}/events`);
   try {
     await page
-      .getByRole('button', { name: /^chat a,/ })
+      .getByRole('button', { name: /^chat a,/i })
       .first()
       .click();
     await held.arrived;
@@ -43,7 +43,7 @@ test('switching chats retains the previous transcript until load or error', asyn
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
     // A second switch must not let the late A stream replace B.
     await page
-      .getByRole('button', { name: /^chat b,/ })
+      .getByRole('button', { name: /^chat b,/i })
       .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`agentSession=${chatB}`));
@@ -51,7 +51,7 @@ test('switching chats retains the previous transcript until load or error', asyn
     held.release();
     await expect(page.getByText('reply a', { exact: true })).toHaveCount(0);
     await page
-      .getByRole('button', { name: /^chat a,/ })
+      .getByRole('button', { name: /^chat a,/i })
       .first()
       .click();
     await expect(page.getByText('reply a', { exact: true })).toBeVisible();
@@ -66,7 +66,7 @@ test('switching chats retains the previous transcript until load or error', asyn
     }),
   );
   await page
-    .getByRole('button', { name: /^chat b,/ })
+    .getByRole('button', { name: /^chat b,/i })
     .first()
     .click();
   await expect(page.getByText('Chat unavailable')).toBeVisible();
@@ -108,7 +108,7 @@ test('an approval change that resolves after switching chats does not show on th
 
   // Back to chat A; change its approval mode, but hold the change at the boundary.
   await page
-    .getByRole('button', { name: /^chat a,/ })
+    .getByRole('button', { name: /^chat a,/i })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'chat a' })).toBeVisible();
@@ -122,7 +122,7 @@ test('an approval change that resolves after switching chats does not show on th
 
   // Switch to chat B while A's change is in flight, then let it finish.
   await page
-    .getByRole('button', { name: /^chat b,/ })
+    .getByRole('button', { name: /^chat b,/i })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'chat b' })).toBeVisible();
@@ -264,7 +264,7 @@ test('late creation does not navigate back or send after leaving the draft', asy
     await send(page, prompt);
     await creation.arrived;
     await page
-      .getByRole('button', { name: /^existing chat,/ })
+      .getByRole('button', { name: /^existing chat,/i })
       .first()
       .click();
     await expect(turns(page).first()).toContainText('existing reply');
@@ -291,11 +291,11 @@ test('a chat list that was requested before the first send does not hide the cha
   await send(page, prompt);
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   const list = page.getByRole('region', { name: 'Chats and folders' });
-  await expect(list.getByRole('button', { name: new RegExp(`^${prompt},`) }).first()).toBeVisible();
+  await expect(list.getByRole('button', { name: new RegExp(`^${prompt},`, 'i') }).first()).toBeVisible();
   held.release();
   await page.waitForResponse((response) => new URL(response.url()).pathname === '/api/agent/sessions');
   // The older, empty answer must not remove the chat the page has since created.
-  await expect(list.getByRole('button', { name: new RegExp(`^${prompt},`) }).first()).toBeVisible();
+  await expect(list.getByRole('button', { name: new RegExp(`^${prompt},`, 'i') }).first()).toBeVisible();
 });
 
 test('a new chat opens in the folder just chosen, even while another chat is open (#389)', async ({ page, launch }) => {
@@ -374,7 +374,7 @@ async function twoChatsWithAOpen(page: Page, app: Parameters<typeof openDraftCha
   await expect(turns(page).first().getByRole('button', { name: 'Copy reply' })).toBeVisible();
   await expectNoRunningTurn(page);
   await page
-    .getByRole('button', { name: /^chat a,/ })
+    .getByRole('button', { name: /^chat a,/i })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'chat a' })).toBeVisible();
@@ -404,7 +404,7 @@ test('an edited message whose send resolves after switching chats does not land 
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await held.arrived;
   await page
-    .getByRole('button', { name: /^chat b,/ })
+    .getByRole('button', { name: /^chat b,/i })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'chat b' })).toBeVisible();
@@ -589,7 +589,7 @@ test('a settings change still in flight in one chat does not lock the next chatâ
   await page.getByRole('menuitemradio', { name: /Smart auto-approve/ }).click();
   await held.arrived;
   await page
-    .getByRole('button', { name: /^chat b,/ })
+    .getByRole('button', { name: /^chat b,/i })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'chat b' })).toBeVisible();
@@ -624,12 +624,12 @@ test('a failed Retryâ€™s error does not wait for the user in the chat they left'
   await expect(turns(page).first().getByRole('alert')).toBeVisible();
   // Leave and come back: the error belonged to that moment, not to the chat.
   await page
-    .getByRole('button', { name: /^chat b,/ })
+    .getByRole('button', { name: /^chat b,/i })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'chat b' })).toBeVisible();
   await page
-    .getByRole('button', { name: /^chat a,/ })
+    .getByRole('button', { name: /^chat a,/i })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 1, name: 'chat a' })).toBeVisible();

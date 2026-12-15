@@ -175,7 +175,7 @@ export function ModelsSummary({
           <span aria-hidden className="w-6" />
         </button>
         {open && (
-          <div id={panelId} data-settings-inline-open="" className={cn('mb-1 rounded-b-control bg-muted px-2 pb-3.5 pt-1', SUMMARY_VALUE_INDENT)}>
+          <div id={panelId} data-settings-inline-open="" className={cn('mb-1 rounded-b-control bg-muted px-2 pb-2 pt-1.5', SUMMARY_VALUE_INDENT)}>
             <p className="mb-2.5 text-ui text-muted-foreground">{item.description}</p>
             {item.kind === 'text' ? (
               <InlineText
@@ -197,8 +197,8 @@ export function ModelsSummary({
 
   return (
     <div className="-mx-2 mt-2">
-      {groups.map((group, index) => (
-        <section key={group.key} className={index > 0 ? 'mt-7' : 'mt-5'}>
+      {groups.map((group) => (
+        <section key={group.key} className="mt-7">
           {group.copy && (
             <h3 className="mb-1.5 px-2 text-meta text-muted-foreground">
               <span className="font-medium uppercase tracking-wide">{group.copy.label}</span>

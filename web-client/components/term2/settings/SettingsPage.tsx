@@ -571,7 +571,7 @@ export function SettingsPage({
           ? 'Sandboxed commands can use the network after you confirm.'
           : 'Sandboxed network access follows your term2 configuration.';
     return (
-      <div key="info:sandbox" className="px-2 py-3">
+      <div key="info:sandbox" className="my-2 px-2 py-3">
         {breadcrumb && <p className="mb-0.5 text-meta text-muted-foreground">{breadcrumb}</p>}
         <h3 className="text-ui font-medium text-foreground">Sandbox and network</h3>
         <p className="mt-0.5 text-ui text-muted-foreground">
@@ -779,8 +779,8 @@ export function SettingsPage({
     const groups = groupSettingItems(sectionItems);
     body = (
       <div className="-mx-2 mt-2">
-        {groups.map((group, index) => (
-          <section key={group.key} className={index > 0 ? 'mt-7' : 'mt-5'}>
+        {groups.map((group) => (
+          <section key={group.key} className="mt-7">
             {group.copy && (
               <h3 className="mb-1.5 px-2 text-meta text-muted-foreground">
                 <span className="font-medium uppercase tracking-wide">{group.copy.label}</span>

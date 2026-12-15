@@ -24,6 +24,9 @@ function valueText(value: unknown): string {
 
 
 /**
+ * Spacing: 4px between the lines inside a row (value, description, hint), 20px between rows, so a row's
+ * lines read as one item however many lines its description wraps to.
+ *
  * The grid every settings line shares, so labels and values start at the same place in every section:
  * label, value (the loudest part), a control on the right, and a fixed slot for save state and Reset.
  * It follows the width of the settings column (the `@container` in SettingsPage), not the window: with the
@@ -31,7 +34,7 @@ function valueText(value: unknown): string {
  * is 36rem wide.
  */
 export const SUMMARY_GRID =
-  'grid grid-cols-[minmax(0,1fr)_auto_1.5rem] items-start gap-x-4 gap-y-0.5 px-2 py-2 @xl:grid-cols-[12rem_minmax(0,1fr)_auto_1.5rem]';
+  'grid grid-cols-[minmax(0,1fr)_auto_1.5rem] items-start gap-x-4 gap-y-0.5 px-2 py-2.5 @xl:grid-cols-[12rem_minmax(0,1fr)_auto_1.5rem]';
 /** The label's cell: its own line in a narrow column, the first column otherwise. */
 export const SUMMARY_LABEL = 'col-span-3 @xl:col-span-1';
 /** Indent that lines an open editor up with the value column (px-2 + 12rem + gap-x-4). */
@@ -369,7 +372,7 @@ export function SettingRow({
 
   return (
     <div role="group" aria-label={item.label} className={SUMMARY_GRID}>
-      {breadcrumb && <p className="col-span-full text-meta text-muted-foreground">{breadcrumb}</p>}
+      {breadcrumb && <p className="col-span-full mb-1 text-meta text-muted-foreground">{breadcrumb}</p>}
       <div className={cn(SUMMARY_LABEL, 'pt-1')}>
         <p className="text-ui text-muted-foreground">{item.label}</p>
       </div>
@@ -380,11 +383,11 @@ export function SettingRow({
             <span className="text-ui text-muted-foreground">· default {defaultLabel}</span>
           )}
         </div>
-        {!isSwitch && item.description && <p className="text-meta text-muted-foreground">{item.description}</p>}
-        {selectedHint && <p className="mt-0.5 text-meta text-foreground">{selectedHint}</p>}
-        {lockedReason && <p className="mt-0.5 text-meta text-muted-foreground">{lockedReason}</p>}
+        {!isSwitch && item.description && <p className="mt-1 text-ui text-muted-foreground">{item.description}</p>}
+        {selectedHint && <p className="mt-1 text-ui text-foreground">{selectedHint}</p>}
+        {lockedReason && <p className="mt-1.5 text-meta text-muted-foreground">{lockedReason}</p>}
         {status?.state === 'error' && (
-          <p role="alert" className="mt-1 flex items-center gap-1.5 text-meta text-destructive">
+          <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-meta text-destructive">
             <CircleAlert className="size-3.5 shrink-0" />
             {status.message}
           </p>

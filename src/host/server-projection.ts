@@ -1,4 +1,4 @@
-import { userRequest } from '../shared/types/user-turn.js';
+import { chatTitle } from '../shared/conversation/chat-title.js';
 /** Encode the direct public read model for the private HTTP client; never replay provider history. */
 import type { WireSnapshot, WireTool } from '../protocol/wire.js';
 import { activeTaskStatus } from '../session/activity.js';
@@ -59,20 +59,19 @@ export type DerivedSnapshotSummary = {
 
 /** Normative Client API §5.1 status precedence + summary derivation from a WireSnapshot. */
 export function deriveSnapshotSummary(snapshot: WireSnapshot): DerivedSnapshotSummary {
-  const firstUser = snapshot.messages.find(
-    (message) => message.role === 'user' && (message.text.trim() || message.content?.length),
+  // A rollover moves the transcript into previousSegments; the chat's opening messages are in the oldest one.
+  const title = chatTitle(
+    [...(snapshot.previousSegments ?? []).flatMap((segment) => segment.messages), ...snapshot.messages]
+      .filter((message) => message.role === 'user')
+      .map((message) => {
+        const content = message.content;
+        if (!content?.length) return { text: message.text };
+        return {
+          text: content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
+          hasImage: content.some((part) => part.type === 'image'),
+        };
+      }),
   );
-  const content = firstUser?.content;
-  const contentText = content?.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
-  const text = content?.length
-    ? contentText?.trim()
-      ? contentText
-      : content.some((part) => part.type === 'image')
-      ? '[image]'
-      : ''
-    : firstUser?.text ?? '';
-  const firstLine = userRequest(text).trim().split('\n')[0]!.trim();
-  const title = firstLine ? projectionText(firstLine, 120) : undefined;
   const pendingBudgets = snapshot.pendingBudgets?.length ?? 0;
   const pendingInteractions = snapshot.pendingInteractions.length;
   const pendingInteractionCount = pendingInteractions + pendingBudgets;

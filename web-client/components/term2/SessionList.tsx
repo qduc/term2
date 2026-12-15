@@ -51,11 +51,9 @@ function relativeTime(iso: string): string {
 }
 
 function sessionTitle(session: SessionListItem, firstMessage: string | undefined, folderName: string): string {
+  // Both are the shared chat title; the row's CSS truncates it to the sidebar width.
   const best = firstMessage?.trim() || session.title?.trim();
-  if (best) {
-    const firstLine = best.split('\n')[0];
-    return firstLine.length > 44 ? `${firstLine.slice(0, 44)}…` : firstLine;
-  }
+  if (best) return best;
   return folderName ? `${folderName} chat` : 'New chat';
 }
 

@@ -437,7 +437,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       const other = launch([]);
       await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 60_000 });
       other.write('/resume ');
-      await other.waitForOutput('● running · start the long job', 30_000);
+      await other.waitForOutput('● running · Start the long job', 30_000);
       other.dispose();
 
       // The model answers with no terminal attached.
@@ -1011,7 +1011,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       const resumeCmd = `/resume ${displaySessionId(seededSessionId)}`;
       tui.write(resumeCmd);
       await waitForHarnessComposerValue(fixture.idlePath, resumeCmd, { timeoutMs: 30_000 });
-      await tui.waitForOutput('seed prior session', 30_000);
+      await tui.waitForOutput('Seed prior session', 30_000);
       tui.write('\r');
       await tui.waitForOutput('seed-session-reply', 30_000);
       await waitForHarnessComposerValue(fixture.idlePath, '', { timeoutMs: 15_000 });
@@ -1121,7 +1121,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
         await waitForHarnessComposerValue(fixture.idlePath, resumeCmd, { timeoutMs: 30_000 });
         await expect
           .poll(() => tui.getVisibleOutput().slice(mark), { timeout: 30_000 })
-          .toContain('❯ seed auto session ·');
+          .toContain('❯ Seed auto session ·');
         tui.write('\r');
       };
 

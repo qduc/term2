@@ -330,13 +330,13 @@ describe('ACP v2 compatibility over SDK NDJSON and native Host', () => {
       expect(updates.filter(({ update }) => update.sessionUpdate === 'session_info_update')).toEqual([
         {
           sessionId: created.sessionId,
-          update: { sessionUpdate: 'session_info_update', title: 'embedded ACP sentinel' },
+          update: { sessionUpdate: 'session_info_update', title: 'Embedded ACP sentinel' },
         },
       ]);
       const resumed = updates.length;
       await context.request(acp.methods.agent.session.resume, { sessionId: created.sessionId, cwd: workspace });
       expect(updates.slice(resumed).map(({ update }) => update)).toEqual([
-        { sessionUpdate: 'session_info_update', title: 'embedded ACP sentinel' },
+        { sessionUpdate: 'session_info_update', title: 'Embedded ACP sentinel' },
         { sessionUpdate: 'state_update', state: 'idle' },
       ]);
       const replay = updates.length;

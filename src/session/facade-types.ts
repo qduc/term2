@@ -293,7 +293,7 @@ export interface DirectSessionStore {
       readonly model: ModelRef;
       /** First user message, shortened to 60 chars for ACP/resume; absent before any turn. */
       readonly title?: string;
-      /** First user message, first line normalized up to 120 chars (canonical Client API title). */
+      /** Shared chat title from the opening user messages (canonical Client API title). */
       readonly fullTitle?: string;
       /** When the session started (first fact timestamp). */
       readonly createdAt?: string;

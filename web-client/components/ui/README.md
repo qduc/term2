@@ -19,7 +19,7 @@ legacy classes.
 | Colour | `background sidebar card muted accent selected border input foreground muted-foreground primary primary-foreground brand brand-text brand-subtle brand-border success success-subtle warning warning-subtle warning-border destructive destructive-subtle destructive-border ring overlay`, plus `transparent` and `current`. Any colour prefix (`bg-`, `text-`, `border-`, `ring-`, `fill-`, `stroke-`, `outline-`, `divide-`, `placeholder:`, `decoration-`, …). **No `/NN` opacity modifier.** |
 | Text size | `text-meta` 12/16, `text-ui` 13/18, `text-body` 14/22, `text-title` 22/28 (600, −0.01em), `text-code` 12 (`font-mono` with it). Line height comes with the size. |
 | Weight | `font-normal`, `font-medium`, `font-semibold` |
-| Radius | `rounded-sm` 4px, `rounded-control` 6px, `rounded-card` 10px, `rounded-full`, `rounded-none` (side forms fine) |
+| Radius | `rounded-sm` 4px, `rounded-control` 8px, `rounded-card` 12px, `rounded-full`, `rounded-none` (side forms fine) |
 | Shadow | `shadow-card`, `shadow-popover`, `shadow-none` |
 | Leading / tracking | `leading-none`; `tracking-wide` (0.04em, uppercase meta labels) only |
 | Spacing, layout | Tailwind's numeric spacing scale, flex/grid/position/sizing/overflow, `opacity-*`, transitions. Arbitrary values on layout properties only (plan section 3, rule 9). |

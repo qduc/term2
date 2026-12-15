@@ -136,7 +136,7 @@ apply with the size, and `rounded-full` survives a `--radius-*: initial` reset.
 | Colour | `background` `sidebar` `card` `muted` `accent` `selected` `border` `input` `foreground` `muted-foreground` `primary` `primary-foreground` `brand` `brand-text` `brand-subtle` `brand-border` `success` `success-subtle` `warning` `warning-subtle` `warning-border` `destructive` `destructive-subtle` `destructive-border` `ring` `overlay`, plus `transparent` and `current` | With any colour prefix (`bg-`, `text-`, `border-`, `ring-`, `fill-`, `stroke-`, `outline-`, `divide-`, `placeholder:`, `decoration-`). **No `/NN` opacity modifier.** |
 | Text size | `text-meta` 12/16, `text-ui` 13/18, `text-body` 14/22, `text-title` 22/28 (weight 600, −0.01em), `text-code` 12 | Line height comes with the size; `text-code` goes with `font-mono`. |
 | Weight | `font-normal` `font-medium` `font-semibold` | |
-| Radius | `rounded-sm` 4px (inline code, badges, kbd), `rounded-control` 6px (buttons, inputs, rows, tool boxes), `rounded-card` 10px (composer, cards, dialogs, popovers, menus), `rounded-full` (chips, send, switches, dots, avatars), `rounded-none` | Side forms (`rounded-t-card`, `rounded-l-control`…) are fine. |
+| Radius | `rounded-sm` 4px (inline code, badges, kbd), `rounded-control` 8px (buttons, inputs, rows, tool boxes), `rounded-card` 12px (composer, cards, dialogs, popovers, menus), `rounded-full` (chips, send, switches, dots, avatars), `rounded-none` | Side forms (`rounded-t-card`, `rounded-l-control`…) are fine. |
 | Shadow | `shadow-card` (composer, approval prompt), `shadow-popover` (popovers, menus, dialogs, tooltips, sliding panels), `shadow-none` | |
 | Line height | `leading-none` only | Every other line height comes from the text size. |
 | Letter spacing | `tracking-wide` (0.04em) only, for uppercase meta labels | `text-title` carries its own. |
@@ -470,7 +470,7 @@ A Phase 2–3 PR changes how its screens look in these ways, and only these:
 - Teal, sky and blue become indigo in their accent roles. Amber stays amber, red stays red, green stays green.
 - Small text snaps to 12px (10–11.5px text grows; 12.5px shrinks). UI text goes from 14px to 13px, chat text
   from 15px to 14px.
-- Corners are smaller: 4, 6 or 10px, or fully round.
+- Corners are smaller: 4, 8 or 12px, or fully round.
 - Hairline shadows on chips and small buttons disappear; popovers and dialogs keep one consistent shadow.
 - Text that was zinc-400 on white (about 2.5:1) gets darker, to the muted level (6:1).
 

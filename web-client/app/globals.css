@@ -207,8 +207,8 @@
   --text-code--line-height: 1rem;
   /* Radius vocabulary. rounded-sm is 4px (Tailwind's own step). */
   --radius-sm: 0.25rem;
-  --radius-control: 0.375rem;
-  --radius-card: 0.625rem;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
   /* Shadow vocabulary */
   --shadow-card: var(--shadow-card);
   --shadow-popover: var(--shadow-popover);

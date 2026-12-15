@@ -77,7 +77,9 @@ export function ProviderForm({
 }) {
   const [name, setName] = useState(initial.name ?? '');
   const [type, setType] = useState(initial.type ?? 'openai-compatible');
-  const [baseUrl, setBaseUrl] = useState(initial.baseUrl ?? '');
+  // Follow settings refreshes until the user edits the address, including clearing it.
+  const [addressDraft, setAddressDraft] = useState<string>();
+  const baseUrl = addressDraft ?? initial.baseUrl ?? '';
   const [apiKey, setApiKey] = useState('');
   // Turning this on saves the connection without a key, which removes any stored key.
   const [noKey, setNoKey] = useState(initial.noKey ?? false);
@@ -159,11 +161,13 @@ export function ProviderForm({
             <span className="mb-1 block font-medium text-foreground">Server address (base URL)</span>
             <Input
               value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
+              onChange={(event) => setAddressDraft(event.target.value)}
               placeholder={
-                mode === 'edit' && initial.hasBaseUrl && !baseUrl
+                mode === 'add'
+                  ? 'https://api.example.com/v1'
+                  : initial.hasBaseUrl && !initial.baseUrl
                   ? 'Saved address is hidden; leave blank to keep it'
-                  : 'https://api.example.com/v1'
+                  : 'Leave blank to keep the current address'
               }
               inputMode="url"
             />

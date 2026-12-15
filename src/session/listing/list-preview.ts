@@ -1,4 +1,4 @@
-import { userRequest } from '../../shared/types/user-turn.js';
+import { chatTitle, type ChatTitleMessage } from '../../shared/conversation/chat-title.js';
 /** Lightweight title projection and bounded reads for resume rows. */
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -28,24 +28,22 @@ export function firstPromptFromFacts(facts: readonly Fact[]): string | undefined
   return undefined;
 }
 
+/** The Client API title: the shared chat title over the opening user messages. */
 export function canonicalTitleFromFacts(facts: readonly Fact[]): string | undefined {
+  return chatTitle(userMessagesOf(facts));
+}
+
+function* userMessagesOf(facts: readonly Fact[]): Generator<ChatTitleMessage> {
   for (const fact of facts) {
     if (fact.type !== 'turn_started') continue;
     for (const item of fact.input) {
       if (item.type !== 'user_message') continue;
-      const raw = item.content
-        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-        .join('')
-        .trim();
-      if (!raw) {
-        if (item.content.some((part) => part.type === 'image')) return '[image]';
-        continue;
-      }
-      const firstLine = userRequest(raw).split('\n')[0]!.trim();
-      if (firstLine) return firstLine.slice(0, 120).replace(/[\u0000-\u001f\u007f]/gu, '\uFFFD');
+      yield {
+        text: item.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
+        hasImage: item.content.some((part) => part.type === 'image'),
+      };
     }
   }
-  return undefined;
 }
 
 function titleFromLine(line: Buffer): string | undefined {

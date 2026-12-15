@@ -115,7 +115,7 @@ type Summary = {
   readonly model: ModelRef;
   /** The first user message, flattened and shortened (60 chars), so a list can tell conversations apart. */
   readonly title?: string;
-  /** First non-empty line of the first user message up to 120 chars (canonical Client API title). */
+  /** Shared chat title from the opening user messages (canonical Client API title; see shared/conversation/chat-title). */
   readonly fullTitle?: string;
   /** When the session started. */
   readonly createdAt?: string;

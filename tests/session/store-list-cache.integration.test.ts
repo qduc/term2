@@ -150,7 +150,7 @@ it('rebuilds old cached titles from persisted image-first sessions on store reop
       { stamp: string; summary: { fullTitle?: string } },
     ][];
     for (const [, row] of rows) {
-      row.stamp = row.stamp.replace(/^title-v3:/, 'title-v2:');
+      row.stamp = row.stamp.replace(/^title-v4:/, 'title-v3:');
       row.summary.fullTitle = 'Later follow-up';
     }
     writeFileSync(cachePath, JSON.stringify(rows));

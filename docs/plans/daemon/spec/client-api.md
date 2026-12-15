@@ -173,7 +173,7 @@ Every session summary returned by `session.list` or pushed on the session-list s
 - `updatedAt`: `UtcTimestamp`
 - `lastUserMessageAt`: optional `UtcTimestamp` (additive; when the person last sent a message: the newest accepted foreground turn or steered message from a human origin, including an edit-and-retry. Automatic input such as rollover seeds, `term2 control` and agent or relayed messages does not count. Unlike `updatedAt` it is not moved by assistant output, tool results or background tasks. Absent for a session with no human message yet)
 - `latestSequence`: `NonNegativeInt` (`0` for a newly created session with no durable facts yet)
-- `title`: optional `ControlFreeString` (UTF-16 length `1..120`, first non-empty user message line; omitted when empty)
+- `title`: optional `ControlFreeString` (UTF-16 length `1..120`, the shared chat title from the opening user messages, `src/shared/conversation/chat-title.ts`: the person's request past skill envelopes, rollover briefings, pasted blocks and small talk, shortened to one line; omitted when empty)
 - `model`: optional `{ provider: string, model: string }`
 - `messageCount`: optional `NonNegativeInt` (additive in v1.1; total transcript messages for empty-conversation filtering in resume menus)
 - `pendingInteractionCount`: optional `NonNegativeInt` (sum of pending approvals/questions + pending budget pauses)

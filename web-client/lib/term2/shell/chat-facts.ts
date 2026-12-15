@@ -1,4 +1,4 @@
-import { userRequest } from '../../../../src/shared/types/user-turn';
+import { chatTitle } from '../../../../src/shared/conversation/chat-title';
 /**
  * Everything the chat page derives from the machine, the open chat's view and the server data, computed in one pure
  * place (docs/plans/web-client/web-shell-decomposition.md, section 4.8), so a handler and the screen cannot disagree
@@ -114,21 +114,19 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
   const firstMessagesOf = memo((sessionId: string | null, turns: readonly Term2TurnView[]) => {
     const map: Record<string, string> = {};
     if (sessionId) {
-      for (const turn of turns) {
-        const content = turn.userContent;
-        const contentText = content?.flatMap((part) =>
-          part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string'
-            ? [part.text]
-            : [],
-        ).join('');
-        const text = content?.length
-          ? contentText?.trim() ? contentText : content.some((part) => part && typeof part === 'object' && 'type' in part && part.type === 'image') ? '[image]' : ''
-          : turn.userText;
-        if (text?.trim()) {
-          map[sessionId] = userRequest(text);
-          break;
-        }
-      }
+      const isPart = (part: unknown, type: string): part is { type: string; text?: unknown } =>
+        Boolean(part && typeof part === 'object' && 'type' in part && part.type === type);
+      const title = chatTitle(
+        turns.flatMap((turn) => {
+          const content = turn.userContent;
+          if (!content?.length) return turn.userText?.trim() ? [{ text: turn.userText }] : [];
+          return [{
+            text: content.flatMap((part) => (isPart(part, 'text') && typeof part.text === 'string' ? [part.text] : [])).join(''),
+            hasImage: content.some((part) => isPart(part, 'image')),
+          }];
+        }),
+      );
+      if (title) map[sessionId] = title;
     }
     return map;
   });
@@ -252,9 +250,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const sessionTitle = sessionId
       ? (() => {
           const listed = inputs.chats.find((item) => item.id === sessionId)?.title;
-          const first = (firstMessages[sessionId] ?? listed)?.trim().split('\n')[0];
-          if (!first) return 'New chat';
-          return first.length > 80 ? `${first.slice(0, 80)}…` : first;
+          return (firstMessages[sessionId] ?? listed)?.trim() || 'New chat';
         })()
       : isDraft
       ? 'New chat'

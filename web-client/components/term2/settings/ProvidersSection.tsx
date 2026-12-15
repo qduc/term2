@@ -149,8 +149,7 @@ export function ProvidersSection({
 
   const adding = routeProvider === ADD_PROVIDER_ROUTE;
   const selected = adding ? null : providers.find((p) => p.id === routeProvider) ?? (routeProvider ? null : sorted[0]);
-  // A narrow settings column (the `@container` in SettingsPage, under 42rem) shows the list until a provider is chosen,
-  // then only the detail page; the section list beside it makes a tablet-wide column narrow.
+  // A settings column under 42rem (its `@container`) shows the list until a provider is chosen, then only the detail page.
   const detailOpen = routeProvider !== null;
 
   return (

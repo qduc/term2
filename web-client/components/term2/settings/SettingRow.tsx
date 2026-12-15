@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 import { fromDisplay, toDisplay, type SettingItem } from './settings-catalog';
 
 export type RowStatus = { state: 'saving' } | { state: 'saved' } | { state: 'error'; message: string };
@@ -20,6 +21,36 @@ function valueText(value: unknown): string {
   if (value === null || value === undefined) return '';
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
+
+
+/**
+ * Spacing: 4px between the lines inside a row (value, description, hint), 20px between rows, so a row's
+ * lines read as one item however many lines its description wraps to.
+ *
+ * The grid every settings line shares, so labels and values start at the same place in every section:
+ * label, value (the loudest part), a control on the right, and a fixed slot for save state and Reset.
+ * It follows the width of the settings column (the `@container` in SettingsPage), not the window: with the
+ * section list beside it a tablet-wide column is narrow, so the label takes its own line until the column
+ * is 36rem wide.
+ */
+export const SUMMARY_GRID =
+  'grid grid-cols-[minmax(0,1fr)_auto_1.5rem] items-start gap-x-4 gap-y-0.5 px-2 py-2.5 @xl:grid-cols-[12rem_minmax(0,1fr)_auto_1.5rem]';
+/** The label's cell: its own line in a narrow column, the first column otherwise. */
+export const SUMMARY_LABEL = 'col-span-3 @xl:col-span-1';
+/** Indent that lines an open editor up with the value column (px-2 + 12rem + gap-x-4). */
+export const SUMMARY_VALUE_INDENT = '@xl:pl-54';
+
+/** Controls drawn as plain text until hovered or focused, so the value, not its box, is what the eye reads. */
+const QUIET_CONTROL =
+  '-ml-1.5 border-transparent bg-transparent px-1.5 text-body font-medium placeholder:font-normal hover:border-input';
+/**
+ * Typed values (numbers, paths) keep a faint dashed underline at rest: the one sign, without hover (touch has
+ * none), that the bold text can be edited. Hover and focus draw the full box.
+ */
+const EDITABLE_TEXT = 'border-dashed border-b-input hover:border-solid focus-visible:border-solid';
+/** No stepper arrows: they appear on focus and would push the unit sideways. Arrow keys still step. */
+const NO_STEPPER =
+  '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
 /**
  * A number in display units (seconds, percent) that saves on Enter or blur, in stored units.
@@ -64,8 +95,8 @@ export function NumberField({
   const commit = () => {
     if (draft === null) return;
     const raw = draft.trim();
-    setDraft(null);
     if (raw === '' || raw === shown) {
+      setDraft(null);
       setError(null);
       return;
     }
@@ -84,6 +115,8 @@ export function NumberField({
       setError('Enter a whole number.');
       return;
     }
+    // A rejected entry stays in the box beside its error, so it can be corrected; Escape restores the saved value.
+    setDraft(null);
     setError(null);
     // Seconds may have decimals; the stored milliseconds must still be whole.
     const stored = integer ? Math.round(fromDisplay(parsed, factor)) : fromDisplay(parsed, factor);
@@ -91,8 +124,8 @@ export function NumberField({
   };
 
   return (
-    <div className="flex flex-col items-start gap-1 sm:items-end">
-      <div className="flex items-center gap-2">
+    <span className="inline-flex flex-col items-start">
+      <span className="inline-flex items-center gap-1">
         <Input
           id={id}
           type="number"
@@ -116,17 +149,17 @@ export function NumberField({
               setError(null);
             }
           }}
-          className="w-28 text-right"
+          className={cn(QUIET_CONTROL, EDITABLE_TEXT, NO_STEPPER, 'field-sizing-content w-auto min-w-8 max-w-32')}
         />
-        {unit && <span className="w-20 shrink-0 text-ui text-muted-foreground">{unit}</span>}
-      </div>
+        {unit && <span className="text-ui text-muted-foreground">{unit}</span>}
+      </span>
       {error && (
-        <p role="alert" className="flex items-center gap-1.5 text-meta text-destructive">
+        <span role="alert" className="flex items-center gap-1.5 text-meta text-destructive">
           <CircleAlert className="size-3.5 shrink-0" />
           {error}
-        </p>
+        </span>
       )}
-    </div>
+    </span>
   );
 }
 
@@ -137,6 +170,7 @@ export function NumberField({
 function TextField({
   id,
   value,
+  label,
   placeholder,
   disabled,
   saving,
@@ -144,6 +178,7 @@ function TextField({
 }: {
   id: string;
   value: unknown;
+  label: string;
   placeholder?: string;
   disabled?: boolean;
   saving?: boolean;
@@ -166,6 +201,7 @@ function TextField({
     <Input
       id={id}
       type="text"
+      aria-label={label}
       inputMode={placeholder ? 'text' : 'url'}
       value={draft ?? pending ?? shown}
       disabled={disabled}
@@ -179,56 +215,104 @@ function TextField({
           commit();
         } else if (event.key === 'Escape') setDraft(null);
       }}
-      className="w-full sm:w-64"
+      className={cn(QUIET_CONTROL, EDITABLE_TEXT, 'field-sizing-content w-auto min-w-24 max-w-full')}
     />
   );
 }
 
-/** Label and description on the left, the control on the right; saves as soon as it changes. */
+/**
+ * The right-hand slot: saving and saved state, or Reset for a changed value. It keeps its width when
+ * empty, so a value that changes never moves the line.
+ */
+export function RowStateSlot({
+  label,
+  status,
+  canReset,
+  defaultLabel,
+  onReset,
+}: {
+  label: string;
+  status?: RowStatus;
+  canReset: boolean;
+  defaultLabel?: string;
+  onReset: () => void;
+}) {
+  return (
+    <div className="flex h-7 w-6 items-center justify-center">
+      {status?.state === 'saving' ? (
+        <Loader2 aria-label="Saving" className="size-3.5 animate-spin text-muted-foreground" />
+      ) : status?.state === 'saved' ? (
+        <span role="status" className="text-success">
+          <Check aria-hidden className="size-3.5" />
+          <span className="sr-only">Saved</span>
+        </span>
+      ) : canReset ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Reset to default"
+          title={defaultLabel ? `Reset ${label} to ${defaultLabel}` : `Reset ${label} to its default`}
+          onClick={onReset}
+          className="text-muted-foreground"
+        >
+          <RotateCcw />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One settings line: the label, the value in bold as a control that reads like text (one click edits it),
+ * a switch on the right for on/off settings, and the state slot. Saves as soon as it changes.
+ */
 export function SettingRow({
   item,
   breadcrumb,
   value,
   modified,
+  defaultLabel,
   lockedReason,
   status,
   onCommit,
   onReset,
   control,
-  below,
+  trailing,
 }: {
   item: SettingItem;
-  /** "Section › Setting" path, shown in search results. */
+  /** "Section › Group" path, shown above the line in search results. */
   breadcrumb?: string;
   /** The stored value, for single-value rows. */
   value: unknown;
   modified: boolean;
+  /** The default, in words ("120 seconds", "Ask first"), shown beside a changed value. */
+  defaultLabel?: string;
   /** Why the value cannot be changed here (for example, set by an environment variable). */
   lockedReason?: string;
   status?: RowStatus;
   onCommit: (value: unknown) => CommitResult;
   onReset: () => void;
-  /** Replaces the built-in control (API keys and combined controls). */
+  /** Replaces the built-in value (API keys, lists and combined controls). */
   control?: ReactNode;
-  /** A follow-up control shown under the description (the compaction threshold). */
-  below?: ReactNode;
+  /** Replaces the built-in right-hand control (the switch of a combined control). */
+  trailing?: ReactNode;
 }) {
   const id = controlId(item.id);
   const saving = status?.state === 'saving';
   const disabled = Boolean(lockedReason) || saving;
   const selectedHint =
     item.kind === 'select' ? item.options?.find((option) => option.value === value)?.hint : undefined;
+  const isSwitch = item.kind === 'boolean';
 
   let input: ReactNode = control;
-  if (!input && item.kind === 'boolean') {
-    input = (
-      <Switch id={id} checked={value === true} disabled={disabled} onCheckedChange={(checked) => onCommit(checked)} />
-    );
+  if (!input && isSwitch) {
+    input = <span className="text-ui text-muted-foreground">{item.description}</span>;
   } else if (!input && item.kind === 'select' && item.options) {
     const current = valueText(value);
     input = (
       <Select value={current} disabled={disabled} onValueChange={(next) => onCommit(next)}>
-        <SelectTrigger id={id} size="sm" className="w-full sm:w-60">
+        <SelectTrigger id={id} aria-label={item.label} className={cn(QUIET_CONTROL, 'max-w-full')}>
           <SelectValue placeholder={item.placeholder} />
         </SelectTrigger>
         <SelectContent>
@@ -247,6 +331,7 @@ export function SettingRow({
     input = (
       <NumberField
         id={id}
+        label={item.label}
         value={value}
         factor={item.factor}
         unit={item.unit}
@@ -263,6 +348,7 @@ export function SettingRow({
     input = (
       <TextField
         id={id}
+        label={item.label}
         value={value}
         placeholder={item.placeholder}
         disabled={disabled}
@@ -272,32 +358,34 @@ export function SettingRow({
     );
   }
 
+  const right: ReactNode =
+    trailing ??
+    (isSwitch ? (
+      <Switch
+        id={id}
+        aria-label={item.label}
+        checked={value === true}
+        disabled={disabled}
+        onCheckedChange={(checked) => onCommit(checked)}
+      />
+    ) : null);
+
   return (
-    <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-      <div className="min-w-0 flex-1">
-        {breadcrumb && <p className="mb-0.5 text-meta text-muted-foreground">{breadcrumb}</p>}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <label htmlFor={control ? undefined : id} className="text-ui font-medium text-foreground">
-            {item.label}
-          </label>
-          {modified && (
-            <span className="inline-flex items-center gap-1 text-meta text-muted-foreground">
-              <span aria-hidden className="size-1.5 rounded-full bg-primary" />
-              Modified
-            </span>
-          )}
-          {saving && <Loader2 aria-label="Saving" className="size-3.5 animate-spin text-muted-foreground" />}
-          {status?.state === 'saved' && (
-            <span role="status" className="inline-flex items-center gap-1 text-meta text-success">
-              <Check className="size-3.5" />
-              Saved
-            </span>
+    <div role="group" aria-label={item.label} className={SUMMARY_GRID}>
+      {breadcrumb && <p className="col-span-full mb-1 text-meta text-muted-foreground">{breadcrumb}</p>}
+      <div className={cn(SUMMARY_LABEL, 'pt-1')}>
+        <p className="text-ui text-muted-foreground">{item.label}</p>
+      </div>
+      <div className="min-w-0">
+        <div className="flex min-h-7 flex-wrap items-center gap-x-2">
+          {input}
+          {modified && defaultLabel && !isSwitch && (
+            <span className="text-ui text-muted-foreground">· default {defaultLabel}</span>
           )}
         </div>
-        <p className="mt-0.5 text-ui text-muted-foreground">{item.description}</p>
+        {!isSwitch && item.description && <p className="mt-1 text-ui text-muted-foreground">{item.description}</p>}
         {selectedHint && <p className="mt-1 text-ui text-foreground">{selectedHint}</p>}
-        {below && <div className="mt-3">{below}</div>}
-        {lockedReason && <p className="mt-1 text-meta text-muted-foreground">{lockedReason}</p>}
+        {lockedReason && <p className="mt-1.5 text-meta text-muted-foreground">{lockedReason}</p>}
         {status?.state === 'error' && (
           <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-meta text-destructive">
             <CircleAlert className="size-3.5 shrink-0" />
@@ -305,22 +393,14 @@ export function SettingRow({
           </p>
         )}
       </div>
-      <div className="flex shrink-0 flex-col items-start gap-1.5 sm:items-end">
-        {input}
-        {modified && !lockedReason && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={saving}
-            onClick={onReset}
-            className="text-muted-foreground"
-          >
-            <RotateCcw />
-            Reset to default
-          </Button>
-        )}
-      </div>
+      <div className="flex h-7 items-center">{right}</div>
+      <RowStateSlot
+        label={item.label}
+        status={status}
+        canReset={modified && !lockedReason && !saving}
+        defaultLabel={defaultLabel}
+        onReset={onReset}
+      />
     </div>
   );
 }

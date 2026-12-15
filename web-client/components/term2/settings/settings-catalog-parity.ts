@@ -78,6 +78,7 @@ export const PERMISSION_ITEMS: SettingItem[] = [
     label: 'Docker access',
     keywords: ['docker', 'container', 'grant', 'revoke'],
     description: 'Folders you allowed to control Docker on this computer. Remove one to take its access away.',
+    placeholder: 'No folders have Docker access.',
   },
   {
     id: 'sandbox.dockerHostControlRules',
@@ -88,6 +89,7 @@ export const PERMISSION_ITEMS: SettingItem[] = [
     label: 'Docker commands',
     keywords: ['docker', 'command', 'subcommand', 'exec', 'grant', 'revoke'],
     description: 'Docker commands you allowed for a project, such as docker exec. Remove one to ask again.',
+    placeholder: 'No Docker commands are allowed.',
   },
 ];
 

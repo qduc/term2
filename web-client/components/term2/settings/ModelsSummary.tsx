@@ -3,9 +3,8 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
-import type { RowStatus } from './SettingRow';
+import { SettingRow, SUMMARY_GRID, SUMMARY_LABEL, SUMMARY_VALUE_INDENT, type RowStatus } from './SettingRow';
 import { itemKeys, type SettingItem } from './settings-catalog';
 import { groupSettingItems } from './settings-groups';
 
@@ -143,16 +142,16 @@ export function ModelsSummary({
   const row = (item: SettingItem) => {
     if (item.kind === 'boolean') {
       return (
-        <div key={item.id} className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-4 px-2.5 py-2.5">
-          <span className="text-ui text-muted-foreground">{item.label}</span>
-          <span className="text-ui text-muted-foreground">{item.description}</span>
-          <Switch
-            aria-label={item.label}
-            checked={value(item.id) === true}
-            disabled={Boolean(lockedReason(item)) || status(item)?.state === 'saving'}
-            onCheckedChange={(checked) => onCommit(item, checked)}
-          />
-        </div>
+        <SettingRow
+          key={item.id}
+          item={item}
+          value={value(item.id)}
+          modified={isModified(item)}
+          lockedReason={lockedReason(item)}
+          status={status(item)}
+          onCommit={(next) => onCommit(item, next)}
+          onReset={() => onReset(item)}
+        />
       );
     }
     const open = openId === item.id;
@@ -165,16 +164,18 @@ export function ModelsSummary({
           aria-controls={panelId}
           onClick={() => setOpenId(open ? null : item.id)}
           className={cn(
-            'grid w-full grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-4 px-2.5 py-2.5 text-left transition-colors hover:bg-accent',
+            SUMMARY_GRID,
+            'w-full items-center text-left transition-colors hover:bg-accent',
             open ? 'rounded-t-control bg-muted' : 'rounded-control',
           )}
         >
-          <span className="text-ui text-muted-foreground">{item.label}</span>
-          <span className="truncate text-body font-medium text-foreground">{summary(item)}</span>
+          <span className={cn(SUMMARY_LABEL, 'text-ui text-muted-foreground')}>{item.label}</span>
+          <span className="flex min-h-7 items-center truncate text-body font-medium text-foreground">{summary(item)}</span>
           <span className="min-w-16 text-right text-ui text-muted-foreground">{effort(item)}</span>
+          <span aria-hidden className="w-6" />
         </button>
         {open && (
-          <div id={panelId} data-settings-inline-open="" className="mb-1 rounded-b-control bg-muted px-2.5 pb-3.5 pt-1 sm:pl-34">
+          <div id={panelId} data-settings-inline-open="" className={cn('mb-1 rounded-b-control bg-muted px-2 pb-2 pt-1.5', SUMMARY_VALUE_INDENT)}>
             <p className="mb-2.5 text-ui text-muted-foreground">{item.description}</p>
             {item.kind === 'text' ? (
               <InlineText
@@ -195,11 +196,11 @@ export function ModelsSummary({
   };
 
   return (
-    <div className="mt-2">
-      {groups.map((group, index) => (
-        <section key={group.key} className={index > 0 ? 'mt-7' : 'mt-5'}>
+    <div className="-mx-2 mt-2">
+      {groups.map((group) => (
+        <section key={group.key} className="mt-7">
           {group.copy && (
-            <h3 className="mb-1.5 px-2.5 text-meta text-muted-foreground">
+            <h3 className="mb-1.5 px-2 text-meta text-muted-foreground">
               <span className="font-medium uppercase tracking-wide">{group.copy.label}</span>
               {group.copy.note && <span> · {group.copy.note}</span>}
             </h3>

@@ -59,8 +59,9 @@ export type DerivedSnapshotSummary = {
 
 /** Normative Client API §5.1 status precedence + summary derivation from a WireSnapshot. */
 export function deriveSnapshotSummary(snapshot: WireSnapshot): DerivedSnapshotSummary {
+  // A rollover moves the transcript into previousSegments; the chat's opening messages are in the oldest one.
   const title = chatTitle(
-    snapshot.messages
+    [...(snapshot.previousSegments ?? []).flatMap((segment) => segment.messages), ...snapshot.messages]
       .filter((message) => message.role === 'user')
       .map((message) => {
         const content = message.content;

@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import {
   expectNoRunningTurn,
   expectSameTranscriptAfterReload,
@@ -7,6 +7,7 @@ import {
   test,
   transcript,
 } from './flow-helpers.js';
+import type { ModelStep } from './launch.js';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aAAAAABJRU5ErkJggg==',
@@ -114,6 +115,21 @@ test('Recent, Folders and search each show an open chat only once', async ({ pag
   await expect(review).toHaveAttribute('aria-current', 'page');
 });
 
+/** The open chat's heading, its sidebar row and the canonical session list all show `title`. */
+async function expectChatTitle(page: Page, origin: string, title: string): Promise<void> {
+  const sidebar = page.locator('aside[aria-label="Chat history and folders"]');
+  await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+  await expect.poll(() => sidebar.getByText(title, { exact: true }).count()).toBeGreaterThan(0);
+  await expect.poll(() => listedTitles(page, origin)).toContain(title);
+}
+
+async function listedTitles(page: Page, origin: string): Promise<(string | undefined)[]> {
+  const response = await page.request.get(`${origin}/api/agent/sessions?limit=20`);
+  expect(response.ok()).toBe(true);
+  const body = (await response.json()) as { sessions: { title?: string }[] };
+  return body.sessions.map((session) => session.title);
+}
+
 test('image first messages have consistent titles in the open chat and session list', async ({ page, launch }) => {
   const caption = 'Look at [image] here';
   const app = await launch({
@@ -123,19 +139,7 @@ test('image first messages have consistent titles in the open chat and session l
       'follow up': [{ text: 'follow up received' }],
     },
   });
-  const sidebar = page.locator('aside[aria-label="Chat history and folders"]');
-  const expectTitle = async (title: string) => {
-    await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
-    await expect.poll(() => sidebar.getByText(title, { exact: true }).count()).toBeGreaterThan(0);
-    await expect
-      .poll(async () => {
-        const response = await page.request.get(`${app.origin}/api/agent/sessions?limit=20`);
-        expect(response.ok()).toBe(true);
-        const body = (await response.json()) as { sessions: { title?: string }[] };
-        return body.sessions.map((session) => session.title);
-      })
-      .toContain(title);
-  };
+  const expectTitle = (title: string) => expectChatTitle(page, app.origin, title);
 
   await openDraftChat(page, app);
   await page.locator('input[type=file]').setInputFiles({ name: 'one.png', mimeType: 'image/png', buffer: png });
@@ -163,6 +167,53 @@ test('image first messages have consistent titles in the open chat and session l
   await expectTitle('[image]');
   await expectSameTranscriptAfterReload(page, await transcript(page));
   await expectTitle('[image]');
+  expect(app.model.unscripted()).toEqual([]);
+});
+
+/**
+ * A rollover starts a new log generation whose first message is the continuation briefing. The chat is
+ * still the one the person started, so its title stays the opening request: live, after a follow-up in the
+ * new context, and after a reload. The brief's Goal line would title it differently, so a flip shows.
+ */
+test('a chat keeps its title through a context rollover', async ({ page, launch }) => {
+  const prompt = 'can you map the release checklist';
+  const title = 'Map the release checklist';
+  const briefTitle = 'Finish mapping the release checklist';
+  const followUp = 'what is left on the list';
+  const scripts: Record<string, ModelStep[]> = {
+    [prompt]: [
+      { call: { tool: 'session_rollover', args: { brief: `Goal: ${briefTitle}.`, reason: 'task_boundary' } } },
+      { text: 'Handing off to a fresh context.' },
+    ],
+    [followUp]: [{ text: 'Nothing is left.' }],
+  };
+  const app = await launch({
+    // The briefing names the previous log, which only exists once the chat starts: match it by its heading.
+    scripts: new Proxy(scripts, {
+      get: (target, key) =>
+        typeof key === 'string' && key.startsWith('# Continuation briefing')
+          ? [{ text: 'Picked up the handoff.' }]
+          : target[key as string],
+    }),
+  });
+
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await expect(page.getByText('Picked up the handoff.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  await expect(page.getByRole('button', { name: 'Show earlier context' })).toBeVisible();
+  await expectChatTitle(page, app.origin, title);
+
+  await send(page, followUp);
+  await expect(page.getByText('Nothing is left.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  await expectChatTitle(page, app.origin, title);
+
+  await page.reload();
+  await expect(page.getByText('Nothing is left.', { exact: true })).toBeVisible();
+  await expectChatTitle(page, app.origin, title);
+  expect(await listedTitles(page, app.origin)).not.toContain(briefTitle);
+  await expect(page.getByText(briefTitle, { exact: true })).toHaveCount(0);
   expect(app.model.unscripted()).toEqual([]);
 });
 

@@ -111,13 +111,14 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const [kind, ...rest] = key.split(':');
     return { kind: kind as FileScope['kind'], id: rest.join(':') };
   });
-  const firstMessagesOf = memo((sessionId: string | null, turns: readonly Term2TurnView[]) => {
+  // A rollover moves earlier turns into previousSegments; the chat's opening messages are in the oldest one.
+  const firstMessagesOf = memo((sessionId: string | null, turns: readonly Term2TurnView[], earlier?: readonly (readonly Term2TurnView[])[]) => {
     const map: Record<string, string> = {};
     if (sessionId) {
       const isPart = (part: unknown, type: string): part is { type: string; text?: unknown } =>
         Boolean(part && typeof part === 'object' && 'type' in part && part.type === type);
       const title = chatTitle(
-        turns.flatMap((turn) => {
+        [...(earlier ?? []).flat(), ...turns].flatMap((turn) => {
           const content = turn.userContent;
           if (!content?.length) return turn.userText?.trim() ? [{ text: turn.userText }] : [];
           return [{
@@ -246,7 +247,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       : selectedWorkspaceId
       ? `workspace:${selectedWorkspaceId}`
       : null;
-    const firstMessages = firstMessagesOf(sessionId, view.turns);
+    const firstMessages = firstMessagesOf(sessionId, view.turns, view.session?.previousSegments);
     const sessionTitle = sessionId
       ? (() => {
           const listed = inputs.chats.find((item) => item.id === sessionId)?.title;

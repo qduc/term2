@@ -45,6 +45,8 @@ export interface Term2SessionFacts {
   usage: WireSnapshot['usage'];
   lastUsage: NonNullable<WireSnapshot['lastUsage']> | null;
   cost: WireSnapshot['cost'];
+  /** Accepted FactLine.at of the active foreground turn's turn_started fact; null when no turn is active or unavailable. */
+  activeTurnStartedAt: string | null;
   /** Active provider and last-reported subscription quota windows from the folded snapshot. */
   quota: SessionQuota;
   goal: WireSnapshot['goal'];
@@ -501,6 +503,8 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     usage: snapshot.usage,
     lastUsage: snapshot.lastUsage ?? null,
     cost: snapshot.cost,
+    activeTurnStartedAt:
+      snapshot.activeTurnId !== null ? snapshot.activeTurnStartedAt ?? null : null,
     quota: {
       provider: snapshot.model.provider,
       subscription: isSubscription(snapshot.model.provider),

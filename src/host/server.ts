@@ -60,6 +60,8 @@ const LOCAL_OWNER_PURPOSES = new Set([
   'provider_presets',
   'provider_write',
   'provider_delete',
+  'provider_export',
+  'provider_import',
   'skills_list',
 ]);
 export type DirectServerOptions = {

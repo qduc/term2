@@ -344,3 +344,44 @@ export function validateAssistantInstructionsPreview(value: unknown): AssistantI
   }
   throw new Term2ApiError(503, 'Invalid assistant-instructions preview response');
 }
+
+export type ProviderExportResponse = { ok: true; bundle: string; providerIds: string[] } | { ok: false; error: string };
+export type ProviderImportResponse =
+  | { ok: true; imported: string[]; overwritten: string[]; skipped: string[] }
+  | { ok: false; error: string };
+
+export function validateProviderExportResponse(value: unknown): ProviderExportResponse {
+  const record = object(value);
+  if (record.ok === true && typeof record.bundle === 'string' && Array.isArray(record.providerIds)) {
+    return {
+      ok: true,
+      bundle: record.bundle,
+      providerIds: record.providerIds.filter((item): item is string => typeof item === 'string'),
+    };
+  }
+  return {
+    ok: false,
+    error: typeof record.error === 'string' ? record.error : 'Failed to export providers.',
+  };
+}
+
+export function validateProviderImportResponse(value: unknown): ProviderImportResponse {
+  const record = object(value);
+  if (
+    record.ok === true &&
+    Array.isArray(record.imported) &&
+    Array.isArray(record.overwritten) &&
+    Array.isArray(record.skipped)
+  ) {
+    return {
+      ok: true,
+      imported: record.imported.filter((item): item is string => typeof item === 'string'),
+      overwritten: record.overwritten.filter((item): item is string => typeof item === 'string'),
+      skipped: record.skipped.filter((item): item is string => typeof item === 'string'),
+    };
+  }
+  return {
+    ok: false,
+    error: typeof record.error === 'string' ? record.error : 'Failed to import providers.',
+  };
+}

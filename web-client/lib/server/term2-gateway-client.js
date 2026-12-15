@@ -29,6 +29,8 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'provider_presets',
   'provider_write',
   'provider_delete',
+  'provider_export',
+  'provider_import',
   'skills_list',
   'session_update',
   'session_list',
@@ -312,6 +314,8 @@ export function createAgentAssertion({
       'provider_presets',
       'provider_write',
       'provider_delete',
+      'provider_export',
+      'provider_import',
       'skills_list',
       'session_update',
     ].includes(purpose);

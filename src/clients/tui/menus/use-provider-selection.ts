@@ -21,6 +21,28 @@ type SettingsService = { readonly sessionId: string };
 /** What the sign-in screen shows: the link once the provider has produced it, and why a pasted line was refused. */
 export type ProviderLoginView = { url: string | null; pasteMessage: string | null };
 
+export type ProviderExportView = {
+  readonly bundle: string;
+  readonly providerIds: readonly string[];
+  readonly copied: boolean;
+};
+
+const BUNDLE_PREFIX = 'term2-providers-v1:';
+
+function formatImportSummary(res: {
+  readonly imported: readonly string[];
+  readonly overwritten: readonly string[];
+  readonly skipped: readonly string[];
+}): string {
+  const parts: string[] = [];
+  if (res.imported.length > 0) parts.push(`imported ${res.imported.length} (${res.imported.join(', ')})`);
+  if (res.overwritten.length > 0) parts.push(`overwrote ${res.overwritten.length} (${res.overwritten.join(', ')})`);
+  if (res.skipped.length > 0) parts.push(`skipped ${res.skipped.length} existing (${res.skipped.join(', ')})`);
+  if (parts.length === 0) return 'No providers found in bundle.';
+  const joined = parts.join('; ');
+  return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`;
+}
+
 type LoginRun = { abort: AbortController; paste: PassThrough };
 
 export type { CustomProviderDraft, ProviderSelectionItem, ProviderSelectionMenuItem, ProviderSelectionPhase };
@@ -66,6 +88,10 @@ export const useProviderSelection = (
   const [accounts, setAccounts] = useState<OAuthAccountSummary[]>([]);
   const [login, setLogin] = useState<ProviderLoginView | null>(null);
   const loginRun = useRef<LoginRun | null>(null);
+  const [exportResult, setExportResult] = useState<ProviderExportView | null>(null);
+  const [importBundleText, setImportBundleText] = useState('');
+  const [importPasswordText, setImportPasswordText] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
 
   const cancelLogin = useCallback(() => {
     const run = loginRun.current;
@@ -144,6 +170,10 @@ export const useProviderSelection = (
       setPhase('list');
       setSelectedIndex(0);
       setErrorMessage(null);
+      setExportResult(null);
+      setImportBundleText('');
+      setImportPasswordText('');
+      setTransferBusy(false);
       resetDraft();
     }
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -248,15 +278,111 @@ export const useProviderSelection = (
     [setInput],
   );
 
+  const runExport = useCallback(
+    (password: string) => {
+      if (!api.exportBundle || transferBusy) return;
+      if (!password) {
+        setErrorMessage('Password is required.');
+        return;
+      }
+      setErrorMessage(null);
+      setInput('');
+      setTransferBusy(true);
+      void api
+        .exportBundle(sessionId, password)
+        .then(async (res) => {
+          setTransferBusy(false);
+          if (!res.ok) {
+            setErrorMessage(res.error);
+            return;
+          }
+          let copied = false;
+          try {
+            await menus.copy(res.bundle);
+            copied = true;
+          } catch {
+            copied = false;
+          }
+          setExportResult({ bundle: res.bundle, providerIds: res.providerIds, copied });
+          setPhase('export_result');
+        })
+        .catch((error: unknown) => {
+          setTransferBusy(false);
+          setErrorMessage(error instanceof Error ? error.message : String(error));
+        });
+    },
+    [api, menus, sessionId, setInput, transferBusy],
+  );
+
+  const runImport = useCallback(
+    (overwrite: boolean) => {
+      if (!api.importBundle || transferBusy) return;
+      setErrorMessage(null);
+      setTransferBusy(true);
+      void api
+        .importBundle(sessionId, importBundleText, importPasswordText, overwrite)
+        .then((res) => {
+          setTransferBusy(false);
+          if (!res.ok) {
+            setImportPasswordText('');
+            setErrorMessage(res.error);
+            setPhase('import_password');
+            return;
+          }
+          setImportBundleText('');
+          setImportPasswordText('');
+          loadProviderList();
+          setPhase('list');
+          setSelectedIndex(0);
+          options?.onSystemMessage?.(formatImportSummary(res));
+        })
+        .catch((error: unknown) => {
+          setTransferBusy(false);
+          setImportPasswordText('');
+          setErrorMessage(error instanceof Error ? error.message : String(error));
+          setPhase('import_password');
+        });
+    },
+    [api, importBundleText, importPasswordText, loadProviderList, options, sessionId, setSelectedIndex, transferBusy],
+  );
+
   const selectItem = useCallback(() => {
+    if (phase === 'export_result') {
+      if (exportResult) {
+        void menus
+          .copy(exportResult.bundle)
+          .then(() => {
+            setExportResult((prev) => (prev ? { ...prev, copied: true } : prev));
+            options?.onSystemMessage?.('Copied encrypted provider string to clipboard.');
+          })
+          .catch(() => {
+            setErrorMessage('Could not access clipboard; copy the string shown above.');
+          });
+      }
+      return;
+    }
+
     const listCount = activeItems.length;
     if (listCount === 0) return;
     const index = Math.min(selectedIndex, listCount - 1);
 
     if (phase === 'list') {
-      if (index === items.length) {
+      const selected = activeItems[index];
+      if (!selected) return;
+      if (selected.kind === 'add-provider') {
         editor.startNewProvider();
-      } else {
+      } else if (selected.kind === 'action' && selected.label === 'Export Providers') {
+        setErrorMessage(null);
+        setInput('');
+        setExportResult(null);
+        setPhase('export_password');
+      } else if (selected.kind === 'action' && selected.label === 'Import Providers') {
+        setErrorMessage(null);
+        setInput('');
+        setImportBundleText('');
+        setImportPasswordText('');
+        setPhase('import_bundle');
+      } else if (selected.kind === 'provider') {
         // Provider selected
         const provider = items[index]!;
         options?.onProviderSelected?.(provider.id);
@@ -273,6 +399,8 @@ export const useProviderSelection = (
         }
         editor.editProvider(provider);
       }
+    } else if (phase === 'import_mode') {
+      runImport(index === 1);
     } else if (phase === 'accounts') {
       const item = activeItems[index];
       if (item?.kind === 'add-provider') {
@@ -311,6 +439,10 @@ export const useProviderSelection = (
     setSelectedIndex,
     editor,
     startLogin,
+    exportResult,
+    menus,
+    runImport,
+    setInput,
   ]);
 
   const goBack = useCallback(() => {
@@ -318,6 +450,18 @@ export const useProviderSelection = (
     setInput('');
     if (phase === 'list') {
       close();
+    } else if (phase === 'export_password' || phase === 'export_result' || phase === 'import_bundle') {
+      setExportResult(null);
+      setImportBundleText('');
+      setImportPasswordText('');
+      setPhase('list');
+      setSelectedIndex(0);
+    } else if (phase === 'import_password') {
+      setImportPasswordText('');
+      setPhase('import_bundle');
+    } else if (phase === 'import_mode') {
+      setImportPasswordText('');
+      setPhase('import_password');
     } else if (phase === 'account_login') {
       cancelLogin();
       setPhase('accounts');
@@ -334,10 +478,35 @@ export const useProviderSelection = (
 
   const handleTextInputSubmit = useCallback(
     (text: string) => {
-      if (phase === 'account_login') submitPastedRedirect(text);
-      else editor.submit(text);
+      if (phase === 'account_login') {
+        submitPastedRedirect(text);
+      } else if (phase === 'export_password') {
+        runExport(text);
+      } else if (phase === 'import_bundle') {
+        const cleaned = text.replace(/\s+/g, '');
+        if (!cleaned.startsWith(BUNDLE_PREFIX) || cleaned.length <= BUNDLE_PREFIX.length) {
+          setErrorMessage(`Invalid format. Paste a string starting with ${BUNDLE_PREFIX}`);
+          return;
+        }
+        setErrorMessage(null);
+        setImportBundleText(cleaned);
+        setInput('');
+        setPhase('import_password');
+      } else if (phase === 'import_password') {
+        if (!text) {
+          setErrorMessage('Password is required.');
+          return;
+        }
+        setErrorMessage(null);
+        setImportPasswordText(text);
+        setInput('');
+        setSelectedIndex(0);
+        setPhase('import_mode');
+      } else {
+        editor.submit(text);
+      }
     },
-    [phase, submitPastedRedirect, editor],
+    [phase, submitPastedRedirect, runExport, setInput, setSelectedIndex, editor],
   );
 
   const requestDelete = useCallback(() => {
@@ -398,6 +567,8 @@ export const useProviderSelection = (
     discardFromPhase,
     selectedProviderName,
     login,
+    exportResult,
+    transferBusy,
     open,
     close,
     moveUp,

@@ -5,6 +5,7 @@ import type {
   CustomProviderDraft,
   ProviderSelectionMenuItem,
   ProviderLoginView,
+  ProviderExportView,
 } from './use-provider-selection.js';
 import { MenuContainer, MenuFooter, type MenuHint, SelectionMarker } from './MenuContainer.js';
 import { GLYPH_WARNING, useTheme } from '../presentation/components/theme.js';
@@ -20,6 +21,8 @@ type Props = {
   selectedProviderName?: string;
   draft: CustomProviderDraft | null;
   login?: ProviderLoginView | null;
+  exportResult?: ProviderExportView | null;
+  transferBusy?: boolean;
   allowCodexSelection?: boolean;
   presetQuery?: string;
 };
@@ -34,6 +37,8 @@ const ProviderSelectionMenu: FC<Props> = ({
   selectedProviderName,
   draft,
   login = null,
+  exportResult = null,
+  transferBusy = false,
   allowCodexSelection = false,
   presetQuery = '',
 }) => {
@@ -63,6 +68,16 @@ const ProviderSelectionMenu: FC<Props> = ({
         return 'Step 3: Base URL';
       case 'wizard_key':
         return 'Step 4: API Key';
+      case 'export_password':
+        return 'Export API-Key Providers';
+      case 'export_result':
+        return 'Exported Providers';
+      case 'import_bundle':
+        return 'Import API-Key Providers (1/3)';
+      case 'import_password':
+        return 'Import API-Key Providers (2/3)';
+      case 'import_mode':
+        return 'Import API-Key Providers (3/3)';
       default:
         return 'Manage Providers';
     }
@@ -97,6 +112,7 @@ const ProviderSelectionMenu: FC<Props> = ({
       case 'confirm_delete':
       case 'confirm_discard':
       case 'wizard_type':
+      case 'import_mode':
         hints = [
           ['↑↓', 'navigate'],
           ['⏎', 'select'],
@@ -121,9 +137,18 @@ const ProviderSelectionMenu: FC<Props> = ({
       case 'wizard_name':
       case 'wizard_url':
       case 'wizard_key':
+      case 'export_password':
+      case 'import_bundle':
+      case 'import_password':
         hints = [
           ['type', 'value below'],
           ['⏎', 'confirm'],
+          ['Esc', 'back'],
+        ];
+        break;
+      case 'export_result':
+        hints = [
+          ['⏎', 'copy to clipboard'],
           ['Esc', 'back'],
         ];
         break;
@@ -155,6 +180,13 @@ const ProviderSelectionMenu: FC<Props> = ({
         ? 'Enter a replacement API key, or leave empty to keep the current key.'
         : 'Enter the API key for credentials. Leave empty if none required.';
       currentValue = draft?.apiKey ? '********' : '';
+    } else if (phase === 'export_password') {
+      description =
+        'Enter a password to encrypt your saved API-key providers. Model preferences and OAuth sign-ins are not included.';
+    } else if (phase === 'import_bundle') {
+      description = 'Paste the encrypted provider string (term2-providers-v1:...) exported from another computer.';
+    } else if (phase === 'import_password') {
+      description = 'Enter the password that was used when exporting this provider string.';
     }
 
     return (
@@ -223,10 +255,52 @@ const ProviderSelectionMenu: FC<Props> = ({
     </MenuFrame>
   );
 
+  const renderExportResult = () => (
+    <MenuFrame
+      title={getHeader()}
+      borderColor={getBorderColor()}
+      hasItems={false}
+      footer={getFooter()}
+      footerPlacement="inside"
+    >
+      <Box marginTop={1} flexDirection="column">
+        {exportResult ? (
+          <>
+            <Text color={theme.textSubtle}>
+              Encrypted {exportResult.providerIds.length} provider{exportResult.providerIds.length === 1 ? '' : 's'} (
+              {exportResult.providerIds.join(', ')}).
+              {exportResult.copied ? ' Copied to clipboard.' : ' Copy the string below:'}
+            </Text>
+            <Box marginTop={1}>
+              <Text color={theme.text}>{exportResult.bundle}</Text>
+            </Box>
+          </>
+        ) : (
+          <Text color={theme.textSubtle}>{transferBusy ? 'Encrypting…' : 'No export available.'}</Text>
+        )}
+        {errorMessage && (
+          <Box marginTop={1}>
+            <Text color={theme.danger}>
+              {GLYPH_WARNING} {errorMessage}
+            </Text>
+          </Box>
+        )}
+      </Box>
+    </MenuFrame>
+  );
+
   if (phase === 'account_login') return renderLoginPrompt();
+  if (phase === 'export_result') return renderExportResult();
 
   // Text wizard steps are rendered differently
-  if (phase === 'wizard_name' || phase === 'wizard_url' || phase === 'wizard_key') {
+  if (
+    phase === 'wizard_name' ||
+    phase === 'wizard_url' ||
+    phase === 'wizard_key' ||
+    phase === 'export_password' ||
+    phase === 'import_bundle' ||
+    phase === 'import_password'
+  ) {
     return renderTextWizardPrompt();
   }
 

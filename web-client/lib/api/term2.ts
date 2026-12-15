@@ -3,6 +3,8 @@ import { httpClient, HttpError, type HttpResponse } from '../http';
 import { Term2ApiError, object, only, text, optionalText, OPAQUE_ID, id } from './term2-response';
 import {
   validateAssistantInstructionsPreview,
+  validateProviderExportResponse,
+  validateProviderImportResponse,
   validateSettings,
   validateSettingsWrite,
   validateSessionConfigResponse,
@@ -841,6 +843,12 @@ export const term2Client = {
       (value): { ok: boolean } => ({ ok: object(value).ok === true }),
       signal,
     );
+  },
+  exportProviders(password: string, signal?: AbortSignal) {
+    return postJson('/term2/providers/export', { password }, validateProviderExportResponse, signal);
+  },
+  importProviders(input: { bundle: string; password: string; overwrite?: boolean }, signal?: AbortSignal) {
+    return postJson('/term2/providers/import', input, validateProviderImportResponse, signal);
   },
   listSkills(workspaceId?: string, signal?: AbortSignal) {
     const query = workspaceId ? `?workspaceId=${encodeURIComponent(id(workspaceId))}` : '';

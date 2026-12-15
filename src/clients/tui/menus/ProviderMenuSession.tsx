@@ -14,6 +14,9 @@ const getProviderWizardPromptLabel = (phase: ProviderSelectionPhase): string | u
   if (phase === 'wizard_url') return 'Enter Base API URL: ';
   if (phase === 'wizard_key') return 'Enter API Key: ';
   if (phase === 'account_login') return 'Paste redirected URL: ';
+  if (phase === 'export_password') return 'Encryption Password: ';
+  if (phase === 'import_bundle') return 'Paste Exported String: ';
+  if (phase === 'import_password') return 'Decryption Password: ';
   return undefined;
 };
 
@@ -52,7 +55,10 @@ export function ProviderMenuSession({ frame, active, controller, interactions, s
           providers.phase === 'wizard_name' ||
           providers.phase === 'wizard_url' ||
           providers.phase === 'wizard_key' ||
-          providers.phase === 'account_login';
+          providers.phase === 'account_login' ||
+          providers.phase === 'export_password' ||
+          providers.phase === 'import_bundle' ||
+          providers.phase === 'import_password';
         if (
           event.type === 'input' ||
           (event.type === 'command' && (event.command === 'left' || event.command === 'right'))
@@ -76,7 +82,10 @@ export function ProviderMenuSession({ frame, active, controller, interactions, s
               providers.phase === 'wizard_name' ||
               providers.phase === 'wizard_url' ||
               providers.phase === 'wizard_key' ||
-              providers.phase === 'account_login'
+              providers.phase === 'account_login' ||
+              providers.phase === 'export_password' ||
+              providers.phase === 'import_bundle' ||
+              providers.phase === 'import_password'
             ) {
               providers.handleTextInputSubmit(textFromInput(event));
             } else {
@@ -109,6 +118,8 @@ export function ProviderMenuSession({ frame, active, controller, interactions, s
       selectedProviderName={providers.selectedProviderName}
       draft={providers.draft}
       login={providers.login}
+      exportResult={providers.exportResult}
+      transferBusy={providers.transferBusy}
       allowCodexSelection={codexSelectable}
     />
   );

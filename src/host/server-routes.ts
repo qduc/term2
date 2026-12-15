@@ -53,6 +53,8 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
   if (oauthDelete && method === 'DELETE')
     return { purpose: 'oauth_delete', interactionId: `${oauthDelete[1]}\u0000${oauthDelete[2]}` };
   if (method === 'GET' && pathname === '/private/agent/v1/providers/presets') return { purpose: 'provider_presets' };
+  if (method === 'POST' && pathname === '/private/agent/v1/providers/export') return { purpose: 'provider_export' };
+  if (method === 'POST' && pathname === '/private/agent/v1/providers/import') return { purpose: 'provider_import' };
   if (method === 'POST' && pathname === '/private/agent/v1/providers') return { purpose: 'provider_write' };
   const providerDelete = pathname.match(/^\/private\/agent\/v1\/providers\/([A-Za-z0-9_.-]{1,256})$/);
   if (providerDelete && method === 'DELETE') return { purpose: 'provider_delete', interactionId: providerDelete[1] };

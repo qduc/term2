@@ -18,7 +18,12 @@ export type ProviderSelectionPhase =
   | 'wizard_url'
   | 'wizard_key'
   | 'confirm_delete'
-  | 'confirm_discard';
+  | 'confirm_discard'
+  | 'export_password'
+  | 'export_result'
+  | 'import_bundle'
+  | 'import_password'
+  | 'import_mode';
 
 export type ProviderSelectionMenuItem =
   | {
@@ -101,6 +106,8 @@ export function buildProviderMenuItems(
           isDisabled: i.isDisabled,
         })),
         { kind: 'add-provider' as const, label: 'Add Provider' },
+        ...(api.exportBundle ? [{ kind: 'action' as const, label: 'Export Providers' }] : []),
+        ...(api.importBundle ? [{ kind: 'action' as const, label: 'Import Providers' }] : []),
       ];
     case 'presets':
       return [
@@ -174,6 +181,11 @@ export function buildProviderMenuItems(
       return [
         { kind: 'action' as const, label: 'Yes, delete this provider', tone: 'destructive' as const },
         { kind: 'action' as const, label: 'No, keep it' },
+      ];
+    case 'import_mode':
+      return [
+        { kind: 'action' as const, label: 'Skip existing providers (default)' },
+        { kind: 'action' as const, label: 'Overwrite existing providers' },
       ];
     default:
       return [];

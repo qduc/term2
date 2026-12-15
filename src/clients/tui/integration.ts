@@ -341,6 +341,19 @@ export interface TuiProviderMenu {
   removeAccount(providerId: string, accountId: string): boolean;
   setActiveAccount(providerId: string, accountId: string): boolean;
   sessionAccount(sessionId: string, providerId: string): string | null;
+  exportBundle?(
+    sessionId: string,
+    password: string,
+  ): Promise<{ ok: true; bundle: string; providerIds: readonly string[] } | { ok: false; error: string }>;
+  importBundle?(
+    sessionId: string,
+    bundle: string,
+    password: string,
+    overwrite: boolean,
+  ): Promise<
+    | { ok: true; imported: readonly string[]; overwritten: readonly string[]; skipped: readonly string[] }
+    | { ok: false; error: string }
+  >;
 }
 
 export interface TuiIntegration {

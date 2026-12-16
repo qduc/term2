@@ -1,6 +1,7 @@
 # Fewer model round trips per task (2026-12-16)
 
-**Status:** probes done; repo-task measurement in progress.
+**Status:** measured. In a clean environment term2 already matches pi on requests per
+task; the probe gains did not carry to real tasks, and pass rate rose slightly.
 
 The goal was to halve the median requests per task without lowering pass rate. The
 starting evidence was term2 2.7.0 vs pi 1.10.0 on the same model: term2 made about one
@@ -56,7 +57,7 @@ verify-only responses directly followed another).
   replayed as one assistant message with several `tool_calls` on chat completions, so
   the model does not see a one-call-per-turn history of itself.
 
-## What worked
+## What worked on probes
 
 Mean requests per probe, all five families, two runs each (`v4` is the branch before
 these two changes, `tc` adds both):
@@ -78,6 +79,36 @@ Every checked run passed in every variant.
 2. **One rule line asks for edits to several files in one response together with the
    command that checks them, and for independent checks in one shell command.** It
    targets the repo-task finishing sequence above.
+
+## Real tasks in a clean environment
+
+Nine tasks, DeepSeek and Muse, two runs each, every workspace with its dependencies
+installed: two term2 tasks used while developing, three held-out term2 tasks, and four
+held-out Python tasks (two click and two marshmallow bug fixes, rewound to the parent
+commit and graded by the fix's own new tests). `base` is `main` before this branch;
+`pi` is pi 1.0.4 with no extensions, on the same OpenCode Go endpoint and sandbox.
+
+| Set | base median (mean) | branch median (mean) | pi median (mean) | pass base / branch / pi |
+| --- | --- | --- | --- | --- |
+| term2, tuned | 43 (44.4) | 45 (48.2) | 43 (47.0) | 6/8, 8/8, 5/8 |
+| term2, held out | 37.5 (37.2) | 31 (34.0) | 34 (36.8) | 6/12, 7/12, 5/12 |
+| Python, held out | 17 (19.1) | 18.5 (18.9) | 19.5 (20.5) | 14/16, 15/16, 16/16 |
+| All | 28.5 (30.8) | 28 (30.5) | 27 (31.8) | 26/36, 30/36, 26/36 |
+
+- There is no harness gap left to close: pi needs as many requests as term2. The
+  starting gap (54 vs 33 requests) was not reproduced. The original runs were not
+  repeated, so its cause is unconfirmed; this branch's own first waves ran in workspaces
+  that lacked a dependency, where term2 spent several turns repairing `node_modules`,
+  and an unusable sandbox (fixed on this branch) also cost turns.
+- Requests did not fall on real tasks. Most responses there are steps that need the
+  previous result: grep, read a region, run a probe script, edit, run a test subset,
+  adjust. Batching happens (DeepSeek reads three or four regions per response) but the
+  chain stays as long. Reading a file back right after editing it was 4% of Muse's
+  responses and 0.4% of DeepSeek's.
+- Pass rate rose from 26/36 to 30/36, mostly Muse (12/18 to 16/18). Two runs per cell
+  is too few to call that significant.
+- Run-to-run spread is large: the same configuration ranged from 32 to 71 requests on
+  one task.
 
 ## Earlier changes on the same branch
 

@@ -37,6 +37,8 @@ const PRIVATE_ROUTES: readonly [AssertionPurpose, string, string][] = [
   ['provider_presets', 'GET', '/providers/presets'],
   ['provider_write', 'POST', '/providers'],
   ['provider_delete', 'DELETE', '/providers/test'],
+  ['provider_export', 'POST', '/providers/export'],
+  ['provider_import', 'POST', '/providers/import'],
   ['skills_list', 'GET', '/skills'],
   ['session_update', 'POST', '/sessions/SESSION/config'],
   ['session_list', 'GET', '/sessions'],

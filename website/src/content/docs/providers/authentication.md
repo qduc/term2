@@ -48,6 +48,12 @@ API keys can be provided through environment variables. Direct Anthropic and Gem
 
 When a key is also saved in `settings.json` (or in a custom provider entry), the saved key wins and the environment variable is ignored. The variable is the fallback for when no key is saved.
 
+## Move saved providers to another computer
+
+In the local web interface, open **Settings → Providers** and choose **Export**. Set an encryption password and copy the encrypted string. On the other computer, choose **Import**, paste the string and enter the same password. Existing providers are skipped unless you choose to overwrite them.
+
+The export contains saved API-key providers, not OAuth sign-ins or model preferences. Keep the password separate from the encrypted string. If you only want to use your existing computer from a phone, [Term2 Connect](/term2/remote/connect/) doesn't require transferring provider credentials.
+
 ## Persisting Credentials in Settings
 
 Use `/settings` to save an API key in `settings.json`.

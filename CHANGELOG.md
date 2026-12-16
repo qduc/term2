@@ -4,6 +4,13 @@
 
 - [Term2 Connect](https://qduc.github.io/term2/remote/connect/) (preview): run `term2 --server`, opt in to remote access and scan the account QR code to open web chats on your phone. Follow progress, review approvals and switch computers without moving your project. Use the hosted service or your own coordinator. Direct connections may not work on every network.
 - Keep a registered computer available after closing the terminal with `term2 --server install` on Linux (systemd) or macOS. Use `status`, `stop` or `uninstall` to manage the service. `term2-web` remains local by default.
+- Pair a browser on a trusted local network with `term2-web --lan`. Verify the certificate fingerprint, then scan the pairing QR code or enter the six-digit code. Manage paired browsers in **Settings → Devices** on localhost.
+- Move saved API-key providers between computers with password-encrypted export and import in the web interface. OAuth sign-ins and model preferences stay on the original computer.
+
+### Fixes
+
+- Accept provider OAuth account IDs when selecting or removing an account in the web interface.
+- Handle Vietnamese input method replacements in the terminal prompt.
 
 ## [2.7.0] - 2026-12-15
 

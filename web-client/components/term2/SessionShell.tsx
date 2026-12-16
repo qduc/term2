@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { isRemoteShell } from '@/lib/transport';
 import { isTerm2LocalControlEnabled } from './flags';
 import { parseSettingsSection } from './settings/settings-catalog';
@@ -17,6 +17,9 @@ import {
 } from './shell/ShellDialogs';
 import { ContextDialog } from './ContextDialog';
 import { TasksPanelRegion } from './shell/TasksPanelRegion';
+
+// Connect marks the document before hydration; switching hosts loads a new document.
+const subscribeToDocument = () => () => {};
 
 /**
  * The chat page: layout only. The runtime (lib/term2/shell/shell-runtime.ts) holds the state and its rules; each
@@ -45,8 +48,7 @@ export function SessionShell({
   /** `?provider=` URL value: the provider shown on the settings page's Providers section. */
   settingsProvider?: string | null;
 }) {
-  const [remote, setRemote] = useState(false);
-  useEffect(() => setRemote(isRemoteShell()), []);
+  const remote = useSyncExternalStore(subscribeToDocument, isRemoteShell, () => false);
   const localControlEnabled = isTerm2LocalControlEnabled() && !remote;
   const activeSettingsSection = localControlEnabled ? parseSettingsSection(settingsSection) : null;
   const env = useMemo<ShellEnv>(

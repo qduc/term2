@@ -51,5 +51,5 @@ await build({
   bundle: true,
   format: 'esm',
   platform: 'node',
-  external: ['ws', '@roamhq/wrtc', 'env-paths', './web.js'],
+  external: ['ws', '@roamhq/wrtc', 'env-paths', 'qrcode', './web.js'],
 });

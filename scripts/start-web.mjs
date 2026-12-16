@@ -30,6 +30,9 @@ if (argv.includes('--help') || argv.includes('-h')) {
         ? [
             '  --origin <url>             Coordinator for first-time registration',
             '  --name <machine>           Machine name for first-time registration',
+            '',
+            'Remote access is optional. Keep the terminal open while using the foreground server.',
+            'Background service (Linux/macOS): term2 --server install|status|stop|uninstall',
           ]
         : [
             '  --lan [IPv4]               Also serve HTTPS on a private LAN address with device pairing',
@@ -278,7 +281,8 @@ try {
       const bound = new Promise((resolve) => {
         let internalPort;
         createInterface({ input: web.stdout }).on('line', (line) => {
-          if (verbose || personal) console.log(line);
+          if (verbose || (personal && (!process.stdout.isTTY || line.includes('Local:') || line.includes('Ready in'))))
+            console.log(line);
           internalPort ??= line.match(/http:\/\/127\.0\.0\.1:(\d+)/)?.[1];
           if (line.includes('Ready in')) resolve(internalPort);
         });

@@ -115,6 +115,7 @@ export function attach(config) {
           }
           delay = 250;
           console.log(`Remote online: ${name} at ${origin}/account`);
+          config.online();
           return;
         }
         const { id } = msg;

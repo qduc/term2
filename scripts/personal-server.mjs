@@ -4,8 +4,10 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseArgs } from 'node:util';
+import { parseArgs, stripVTControlCharacters } from 'node:util';
 import envPaths from 'env-paths';
+import QRCode from 'qrcode';
+import { service } from './personal-service.mjs';
 import { validateLink } from 'term2-connect/src/uplink.ts';
 import { attach } from './personal-uplink.mjs';
 
@@ -54,6 +56,7 @@ async function login(args, signal) {
   const { code, deviceCode } = await start.json();
   if (!/^[A-Z2-9]{8}$/.test(code) || !/^[\w-]{43}$/.test(deviceCode)) throw Error('Invalid registration response');
   console.log(`Open ${origin}/account and enter code ${code} to register ${name}.`);
+  console.log('Sign in and confirm the matching code within five minutes.');
   console.log(
     'Only approve in your own account. You are trusting this coordinator and signed-in account to control Term2 when --server runs.',
   );
@@ -77,6 +80,7 @@ async function login(args, signal) {
 }
 
 export async function run([command, ...args]) {
+  if (command === '--server' && ['install', 'status', 'stop', 'uninstall'].includes(args[0])) return service(args);
   if (command === '--login-connect') return login(args);
   if (command === '--logout-connect') {
     if (args.length) throw Error('Usage: term2 --logout-connect');
@@ -111,6 +115,7 @@ async function optIn(args, signal) {
 }
 
 export async function connect(local, scratch, args, signal) {
+  if (process.stdout.isTTY) console.log('Keep this terminal open and your computer awake. Press Ctrl+C to stop.');
   if (existsSync(file) && args.length) {
     const { values } = parseArgs({ args, options: { name: { type: 'string' }, origin: { type: 'string' } } });
     const current = readRegistration();
@@ -125,7 +130,25 @@ export async function connect(local, scratch, args, signal) {
     await login(args, signal);
   }
   signal.throwIfAborted();
-  return attach({ local, scratch, ...readRegistration(), file });
+  const registration = readRegistration();
+  console.log(`Connecting ${registration.name} to ${registration.origin}…`);
+  let shown = false;
+  return attach({
+    local,
+    scratch,
+    ...registration,
+    file,
+    online() {
+      if (shown || !process.stdout.isTTY) return;
+      shown = true;
+      console.log('On your phone, sign in to the same account and choose Open.');
+      // Navigation only: the phone must authenticate independently.
+      QRCode.toString(`${registration.origin}/account`, { type: 'terminal', small: true }, (error, qr) => {
+        if (!error && stripVTControlCharacters(qr.split('\n')[0]).length < process.stdout.columns) console.log(qr);
+      });
+      console.log('To run in the background, stop this server and run term2 --server install.');
+    },
+  });
 }
 
 function readRegistration() {

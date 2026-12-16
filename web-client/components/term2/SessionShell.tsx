@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { isRemoteShell } from '@/lib/transport';
 import { isTerm2LocalControlEnabled } from './flags';
 import { parseSettingsSection } from './settings/settings-catalog';
 import { ChatColumn } from './shell/ChatColumn';
@@ -44,7 +45,9 @@ export function SessionShell({
   /** `?provider=` URL value: the provider shown on the settings page's Providers section. */
   settingsProvider?: string | null;
 }) {
-  const localControlEnabled = isTerm2LocalControlEnabled();
+  const [remote, setRemote] = useState(false);
+  useEffect(() => setRemote(isRemoteShell()), []);
+  const localControlEnabled = isTerm2LocalControlEnabled() && !remote;
   const activeSettingsSection = localControlEnabled ? parseSettingsSection(settingsSection) : null;
   const env = useMemo<ShellEnv>(
     () => ({

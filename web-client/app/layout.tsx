@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { LanConnection } from '@/components/term2/LanConnection';
 import { ThemeProvider } from '../contexts/ThemeContext';
 import './globals.css';
 
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <ThemeProvider>
           <TooltipProvider>{children}</TooltipProvider>
+          <LanConnection />
         </ThemeProvider>
       </body>
     </html>

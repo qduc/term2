@@ -17,6 +17,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'tools', label: 'Tools' },
   { id: 'web-search', label: 'Web search' },
   { id: 'appearance', label: 'Appearance' },
+  { id: 'devices', label: 'Devices' },
   { id: 'advanced', label: 'Advanced' },
 ] as const;
 
@@ -515,6 +516,7 @@ export const SECTION_KEYWORDS: Record<SettingsSectionId, string[]> = {
   tools: ['tools', 'shell', 'files', 'subagents', 'skills', 'background', 'workflow'],
   'web-search': ['search', 'internet', 'browse', 'web'],
   appearance: ['theme', 'dark', 'light', 'display', 'look'],
+  devices: ['pair', 'pairing', 'phone', 'browser', 'lan', 'remote access', 'qr code', 'log out', 'revoke'],
   advanced: ['limits', 'timeout', 'logs', 'debug'],
 };
 

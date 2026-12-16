@@ -25,6 +25,7 @@ import type { SettingsChange } from '../../../lib/term2/data/settings-writer';
 import type { ModelSummary, ProviderPresetEntry, SettingsProjection } from '../../../lib/term2/types';
 import { useServerData } from '../shell/ShellContext';
 import { CredentialField } from './CredentialField';
+import { DevicesSection, useLanDevices } from './DevicesSection';
 import { ModelsSummary } from './ModelsSummary';
 import { FavoriteModelsControl, ModelPoolControl, NicknamesControl, RevokeListControl } from './ListSettingControls';
 import { ProvidersSection } from './ProvidersSection';
@@ -59,6 +60,7 @@ const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   tools: 'What the agent is allowed to use, and how it handles long-running work. Changes apply to new and reopened chats.',
   'web-search': 'How the assistant looks things up online.',
   appearance: 'How the web app looks and behaves. Saved in this browser.',
+  devices: 'Browsers that can access term2 on your local network.',
   advanced: 'Model, tool, and shell limits, plus diagnostics. Most people never change these.',
 };
 
@@ -103,7 +105,7 @@ const NO_PRESETS: ProviderPresetEntry[] = [];
 const DEFAULT_PROVIDER_TYPES = ['openai-compatible', 'anthropic', 'google', 'openai', 'llama.cpp', 'opencode'];
 
 export function SettingsPage({
-  section,
+  section: requestedSection,
   provider,
   onNavigate,
   onClose,
@@ -133,6 +135,9 @@ export function SettingsPage({
   approvalWaiting?: boolean;
 }) {
   const { theme, setTheme } = useTheme();
+  const { lan, refresh: refreshLan } = useLanDevices();
+  const section = requestedSection === 'devices' && lan === null ? 'providers' : requestedSection;
+  const sections = SETTINGS_SECTIONS.filter((entry) => entry.id !== 'devices' || Boolean(lan));
   // The settings projection is the page's shared one (lib/term2/data/server-data.ts). This opening shows nothing it
   // did not read itself: the page stays on its loading line until its own read answers.
   const data = useServerData();
@@ -640,7 +645,7 @@ export function SettingsPage({
         )
       : [];
   const sectionResults = needle
-    ? SETTINGS_SECTIONS.filter((entry) => textMatches([entry.label, ...SECTION_KEYWORDS[entry.id]], needle))
+    ? sections.filter((entry) => textMatches([entry.label, ...SECTION_KEYWORDS[entry.id]], needle))
     : [];
   const resultCount = searchResults.length + providerResults.length + sectionResults.length;
 
@@ -693,23 +698,13 @@ export function SettingsPage({
   );
 
   let body: React.ReactNode;
-  if (!projection) {
-    body = loading ? (
-      <p className="flex items-center gap-2 text-ui text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" />
-        Loading settings…
-      </p>
+  if (section === 'devices' && !needle) {
+    body = lan ? (
+      <DevicesSection lan={lan} refresh={refreshLan} onConfirm={(request) => setConfirm({ ...request, destructive: true })} />
     ) : (
-      <div className="space-y-2 text-ui">
-        <p role="alert" className="text-destructive">
-          {loadError ?? 'Settings could not be loaded.'}
-        </p>
-        <Button type="button" variant="outline" size="sm" onClick={() => void reload()}>
-          Try again
-        </Button>
-      </div>
+      <p role="status" className="text-ui text-muted-foreground">Checking device settings…</p>
     );
-  } else if (needle) {
+  } else if (needle && (projection || sectionResults.some((entry) => entry.id === 'devices'))) {
     body = (
       <div className="-mx-2">
         <h2 className="px-2 text-body font-semibold text-foreground">Search results</h2>
@@ -740,6 +735,22 @@ export function SettingsPage({
             ),
           )}
         </div>
+      </div>
+    );
+  } else if (!projection) {
+    body = loading ? (
+      <p className="flex items-center gap-2 text-ui text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" />
+        Loading settings…
+      </p>
+    ) : (
+      <div className="space-y-2 text-ui">
+        <p role="alert" className="text-destructive">
+          {loadError ?? 'Settings could not be loaded.'}
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void reload()}>
+          Try again
+        </Button>
       </div>
     );
   } else if (section === 'providers') {
@@ -794,7 +805,7 @@ export function SettingsPage({
     );
   }
 
-  const heading = needle ? null : (
+  const heading = needle || (section === 'devices' && !lan) ? null : (
     <div className="mb-2">
       <h2 className="text-title font-semibold text-foreground">{sectionLabel(section)}</h2>
       <p className="mt-1 text-ui text-muted-foreground">{SECTION_DESCRIPTIONS[section]}</p>
@@ -815,7 +826,7 @@ export function SettingsPage({
         <nav aria-label="Settings sections" className="hidden w-64 shrink-0 flex-col gap-3 border-r p-3 md:flex">
           {searchBox(0)}
           <ul className="space-y-0.5">
-            {SETTINGS_SECTIONS.map((entry) => {
+            {sections.map((entry) => {
               const active = !needle && entry.id === section;
               const count = modifiedCounts[entry.id] ?? 0;
               return (
@@ -846,17 +857,17 @@ export function SettingsPage({
           <div className="space-y-2 border-b p-3 md:hidden">
             {searchBox(1)}
             <Select
-              value={section}
+              value={section === 'devices' && !lan ? '' : section}
               onValueChange={(value) => {
                 setQuery('');
                 onNavigate(value as SettingsSectionId);
               }}
             >
               <SelectTrigger aria-label="Settings section" className="w-full">
-                <SelectValue />
+                <SelectValue placeholder="Choose a section" />
               </SelectTrigger>
               <SelectContent>
-                {SETTINGS_SECTIONS.map((entry) => (
+                {sections.map((entry) => (
                   <SelectItem key={entry.id} value={entry.id}>
                     {entry.label}
                     {(modifiedCounts[entry.id] ?? 0) > 0 ? ` · ${modifiedCounts[entry.id]} modified` : ''}

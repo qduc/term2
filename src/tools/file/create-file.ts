@@ -113,13 +113,13 @@ export function createCreateFileToolDefinition(deps: {
     parameters: createFileParametersSchema,
     needsApproval: async (params) => {
       if (sessionAccess?.isReadOnly) return false;
-      if (protectedWriteForFileTool(TOOL_NAME_CREATE_FILE, params)) return true; // the floor, in every mode
       if (settingsService.get('shell.autoApproveMode') === 'always') {
         loggingService.security('create_file needsApproval: auto-approved in YOLO mode', {
           path: params.path,
         });
         return false;
       }
+      if (protectedWriteForFileTool(TOOL_NAME_CREATE_FILE, params)) return true; // the floor, in off/auto/unattended
       try {
         const { path: filePath } = params;
         const cwd = executionContext?.getCwd() || process.cwd();

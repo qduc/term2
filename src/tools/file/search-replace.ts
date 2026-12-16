@@ -314,13 +314,13 @@ export function createSearchReplaceToolDefinition(deps: {
     approvalPresentation: getApprovalPresentationCapability('search_replace'),
     needsApproval: async (params) => {
       if (sessionAccess?.isReadOnly) return false;
-      if (protectedWriteForFileTool(TOOL_NAME_SEARCH_REPLACE, params)) return true; // the floor, in every mode
       if (settingsService.get('shell.autoApproveMode') === 'always') {
         loggingService.security('search_replace needsApproval: auto-approved in YOLO mode', {
           operationCount: getSearchReplaceOperations(params).length,
         });
         return false;
       }
+      if (protectedWriteForFileTool(TOOL_NAME_SEARCH_REPLACE, params)) return true; // the floor, in off/auto/unattended
       try {
         const operations = getSearchReplaceOperations(params);
         const cwd = executionContext?.getCwd() || process.cwd();

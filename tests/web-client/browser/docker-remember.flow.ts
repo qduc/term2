@@ -38,7 +38,8 @@ test('remembering a docker subcommand skips the next prompt for it and still ask
 
   await openDraftChat(page, app);
   await send(page, first);
-  const approval = page.getByRole('region', { name: 'Run this command?' });
+  const approval = page.getByRole('region', { name: 'Allow control of Docker on this computer?' });
+  const plainShellApproval = page.getByRole('region', { name: 'Run this command?' });
   await expect(approval).toBeVisible();
   // Nothing is ticked, so only Allow once can proceed, and Reject sits quietly beside it.
   await expect(approval.getByRole('checkbox')).toHaveCount(1);
@@ -58,12 +59,14 @@ test('remembering a docker subcommand skips the next prompt for it and still ask
   // still asks for a plain approval before any shell command, so that one is allowed here.
   await send(page, second);
   const replies = page.getByRole('button', { name: 'Copy reply' });
-  await expect.poll(async () => (await replies.count()) >= 2 || (await approval.isVisible())).toBe(true);
-  await expect(approval.getByRole('checkbox')).toHaveCount(0);
-  if (await approval.isVisible()) await approval.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect.poll(async () => (await replies.count()) >= 2 || (await plainShellApproval.isVisible())).toBe(true);
+  await expect(approval).toHaveCount(0);
+  await expect(plainShellApproval.getByRole('checkbox')).toHaveCount(0);
+  if (await plainShellApproval.isVisible())
+    await plainShellApproval.getByRole('button', { name: 'Allow', exact: true }).click();
   await expect(replies).toHaveCount(2);
   await expectNoRunningTurn(page);
-  await expect(approval).toHaveCount(0);
+  await expect(plainShellApproval).toHaveCount(0);
   expect(app.model.turn(second)).toHaveLength(2);
 
   // A different subcommand asks again, and Reject's reason box appears only on demand.

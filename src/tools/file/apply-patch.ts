@@ -244,7 +244,6 @@ export function createApplyPatchToolDefinition(deps: {
     strictParameters: applyPatchStrictParametersSchema,
     needsApproval: async (params) => {
       if (sessionAccess?.isReadOnly) return false;
-      if (protectedWriteForFileTool(TOOL_NAME_APPLY_PATCH, params)) return true; // the floor, in every mode
       if (settingsService.get('shell.autoApproveMode') === 'always') {
         let operationCount: number | undefined;
         try {
@@ -257,6 +256,7 @@ export function createApplyPatchToolDefinition(deps: {
         });
         return false;
       }
+      if (protectedWriteForFileTool(TOOL_NAME_APPLY_PATCH, params)) return true; // the floor, in off/auto/unattended
       let operations: ApplyPatchOperation[];
       try {
         operations = getApplyPatchOperations(params);

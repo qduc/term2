@@ -331,33 +331,52 @@ it.each([true, false])(
   },
 );
 
-it('requires Docker host-control approval in always mode', { timeout: 120_000 }, async () => {
-  world = createWorld('t2d');
-  const w = world;
-  const root = path.join(w.home, 'workspace');
-  fs.mkdirSync(root);
-  const model = await startModel({ docker: [{ command: 'docker version' }] });
-  writeWorldSettings(w, model.baseUrl, {
-    sandbox: { enabled: true },
-    shell: { autoApproveMode: 'always' },
-    agent: { completionVerification: false },
-  });
-  const serve = await startServe(w, { allowWrite: true });
-  const sessionId = await serve.openSession(root, 'read_write');
-  await serve.send(sessionId, 'docker');
-  let interaction: any;
-  await expect
-    .poll(
-      async () => {
-        interaction = (await serve.read(sessionId)).session.interaction?.interaction;
-        return interaction?.choices?.map((choice: { id: string }) => choice.id);
-      },
-      { timeout: 60_000 },
-    )
-    .toContain('docker-allow-once');
-  await serve.resolve(sessionId, interaction.interactionId, 'reject');
-  await expect.poll(() => model.turn('docker').length, { timeout: 60_000 }).toBe(2);
-});
+it(
+  'bypasses Docker host-control approval in always mode and asks with docker_host_control variant in off mode',
+  { timeout: 120_000 },
+  async () => {
+    world = createWorld('t2d');
+    const w = world;
+    const root = path.join(w.home, 'workspace');
+    fs.mkdirSync(root);
+    const model = await startModel({
+      'docker-always': [{ command: 'docker version' }],
+      'docker-off': [{ command: 'docker version' }],
+    });
+    writeWorldSettings(w, model.baseUrl, {
+      sandbox: { enabled: true },
+      shell: { autoApproveMode: 'always' },
+      agent: { completionVerification: false },
+    });
+    const serve = await startServe(w, { allowWrite: true });
+    const alwaysSession = await serve.openSession(root, 'read_write');
+    await serve.send(alwaysSession, 'docker-always');
+    await expect.poll(() => model.turn('docker-always').length, { timeout: 60_000 }).toBe(2);
+    expect((await serve.read(alwaysSession)).session.interaction).toBeNull();
+    expect(results(model.turn('docker-always')[1])[0]).not.toContain('Docker host control requires explicit approval');
+
+    writeWorldSettings(w, model.baseUrl, {
+      sandbox: { enabled: true },
+      shell: { autoApproveMode: 'off' },
+      agent: { completionVerification: false },
+    });
+    const offSession = await serve.openSession(root, 'read_write');
+    await serve.send(offSession, 'docker-off');
+    let interaction: any;
+    await expect
+      .poll(
+        async () => {
+          interaction = (await serve.read(offSession)).session.interaction?.interaction;
+          return interaction?.choices?.map((choice: { id: string }) => choice.id);
+        },
+        { timeout: 60_000 },
+      )
+      .toContain('docker-allow-once');
+    expect(interaction.variant).toBe('docker_host_control');
+    await serve.resolve(offSession, interaction.interactionId, 'reject');
+    await expect.poll(() => model.turn('docker-off').length, { timeout: 60_000 }).toBe(2);
+  },
+);
 
 it.skipIf(process.platform !== 'linux')(
   'a read session runs shell inside the sandbox with sandbox.enabled=false; read & write stays unsandboxed',

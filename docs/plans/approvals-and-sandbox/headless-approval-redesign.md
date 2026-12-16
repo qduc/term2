@@ -44,7 +44,7 @@ decides what happens to the rest.
 |---|---|---|
 | `off` | only what needs no approval (inside the workspace, the scratch area, sandboxed shell) | none |
 | `auto` | the above, plus what the reviewer approves outside it | decides outside-workspace and unsandboxed requests |
-| `always` | everything except the floor | none |
+| `always` | everything (all permission gates bypassed; questions, `propose_goal` and check-ins still ask) | none |
 
 | | Person present (TUI, ACP) | Nobody present (headless, or away) |
 |---|---|---|
@@ -77,8 +77,11 @@ in `auto` sees only outside, escape and unsandboxed requests.
 
 ### 3. The floor
 
-Never automatic, in any mode including `always`: asked when a person is
-present, refused otherwise. The existing hard gates (`ApprovalHardGate`) stay:
+Never automatic in `off`, `auto`, or `unattended`: asked when a person is
+present, refused otherwise. `always` (YOLO) bypasses permission gates (`docker-host`,
+`denied-read`, `protected-write`) while still asking for non-permission interactions
+(questions, `propose_goal`, `requiresExplicitUser`, and budget/turn check-ins).
+The hard gates (`ApprovalHardGate`) are:
 
 - questions, `propose_goal` and other `requiresExplicitUser` requests;
 - run check-ins that grant budget or turns;

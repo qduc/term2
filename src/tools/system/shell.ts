@@ -912,13 +912,14 @@ export function createShellToolDefinition(deps: {
           false);
       const hasDockerGrant =
         dockerHostControlRequested &&
-        (sessionAccess?.hasDockerGrant(command, cwd) ??
-          (nestedCompatibility
-            ? nestedCompatibility.docker.hasProject(cwd) ||
-              (sessionId &&
-                (nestedCompatibility.docker.hasSession(sessionId, cwd) ||
-                  nestedCompatibility.docker.consumeOnce(sessionId, command)))
-            : false));
+        (settingsService.get('shell.autoApproveMode') === 'always' ||
+          (sessionAccess?.hasDockerGrant(command, cwd) ??
+            (nestedCompatibility
+              ? nestedCompatibility.docker.hasProject(cwd) ||
+                (sessionId &&
+                  (nestedCompatibility.docker.hasSession(sessionId, cwd) ||
+                    nestedCompatibility.docker.consumeOnce(sessionId, command)))
+              : false)));
       if (dockerHostControlRequested && !hasDockerGrant) {
         return 'Error: Docker host control requires explicit approval.';
       }

@@ -32,6 +32,7 @@ import { ProvidersSection } from './ProvidersSection';
 import { NumberField, SettingRow, controlId, type CommitResult, type RowStatus } from './SettingRow';
 import {
   LOCAL_DEFAULTS,
+  SECTION_DESCRIPTIONS,
   SECTION_KEYWORDS,
   SETTINGS_SECTIONS,
   differsFromDefault,
@@ -51,18 +52,6 @@ type DisplayMode = 'concise' | 'standard';
 
 /** Kinds edited as a list under the description instead of a control on the right. */
 const LIST_KINDS = new Set<SettingItem['kind']>(['model-pool', 'model-tier', 'favorites', 'nicknames', 'revoke-list']);
-
-const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
-  providers: 'The AI services term2 can use. Keys stay on this machine and are never sent in chat.',
-  models: 'Models for helper agents, the mentor and the verifier, and shortcuts in the model picker. Changes apply to new and reopened chats.',
-  safety: 'When term2 asks before acting, and what shell commands can reach. Changes apply to new and reopened chats.',
-  conversation: 'Memory and how long conversations are kept within the model’s context.',
-  tools: 'What the agent is allowed to use, and how it handles long-running work. Changes apply to new and reopened chats.',
-  'web-search': 'How the assistant looks things up online.',
-  appearance: 'How the web app looks and behaves. Saved in this browser.',
-  devices: 'Browsers that can access term2 on your local network.',
-  advanced: 'Model, tool, and shell limits, plus diagnostics. Most people never change these.',
-};
 
 /** A model request limit needs a value when "No limit" is turned off; ten minutes is a safe start. */
 const DEFAULT_REQUEST_LIMIT_MS = 600_000;

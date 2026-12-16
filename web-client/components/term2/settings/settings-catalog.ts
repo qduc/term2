@@ -23,6 +23,18 @@ export const SETTINGS_SECTIONS = [
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
+export const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
+  providers: 'The AI services term2 can use. Keys stay on this machine and are never sent in chat.',
+  models: 'Models for helper agents, the mentor and the verifier, and shortcuts in the model picker. Changes apply to new and reopened chats.',
+  safety: 'When term2 asks before acting, and what shell commands can reach. Changes apply to new and reopened chats.',
+  conversation: 'Memory and how long conversations are kept within the model’s context.',
+  tools: 'What the agent is allowed to use, and how it handles long-running work. Changes apply to new and reopened chats.',
+  'web-search': 'How the assistant looks things up online.',
+  appearance: 'How the web app looks and behaves. Saved in this browser.',
+  devices: 'Browsers that can access term2 on your local network.',
+  advanced: 'Model, tool, and shell limits, plus diagnostics. Most people never change these.',
+};
+
 /** `null` when settings is closed; an unknown value opens the first section. */
 export function parseSettingsSection(raw: string | null | undefined): SettingsSectionId | null {
   if (raw === null || raw === undefined) return null;

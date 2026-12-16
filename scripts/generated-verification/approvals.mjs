@@ -132,7 +132,13 @@ export const approvalProperties = [
         protectedWrite: fc.boolean(),
         // The app reports a shell call asking to leave an enabled sandbox (TUI/headless offer no grant for it).
         inputEscape: fc.boolean(),
-        grants: fc.subarray(['unsandboxed-once', 'network-allow-once', 'allow-project', 'allow-folder-session']),
+        grants: fc.subarray([
+          'unsandboxed-once',
+          'network-allow-once',
+          'docker-allow-once',
+          'allow-project',
+          'allow-folder-session',
+        ]),
       }),
       fc.constantFrom('off', 'auto', 'unattended', 'always', undefined),
       fc.constantFrom('off', 'auto', 'unattended', 'always', undefined),
@@ -182,10 +188,17 @@ export const approvalProperties = [
           if (escape && !reviewEscapes) assert.equal(route, 'refuse', 'an escape was reviewed with the setting off');
           if (escape && reviewEscapes && !profile.hardGate && profile.reviewable)
             assert.equal(route, 'review', 'the escape setting did not hand the escape to the reviewer');
+        } else if (mode === 'always') {
+          assert.notEqual(route, 'refuse', 'always mode refused');
+          const userOnlyGate = profile.hardGate === 'question' || profile.hardGate === 'explicit-user';
+          assert.equal(
+            route,
+            userOnlyGate ? 'ask_user' : 'bypass',
+            userOnlyGate ? 'always bypassed a question or explicit-user gate' : 'always did not bypass a permission gate',
+          );
         } else {
           assert.notEqual(route, 'refuse', 'a mode other than unattended refused');
           if (profile.hardGate) assert.equal(route, 'ask_user', 'a hard gate was routed to review');
-          if (mode === 'always' && !profile.hardGate) assert.equal(route, 'bypass');
           if ((mode === 'off' || mode === undefined) && !showReview)
             assert.equal(route, 'ask_user', 'off reviewed without showReview');
           if ((mode === 'off' || mode === undefined) && showReview && !profile.hardGate && profile.reviewable)
@@ -217,7 +230,9 @@ export const approvalProperties = [
         if (route === 'bypass') {
           assert.equal(result.kind, 'bypassed');
           assert.equal(result.approved, true);
-          const oneTime = ['unsandboxed-once', 'network-allow-once'].find((g) => shape.grants.includes(g));
+          const oneTime = ['unsandboxed-once', 'network-allow-once', 'docker-allow-once'].find((g) =>
+            shape.grants.includes(g),
+          );
           assert.equal(result.grant, oneTime, 'bypass lost its scoped grant');
           return;
         }

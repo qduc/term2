@@ -54,8 +54,10 @@ const maxOutputChars = (): number => getTrimConfig().maxCharacters;
 const RUN_CODE_DESCRIPTION =
   'Run a JavaScript program and return the value the model should receive. Call tools as `tools.<name>(params)`; ' +
   'each returns a promise, and a failure or approval denial rejects. Only the tools listed below exist in the ' +
-  'script. Prefer one script for loops, fan-outs, or multi-step work. No filesystem, ' +
-  'network, timers, require, or eval. `console.log` shows only on failure or with `include_console: true`.\n\n' +
+  'script. Use it for 2+ tool calls, loops, or tools that exist only in the script; for a single call to a ' +
+  'direct tool (shell, read_file, file editors), call that tool directly: a one-call script costs the same turn ' +
+  'and batches nothing. No filesystem, network, timers, require, or eval. When the script returns nothing, its ' +
+  '`console.log` output is returned instead; otherwise it shows only on failure or with `include_console: true`.\n\n' +
   `Limit: ${RUN_CODE_LIMITS.maxCalls} tools.* calls; when exhausted, return partial results and run only ` +
   'unattempted work next. Never repeat completed effects. Read independently with `Promise.allSettled`, mapping ' +
   'rejections to `{error: r.reason.message}`. Return only the fields, line ranges or summaries you need, never raw dumps (cap: 20,000 characters); ' +
@@ -397,10 +399,17 @@ async function renderResult(
   const media = execution.attachments as RunCodeContentPart[];
   const calls = execution.calls;
   const receipts = execution.actions;
+  const printed = output.join('\n').trim();
   if (execution.script.status === 'failed') {
     sections.push(...(await renderFailureSections(execution.script.diagnostic, calls)));
   } else if (execution.script.voidOutput) {
-    sections.push('Script returned no result. Return a value from the script to send it to the model.');
+    // Scripts that print instead of returning were the common case: answering
+    // "no result" made the model rerun the same work just to return it.
+    sections.push(
+      printed
+        ? `Result (console output; the script returned nothing):\n${printed}`
+        : 'Script returned no result. Return a value from the script to send it to the model.',
+    );
   } else {
     const value = execution.script.value;
     const stripped = containsMediaContent(value) ? stripMediaContent(value, media) : value;
@@ -419,8 +428,8 @@ async function renderResult(
     sections.push(`Result:\n${rendered}`);
   }
 
-  const printed = output.join('\n').trim();
-  if (printed && (execution.script.status === 'failed' || includeConsole))
+  const consoleIsResult = execution.script.status !== 'failed' && execution.script.voidOutput && Boolean(printed);
+  if (printed && !consoleIsResult && (execution.script.status === 'failed' || includeConsole))
     sections.push(`Console trace (debug):\n${printed}`);
 
   const refused = calls.filter((call) => call.outcome === 'approval_required');

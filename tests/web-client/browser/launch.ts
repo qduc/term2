@@ -293,6 +293,8 @@ function waitFor(predicate: () => boolean, timeoutMs: number, describe: () => st
 }
 
 export async function launchWebApp(options: {
+  /** Connect's cross-repo flow enrolls this isolated HOME before launching the packaged --server. */
+  readonly enroll?: (env: NodeJS.ProcessEnv) => Promise<void>;
   readonly scripts: Record<string, readonly ModelStep[]>;
   /** Files to create in the workspace before the gateway starts, by relative path. */
   readonly files?: Record<string, string | Buffer>;
@@ -322,7 +324,17 @@ export async function launchWebApp(options: {
   writeWorldSettings(world, model.baseUrl);
 
   // Its own process group, so teardown can account for every descendant (gateway, Next server).
-  const child = spawn(process.execPath, [webLauncher], {
+  if (options.enroll) {
+    try {
+      await options.enroll(world.env);
+    } catch (error) {
+      await model.close();
+      removeWorld(world);
+      throw error;
+    }
+  }
+  const launcher = options.enroll ? [path.join(path.dirname(webLauncher), 'cli.js'), '--server'] : [webLauncher];
+  const child = spawn(process.execPath, launcher, {
     cwd: world.workspace,
     env: { ...world.env, PORT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],

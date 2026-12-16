@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
 import { StatusDot } from '@/components/ui/status-dot';
+import { bffRequest } from '@/lib/transport';
 
 const LAN_ENDPOINT = '/api/term2/lan';
 
@@ -48,7 +49,7 @@ function DeviceTime({ value }: { value: number }) {
 }
 
 async function readLanDevices(signal?: AbortSignal): Promise<LanDevices | null> {
-  const response = await fetch(LAN_ENDPOINT, { cache: 'no-store', signal });
+  const response = await bffRequest(LAN_ENDPOINT, { cache: 'no-store', signal });
   if (response.status === 404) return null;
   if (response.status !== 200) throw new Error('Device settings could not be loaded.');
   const data = await response.json() as LanDevices | null;
@@ -115,7 +116,7 @@ export function DevicesSection({ lan, refresh, onConfirm }: {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(LAN_ENDPOINT, {
+      const response = await bffRequest(LAN_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),

@@ -4,6 +4,8 @@
  * parsed, so anything that renders a message needs no session id; the browser fetches and caches the bytes.
  * `imageData` reads the bytes back for the one flow that must resend them (Edit and Retry).
  */
+import { bffRequest } from '../transport';
+
 const IMAGE_REF = /^[0-9a-f]{32}$/;
 
 export function imageSrc(sessionId: string, ref: string): string {
@@ -27,7 +29,7 @@ type ImageLike = { readonly mediaType: string; readonly data?: string; readonly 
 export async function imageData(image: ImageLike): Promise<string> {
   if (image.data) return image.data;
   if (!image.src) throw new Error('The image has no bytes to resend.');
-  const response = await fetch(image.src, { credentials: 'same-origin' });
+  const response = await bffRequest(image.src, { credentials: 'same-origin' });
   if (!response.ok) throw new Error('The image could not be loaded.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   let binary = '';

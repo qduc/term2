@@ -4,6 +4,7 @@
 
 import { getToken, clearTokens, setAuthReady } from './storage';
 import { StreamingNotSupportedError } from './streaming';
+import { bffRequest } from './transport';
 
 // Helper to get API base URL, supporting async Electron IPC
 let cachedApiBaseUrl: string | null = null;
@@ -153,7 +154,7 @@ class AuthenticatedHttpClient {
     const requestInit = this.buildRequestInit(options);
 
     try {
-      const response = await fetch(url, requestInit);
+      const response = await bffRequest(url, requestInit);
 
       // Handle 401 errors with token refresh
       if (response.status === 401 && !options.skipRetry && !options.skipAuth) {

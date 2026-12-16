@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { build } from 'esbuild';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,3 +40,16 @@ copyFileSync(path.join(root, 'scripts/start-web.mjs'), launcher);
 copyFileSync(path.join(root, 'scripts/web-lan.mjs'), path.join(dist, 'web-lan.mjs'));
 copyFileSync(path.join(root, 'scripts/web-lan-ui.mjs'), path.join(dist, 'web-lan-ui.mjs'));
 chmodSync(launcher, 0o755);
+// Bundle only the pinned Connect host primitives, not its CLI, coordinator or database.
+await build({
+  entryPoints: {
+    'personal-server': path.join(root, 'scripts/personal-server.mjs'),
+    'connect-peer': path.join(root, 'node_modules/term2-connect/src/connector.ts'),
+  },
+  outdir: dist,
+  outExtension: { '.js': '.mjs' },
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  external: ['ws', '@roamhq/wrtc', 'env-paths', './web.js'],
+});

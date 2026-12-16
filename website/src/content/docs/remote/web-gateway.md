@@ -3,6 +3,21 @@ title: Web Interface and Gateway
 description: Start the bundled local browser interface or run the private gateway separately.
 ---
 
+## Personal remote control (preview)
+
+Use matching preview builds of Term2 and [Term2 Connect](https://github.com/qduc/term2-connect) on a supported Unix host with the optional WebRTC binding installed. Configure a provider and grant a workspace locally first. Remote control doesn't include provider administration, folder selection or binary image retrieval.
+
+```bash
+term2 --login-connect --origin https://connect.example.org --name workstation
+term2 --server
+```
+
+Use your trusted coordinator's HTTPS origin. Omitting `--origin` selects `https://connect.term2.dev`; this does not imply that a public service is available. For local testing only, `http://127.0.0.1:PORT` is accepted. On the coordinator's `/account` page, sign in and enter the five-minute code under **Connect a computer**. Check the machine name and confirm. Never share the code: the approving account will control this computer's Term2 sessions. Wait for registration to finish before starting the server.
+
+On another device, sign into the same account and select **Open**. There is no second device code. You trust both the account and the coordinator serving the browser code and authorizing connections. Agent traffic uses a direct WebRTC connection; some networks prevent direct connections. There is no TURN fallback yet.
+
+`--server` runs the local web interface on loopback, plus an outbound connection if enrolled. `term2-web` remains local by default even when enrolled. Losing the coordinator disconnects remote access, not the local server or active turns. To disconnect locally and forget the machine credential, run `term2 --logout-connect`. Use **Remove** on the account page to invalidate the registration there as well.
+
 ## Start the browser interface
 
 Install or update `@qduc/term2`, then run:

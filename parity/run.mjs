@@ -185,7 +185,26 @@ async function runScenario(cli, scenario, cliForRun = []) {
     };
   } finally {
     await provider.close();
+    reapScenarioProcesses(env.XDG_RUNTIME_DIR);
     fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// The CLI auto-starts a detached daemon that never exits on its own. Every process a
+// scenario started inherits its unique XDG_RUNTIME_DIR, so that marks what to stop. Local
+// record/check runs once left 45 daemons behind and pushed the load past 70 on 7 cores.
+function reapScenarioProcesses(runtimeDir) {
+  if (process.platform !== 'linux') return;
+  const marker = `XDG_RUNTIME_DIR=${runtimeDir}`;
+  for (const entry of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry) || Number(entry) === process.pid) continue;
+    try {
+      if (fs.readFileSync(`/proc/${entry}/environ`, 'latin1').split('\0').includes(marker)) {
+        process.kill(Number(entry), 'SIGKILL');
+      }
+    } catch {
+      // Gone already, or not ours to read.
+    }
   }
 }
 

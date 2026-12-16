@@ -66,6 +66,12 @@ export function renderBareToolGuidance(
     );
   }
 
+  // Each extra response re-sends the whole history; models that issue one call
+  // per response spent most of a task's input tokens on those round trips.
+  if (tools.length > 0) {
+    rules.push('- Issue independent reads, searches and shell calls together in one response.');
+  }
+
   let rendered = content;
   if (BARE_TOOLS_BLOCK.test(rendered)) {
     const toolsBody = [

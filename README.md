@@ -66,7 +66,7 @@ term2-web
 
 Open `http://127.0.0.1:3000`. It is local and single-user: pick a folder and grant it read-write or read-only, or start with `--read-only` to allow only read-only grants. Don't expose it to other people. See [web setup](https://qduc.github.io/term2/remote/web-gateway/).
 
-For your own phone or laptop on a trusted LAN, run `term2-web --lan`. Verify the HTTPS certificate fingerprint against the terminal, then scan the QR code or enter the six-digit code. `--lan --no-auth` skips pairing and grants owner access to **anyone who can reach the listener**.
+For your own phone or laptop on a trusted LAN, run `term2-web --lan`. Verify the HTTPS certificate fingerprint against the terminal, then scan the QR code or enter the six-digit code. Manage browsers in **Settings → Devices** on localhost. `--lan --no-tls` uses unencrypted HTTP, including for pairing. `--lan --no-auth` skips pairing and grants owner access to **anyone who can reach the listener**.
 
 **Editor.** Point an ACP client at:
 

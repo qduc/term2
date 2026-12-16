@@ -25,6 +25,9 @@ if (argv.includes('--help') || argv.includes('-h')) {
       '  --port <port>              Port for the local web interface (overrides PORT env var)',
       '  --lan [IPv4]               Also serve HTTPS on a private LAN address with device pairing',
       '  --no-auth                  With --lan only: give everyone who can connect owner access',
+      '  --no-tls                   With --lan only: use unencrypted HTTP, including pairing',
+      '  --cert <pem> --key <pem>   Supply a LAN server certificate chain and private key',
+      '  --verbose                  Keep Next.js logs instead of the live LAN dashboard',
       '  -h, --help                 Show this help message',
     ].join('\n'),
   );
@@ -34,12 +37,26 @@ let allowWrite = true;
 let portOverride;
 let lan;
 let noAuth = false;
+let noTls = false;
+let verbose = false;
+const files = {};
 for (let index = 0; index < argv.length; index += 1) {
   const token = argv[index];
   if (token === '--lan') {
     lan = argv[index + 1] && !argv[index + 1].startsWith('-') ? argv[++index] : '';
   } else if (token === '--no-auth') {
     noAuth = true;
+  } else if (token === '--no-tls') {
+    noTls = true;
+  } else if (token === '--verbose') {
+    verbose = true;
+  } else if (token === '--cert' || token === '--key') {
+    const value = argv[++index];
+    if (!value || value.startsWith('-')) {
+      console.error(`term2-web: ${token} requires a PEM file`);
+      process.exit(1);
+    }
+    files[token.slice(2)] = value;
   } else if (token === '--read-only') {
     allowWrite = false;
   } else if (token === '--allow-write') {
@@ -58,13 +75,16 @@ for (let index = 0; index < argv.length; index += 1) {
   }
 }
 let network;
-if (lan !== undefined || noAuth) {
+if (lan !== undefined || noAuth || noTls || files.cert || files.key) {
   try {
-    if (lan === undefined) throw new Error('--no-auth requires --lan');
+    if (lan === undefined)
+      throw new Error(`${noAuth ? '--no-auth' : noTls ? '--no-tls' : '--cert/--key'} requires --lan`);
+    if (noTls && (files.cert || files.key)) throw new Error('--no-tls conflicts with --cert and --key');
+    if (Boolean(files.cert) !== Boolean(files.key)) throw new Error('supply both --cert and --key');
     if (dev) throw new Error('--lan requires the packaged production web build');
     const { configureLan } = await import('./web-lan.mjs');
     portOverride ??= process.env.PORT || '3000';
-    network = configureLan(lan, portOverride, noAuth);
+    network = configureLan(lan, portOverride, { noAuth, noTls, verbose, files });
   } catch (error) {
     console.error(`term2-web: ${error.message}`);
     process.exit(1);
@@ -214,7 +234,7 @@ try {
       stdio: ['ignore', network ? 'pipe' : 'inherit', 'inherit'],
       env: {
         ...process.env,
-        ...(portOverride !== undefined ? { PORT: portOverride } : {}),
+        ...(portOverride !== undefined ? { PORT: network ? '0' : portOverride } : {}),
         NODE_ENV: dev ? 'development' : 'production',
         NEXT_TELEMETRY_DISABLED: '1',
         TERM2_PACKAGED_WEB: 'true',
@@ -239,12 +259,16 @@ try {
     if (network) {
       // Don't forward requests to an unrelated listener if Next failed to bind.
       const bound = new Promise((resolve) => {
+        let internalPort;
         createInterface({ input: web.stdout }).on('line', (line) => {
-          console.log(line);
-          if (line.includes('Ready in')) resolve(true);
+          if (verbose) console.log(line);
+          internalPort ??= line.match(/http:\/\/127\.0\.0\.1:(\d+)/)?.[1];
+          if (line.includes('Ready in')) resolve(internalPort);
         });
       });
-      if (await Promise.race([bound, stopped.then(() => false)])) await network.listen(createTls, stop);
+      const internalPort = await Promise.race([bound, stopped.then(() => null)]);
+      if (internalPort === undefined) throw new Error('Next did not report its loopback port');
+      if (internalPort) await network.listen(createTls, stop, internalPort, uiVersion);
     }
   }
   process.exitCode = await stopped;

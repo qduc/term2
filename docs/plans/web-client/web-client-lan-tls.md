@@ -17,6 +17,9 @@ or provider keys in the projection.
 
 Those scripts require operator-managed TLS. The packaged `term2-web --lan`
 instead terminates HTTPS and checks browser pairing in `scripts/web-lan.mjs`
-before streaming to the unchanged loopback-only Next listener. See the
+before streaming to a loopback-only Next listener. The launcher binds a separate
+loopback socket for administration; the LAN socket never grants device admin
+access, even with `--no-auth`. `--no-tls` explicitly opts into plaintext HTTP
+with a separate cookie name and trust store. See the
 [launcher instructions](../../../website/src/content/docs/remote/web-gateway.md#pair-your-own-devices-on-a-trusted-lan)
 for trust, revocation and the explicit `--no-auth` exception.

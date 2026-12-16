@@ -2,49 +2,37 @@
 import { createHash, randomBytes, randomInt, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { request, createServer as httpServer } from 'node:http';
 import { createServer } from 'node:https';
 import { homedir, networkInterfaces } from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import QRCode from 'qrcode';
+import { pairingPage, dashboard } from './web-lan-ui.mjs';
 
 const lifetime = 30 * 86400;
+const endpoint = '/api/term2/lan';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 
-function pairingPage(res) {
-  const nonce = randomBytes(16).toString('base64');
-  res.writeHead(200, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'`,
-    'Referrer-Policy': 'no-referrer',
-  });
-  res.end(`<!doctype html><html lang="en"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
-    <title>Connect to Term2</title><main><h1>Connect to Term2</h1>
-    <p>Enter the code from your terminal. Only pair a trusted device. This browser will have owner access for 30 days.</p>
-    <form><label>Pairing code <input autofocus required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" size="8"></label>
-    <button>Connect</button></form><p role="alert"></p></main>
-    <script nonce="${nonce}">
-      const form = document.querySelector('form'), input = document.querySelector('input');
-      form.onsubmit = async event => {
-        event.preventDefault();
-        const result = await fetch('/pair', {method:'POST', body:input.value}).catch(() => null);
-        if (result?.ok) location.replace('/');
-        else document.querySelector('[role=alert]').textContent = result ? await result.text() : 'Connection failed. Try again.';
-      };
-      if (/^#\\d{6}$/.test(location.hash)) {
-        input.value = location.hash.slice(1);
-        history.replaceState(null, '', '/');
-        form.requestSubmit();
-      }
-    </script></html>`);
+function clientName(agent = '') {
+  const browser = /Edg/.test(agent)
+    ? 'Edge'
+    : /Firefox|FxiOS/.test(agent)
+    ? 'Firefox'
+    : /Chrome|CriOS/.test(agent)
+    ? 'Chrome'
+    : /Safari/.test(agent)
+    ? 'Safari'
+    : 'Browser';
+  const os = ['iPhone', 'iPad', 'Android', 'Windows', 'Macintosh', 'Linux'].find((label) => agent.includes(label));
+  return os ? `${browser} · ${os === 'Macintosh' ? 'macOS' : os}` : browser;
 }
 
-function pairing(directory, origin, port) {
-  const file = path.join(directory, 'devices.json');
+function pairing(directory, origin, port, noTls, notify) {
+  // HTTP bearer tokens are never valid on the HTTPS listener (or vice versa).
+  const file = path.join(directory, noTls ? 'devices-http.json' : 'devices.json');
   const devices = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []).filter((d) => d.until > Date.now());
-  const cookie = `__Host-term2-${port}=`;
+  const cookie = `${noTls ? 'term2-http' : '__Host-term2'}-${port}=`;
+  const attributes = `${noTls ? '' : 'Secure; '}HttpOnly; SameSite=Strict; Path=/`;
   const live = new Map();
   const timers = new Map();
   function remove(device) {
@@ -60,34 +48,73 @@ function pairing(directory, origin, port) {
     timers.set(device, setTimeout(() => scheduleExpiry(device), Math.min(remaining, 2 ** 31 - 1)).unref());
   }
   for (const device of [...devices]) scheduleExpiry(device);
-  let code, expires, attempts;
+  let code, expires, attempts, dirty;
   function save() {
     writeFileSync(file + '.tmp', JSON.stringify(devices), { mode: 0o600 });
     renameSync(file + '.tmp', file);
+    dirty = false;
   }
-  async function issue() {
+  function issue() {
     code = String(randomInt(1000000)).padStart(6, '0');
     expires = Date.now() + 300000;
     attempts = 5;
-    // Fragments never travel in the URL sent to the server.
-    console.log(await QRCode.toString(`${origin}/#${code}`, { type: 'terminal', small: true }));
-    console.log(`Pairing code: ${code} (single use, 5 minutes). Commands: pair, devices, revoke <id>`);
+    notify();
+    return { code, expires };
   }
-  const commands = createInterface({ input: process.stdin, terminal: false });
-  commands.on('line', (line) => {
-    if (line === 'pair') void issue();
-    if (line === 'devices') {
-      console.log(`${devices.length} paired browser(s)`);
-      for (const d of devices) console.log(`${d.id}  ${d.address}  expires ${new Date(d.until).toISOString()}`);
+  function revoke(id) {
+    const device = devices.find((d) => d.id === id);
+    if (!device) return false;
+    remove(device);
+    save();
+    notify(`Revoked ${device.id}`);
+    return true;
+  }
+  function list() {
+    return devices.map((d) => ({
+      id: d.id,
+      name: d.name ?? '',
+      client: d.client || 'Browser',
+      address: d.address,
+      until: d.until,
+      paired: d.paired ?? d.until - lifetime * 1000,
+      lastSeen: d.lastSeen ?? 0,
+      online: Date.now() - d.lastSeen < 25000,
+    }));
+  }
+  async function action(data, current) {
+    if (current) return data?.action === 'logout' && revoke(current.id) ? {} : null;
+    switch (data?.action) {
+      case 'pair': {
+        const fresh = issue();
+        return { ...fresh, qr: await QRCode.toDataURL(`${origin}/#${fresh.code}`) };
+      }
+      case 'rename': {
+        const d = devices.find((d) => d.id === data.id);
+        if (
+          !d ||
+          typeof data.name !== 'string' ||
+          !data.name.trim() ||
+          data.name.length > 60 ||
+          /\p{C}/u.test(data.name)
+        )
+          return null;
+        d.name = data.name.trim();
+        save();
+        notify();
+        return {};
+      }
+      case 'revoke':
+        return revoke(data.id) ? {} : null;
+      case 'revoke-all':
+        attempts = 0;
+        for (const d of [...devices]) remove(d);
+        save();
+        notify('All devices revoked');
+        return {};
+      default:
+        return null;
     }
-    if (line.startsWith('revoke ')) {
-      const device = devices.find((d) => d.id === line.slice(7).trim());
-      if (!device) return console.error('Unknown device ID');
-      remove(device);
-      save();
-      console.log(`Revoked ${device.id}`);
-    }
-  });
+  }
   function redeem(req, res) {
     if (req.headers.origin !== origin) return res.writeHead(403).end();
     if (req.headers['content-length'] !== '6') return res.writeHead(400).end('Enter six digits.');
@@ -97,34 +124,43 @@ function pairing(directory, origin, port) {
       value += chunk;
     });
     req.on('end', () => {
-      if (!attempts || Date.now() >= expires)
-        return res.writeHead(429).end('Code unavailable. Type pair in the terminal for a new one.');
+      if (Date.now() >= expires) return res.writeHead(429).end('Code expired. Generate a new code on the server.');
+      if (!attempts) return res.writeHead(429).end('Code used or locked. Generate a new code on the server.');
       attempts--;
-      if (value !== code) return res.writeHead(403).end('Incorrect pairing code.');
+      if (value !== code)
+        return res.writeHead(403).end(attempts ? 'Incorrect pairing code.' : 'Too many guesses. Generate a new code.');
       attempts = 0;
       const token = randomBytes(32).toString('hex');
       const device = {
         id: randomBytes(6).toString('hex'),
         address: req.socket.remoteAddress,
+        client: clientName(req.headers['user-agent']),
+        lastSeen: Date.now(),
+        paired: Date.now(),
         hash: digest(token),
         until: Date.now() + lifetime * 1000,
       };
       devices.push(device);
       scheduleExpiry(device);
       save();
-      console.log(`Paired ${device.id} from ${device.address}`);
+      notify(`Paired ${device.id} from ${device.address}`);
       res
         .writeHead(204, {
-          'Set-Cookie': `${cookie}${token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=${lifetime}`,
+          'Set-Cookie': `${cookie}${token}; ${attributes}; Max-Age=${lifetime}`,
         })
         .end();
     });
   }
   return {
     issue,
+    list,
+    revoke,
+    action,
+    active: () => (attempts && Date.now() < expires ? { code, expires } : null),
+    clearCookie: `${cookie}; ${attributes}; Max-Age=0`,
     close() {
       for (const timer of timers.values()) clearTimeout(timer);
-      commands.close();
+      if (dirty) save();
     },
     authorize(req, res) {
       if (req.url === '/pair' && req.method === 'POST') {
@@ -133,15 +169,22 @@ function pairing(directory, origin, port) {
       }
       const value = req.headers.cookie?.split(/;\s*/).find((c) => c.startsWith(cookie));
       const hash = value && digest(value.slice(cookie.length));
-      const device = devices.find((d) => d.hash === hash && d.until > Date.now());
+      const device = hash && devices.find((d) => d.hash === hash && d.until > Date.now());
       if (!device) {
-        if (req.method === 'GET' && req.url === '/') pairingPage(res);
+        if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?')))
+          pairingPage(res, noTls, Boolean(value));
         else res.writeHead(401).end('Pair this browser at /');
         return false;
       }
-      live.set(res, device);
-      res.once('close', () => live.delete(res));
-      return true;
+      device.lastSeen = Date.now();
+      device.client = clientName(req.headers['user-agent']);
+      device.address = req.socket.remoteAddress;
+      dirty = true;
+      if (req.url !== endpoint) {
+        live.set(res, device);
+        res.once('close', () => live.delete(res));
+      }
+      return device;
     },
   };
 }
@@ -178,7 +221,43 @@ function forward(req, res, port) {
   req.pipe(upstream);
 }
 
-export function configureLan(address, value, noAuth) {
+async function manage(req, res, auth, origin, admin, current, expected) {
+  if (req.method === 'HEAD') return res.writeHead(204).end();
+  res.setHeader('Content-Type', 'application/json');
+  if (req.method === 'GET') {
+    const devices = auth?.list().filter((d) => admin || d.id === current?.id) ?? [];
+    const pairingExpires = admin ? auth?.active()?.expires ?? null : undefined;
+    return res.end(
+      JSON.stringify({ admin, auth: Boolean(auth), origin, current: current?.id ?? null, devices, pairingExpires }),
+    );
+  }
+  if (
+    !auth ||
+    req.method !== 'POST' ||
+    req.headers.origin !== expected ||
+    req.headers['content-type'] !== 'application/json'
+  )
+    return res.writeHead(403).end();
+  let data;
+  try {
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > 1024) return res.writeHead(413).end();
+    }
+    data = JSON.parse(body);
+  } catch {
+    return res.writeHead(400).end();
+  }
+  if (!admin && (!current || data?.action !== 'logout')) return res.writeHead(403).end();
+  const result = await auth.action(data, current);
+  if (!result) return res.writeHead(400).end();
+  if (!admin) res.setHeader('Set-Cookie', auth.clearCookie);
+  res.end(JSON.stringify(result));
+}
+
+export function configureLan(address, value, { noAuth, noTls, verbose, files }) {
   const ips = Object.values(networkInterfaces())
     .flat()
     .filter((i) => !i.internal && i.family === 'IPv4' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address))
@@ -188,47 +267,83 @@ export function configureLan(address, value, noAuth) {
     throw new Error(`Choose a private IPv4 address with --lan <ip> (available: ${ips.join(', ') || 'none'})`);
   const port = Number(value);
   if (!/^\d+$/.test(value) || port < 1 || port > 65535) throw new Error('--lan requires a port from 1 to 65535');
-  const origin = `https://${ip}${port === 443 ? '' : ':' + port}`;
+  const origin = new URL(`${noTls ? 'http' : 'https'}://${ip}:${port}`).origin;
+  const local = new URL(`http://127.0.0.1:${port}`).origin;
   const directory = path.join(homedir(), '.term2', 'web-lan', `${ip}-${port}`);
-  let server, auth;
+  const servers = [];
+  let auth, ui;
   return {
-    async listen(createTls, stop) {
+    async listen(createTls, stop, internalPort, version) {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const certPath = path.join(directory, 'gateway-cert.pem');
-      if (!existsSync(certPath) || Date.parse(new X509Certificate(readFileSync(certPath)).validTo) <= Date.now())
-        await createTls(directory, ip);
-      const cert = readFileSync(certPath);
-      const key = readFileSync(path.join(directory, 'gateway-key.pem'));
-      server = createServer({ cert, key }, (req, res) => {
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('X-Frame-Options', 'DENY');
+      let tls;
+      if (!noTls) {
+        const certPath = files.cert ?? path.join(directory, 'gateway-cert.pem');
         if (
-          req.headers.host !== origin.slice(8) ||
-          (req.headers.origin !== undefined && req.headers.origin !== origin) ||
-          !req.url.startsWith('/') ||
-          req.url.startsWith('//')
+          !files.cert &&
+          (!existsSync(certPath) || Date.parse(new X509Certificate(readFileSync(certPath)).validTo) <= Date.now())
         )
-          return res.writeHead(403).end();
-        if (auth && !auth.authorize(req, res)) return;
-        forward(req, res, port);
+          await createTls(directory, ip);
+        tls = { cert: readFileSync(certPath), key: readFileSync(files.key ?? path.join(directory, 'gateway-key.pem')) };
+        if (!new X509Certificate(tls.cert).checkIP(ip))
+          throw new Error(`Certificate must cover ${ip} in its subjectAltName`);
+      }
+      if (!noAuth) auth = pairing(directory, origin, port, noTls, (message) => ui?.update(message));
+      // Administration is decided by the bound socket, never Host, forwarded headers or a cookie.
+      for (const admin of [true, false]) {
+        const handle = (req, res) => {
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('X-Frame-Options', 'DENY');
+          const expected = admin
+            ? req.headers.host === new URL(local).host
+              ? local
+              : local.replace('127.0.0.1', 'localhost')
+            : origin;
+          if (
+            req.headers.host !== new URL(expected).host ||
+            (req.headers.origin !== undefined && req.headers.origin !== expected) ||
+            !req.url.startsWith('/') ||
+            req.url.startsWith('//')
+          )
+            return res.writeHead(403).end();
+          const current = !admin && auth ? auth.authorize(req, res) : null;
+          if (current === false) return;
+          if (req.url === endpoint) {
+            void manage(req, res, auth, origin, admin, current, expected).catch((error) => {
+              console.error(error);
+              res.destroy();
+            });
+            return;
+          }
+          forward(req, res, internalPort);
+        };
+        const server = admin || noTls ? httpServer(handle) : createServer(tls, handle);
+        servers.push(server);
+        server.listen(port, admin ? '127.0.0.1' : ip);
+        await once(server, 'listening');
+        server.on('error', (error) => {
+          console.error(error);
+          stop(1);
+        });
+      }
+      ui = dashboard({
+        local,
+        origin,
+        version,
+        auth,
+        verbose,
+        stop,
+        fingerprint: tls && new X509Certificate(tls.cert).fingerprint256,
       });
-      if (!noAuth) auth = pairing(directory, origin, port);
-      else console.error('WARNING: --no-auth gives everyone who can connect full owner access to Term2.');
-      server.listen(port, ip);
-      await once(server, 'listening');
-      server.on('error', (error) => {
-        console.error(error);
-        stop(1);
-      });
-      console.log(
-        `LAN: ${origin}\nVerify self-signed certificate SHA-256: ${new X509Certificate(cert).fingerprint256}`,
-      );
-      await auth?.issue();
+      if (auth) auth.issue();
+      else ui.update();
     },
     close() {
+      ui?.close();
+      for (const server of servers) {
+        server.close();
+        server.closeAllConnections();
+      }
       auth?.close();
-      server?.close();
-      server?.closeAllConnections();
     },
   };
 }

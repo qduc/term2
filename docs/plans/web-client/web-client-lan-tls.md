@@ -15,5 +15,8 @@ address does not publish the gateway. A LAN listener exposes the signed-in
 user's sessions and local-owner settings; it does not expose the gateway socket
 or provider keys in the projection.
 
-TLS for a LAN listener is terminated by the operator's terminator in front of
-the web client. This tree does not terminate public TLS.
+Those scripts require operator-managed TLS. The packaged `term2-web --lan`
+instead terminates HTTPS and checks browser pairing in `scripts/web-lan.mjs`
+before streaming to the unchanged loopback-only Next listener. See the
+[launcher instructions](../../../website/src/content/docs/remote/web-gateway.md#pair-your-own-devices-on-a-trusted-lan)
+for trust, revocation and the explicit `--no-auth` exception.

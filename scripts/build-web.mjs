@@ -36,4 +36,5 @@ cpSync(built, output, {
 });
 const launcher = path.join(dist, 'web.js');
 copyFileSync(path.join(root, 'scripts/start-web.mjs'), launcher);
+copyFileSync(path.join(root, 'scripts/web-lan.mjs'), path.join(dist, 'web-lan.mjs'));
 chmodSync(launcher, 0o755);

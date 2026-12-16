@@ -149,6 +149,7 @@
     "ink-testing-library": "^4.0.0",
     "lint-staged": "^16.2.7",
     "prettier": "^2.8.7",
+    "term2-connect": "https://api.github.com/repos/qduc/term2-connect/tarball/158bf52dce0ebab3c1b33767c2cfdea78c9d95ee",
     "tsx": "^4.20.6",
     "typescript": "npm:@typescript/typescript6@^6.0.1",
     "typescript-7": "npm:typescript@7.0.2",
@@ -161,5 +162,8 @@
       "prettier --write"
     ],
     "*.{md,json}": "prettier --write"
+  },
+  "optionalDependencies": {
+    "@roamhq/wrtc": "0.10.0"
   }
 }

@@ -3,6 +3,10 @@ title: Web Interface and Gateway
 description: Start the bundled local browser interface or run the private gateway separately.
 ---
 
+## Personal remote control (preview)
+
+To use a web chat from your phone over the internet, follow the [Term2 Connect guide](/term2/remote/connect/). `term2 --server` starts the local interface and uses a saved registration if present. The `term2-web` launcher below stays local by default even when registered. Its optional LAN pairing is separate from Connect.
+
 ## Start the browser interface
 
 Install or update `@qduc/term2`, then run:

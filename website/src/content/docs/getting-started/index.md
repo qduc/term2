@@ -18,7 +18,7 @@ diff before committing changes.
 Use [`term2 --resume`](/term2/using-term2/sessions/) to reopen a saved
 conversation. For a remote project, [connect over SSH](/term2/remote/ssh/).
 Run [`term2-web`](/term2/remote/web-gateway/) to start the local browser interface
-and its private gateway together.
+and its private gateway together. To use a web chat from your phone, [set up Term2 Connect](/term2/remote/connect/).
 
 ## Project instructions and skills
 

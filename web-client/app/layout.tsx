@@ -12,6 +12,7 @@ export const metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head><meta name="term2-transport" content="request-v1" /></head>
       <body>
         <ThemeProvider>
           <TooltipProvider>{children}</TooltipProvider>

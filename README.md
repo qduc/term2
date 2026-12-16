@@ -58,6 +58,18 @@ OpenRouter and Grok are built in. Anthropic, Gemini and local endpoints are adde
 
 Ask it to explain the project, fix a bug or build a feature. Valid workspace edits apply without a prompt, and shell commands ask first under the default settings. Review the diff before you commit.
 
+**Phone: [Term2 Connect](https://qduc.github.io/term2/remote/connect/) (preview).** Check `term2 --help` for `--server` (not in 2.7.0). On your computer, run:
+
+```bash
+term2 --server
+```
+
+1. Answer **y** for remote access. Sign in with GitHub and confirm the computer name and matching code. Only approve your own request: this account can control Term2 while the computer is connected.
+2. Add your project in the local browser interface. Keep the terminal open and the computer awake.
+3. Scan the QR code or [open Term2 Connect](https://connect.term2.dev/account) on your phone. Sign in with the same account and choose **Open**. Start a web chat, review approvals and follow progress from your phone.
+
+Press Enter instead of **y** on first run to stay local. Once registered, `--server` reconnects automatically. See the [phone guide](https://qduc.github.io/term2/remote/connect/) for screenshots, background startup, self-hosting and revocation.
+
 **Browser.** `term2-web` starts the web interface and its private gateway together:
 
 ```bash

@@ -68,3 +68,7 @@ term2 --resume <session-id> --fork
 ```
 
 A fork creates a separate conversation; it does not create a git branch or restore file changes. See [sessions and resumption](/term2/using-term2/sessions/).
+
+## Next: try a web chat from your phone
+
+Run `term2 --server` on your computer, choose remote access, and confirm the matching code. Add your project using the local browser interface. Then scan the account QR code and select **Open** on your phone. See [Term2 Connect (preview)](/term2/remote/connect/) for supported builds and screenshots.

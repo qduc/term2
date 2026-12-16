@@ -58,6 +58,7 @@ export type Command =
   | (SessionCommand & { readonly kind: 'headless'; readonly prompt: string })
   | (SessionCommand & { readonly kind: 'interactive'; readonly prompt: string | null })
   | { readonly kind: 'serve'; readonly args: ServeArgs }
+  | { readonly kind: 'personal-server'; readonly argv: readonly string[] }
   | { readonly kind: 'acp'; readonly args: AcpArgs }
   | { readonly kind: 'daemon'; readonly args: DaemonCliArgs }
   | { readonly kind: 'control'; readonly valid: boolean; readonly argv: readonly string[] }
@@ -248,6 +249,13 @@ export const helpText = (): string => `
     $ term2 doctor antigravity [--no-live]   binary, version, containment, profile, login and network (a PONG run)
     $ term2 doctor claude [--no-live]        binary, version, login, containment, session and network (a PONG run)
 
+  Personal remote control (packaged web build)
+    $ term2 --login-connect [--name <machine>] [--origin <coordinator>]
+    $ term2 --server [--port <port>] [--read-only] [--name <machine>] [--origin <coordinator>]
+      Start the local UI. On first interactive use, choose whether to enable remote access.
+    $ term2 --server install|status|stop|uninstall   Manage an optional per-user persistent server
+    $ term2 --logout-connect                        Disconnect and forget this host credential
+
   Gateway launcher (term2 serve)
     Runs the local web gateway until SIGINT/SIGTERM.
 
@@ -400,6 +408,9 @@ function parseSubcommand(name: string, rest: readonly string[], globalFlagsSeen:
 
 /** Pure: parses argv into one command. Throws on usage errors with the current CLI's messages where they apply. */
 export function parseCommandLine(argv: readonly string[]): Command {
+  if (['--server', '--login-connect', '--logout-connect'].includes(argv[0] ?? '')) {
+    return { kind: 'personal-server', argv };
+  }
   const positional: string[] = [];
   const raw = new Map<string, RawValue>();
   let endOfOptions = false;

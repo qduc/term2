@@ -1,0 +1,16 @@
+diff --git a/src/connector.ts b/src/connector.ts
+index f6606a9..2f4fa22 100644
+--- a/src/connector.ts
++++ b/src/connector.ts
+@@ -36,7 +36,10 @@
+         })
+     );
+     await pc.setLocalDescription(await pc.createOffer());
+-    await gathered;
++    // Unreachable interfaces can keep gathering long after other interfaces
++    // returned usable candidates. Leave time for the answer and ICE checks.
++    const grace = AbortSignal.timeout(3000);
++    await Promise.race([gathered, new Promise((resolve) => grace.addEventListener('abort', resolve))]);
+     const offer = pc.localDescription!.sdp;
+     const signature = signed(host.secret, 'offer', name, id, nonce, offer);
+     phase = 'offered';

@@ -13,21 +13,34 @@ import { fileURLToPath } from 'node:url';
 // web-client sources with `next dev` against the repository's built CLI.
 const dev = process.env.TERM2_WEB_DEV === '1';
 const project = fileURLToPath(new URL(dev ? '../web-client/' : './web-client/', import.meta.url));
-const argv = process.argv.slice(2);
+const personal = process.argv[2] === '--server';
+const argv = process.argv.slice(personal ? 3 : 2);
 if (argv.includes('--help') || argv.includes('-h')) {
   console.log(
     [
-      'Usage: term2-web [options]',
+      personal
+        ? 'Usage: term2 --server [--port <port>] [--read-only] [--origin <url>] [--name <machine>]'
+        : 'Usage: term2-web [options]',
       'Start the local term2 gateway and web interface (PORT defaults to 3000).',
       '',
       'Options:',
       '  --read-only                Only allow read-only folder access (read-and-write is allowed by default)',
       '  --port <port>              Port for the local web interface (overrides PORT env var)',
-      '  --lan [IPv4]               Also serve HTTPS on a private LAN address with device pairing',
-      '  --no-auth                  With --lan only: give everyone who can connect owner access',
-      '  --no-tls                   With --lan only: use unencrypted HTTP, including pairing',
-      '  --cert <pem> --key <pem>   Supply a LAN server certificate chain and private key',
-      '  --verbose                  Keep Next.js logs instead of the live LAN dashboard',
+      ...(personal
+        ? [
+            '  --origin <url>             Coordinator for first-time registration',
+            '  --name <machine>           Machine name for first-time registration',
+            '',
+            'Remote access is optional. Keep the terminal open while using the foreground server.',
+            'Background service (Linux/macOS): term2 --server install|status|stop|uninstall',
+          ]
+        : [
+            '  --lan [IPv4]               Also serve HTTPS on a private LAN address with device pairing',
+            '  --no-auth                  With --lan only: give everyone who can connect owner access',
+            '  --no-tls                   With --lan only: use unencrypted HTTP, including pairing',
+            '  --cert <pem> --key <pem>   Supply a LAN server certificate chain and private key',
+            '  --verbose                  Keep Next.js logs instead of the live LAN dashboard',
+          ]),
       '  -h, --help                 Show this help message',
     ].join('\n'),
   );
@@ -40,9 +53,15 @@ let noAuth = false;
 let noTls = false;
 let verbose = false;
 const files = {};
+const enrollment = [];
 for (let index = 0; index < argv.length; index += 1) {
   const token = argv[index];
-  if (token === '--lan') {
+  if (personal && (token === '--origin' || token === '--name')) {
+    const value = argv[++index];
+    if (!value || value.startsWith('-')) throw new Error(`${token} requires a value`);
+    enrollment.push(token, value);
+  } else if (token === '--lan') {
+    if (personal) throw new Error('Use term2-web for LAN sharing, not --server');
     lan = argv[index + 1] && !argv[index + 1].startsWith('-') ? argv[++index] : '';
   } else if (token === '--no-auth') {
     noAuth = true;
@@ -170,6 +189,7 @@ const privateTemp =
     : tmpdir();
 mkdirSync(privateTemp, { recursive: true });
 const dir = mkdtempSync(path.join(privateTemp, 't2-'));
+let disconnect;
 try {
   const socket = path.join(dir, 's');
   const tls = process.platform === 'win32' ? await createTls(dir) : undefined;
@@ -231,7 +251,7 @@ try {
     // Do not expose the single-owner BFF to the network or inherit pairing settings.
     const web = start([next, dev ? 'dev' : 'start', '--hostname', '127.0.0.1'], {
       cwd: project,
-      stdio: ['ignore', network ? 'pipe' : 'inherit', 'inherit'],
+      stdio: ['ignore', network || personal ? 'pipe' : 'inherit', 'inherit'],
       env: {
         ...process.env,
         ...(portOverride !== undefined ? { PORT: network ? '0' : portOverride } : {}),
@@ -256,23 +276,35 @@ try {
         TERM2_GATEWAY_PAIRING_ENABLED: 'false',
       },
     });
-    if (network) {
+    if (network || personal) {
       // Don't forward requests to an unrelated listener if Next failed to bind.
       const bound = new Promise((resolve) => {
         let internalPort;
         createInterface({ input: web.stdout }).on('line', (line) => {
-          if (verbose) console.log(line);
+          if (verbose || (personal && (!process.stdout.isTTY || line.includes('Local:') || line.includes('Ready in'))))
+            console.log(line);
           internalPort ??= line.match(/http:\/\/127\.0\.0\.1:(\d+)/)?.[1];
           if (line.includes('Ready in')) resolve(internalPort);
         });
       });
       const internalPort = await Promise.race([bound, stopped.then(() => null)]);
       if (internalPort === undefined) throw new Error('Next did not report its loopback port');
-      if (internalPort) await network.listen(createTls, stop, internalPort, uiVersion);
+      if (internalPort && network) await network.listen(createTls, stop, internalPort, uiVersion);
+      if (internalPort && personal) {
+        try {
+          const { connect } = await import('./personal-server.mjs');
+          const controller = new AbortController();
+          void stopped.then(() => controller.abort());
+          disconnect = await connect(`http://127.0.0.1:${internalPort}`, dir, enrollment, controller.signal);
+        } catch (error) {
+          console.error(`Remote unavailable: ${error.message}. Local UI remains available.`);
+        }
+      }
     }
   }
   process.exitCode = await stopped;
 } finally {
+  disconnect?.();
   network?.close();
   for (const { child } of children) child.kill('SIGTERM');
   const deadline = setTimeout(() => {

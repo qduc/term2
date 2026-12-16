@@ -61,6 +61,7 @@ export default defineConfig({
         {
           label: 'Remote & Integrations',
           items: [
+            { label: 'Term2 Connect', link: '/remote/connect/' },
             { label: 'Remote Development (SSH)', link: '/remote/ssh/' },
             { label: 'Web Gateway (term2 serve)', link: '/remote/web-gateway/' },
             { label: 'Discord Bridge', link: '/remote/discord/' },

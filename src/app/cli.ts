@@ -405,6 +405,12 @@ async function main(args: readonly string[]): Promise<number> {
   if (inProcess) process.env['TERM2_IN_PROCESS'] = '1';
   const command: Command = parseCommandLine(argv);
   switch (command.kind) {
+    case 'personal-server': {
+      const entry = new URL('../../personal-server.mjs', import.meta.url);
+      const server = await import(entry.href);
+      await server.run(command.argv);
+      return Number(process.exitCode ?? 0);
+    }
     case 'help':
       stdout.write(helpText());
       return 0;

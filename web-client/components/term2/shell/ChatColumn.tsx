@@ -4,6 +4,7 @@ import { StatusBanner } from '../StatusBanner';
 import { ChatDock } from './ChatDock';
 import { ChatHeaderRegion } from './ChatHeaderRegion';
 import { RunningTasksIndicator } from './RunningTasksIndicator';
+import { RemoteConnection } from './RemoteConnection';
 import { EmptyChatCard, GoalBanner, ModelBlockedCard, SessionNotices } from './ChatNotices';
 import { TranscriptViewProvider, useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { DiagnosticsDetails, FirstMessagePreview, LiveStatusLine, PendingInteraction } from './TranscriptTail';
@@ -38,6 +39,7 @@ export function ChatColumn() {
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card lg:rounded-card lg:border lg:border-border">
         <ChatHeaderRegion />
+        <RemoteConnection />
         <section
           aria-label={hasConversation ? 'Conversation' : isEmptyDraft ? 'New chat draft' : 'Chat setup'}
           role={hasConversation ? 'log' : undefined}

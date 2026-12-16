@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { bffRequest } from '@/lib/transport';
 
 /** The launcher's authorization can end even while the chat is idle. */
 export function LanConnection() {
@@ -12,7 +13,7 @@ export function LanConnection() {
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     const check = async () => {
-      const result = await fetch('/api/term2/lan', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(5000) }).catch(() => null);
+      const result = await bffRequest('/api/term2/lan', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(5000) }).catch(() => null);
       if (stopped || result?.status === 404) return;
       if (result?.status === 401) {
         setStatus('revoked');

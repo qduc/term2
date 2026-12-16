@@ -47,7 +47,8 @@ export const rpc = {
   credential: (credentialId: string) => `/private/agent/v1/credentials/${credentialId}`,
   oauthLogin: (provider: string) => `/private/agent/v1/oauth/${provider}/login`,
   oauthSelect: (provider: string) => `/private/agent/v1/oauth/${provider}/select`,
-  oauthAccount: (provider: string, accountId: string) => `/private/agent/v1/oauth/${provider}/accounts/${accountId}`,
+  oauthAccount: (provider: string, accountId: string) =>
+    `/private/agent/v1/oauth/${provider}/accounts/${encodeAccountId(accountId)}`,
 };
 
 export class LocalValidationError extends RequestValidationError {
@@ -60,6 +61,22 @@ export function validateOpaqueId(value: unknown, name: string): string {
     throw new LocalValidationError(`Invalid ${name}`);
   }
   return value;
+}
+/** OAuth account ids are provider claim values (for example `google-oauth2|123`), kept bounded and printable. */
+export function validateOAuthAccountId(value: unknown, name = 'account ID'): string {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 256 ||
+    /[\u0000-\u001f\u007f]/u.test(value)
+  ) {
+    throw new LocalValidationError(`Invalid ${name}`);
+  }
+  return value;
+}
+function encodeAccountId(accountId: string): string {
+  // Encode dots too so the gateway's `..` path guard never rejects an account id.
+  return encodeURIComponent(accountId).replaceAll('.', '%2E');
 }
 
 export function validateEventCursor(value: string | null): string | null {

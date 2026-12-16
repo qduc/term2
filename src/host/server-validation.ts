@@ -154,7 +154,7 @@ export function isOAuthSelectBody(body: unknown): body is { accountId: string } 
     typeof body === 'object' &&
     !Array.isArray(body) &&
     Object.keys(body as Record<string, unknown>).length === 1 &&
-    isOpaqueId((body as Record<string, unknown>).accountId)
+    isOAuthAccountId((body as Record<string, unknown>).accountId)
   );
 }
 
@@ -185,6 +185,11 @@ export function isOAuthLoginBody(
 
 export function isOpaqueId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
+}
+
+/** OAuth account ids are stored provider claim values (for example `google-oauth2|123`), not term2 opaque ids. */
+export function isOAuthAccountId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 export function isTurnBody(body: unknown): body is { turnId: string; discardQueue?: boolean; returnSteers?: boolean } {

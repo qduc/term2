@@ -32,3 +32,14 @@ export function id(value: unknown): string {
   if (typeof value !== 'string' || !OPAQUE_ID.test(value)) throw new Term2ApiError(503, 'Invalid agent response');
   return value;
 }
+/** OAuth account ids come from provider claims (e.g. Auth0 `google-oauth2|123`), not from term2's opaque ids. */
+export function oauthAccountId(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 256 ||
+    /[\u0000-\u001f\u007f]/u.test(value)
+  )
+    throw new Term2ApiError(503, 'Invalid agent response');
+  return value;
+}

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { openDraftChat, test } from './flow-helpers.js';
 
@@ -396,6 +398,46 @@ test('provider OAuth sign-in opens a browser tab to the authorize URL and suppor
         entry.callbackInput === 'http://localhost:1455/auth/callback?code=abc&state=xyz',
     ),
   ).toBe(true);
+});
+
+test('provider accounts with claim ids can be selected and signed out', async ({ page, launch }) => {
+  const accounts = [
+    { id: 'auth0|first-account', label: 'first@example.com', tokens: { access_token: 'first-token' } },
+    { id: 'google-oauth2|second-account', label: 'second@example.com', tokens: { access_token: 'second-token' } },
+  ];
+  const app = await launch({
+    scripts: {},
+    prepareWorld: (world) => {
+      const file = path.join(world.env.TERM2_CONFIG_DIR!, 'codex-auth.json');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          version: 2,
+          activeAccountId: accounts[1]!.id,
+          accounts: accounts.map((account) => ({ ...account, addedAt: new Date().toISOString() })),
+        }),
+      );
+    },
+  });
+  await page.goto(`${app.origin}/?settings=providers&provider=codex`);
+  const first = page.getByRole('listitem').filter({ hasText: 'first@example.com' });
+  const second = page.getByRole('listitem').filter({ hasText: 'second@example.com' });
+  await expect(first).toBeVisible();
+  await expect(second).toContainText('Active');
+
+  await first.getByRole('button', { name: 'Use this account' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Now using first@example.com.' })).toBeVisible();
+  await expect(first).toContainText('Active');
+  await expect(second).not.toContainText('Active');
+
+  await second.getByRole('button', { name: 'Sign out' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Sign out of second@example.com');
+  await dialog.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Signed out of second@example.com.' })).toBeVisible();
+  await expect(second).toHaveCount(0);
+  await expect(first).toContainText('Active');
 });
 
 test('a start-up read that arrives after a saved change does not put the old value back', async ({ page, launch }) => {

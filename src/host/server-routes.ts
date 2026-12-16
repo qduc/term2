@@ -1,5 +1,6 @@
 /** Exact private route/method inventory, including the pinned compatibility aliases. */
 import type { AssertionPurpose } from './server-contracts.js';
+import { isOAuthAccountId } from './server-validation.js';
 export type PrivateRoute = {
   purpose: AssertionPurpose;
   legacy?: boolean;
@@ -9,6 +10,14 @@ export type PrivateRoute = {
   interactionId?: string;
   imageRef?: string;
 };
+function decodeOAuthAccountId(encoded: string): string | null {
+  try {
+    const accountId = decodeURIComponent(encoded);
+    return isOAuthAccountId(accountId) ? accountId : null;
+  } catch {
+    return null;
+  }
+}
 export function matchPrivateRoute(method: string, pathname: string): PrivateRoute | null {
   if (method === 'POST' && pathname === '/') return { purpose: 'session_create', legacy: true };
   // GET is canonical for workspace_list; POST is a tested compatibility alias for the pinned BFF wire.
@@ -47,11 +56,11 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
       purpose: oauth[2] === 'login' ? 'oauth_login' : 'oauth_select',
       interactionId: `${oauth[1]}\u0000${oauth[2]}`,
     };
-  const oauthDelete = pathname.match(
-    /^\/private\/agent\/v1\/oauth\/([A-Za-z0-9_-]{1,256})\/accounts\/([A-Za-z0-9_-]{1,256})$/,
-  );
-  if (oauthDelete && method === 'DELETE')
-    return { purpose: 'oauth_delete', interactionId: `${oauthDelete[1]}\u0000${oauthDelete[2]}` };
+  const oauthDelete = pathname.match(/^\/private\/agent\/v1\/oauth\/([A-Za-z0-9_-]{1,256})\/accounts\/([^/]{1,3072})$/);
+  if (oauthDelete && method === 'DELETE') {
+    const accountId = decodeOAuthAccountId(oauthDelete[2]!);
+    if (accountId !== null) return { purpose: 'oauth_delete', interactionId: `${oauthDelete[1]}\u0000${accountId}` };
+  }
   if (method === 'GET' && pathname === '/private/agent/v1/providers/presets') return { purpose: 'provider_presets' };
   if (method === 'POST' && pathname === '/private/agent/v1/providers/export') return { purpose: 'provider_export' };
   if (method === 'POST' && pathname === '/private/agent/v1/providers/import') return { purpose: 'provider_import' };

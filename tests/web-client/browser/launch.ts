@@ -298,6 +298,8 @@ export async function launchWebApp(options: {
   readonly files?: Record<string, string | Buffer>;
   /** More folders to create beside the workspace, under the launch's HOME, for flows that switch folders. */
   readonly folders?: readonly string[];
+  /** Seeds the isolated world after its default settings are written and before the gateway starts. */
+  readonly prepareWorld?: (world: World) => void;
 }): Promise<WebApp> {
   if (
     !fs.existsSync(webLauncher) ||
@@ -320,6 +322,7 @@ export async function launchWebApp(options: {
   }
   // Product defaults, apart from the provider and `retryAttempts: 0` that the helper writes.
   writeWorldSettings(world, model.baseUrl);
+  options.prepareWorld?.(world);
 
   // Its own process group, so teardown can account for every descendant (gateway, Next server).
   const child = spawn(process.execPath, [webLauncher], {

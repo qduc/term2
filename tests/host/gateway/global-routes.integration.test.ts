@@ -205,6 +205,18 @@ it('routes workspace and local-owner configuration operations through their auth
       status: 200,
       body: { ok: true },
     });
+    // Provider claim ids contain characters such as `|` that are not opaque path ids.
+    const providerAccountId = 'google-oauth2|107468505705398628096';
+    expect(await rpc('oauth_select', 'POST', '/oauth/codex/select', { accountId: providerAccountId })).toEqual({
+      status: 200,
+      body: { ok: true, isSelected: true, isInUse: false },
+    });
+    expect(
+      await rpc('oauth_delete', 'DELETE', `/oauth/codex/accounts/${encodeURIComponent(providerAccountId)}`),
+    ).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
     expect(await rpc('model_list', 'GET', '/models')).toEqual({
       status: 200,
       body: { models: [{ provider: 'fixture', id: 'model-1' }] },
@@ -216,6 +228,8 @@ it('routes workspace and local-owner configuration operations through their auth
       ['oauth_login', 'codex'],
       ['oauth_select', 'codex', 'account-1'],
       ['oauth_delete', 'codex', 'account-1'],
+      ['oauth_select', 'codex', providerAccountId],
+      ['oauth_delete', 'codex', providerAccountId],
     ]);
   } finally {
     await transport.stop();

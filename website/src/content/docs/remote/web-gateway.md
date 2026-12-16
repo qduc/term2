@@ -17,7 +17,7 @@ On your first visit, select **Connect**, then sign in with ChatGPT, use an API k
 
 The web app uses the same saved settings and provider credentials as the CLI. If you already set up a provider there, don't enter the key again. Start `term2-web` from the same shell environment if your CLI gets its credentials from environment variables. If a chat needs an API key that hasn't been configured, it will point you to **Settings**.
 
-This is a single-user interface bound to loopback. You can pick a folder the user running Term2 can read and grant it read-and-write or read-only access. Approval mode controls which actions ask for approval. To allow only read-only grants, pass `--read-only`:
+This is a single-user interface bound to loopback by default. You can pick a folder the user running Term2 can read and grant it read-and-write or read-only access. Approval mode controls which actions ask for approval. To allow only read-only grants, pass `--read-only`:
 
 ```bash
 term2-web --read-only
@@ -27,7 +27,39 @@ Unlike `term2-web`, a separately run `term2 serve` gateway stays read-only unles
 
 In a writable session, a direct foreground shell call can request a one-time escape from the shell sandbox. The configured approval mode governs that request; an approved command can access files outside the selected folder. Read-only sessions cannot grant a shell escape.
 
-Keep the interface on loopback. The launcher uses a temporary Unix socket on macOS and Linux and loopback TLS with a per-launch certificate on Windows. Gateway session state persists across launches.
+The gateway stays private: the launcher uses a temporary Unix socket on macOS and Linux and loopback TLS with a per-launch certificate on Windows. Gateway session state persists across launches.
+
+## Pair your own devices on a trusted LAN
+
+Run `term2-web --lan` to add an HTTPS listener while keeping the local HTTP address. If several private IPv4 addresses are available, choose one explicitly, for example `term2-web --lan 192.168.1.10 --port 3001`. The port applies to both addresses. Do not forward it to the internet.
+
+1. Scan the terminal QR code or open the printed LAN URL on your device. The QR code contains the pairing secret; keep the terminal output private.
+2. The certificate is self-signed. Before accepting a browser warning, compare the certificate's SHA-256 fingerprint with the terminal. If you can't verify it, don't continue.
+3. If you opened the URL manually, enter the six-digit code. It works once and expires after five minutes or five guesses. The paired browser has owner access for 30 days, including after a restart on the same address and port.
+
+### Managing browsers
+
+In the running terminal press `p` for a fresh code, `s` to show the QR code, `d` for details, `?` for help or `q` to stop. Type `revoke <id>` and press Enter to disconnect a browser. With `--verbose` or piped output, the dashboard becomes a log; use `pair`, `devices` and `revoke <id>` followed by Enter.
+
+In **Settings → Devices** on `http://127.0.0.1:3000`, generate a new code, rename a browser or revoke one or all pairings. On a LAN browser, this section shows only that browser and lets you log out. “Online” means a request was seen within the last 25 seconds. Sleeping tabs may appear offline. A disconnected browser retries automatically. An expired or revoked device must pair again.
+
+The certificate, private key and hashed device tokens live under `~/.term2/web-lan/<ip>-<port>/`. Keep that directory private. Use a dedicated host: browser cookies are not isolated by port.
+
+### Transport and access options
+
+| Command | LAN transport | Access |
+| --- | --- | --- |
+| `term2-web --lan` | HTTPS (generated certificate) | Pairing |
+| `term2-web --lan --cert chain.pem --key key.pem` | HTTPS (your certificate) | Pairing |
+| `term2-web --lan --no-tls` | HTTP | Pairing |
+| `term2-web --lan --no-auth` | HTTPS | Unrestricted |
+| `term2-web --lan --no-auth --no-tls` | HTTP | Unrestricted |
+
+Supply both PEM files together. The certificate must include the selected LAN IP as an IP subject alternative name, and the browser must trust its issuer to avoid a warning.
+
+**`--no-tls` exposes everything sent over the network**, including codes, session cookies, commands and replies. Pairing does not prevent interception or tampering. Only consider this on an isolated network. Some browser features such as clipboard access may not work. HTTP and HTTPS pairings are separate: switching protocols requires a separate pairing, and managing one list does not revoke the other.
+
+**`--no-auth` disables pairing for that launch.** Its QR code opens the app directly. Anyone who can reach the listener gets owner access, including session history and the ability to act as you. Use only on an isolated network. This does not revoke previously paired browsers.
 
 ## Run the gateway separately
 

@@ -23,6 +23,11 @@ if (argv.includes('--help') || argv.includes('-h')) {
       'Options:',
       '  --read-only                Only allow read-only folder access (read-and-write is allowed by default)',
       '  --port <port>              Port for the local web interface (overrides PORT env var)',
+      '  --lan [IPv4]               Also serve HTTPS on a private LAN address with device pairing',
+      '  --no-auth                  With --lan only: give everyone who can connect owner access',
+      '  --no-tls                   With --lan only: use unencrypted HTTP, including pairing',
+      '  --cert <pem> --key <pem>   Supply a LAN server certificate chain and private key',
+      '  --verbose                  Keep Next.js logs instead of the live LAN dashboard',
       '  -h, --help                 Show this help message',
     ].join('\n'),
   );
@@ -30,9 +35,29 @@ if (argv.includes('--help') || argv.includes('-h')) {
 }
 let allowWrite = true;
 let portOverride;
+let lan;
+let noAuth = false;
+let noTls = false;
+let verbose = false;
+const files = {};
 for (let index = 0; index < argv.length; index += 1) {
   const token = argv[index];
-  if (token === '--read-only') {
+  if (token === '--lan') {
+    lan = argv[index + 1] && !argv[index + 1].startsWith('-') ? argv[++index] : '';
+  } else if (token === '--no-auth') {
+    noAuth = true;
+  } else if (token === '--no-tls') {
+    noTls = true;
+  } else if (token === '--verbose') {
+    verbose = true;
+  } else if (token === '--cert' || token === '--key') {
+    const value = argv[++index];
+    if (!value || value.startsWith('-')) {
+      console.error(`term2-web: ${token} requires a PEM file`);
+      process.exit(1);
+    }
+    files[token.slice(2)] = value;
+  } else if (token === '--read-only') {
     allowWrite = false;
   } else if (token === '--allow-write') {
     // The default since read-and-write became opt-out; still accepted for existing scripts.
@@ -46,6 +71,22 @@ for (let index = 0; index < argv.length; index += 1) {
     index += 1;
   } else {
     console.error(`term2-web: unknown option "${token}" (use --help for usage)`);
+    process.exit(1);
+  }
+}
+let network;
+if (lan !== undefined || noAuth || noTls || files.cert || files.key) {
+  try {
+    if (lan === undefined)
+      throw new Error(`${noAuth ? '--no-auth' : noTls ? '--no-tls' : '--cert/--key'} requires --lan`);
+    if (noTls && (files.cert || files.key)) throw new Error('--no-tls conflicts with --cert and --key');
+    if (Boolean(files.cert) !== Boolean(files.key)) throw new Error('supply both --cert and --key');
+    if (dev) throw new Error('--lan requires the packaged production web build');
+    const { configureLan } = await import('./web-lan.mjs');
+    portOverride ??= process.env.PORT || '3000';
+    network = configureLan(lan, portOverride, { noAuth, noTls, verbose, files });
+  } catch (error) {
+    console.error(`term2-web: ${error.message}`);
     process.exit(1);
   }
 }
@@ -91,7 +132,7 @@ function start(args, options) {
   return child;
 }
 
-async function createLoopbackTls(directory) {
+async function createTls(directory, ip = '127.0.0.1') {
   const { default: forge } = await import('node-forge');
   const keys = generateKeyPairSync('rsa', {
     modulusLength: 2048,
@@ -112,7 +153,7 @@ async function createLoopbackTls(directory) {
     { name: 'basicConstraints', cA: false },
     { name: 'keyUsage', digitalSignature: true, keyEncipherment: true },
     { name: 'extKeyUsage', serverAuth: true },
-    { name: 'subjectAltName', altNames: [{ type: 7, ip: '127.0.0.1' }] },
+    { name: 'subjectAltName', altNames: [{ type: 7, ip }] },
   ]);
   cert.sign(signingKey, forge.md.sha256.create());
   const certPath = path.join(directory, 'gateway-cert.pem');
@@ -131,7 +172,7 @@ mkdirSync(privateTemp, { recursive: true });
 const dir = mkdtempSync(path.join(privateTemp, 't2-'));
 try {
   const socket = path.join(dir, 's');
-  const tls = process.platform === 'win32' ? await createLoopbackTls(dir) : undefined;
+  const tls = process.platform === 'win32' ? await createTls(dir) : undefined;
   const key = path.join(dir, 'key.pem');
   const publicKeyPath = path.join(dir, 'pub.pem');
   const owner = 'local-owner';
@@ -188,12 +229,12 @@ try {
   const endpoint = await Promise.race([ready, stopped.then(() => null)]);
   if (endpoint) {
     // Do not expose the single-owner BFF to the network or inherit pairing settings.
-    start([next, dev ? 'dev' : 'start', '--hostname', '127.0.0.1'], {
+    const web = start([next, dev ? 'dev' : 'start', '--hostname', '127.0.0.1'], {
       cwd: project,
-      stdio: ['ignore', 'inherit', 'inherit'],
+      stdio: ['ignore', network ? 'pipe' : 'inherit', 'inherit'],
       env: {
         ...process.env,
-        ...(portOverride !== undefined ? { PORT: portOverride } : {}),
+        ...(portOverride !== undefined ? { PORT: network ? '0' : portOverride } : {}),
         NODE_ENV: dev ? 'development' : 'production',
         NEXT_TELEMETRY_DISABLED: '1',
         TERM2_PACKAGED_WEB: 'true',
@@ -215,9 +256,24 @@ try {
         TERM2_GATEWAY_PAIRING_ENABLED: 'false',
       },
     });
+    if (network) {
+      // Don't forward requests to an unrelated listener if Next failed to bind.
+      const bound = new Promise((resolve) => {
+        let internalPort;
+        createInterface({ input: web.stdout }).on('line', (line) => {
+          if (verbose) console.log(line);
+          internalPort ??= line.match(/http:\/\/127\.0\.0\.1:(\d+)/)?.[1];
+          if (line.includes('Ready in')) resolve(internalPort);
+        });
+      });
+      const internalPort = await Promise.race([bound, stopped.then(() => null)]);
+      if (internalPort === undefined) throw new Error('Next did not report its loopback port');
+      if (internalPort) await network.listen(createTls, stop, internalPort, uiVersion);
+    }
   }
   process.exitCode = await stopped;
 } finally {
+  network?.close();
   for (const { child } of children) child.kill('SIGTERM');
   const deadline = setTimeout(() => {
     for (const { child } of children) child.kill('SIGKILL');

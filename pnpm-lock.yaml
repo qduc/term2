@@ -224,6 +224,7 @@ patchedDependencies:
   ink-prompt@0.4.4: 9a2e81dec6a8878201fd23aa9fa2d0c30dfc6ad2b6d5c2709c8cf9bca45a5044
   ink@7.0.1: 6909b90a22bc668163e76d57ce5206652acdf6f94f1351a17d71e1b25fd690fc
   next@16.2.4: 0ec2e3d63a6e1200102726034b8df20053e7183e507cf3711040526ffbf0daae
+  term2-connect: b9daf4eaebcb0d5e7111fb6cdb819272b4b6c5cc5f00f5533f564c71447c80f9
 
 importers:
 
@@ -409,7 +410,7 @@ importers:
         version: 2.8.8
       term2-connect:
         specifier: https://api.github.com/repos/qduc/term2-connect/tarball/158bf52dce0ebab3c1b33767c2cfdea78c9d95ee
-        version: https://api.github.com/repos/qduc/term2-connect/tarball/158bf52dce0ebab3c1b33767c2cfdea78c9d95ee
+        version: https://api.github.com/repos/qduc/term2-connect/tarball/158bf52dce0ebab3c1b33767c2cfdea78c9d95ee(patch_hash=b9daf4eaebcb0d5e7111fb6cdb819272b4b6c5cc5f00f5533f564c71447c80f9)
       tsx:
         specifier: ^4.20.6
         version: 4.20.6
@@ -10311,7 +10312,7 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 3.6.2
 
-  term2-connect@https://api.github.com/repos/qduc/term2-connect/tarball/158bf52dce0ebab3c1b33767c2cfdea78c9d95ee:
+  term2-connect@https://api.github.com/repos/qduc/term2-connect/tarball/158bf52dce0ebab3c1b33767c2cfdea78c9d95ee(patch_hash=b9daf4eaebcb0d5e7111fb6cdb819272b4b6c5cc5f00f5533f564c71447c80f9):
     dependencies:
       '@roamhq/wrtc': 0.10.0
       pg: 8.23.1

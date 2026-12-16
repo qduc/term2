@@ -51,13 +51,12 @@ are questions, explicit-user decisions (including `propose_goal`), denied-read
 retries, Docker host control, and file-tool writes on the approval floor
 (`protected-write`: hooks, Term2's settings, git hooks and config;
 `protectedWriteForFileTool` in `src/tools/workspace/protected-write-paths.ts`, decision 3
-of [headless-approval-redesign.md](headless-approval-redesign.md)). For the
-last, `approvalFor` in `src/app/source-tools.ts` also skips the `always`
-bypass, and headless `decideInteraction` denies it. A question routes to `ask_user` in every mode;
-other hard gates route to `ask_user`, or to `refuse` in `unattended`. They do not
-route to review or runtime bypass. A non-reviewable request asks, or is refused
-in `unattended`; `always` can bypass eligible non-hard-gated requests without
-requiring reviewer eligibility.
+of [headless-approval-redesign.md](headless-approval-redesign.md)).
+A question routes to `ask_user` in every mode, and `explicit-user` routes to `ask_user`
+(or `refuse` in `unattended`) in every mode including `always`. `always` (YOLO) bypasses
+all permission gates (`denied-read`, `docker-host`, `protected-write`, and non-reviewable
+permission requests); in `off`, `auto`, and `unattended`, permission hard gates route to
+`ask_user` or `refuse` and do not route to review.
 
 `approvalRouteFor` maps the profile to `advise`, `decide`, `judge`, `ask_user`,
 `refuse` or `bypass`. `advise` only informs a person, `decide` reviews then asks

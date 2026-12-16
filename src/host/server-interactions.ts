@@ -80,7 +80,7 @@ export class ServerInteractions {
       version: 1,
       interactionId: interaction.requestId,
       kind: questionKind ? 'ask_user' : 'tool_approval',
-      variant: questionKind ? 'ask_user' : 'ordinary_tool',
+      variant: approvalVariant(interaction),
       revision: index + 1,
       descriptor: {
         // An external agent's request names it (approval-bridge.ts presentation); everything else is the assistant's.
@@ -236,6 +236,27 @@ function invalid(): never {
  * subcommand, and `remember`, which the client answers with the chosen `docker-rule-<scope>:` grant in approvalAnswer.
  * Only Allow once and Reject stay as buttons; the broad cwd-wide session and project grants are not offered.
  */
+function approvalVariant(interaction: WireInteraction): PendingInteractionDto['variant'] {
+  if (interaction.kind === 'question') return 'ask_user';
+  if (interaction.toolName === 'sandbox_network_access') return 'sandbox_network_access';
+  if (
+    interaction.presentation?.dockerHostControl === true ||
+    interaction.supportedGrants.some((grant) => grant.startsWith('docker-'))
+  ) {
+    return 'docker_host_control';
+  }
+  if (interaction.presentation?.deniedRead) return 'denied_read';
+  if (
+    interaction.presentation?.outsideWorkspaceEdit ||
+    interaction.supportedGrants.includes('allow-edit-file-session') ||
+    interaction.supportedGrants.includes('allow-edit-folder-session')
+  ) {
+    return 'outside_workspace_edit';
+  }
+  if (interaction.supportedGrants.includes('allow-folder-session')) return 'folder_read';
+  return 'ordinary_tool';
+}
+
 function approvalChoices(interaction: WireInteraction): Choice[] {
   const ruleGrants = interaction.supportedGrants.filter(isDockerRuleGrant);
   if (ruleGrants.length) {

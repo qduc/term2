@@ -41,7 +41,7 @@ export type ApprovalProfile = {
 };
 
 /** One-time grants a request may require in place of a plain allow, in priority order. */
-const ONE_TIME_GRANTS = ['unsandboxed-once', 'network-allow-once'] as const;
+const ONE_TIME_GRANTS = ['unsandboxed-once', 'network-allow-once', 'docker-allow-once'] as const;
 
 export function describeApproval(
   request: ApprovalRequestShape,
@@ -112,8 +112,9 @@ function routeApproval(
 ): 'review' | 'ask_user' | 'refuse' | 'bypass' {
   const policy = APPROVAL_POLICIES[mode ?? 'off'];
   if (profile.hardGate === 'question') return 'ask_user';
-  if (profile.hardGate) return policy.fallback === 'refuse' ? 'refuse' : 'ask_user';
+  if (profile.hardGate === 'explicit-user') return policy.fallback === 'refuse' ? 'refuse' : 'ask_user';
   if (policy.fallback === 'bypass') return 'bypass';
+  if (profile.hardGate) return policy.fallback === 'refuse' ? 'refuse' : 'ask_user';
   if (!profile.reviewable) return policy.fallback === 'refuse' ? 'refuse' : 'ask_user';
   if (policy.fallback === 'refuse' && profile.escape && options.reviewEscapes !== true) return 'refuse';
   if (policy.reviewer === 'auto' || (policy.fallback === 'human' && options.showReview === true)) return 'review';

@@ -192,15 +192,12 @@ export async function evaluateToolApproval(
       return { kind: 'ask', summary: 'Review sandboxed shell command', detail: input.command };
     return { kind: 'none' };
   }
-  // The floor holds in `always` too: the bypass below would skip the tool's own check.
+  // The floor holds in off/auto/unattended; `always` (YOLO) bypasses all permission gates.
   // Protected-write checks inspect the local filesystem and apply only to local workspaces.
-  const protectedWrite = options.sessionAccess.isRemote ? undefined : protectedWriteForFileTool(definition.name, input);
-  if (
-    !protectedWrite &&
-    !docker &&
-    (policy.kind === 'auto_approve' ||
-      shouldBypassToolApproval(definition.name, options.settings.get('shell.autoApproveMode')))
-  ) {
+  const bypass = shouldBypassToolApproval(definition.name, options.settings.get('shell.autoApproveMode'));
+  const protectedWrite =
+    bypass || options.sessionAccess.isRemote ? undefined : protectedWriteForFileTool(definition.name, input);
+  if (bypass || (!protectedWrite && !docker && policy.kind === 'auto_approve')) {
     if (!(await definition.needsApproval(input, invocation))) return { kind: 'none' };
     const safe = definition.parallelSafe as boolean | ((p: unknown, c: unknown) => unknown) | undefined;
     const parallel = await Promise.resolve()

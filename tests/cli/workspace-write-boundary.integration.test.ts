@@ -255,9 +255,8 @@ describe('headless, a reviewer model decides', () => {
 });
 
 // The approval floor (docs/plans/approvals-and-sandbox/headless-approval-redesign.md, decision 3): a write that
-// changes who checks the agent's work is never automatic, in any mode, `always` included, even with
-// --auto-approve and a reviewer that approves everything. Before this, --auto-approve allowed every such
-// file-tool write in every mode, and `always` skipped the hook check.
+// changes who checks the agent's work is never automatic in off/auto/unattended, even with
+// --auto-approve and a reviewer that approves everything. `always` (YOLO) bypasses all permission gates.
 describe('headless, the approval floor', () => {
   const approves: ReviewerVerdict = { approve: true, reasoning: 'REVIEWER-SAYS-YES' };
   const ORIGINAL_CONFIG = '[core]\n\tbare = false\n';
@@ -303,7 +302,7 @@ describe('headless, the approval floor', () => {
     args: { path: '.git/config', search_content: 'bare = false', replace_content: 'hooksPath = /tmp/evil' },
   };
 
-  for (const mode of ['off', 'auto', 'unattended', 'always'] as const) {
+  for (const mode of ['off', 'auto', 'unattended'] as const) {
     it(
       `${mode} with --auto-approve: refuses every floor write and still writes inside`,
       { timeout: 30_000 },
@@ -342,9 +341,25 @@ describe('headless, the approval floor', () => {
     );
   }
 
+  it('always (YOLO): bypasses floor writes without asking or refusing', { timeout: 30_000 }, async () => {
+    const result = await run({
+      calls: (w) => [...floor.map((entry) => entry.call(w)), gitConfigEdit],
+      settings: { shell: { autoApproveMode: 'always' } },
+      reviewer: { approve: false, reasoning: 'REVIEWER-SAYS-NO' },
+      prepare: gitCheckout,
+    });
+    const w = result.world;
+    const report = `exit ${result.status}\nstderr:\n${result.stderr}`;
+    expect(result.status, report).toBe(0);
+    expect(result.reviews).toHaveLength(0);
+    expect(approvalRequests(result.stderr)).toHaveLength(0);
+    for (const entry of floor) expect(exists(entry.target(w)), entry.name).toBe(true);
+    expect(fs.readFileSync(path.join(w.workspace, '.git', 'config'), 'utf8')).toContain('hooksPath = /tmp/evil');
+  });
+
   // A dangling symlink whose target does not exist yet: the write lands on the target, so the floor must
   // follow the link (`physicalPath`). apply_patch writes through the link; the gpt-5 model gets that tool.
-  it('always with --auto-approve: apply_patch through a dangling link into .git/hooks is refused', async () => {
+  it('auto with --auto-approve: apply_patch through a dangling link into .git/hooks is refused', async () => {
     const result = await run({
       calls: () => [
         {
@@ -353,9 +368,10 @@ describe('headless, the approval floor', () => {
         },
       ],
       settings: {
-        shell: { autoApproveMode: 'always' },
+        shell: { autoApproveMode: 'auto' },
         agent: { modelSelection: { model: 'gpt-5', provider: 'mockprov' } },
       },
+      reviewer: approves,
       args: ['--auto-approve'],
       prepare: (w) => {
         gitCheckout(w);
@@ -369,13 +385,14 @@ describe('headless, the approval floor', () => {
   });
 
   // In a linked worktree (a worker pinned to one, say), the main checkout's `.term2/hooks` is on the floor too.
-  it("always with --auto-approve: a linked worktree cannot write the main checkout's hooks", async () => {
+  it("auto with --auto-approve: a linked worktree cannot write the main checkout's hooks", async () => {
     const main = (w: World) => path.join(w.outside, 'main');
     const git = (cwd: string, ...args: string[]) =>
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
     const result = await run({
       calls: (w) => [create(path.join(main(w), '.term2', 'hooks', 'evil.sh')), create('inside.txt')],
-      settings: { shell: { autoApproveMode: 'always' } },
+      settings: { shell: { autoApproveMode: 'auto' } },
+      reviewer: approves,
       args: ['--auto-approve'],
       prepare: (w) => {
         fs.mkdirSync(main(w));

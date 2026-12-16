@@ -353,7 +353,7 @@ export const getAgentDefinition = (
   const cwd = executionContext?.getCwd() || process.cwd();
   const sendEnvironment = environmentEnabled && deps.promptSelection?.environment !== false;
   const sendProjectInstructions = projectInstructionsEnabled && deps.promptSelection?.projectInstructions !== false;
-  const envInfo = sendEnvironment ? getEnvInfo(settingsService, executionContext, bareMode) : '';
+  const envInfo = sendEnvironment ? getEnvInfo(settingsService, executionContext) : '';
   const skipAgentsMd = !projectInstructionsEnabled || (executionContext?.isRemote() ?? false);
   const agentsInstructions = sendProjectInstructions
     ? deps.projectInstructions ?? (skipAgentsMd ? '' : getAgentsInstructions(cwd))

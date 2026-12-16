@@ -6,11 +6,7 @@ import type { ExecutionContext } from '../../tools/execution-context.js';
 import { getProjectTreeForPrompt } from '../../shared/utils/project-tree.js';
 
 /** Target-aware environment text; never assert the controller OS for an SSH target. */
-export function getEnvInfo(
-  settingsService: ISettingsService,
-  executionContext?: ExecutionContext,
-  minimal = false,
-): string {
+export function getEnvInfo(settingsService: ISettingsService, executionContext?: ExecutionContext): string {
   const isRemote = !!executionContext?.isRemote();
   const shellPath = isRemote ? undefined : settingsService.get('app.shellPath') || 'unknown';
   const cwd = executionContext?.getCwd() || process.cwd();
@@ -22,9 +18,10 @@ export function getEnvInfo(
   const hostLine = isRemote
     ? "Host: remote via SSH — OS/shell are the remote machine's, not this controller's, and are unknown here; use commands (e.g. `uname -a`) if you need them"
     : `OS: ${osType} ${osRelease} (${osPlatform}); shell: ${shellPath}`;
-  if (minimal) return `${hostLine}; cwd (you're already here, don't \`cd\` to it): ${cwd}${home}; date: ${now}`;
+  // The tree replaces the listing a model would otherwise spend its first response on.
   const topLevel = !executionContext?.isRemote() ? `${getProjectTreeForPrompt(cwd)}` : '';
-  return `${hostLine}; cwd (you're already here, don't \`cd\` to it): ${cwd}${home}; date: ${now}\n${topLevel}\n\n`;
+  // Each following prompt section opens with its own blank line.
+  return `${hostLine}; cwd (you're already here, don't \`cd\` to it): ${cwd}${home}; date: ${now}${topLevel ? `\n${topLevel.trimEnd()}` : ''}`;
 }
 
 /** Global instructions precede workspace instructions; unreadable global text is optional. */

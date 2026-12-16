@@ -89,10 +89,14 @@ export function MenuSurface({ stack, controller, interactions, services, enabled
     : menuPromptLabel
     ? input
     : undefined;
+  const maskPrompt =
+    (valueFrame && isSecretSetting(valueFrame.settingKey)) ||
+    promptLabel === 'Encryption Password: ' ||
+    promptLabel === 'Decryption Password: ';
   const promptText =
     promptFull === undefined ? undefined : (
       <PromptWithCursor
-        text={valueFrame && isSecretSetting(valueFrame.settingKey) ? '•'.repeat(promptFull.length) : promptFull}
+        text={maskPrompt ? '•'.repeat(promptFull.length) : promptFull}
         cursor={cursorOffset - promptStart}
       />
     );

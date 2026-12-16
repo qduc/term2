@@ -186,6 +186,17 @@ export class ServerGlobalRoutes {
               return { status: 200, body: result };
             })
           : settingsMissing();
+      case 'provider_export':
+        if (!config?.exportProviders) return settingsMissing();
+        if (!validate.isProviderExportBody(body)) return invalid('provider export');
+        return { status: 200, body: await config.exportProviders(body) };
+      case 'provider_import':
+        if (!config?.importProviders) return settingsMissing();
+        if (!validate.isProviderImportBody(body)) return invalid('provider import');
+        return this.#serialize('settings', async () => ({
+          status: 200,
+          body: await config.importProviders!(body),
+        }));
       case 'skills_list': {
         const workspaceId = url.searchParams.get('workspaceId') || undefined;
         if (workspaceId !== undefined && !validate.isOpaqueId(workspaceId)) return invalid('workspaceId is invalid');

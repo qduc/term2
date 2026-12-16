@@ -59,6 +59,17 @@ export type DirectProviderBackend = {
     fieldErrors?: Record<string, string>;
   };
   remove?(id: string): boolean;
+  exportBundle?(
+    password: string,
+  ): Promise<{ ok: true; bundle: string; providerIds: readonly string[] } | { ok: false; error: string }>;
+  importBundle?(
+    bundle: string,
+    password: string,
+    options?: { readonly overwrite?: boolean },
+  ): Promise<
+    | { ok: true; imported: readonly string[]; overwritten: readonly string[]; skipped: readonly string[] }
+    | { ok: false; error: string }
+  >;
 };
 export type OAuthAccount = { id: string; label: string; isSelected: boolean; isInUse: boolean };
 export type DirectOAuthBackend = {
@@ -201,6 +212,16 @@ export class DirectGlobalConfiguration {
   async deleteProvider(id: string) {
     if (!this.providers.remove) throw new DirectHostConfigError('settings_unavailable', 'config');
     return { ok: this.providers.remove(id) };
+  }
+
+  async exportProviders(input: { password: string }) {
+    if (!this.providers.exportBundle) throw new DirectHostConfigError('settings_unavailable', 'config');
+    return this.providers.exportBundle(input.password);
+  }
+
+  async importProviders(input: { bundle: string; password: string; overwrite?: boolean }) {
+    if (!this.providers.importBundle) throw new DirectHostConfigError('settings_unavailable', 'config');
+    return this.providers.importBundle(input.bundle, input.password, { overwrite: input.overwrite });
   }
 
   async setCredential(id: string, value: string): Promise<{ status: 'saved'; configured: boolean; source: string }> {

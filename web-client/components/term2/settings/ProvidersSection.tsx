@@ -21,6 +21,7 @@ import { useServerData } from '../shell/ShellContext';
 import type { ModelSummary, ProviderPresetEntry, SettingsProjection } from '../../../lib/term2/types';
 import { CredentialField, credentialSourceText } from './CredentialField';
 import { AddProvider, ProviderForm, errorText, firstError } from './ProviderForm';
+import { ProviderTransferActions } from './ProviderTransferDialogs';
 
 type Provider = SettingsProjection['settings']['providers'][number];
 type Tone = 'ok' | 'warn' | 'error' | 'off' | 'pending';
@@ -199,6 +200,7 @@ export function ProvidersSection({
           <Plus />
           Add provider
         </Button>
+        {!setupPath && <ProviderTransferActions />}
       </div>
 
       <div className={cn('min-w-0 flex-1', !detailOpen && 'hidden @2xl:block')}>

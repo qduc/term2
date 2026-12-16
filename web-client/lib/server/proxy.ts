@@ -20,6 +20,8 @@ export const rpc = {
   models: '/private/agent/v1/models',
   settings: '/private/agent/v1/settings',
   providerPresets: '/private/agent/v1/providers/presets',
+  providerExport: '/private/agent/v1/providers/export',
+  providerImport: '/private/agent/v1/providers/import',
   providers: '/private/agent/v1/providers',
   providerDelete: (providerId: string) => `/private/agent/v1/providers/${providerId}`,
   skills: '/private/agent/v1/skills',

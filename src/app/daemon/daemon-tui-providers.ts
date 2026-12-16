@@ -240,5 +240,34 @@ export function createDaemonProviderMenu(
       if (providerId !== 'codex' && providerId !== 'grok') return null;
       return store.sessionMeta(sessionId).sessionAccounts[providerId];
     },
+    async exportBundle(_sessionId, password) {
+      const res = await getHost().exportProviders(password);
+      if (res.ok === true && typeof res.bundle === 'string' && Array.isArray(res.providerIds)) {
+        return {
+          ok: true,
+          bundle: res.bundle,
+          providerIds: res.providerIds.filter((id): id is string => typeof id === 'string'),
+        };
+      }
+      return { ok: false, error: typeof res.error === 'string' ? res.error : 'Failed to export providers.' };
+    },
+    async importBundle(sessionId, bundle, password, overwrite) {
+      const res = await getHost().importProviders({ bundle, password, overwrite });
+      await refreshLater(sessionId);
+      if (
+        res.ok === true &&
+        Array.isArray(res.imported) &&
+        Array.isArray(res.overwritten) &&
+        Array.isArray(res.skipped)
+      ) {
+        return {
+          ok: true,
+          imported: res.imported.filter((id): id is string => typeof id === 'string'),
+          overwritten: res.overwritten.filter((id): id is string => typeof id === 'string'),
+          skipped: res.skipped.filter((id): id is string => typeof id === 'string'),
+        };
+      }
+      return { ok: false, error: typeof res.error === 'string' ? res.error : 'Failed to import providers.' };
+    },
   };
 }

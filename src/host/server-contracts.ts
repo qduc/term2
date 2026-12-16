@@ -26,6 +26,8 @@ export const ASSERTION_PURPOSES = [
   'provider_presets',
   'provider_write',
   'provider_delete',
+  'provider_export',
+  'provider_import',
   'skills_list',
   'session_update',
   'session_list',
@@ -301,6 +303,17 @@ export interface ServerConfiguration {
     input: ProviderWriteInput,
   ): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }>;
   deleteProvider?(id: string): Promise<{ ok: boolean }>;
+  exportProviders?(input: {
+    password: string;
+  }): Promise<{ ok: true; bundle: string; providerIds: readonly string[] } | { ok: false; error: string }>;
+  importProviders?(input: {
+    bundle: string;
+    password: string;
+    overwrite?: boolean;
+  }): Promise<
+    | { ok: true; imported: readonly string[]; overwritten: readonly string[]; skipped: readonly string[] }
+    | { ok: false; error: string }
+  >;
 }
 export type SessionMetadata = {
   workspaceId: string;

@@ -203,6 +203,8 @@ function isClaims(value: unknown): value is GatewayAssertionClaims {
     candidate.purpose === 'provider_presets' ||
     candidate.purpose === 'provider_write' ||
     candidate.purpose === 'provider_delete' ||
+    candidate.purpose === 'provider_export' ||
+    candidate.purpose === 'provider_import' ||
     candidate.purpose === 'skills_list' ||
     candidate.purpose === 'session_list' ||
     candidate.purpose === 'session_list_events' ||

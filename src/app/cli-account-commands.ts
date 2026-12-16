@@ -14,6 +14,7 @@ import {
   safeDisplayBaseUrl,
   saveProvider,
 } from '../model/providers/provider-service.js';
+import { exportProviderBundle, importProviderBundle } from '../model/providers/transfer/provider-bundle.js';
 import { PROVIDER_PRESETS } from '../model/providers/provider-presets.js';
 import { listOAuthAccounts, removeOAuthAccount, setActiveOAuthAccount } from '../model/providers/oauth-accounts.js';
 import { loginToCodex } from '../model/providers/codex-auth.js';
@@ -213,6 +214,14 @@ export function createDirectAccountPorts(service: ProductSettings): {
         deleteCustomProvider(service, id);
         catalog.invalidate(id);
         return true;
+      },
+      exportBundle: (password) => exportProviderBundle(service, password),
+      importBundle: async (bundle, password, options) => {
+        const result = await importProviderBundle(service, bundle, password, options);
+        if (result.ok && (result.imported.length > 0 || result.overwritten.length > 0)) {
+          catalog.clear();
+        }
+        return result;
       },
     },
     oauth: {

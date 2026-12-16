@@ -62,6 +62,8 @@ export interface ProviderWrites {
   /** Re-reads settings, then the model list, when `ok`. */
   saveProvider(input: ProviderWriteInput): ReturnType<Client['writeProvider']>;
   deleteProvider(providerId: string): ReturnType<Client['deleteProvider']>;
+  exportProviders(password: string): ReturnType<Client['exportProviders']>;
+  importProviders(input: { bundle: string; password: string; overwrite?: boolean }): ReturnType<Client['importProviders']>;
   /** `reread`: what the write made stale. Default 'settings+models'. */
   setCredential(id: string, value: string, reread?: 'settings' | 'settings+models'): ReturnType<Client['setCredential']>;
   deleteCredential(id: string, reread?: 'settings' | 'settings+models'): ReturnType<Client['deleteCredential']>;
@@ -319,6 +321,16 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
       async deleteProvider(providerId) {
         const result = await client.deleteProvider(providerId);
         if (result.ok) await providersChanged();
+        return result;
+      },
+      exportProviders(password) {
+        return client.exportProviders(password);
+      },
+      async importProviders(input) {
+        const result = await client.importProviders(input);
+        if (result.ok && (result.imported.length > 0 || result.overwritten.length > 0)) {
+          await providersChanged();
+        }
         return result;
       },
       async setCredential(id, value, what = 'settings+models') {

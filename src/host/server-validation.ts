@@ -481,3 +481,21 @@ export function parseGoalBody(body: unknown): import('./server-contracts.js').Se
   }
   return null;
 }
+
+export function isProviderExportBody(body: unknown): body is { password: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const v = body as Record<string, unknown>;
+  return (
+    Object.keys(v).length === 1 && typeof v.password === 'string' && v.password.length > 0 && v.password.length <= 1024
+  );
+}
+
+export function isProviderImportBody(body: unknown): body is { bundle: string; password: string; overwrite?: boolean } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const v = body as Record<string, unknown>;
+  if (!Object.keys(v).every((k) => k === 'bundle' || k === 'password' || k === 'overwrite')) return false;
+  if (typeof v.bundle !== 'string' || v.bundle.trim().length === 0 || v.bundle.length > 262_144) return false;
+  if (typeof v.password !== 'string' || v.password.length === 0 || v.password.length > 1024) return false;
+  if (v.overwrite !== undefined && typeof v.overwrite !== 'boolean') return false;
+  return true;
+}

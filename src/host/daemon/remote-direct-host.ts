@@ -79,6 +79,8 @@ export interface RemoteDirectHost extends DirectHost {
   listProviderPresets(): Promise<Record<string, unknown>>;
   upsertProvider(params: Record<string, unknown>): Promise<Record<string, unknown>>;
   deleteProvider(providerId: string): Promise<Record<string, unknown>>;
+  exportProviders(password: string): Promise<Record<string, unknown>>;
+  importProviders(params: { bundle: string; password: string; overwrite?: boolean }): Promise<Record<string, unknown>>;
   setCredential(provider: string, value: string): Promise<Record<string, unknown>>;
   deleteCredential(provider: string): Promise<Record<string, unknown>>;
   oauthLogin(
@@ -384,6 +386,14 @@ export function createRemoteDirectHost(rpc: UnixRpcClient, options: RemoteDirect
     async deleteProvider(providerId) {
       ensureOpen();
       return await rpc.request('providers.delete', { providerId });
+    },
+    async exportProviders(password) {
+      ensureOpen();
+      return await rpc.request('providers.export', { password });
+    },
+    async importProviders(params) {
+      ensureOpen();
+      return await rpc.request('providers.import', params);
     },
     async setCredential(provider, value) {
       ensureOpen();

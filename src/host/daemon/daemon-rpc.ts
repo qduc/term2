@@ -245,6 +245,24 @@ export class DaemonRpc {
           return res as Record<string, unknown>;
         });
       }
+      case 'providers.export': {
+        const password = requireString(params, 'password');
+        return (await this.#requireConfig('exportProviders')({ password })) as Record<string, unknown>;
+      }
+      case 'providers.import': {
+        const bundle = requireString(params, 'bundle');
+        const password = requireString(params, 'password');
+        const overwrite = typeof params.overwrite === 'boolean' ? params.overwrite : undefined;
+        return await this.deps.mutations.runSettings(async () => {
+          const res = (await this.#requireConfig('importProviders')({
+            bundle,
+            password,
+            ...(overwrite === undefined ? {} : { overwrite }),
+          })) as Record<string, unknown>;
+          await this.#publishCurrentSettings();
+          return res;
+        });
+      }
       case 'credentials.set': {
         const provider = requireString(params, 'provider');
         const value = requireString(params, 'value');

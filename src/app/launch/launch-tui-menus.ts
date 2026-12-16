@@ -53,6 +53,7 @@ import {
   type CustomProviderDraft,
 } from '../../model/providers/provider-service.js';
 import { ProviderManagementSession } from '../../model/providers/provider-management-session.js';
+import { exportProviderBundle, importProviderBundle } from '../../model/providers/transfer/provider-bundle.js';
 import { resolveProviderId, resolveProviderName } from '../../config/settings/custom-provider-normalization.js';
 import {
   isOAuthAccountProvider,
@@ -199,6 +200,9 @@ function createProviderMenu(
     removeAccount: (id, account) => isOAuthAccountProvider(id) && removeOAuthAccount(id, account),
     setActiveAccount: (id, account) => isOAuthAccountProvider(id) && setActiveOAuthAccount(id, account),
     sessionAccount,
+    exportBundle: (sessionId, password) => exportProviderBundle(settings(sessionId), password),
+    importBundle: (sessionId, bundle, password, overwrite) =>
+      importProviderBundle(settings(sessionId), bundle, password, { overwrite }),
   };
   return menu;
 }

@@ -18,14 +18,19 @@ const argv = process.argv.slice(personal ? 3 : 2);
 if (argv.includes('--help') || argv.includes('-h')) {
   console.log(
     [
-      personal ? 'Usage: term2 --server [--port <port>] [--read-only]' : 'Usage: term2-web [options]',
+      personal
+        ? 'Usage: term2 --server [--port <port>] [--read-only] [--origin <url>] [--name <machine>]'
+        : 'Usage: term2-web [options]',
       'Start the local term2 gateway and web interface (PORT defaults to 3000).',
       '',
       'Options:',
       '  --read-only                Only allow read-only folder access (read-and-write is allowed by default)',
       '  --port <port>              Port for the local web interface (overrides PORT env var)',
       ...(personal
-        ? []
+        ? [
+            '  --origin <url>             Coordinator for first-time registration',
+            '  --name <machine>           Machine name for first-time registration',
+          ]
         : [
             '  --lan [IPv4]               Also serve HTTPS on a private LAN address with device pairing',
             '  --no-auth                  With --lan only: give everyone who can connect owner access',
@@ -45,9 +50,14 @@ let noAuth = false;
 let noTls = false;
 let verbose = false;
 const files = {};
+const enrollment = [];
 for (let index = 0; index < argv.length; index += 1) {
   const token = argv[index];
-  if (token === '--lan') {
+  if (personal && (token === '--origin' || token === '--name')) {
+    const value = argv[++index];
+    if (!value || value.startsWith('-')) throw new Error(`${token} requires a value`);
+    enrollment.push(token, value);
+  } else if (token === '--lan') {
     if (personal) throw new Error('Use term2-web for LAN sharing, not --server');
     lan = argv[index + 1] && !argv[index + 1].startsWith('-') ? argv[++index] : '';
   } else if (token === '--no-auth') {
@@ -279,7 +289,9 @@ try {
       if (internalPort && personal) {
         try {
           const { connect } = await import('./personal-server.mjs');
-          disconnect = connect(`http://127.0.0.1:${internalPort}`, dir);
+          const controller = new AbortController();
+          void stopped.then(() => controller.abort());
+          disconnect = await connect(`http://127.0.0.1:${internalPort}`, dir, enrollment, controller.signal);
         } catch (error) {
           console.error(`Remote unavailable: ${error.message}. Local UI remains available.`);
         }

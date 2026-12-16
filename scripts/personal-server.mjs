@@ -1,5 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -17,7 +19,19 @@ function checkDirectory() {
     throw Error('Connect needs an owner-only directory');
 }
 
-async function login(args) {
+function openAccount(origin, code) {
+  const { SSH_CONNECTION, SSH_TTY, DISPLAY, WAYLAND_DISPLAY } = process.env;
+  if (!process.stdout.isTTY || SSH_CONNECTION || SSH_TTY) return;
+  const opener = process.platform === 'darwin' ? 'open' : DISPLAY || WAYLAND_DISPLAY ? 'xdg-open' : null;
+  if (!opener) return;
+  // Only the interactive confirmation code goes in the fragment, never the
+  // private poll identifier. Confirmation in the browser is always required.
+  const child = spawn(opener, [`${origin}/account#activate=${code}`], { stdio: 'ignore', detached: true });
+  child.on('error', () => console.error('Open the link above manually.'));
+  child.unref();
+}
+
+async function login(args, signal) {
   const { values } = parseArgs({ args, options: { name: { type: 'string' }, origin: { type: 'string' } } });
   const name = values.name ?? hostname().split('.')[0].slice(0, 48);
   const origin = values.origin ?? 'https://connect.term2.dev';
@@ -33,7 +47,7 @@ async function login(args) {
       method: 'POST',
       headers,
       redirect: 'error',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])]),
     });
   const start = await post('/register/start?name=' + name);
   if (start.status !== 201) throw Error(`Registration unavailable (${start.status})`);
@@ -43,9 +57,10 @@ async function login(args) {
   console.log(
     'Only approve in your own account. You are trusting this coordinator and signed-in account to control Term2 when --server runs.',
   );
+  openAccount(origin, code);
   const end = Date.now() + 300000;
   while (Date.now() < end) {
-    await delay(2000);
+    await delay(2000, undefined, { signal });
     const poll = await post('/register/poll', { Authorization: `Bearer ${deviceCode}` });
     if (poll.status === 202) continue;
     if (poll.status === 409) throw Error('Machine name taken. Use --name to choose another.');
@@ -55,7 +70,7 @@ async function login(args) {
     if (result.name !== name) throw Error('Machine name mismatch');
     validateLink(origin, result.token);
     writeFileSync(file, JSON.stringify({ name, origin, token: result.token }), { mode: 0o600, flag: 'wx' });
-    console.log(`Registered ${name}. Run term2 --server to enable remote control.`);
+    console.log(`Registered ${name}.` + (signal ? '' : ' Run term2 --server to enable remote control.'));
     return;
   }
   throw Error('Registration expired. Run term2 --login-connect again.');
@@ -78,11 +93,42 @@ export async function run([command, ...args]) {
   await import('./web.js');
 }
 
-export function connect(local, scratch) {
-  if (!existsSync(file)) {
-    console.log('Local only. Run term2 --login-connect and restart --server to enable remote control.');
-    return;
+async function optIn(args, signal) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  terminal.once('SIGINT', () => process.emit('SIGINT'));
+  try {
+    const index = args.lastIndexOf('--origin');
+    const coordinator = index === -1 ? 'https://connect.term2.dev' : new URL(args[index + 1]).origin;
+    const answer = await Promise.race([
+      terminal.question(`Enable remote access through ${coordinator}? [y/N] `, { signal }),
+      new Promise((resolve) => terminal.once('close', () => resolve(''))),
+    ]);
+    return /^(y|yes)$/i.test(answer.trim());
+  } finally {
+    terminal.close();
   }
+}
+
+export async function connect(local, scratch, args, signal) {
+  if (existsSync(file) && args.length) {
+    const { values } = parseArgs({ args, options: { name: { type: 'string' }, origin: { type: 'string' } } });
+    const current = readRegistration();
+    if ((values.name && current.name !== values.name) || (values.origin && current.origin !== values.origin))
+      throw Error('Already registered elsewhere. Run term2 --logout-connect first');
+  }
+  if (!existsSync(file)) {
+    if (!(await optIn(args, signal))) {
+      console.log('Local only. Run term2 --login-connect and restart --server to enable remote control.');
+      return;
+    }
+    await login(args, signal);
+  }
+  signal.throwIfAborted();
+  return attach({ local, scratch, ...readRegistration(), file });
+}
+
+function readRegistration() {
   checkDirectory();
   const info = lstatSync(file);
   if (!info.isFile() || info.uid !== process.getuid?.() || info.mode & 0o077)
@@ -96,5 +142,5 @@ export function connect(local, scratch) {
   const { name, origin, token } = registration;
   validateLink(origin, token);
   if (!validName.test(name)) throw Error('Invalid machine name');
-  return attach({ local, scratch, name, origin, token, file });
+  return { name, origin, token };
 }

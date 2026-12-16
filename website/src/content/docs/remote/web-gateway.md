@@ -8,11 +8,12 @@ description: Start the bundled local browser interface or run the private gatewa
 Use matching preview builds of Term2 and [Term2 Connect](https://github.com/qduc/term2-connect) on a supported Unix host with the optional WebRTC binding installed. Configure a provider and grant a workspace locally first. Remote control doesn't include provider administration, folder selection or binary image retrieval.
 
 ```bash
-term2 --login-connect --origin https://connect.example.org --name workstation
-term2 --server
+term2 --server --origin https://connect.example.org --name workstation
 ```
 
-Use your trusted coordinator's HTTPS origin. Omitting `--origin` selects `https://connect.term2.dev`; this does not imply that a public service is available. For local testing only, `http://127.0.0.1:PORT` is accepted. On the coordinator's `/account` page, sign in and enter the five-minute code under **Connect a computer**. Check the machine name and confirm. Never share the code: the approving account will control this computer's Term2 sessions. Wait for registration to finish before starting the server.
+For the default coordinator, run `term2 --server` without arguments. On first interactive launch, press Enter for local-only access or answer **yes** to connect. On a desktop Term2 tries to open the browser. Sign in, check that the name and five-minute code match your terminal, and confirm. Never share this code. On later starts, `term2 --server` uses the saved registration.
+
+For SSH or a headless machine, open the displayed `/account` URL yourself and enter the code under **Connect a computer**. Without an interactive terminal the server won't ask or register automatically: run `term2 --login-connect` first, with the same optional `--origin` and `--name` flags. The default origin is `https://connect.term2.dev`. Self-hosters can specify a trusted HTTPS origin or `http://127.0.0.1:PORT` for local testing.
 
 On another device, sign into the same account and select **Open**. There is no second device code. You trust both the account and the coordinator serving the browser code and authorizing connections. Agent traffic uses a direct WebRTC connection; some networks prevent direct connections. There is no TURN fallback yet.
 

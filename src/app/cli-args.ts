@@ -251,7 +251,8 @@ export const helpText = (): string => `
 
   Personal remote control (packaged web build)
     $ term2 --login-connect [--name <machine>] [--origin <coordinator>]
-    $ term2 --server [--port <port>] [--read-only]  Local web UI + enrolled remote connection
+    $ term2 --server [--port <port>] [--read-only] [--name <machine>] [--origin <coordinator>]
+      Start the local UI. On first interactive use, choose whether to enable remote access.
     $ term2 --logout-connect                        Disconnect and forget this host credential
 
   Gateway launcher (term2 serve)

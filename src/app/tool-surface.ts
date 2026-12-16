@@ -419,12 +419,20 @@ export function createToolSurface(selection: ProfileSelection, options: ToolSurf
 }
 
 /**
- * Whether a session's shell can run: probed once when a local read session's runtime is built, and kept
- * for that session (`ToolSurfaceOptions.sandboxAvailable`). Other sessions do not pay for the probe.
- * A failed probe counts as unavailable.
+ * Whether a session's shell can run. A local read session's answer is kept for that session
+ * (`ToolSurfaceOptions.sandboxAvailable`); a failed probe counts as unavailable. Another local
+ * session with the sandbox enabled waits for the same process-wide probe and gets undefined: the
+ * shell tool reads the settled result to tell the model up front when the sandbox cannot run.
  */
-export async function probeReadSessionSandbox(workspace: Workspace): Promise<boolean | undefined> {
-  if (workspace.access !== 'read' || workspace.target !== 'local') return undefined;
+export async function probeSessionSandbox(workspace: Workspace, sandboxEnabled: boolean): Promise<boolean | undefined> {
+  if (workspace.target !== 'local') return undefined;
+  if (workspace.access !== 'read') {
+    if (sandboxEnabled)
+      await getDefaultShellSandboxRunner()
+        .availability()
+        .catch(() => undefined);
+    return undefined;
+  }
   try {
     return (await getDefaultShellSandboxRunner().availability()).type === 'available';
   } catch {

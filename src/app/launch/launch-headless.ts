@@ -1,4 +1,5 @@
 /** One headless run as a client of the direct host. `cli.ts` owns signals, through the returned handle. */
+import { warnIfLocalSandboxUnavailable } from '../sandbox-warning.js';
 import fs from 'node:fs';
 import process from 'node:process';
 import { probeTerminal } from '../../clients/terminal-probe.js';
@@ -147,6 +148,10 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
 
   const execute = async (): Promise<DirectHeadlessResult> => {
     const { io, prompt, resumeId, conversationsDir, selection, autoApprove = false, output = 'plain' } = request;
+    // Not awaited: the notice lands on stderr while the run starts, and costs the run nothing.
+    if (!request.ssh && !request.quiet) {
+      void warnIfLocalSandboxUnavailable(selection.settings, (line) => io.stderr.write(`${line}\n`));
+    }
     // Both the query and reports use the same terminal. JSON reserves stdout,
     // so use stderr for the daemon surface and only probe if it is a TTY.
     const statusStream = output === 'json' ? process.stderr : process.stdout;

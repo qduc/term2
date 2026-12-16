@@ -41,7 +41,8 @@ export function presentBareShell(
       (options.background
         ? 'To wait, run a background: true command that exits when the wait is over (on success and on failure), say what you are waiting for, and end your turn; its exit wakes you. Add monitor only for lines you must act on before it exits. '
         : '') +
-      'Unsandboxed runs need approval.',
+      'Unsandboxed runs need approval.' +
+      (tool.sandboxNote ?? ''),
     parameters: options.background ? backgroundShellParameters : foregroundShellParameters,
     canonicalParameters: shellParametersSchema,
   };

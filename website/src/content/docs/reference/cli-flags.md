@@ -73,6 +73,24 @@ See [sandbox network access](/term2/safety/sandbox/) for platform details and th
 
 ---
 
+## Term2 Connect (`term2 --server`)
+
+Put the command first. These commands manage [personal remote access](/term2/remote/connect/), not the private `term2 serve` gateway.
+
+| Command | Effect |
+| :--- | :--- |
+| `term2 --server` | Start the local browser interface and connect if already registered. On first interactive use, prompt for remote access (default: no). |
+| `term2 --login-connect` | Register this computer with a five-minute confirmation code, then exit without starting a server. |
+| `term2 --logout-connect` | Disconnect remote access and forget the local registration. Use **Remove** on the account page to revoke it there too. |
+| `term2 --server install` | Start a registered computer's per-user service and enable startup at login on Linux (systemd) or macOS. Uses defaults, including read-write access. |
+| `term2 --server status` | Show the service manager's status, not the status of a foreground server or a browser connection. |
+| `term2 --server stop` | Stop the service without removing its definition. |
+| `term2 --server uninstall` | Stop and remove the service, keeping the registration. |
+
+For first registration with `--server` or `--login-connect`, use `--name <machine>` to override the hostname and `--origin <url>` to override `https://connect.term2.dev`. Names must start with a letter or digit and use 1–48 ASCII letters, digits, hyphens or underscores. The origin must be HTTPS or `http://127.0.0.1:PORT` for local testing.
+
+Foreground `--server` also accepts `--port <port>` (overrides `PORT`, default 3000) and `--read-only` for folder access. Service commands don't accept these flags. Use `term2-web` for a local-only launch that ignores Connect registration.
+
 ## Web Gateway Launcher (`term2 serve`)
 
 ```

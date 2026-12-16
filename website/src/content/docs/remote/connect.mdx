@@ -1,0 +1,69 @@
+---
+title: Term2 Connect
+description: Connect your computer, open a Term2 chat on your phone, and manage remote access.
+---
+
+import { LinkButton } from '@astrojs/starlight/components';
+
+Start a web chat at your desk and check on it from your phone. Send a follow-up or review a command before it runs. Your computer does the work. Your phone only needs a browser.
+
+<LinkButton href="https://connect.term2.dev/account" icon="external">Open Term2 Connect</LinkButton>
+
+**Preview:** Check `term2 --help` on your computer for `--server`. The npm release 2.7.0 doesn't include it. You need a supported Linux or macOS installation with the optional WebRTC dependency installed. If you're new to Term2, [set up a model provider](/term2/getting-started/first-run/) first.
+
+## 1. Start on your computer
+
+```bash
+term2 --server
+```
+
+On the first run, type **y** to enable remote access. Pressing Enter keeps this run local. Open the **Local** address printed in the terminal on this computer. Use **Add folder** to grant access to your project if it's not already listed.
+
+## 2. Confirm your computer
+
+Sign in with GitHub in the browser that opens. Compare the computer name and code with your terminal before choosing **Confirm trust**. Only approve a request you started. Anyone signed in to this Connect account can control Term2 on this computer while it's connected.
+
+No browser opened? Visit [your account](https://connect.term2.dev/account), enter the eight-character code under **Connect a computer**, and select **Preview**. The code expires in five minutes. Don't share it.
+
+## 3. Open a chat on your phone
+
+When the terminal says **Remote online**, scan the QR code or open [connect.term2.dev/account](https://connect.term2.dev/account). The QR code opens the account page, not a signed-in session. Sign in with the same GitHub account and tap **Open** beside your computer.
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem">
+  <img src="/term2/connect-machines.png" width="780" height="700" style="width:100%;height:auto;border:1px solid var(--sl-color-gray-5);border-radius:0.6rem" alt="My machines shows laptop as Online with an Open button." />
+  <img src="/term2/connect-chat.png" width="780" height="700" style="width:100%;height:auto;margin:0;border:1px solid var(--sl-color-gray-5);border-radius:0.6rem" alt="The chat shows laptop connected and a reply about the invoice total." />
+</div>
+
+*Phone-sized browser views from a self-hosted demo account with a scripted reply. The hosted service shows your GitHub ID instead of “owner”.*
+
+Open an existing web chat or ask **“Where does this project handle incoming requests?”** in a new one. For a session started in the terminal, follow its progress in the browser but return to the terminal to continue or approve work.
+
+Keep the computer awake and the terminal open. Next time, run `term2 --server` again. It remembers your registration. Use the computer name above the chat to **Switch computers** or **Disconnect**.
+
+## Run after closing the terminal
+
+After confirming your computer, stop the foreground server with **Ctrl+C**. To start now and automatically at login, run:
+
+```bash
+term2 --server install
+```
+
+This installs a per-user service on Linux with systemd or a LaunchAgent on macOS. It starts with the default port and **read-write access**, not the options from your last foreground run. If you need `--read-only`, keep using the foreground server. The service doesn't keep a sleeping computer awake or copy provider keys from your shell.
+
+- Check the service: `term2 --server status`.
+- Stop it for this login: `term2 --server stop`.
+- Remove automatic startup: `term2 --server uninstall`. This keeps your registration.
+
+## Privacy and access
+
+Your files stay on the computer, but prompts, replies and tool output can contain project data. The browser communicates directly with the computer over WebRTC. Your [model provider](/term2/providers/) still receives the context sent to it. The Connect service handles sign-in, lists your computers, authorizes connections and supplies the browser code. Only use a service and account you trust.
+
+**Disconnect** leaves the chat but doesn't sign you out or revoke access. On a shared phone, also **Sign out** on the account page. To revoke a computer, open its **⋯** menu in **My machines** and choose **Remove**. Run `term2 --logout-connect` on the computer to forget the saved registration. Removing access doesn't undo work already performed.
+
+## Other ways to connect
+
+- **No desktop browser:** Run `term2 --login-connect` on the host, enter the code on another device, then run `term2 --server`. Without an interactive terminal, the server won't prompt you to register.
+- **Your own service:** Follow the [self-hosting guide](https://github.com/qduc/term2-connect#quick-start-self-host-without-github-or-postgresql). On first registration, use `term2 --server --origin https://connect.example.org --name workstation` with your trusted service address. Sign in there, not on the hosted site.
+- **Local access only:** Use [`term2-web`](/term2/remote/web-gateway/) even if you've registered with Connect. For a phone on the same trusted network, `term2-web --lan` uses separate browser pairing.
+
+[Computer offline, code expired, or chat won't connect?](/term2/troubleshooting/#term2-connect)

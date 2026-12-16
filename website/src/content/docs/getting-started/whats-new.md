@@ -3,6 +3,10 @@ title: What's New
 description: Published release highlights and changes available only on main.
 ---
 
+## Preview: Term2 Connect
+
+[Open a web chat from your phone](/term2/remote/connect/) using `term2 --server`. Confirm your computer once, then sign in to the same account to follow progress, review approvals and send prompts. You can also run the server at login on Linux or macOS. This feature isn't in 2.7.0; check `term2 --help` for `--server`.
+
 ## Published releases
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.

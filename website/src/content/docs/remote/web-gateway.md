@@ -5,21 +5,7 @@ description: Start the bundled local browser interface or run the private gatewa
 
 ## Personal remote control (preview)
 
-Use matching preview builds of Term2 and [Term2 Connect](https://github.com/qduc/term2-connect) on a supported Unix host with the optional WebRTC binding installed. Configure a provider and grant a workspace locally first. Remote control doesn't include provider administration, folder selection or binary image retrieval.
-
-```bash
-term2 --server --origin https://connect.example.org --name workstation
-```
-
-For the default coordinator, run `term2 --server` without arguments. On first interactive launch, press Enter for local-only access or answer **yes** to connect. On a desktop Term2 tries to open the browser. Sign in, check that the name and five-minute code match your terminal, and confirm. Never share this code. On later starts, `term2 --server` uses the saved registration.
-
-For SSH or a headless machine, open the displayed `/account` URL yourself and enter the code under **Connect a computer**. Without an interactive terminal the server won't ask or register automatically: run `term2 --login-connect` first, with the same optional `--origin` and `--name` flags. The default origin is `https://connect.term2.dev`. Self-hosters can specify a trusted HTTPS origin or `http://127.0.0.1:PORT` for local testing.
-
-On your phone, scan the QR code shown after **Remote online** or visit the displayed account URL. The QR code opens the account page; it does not sign you in. Sign into the same account and select **Open**. Use the computer name above the chat to switch computers or disconnect. You trust both the account and the coordinator serving the browser code and authorizing connections. Agent traffic uses a direct WebRTC connection; some networks prevent direct connections. There is no TURN fallback yet.
-
-Keep the terminal open and the computer awake. To keep serving after closing the terminal on Linux (systemd user service) or macOS (LaunchAgent), stop the foreground server with Ctrl+C after registering, then run `term2 --server install`. The service starts immediately and at login, with the default port and read-write mode. Use `term2 --server status` to check it, `term2 --server stop` to stop until next login, or `term2 --server uninstall` to remove it without forgetting the registration.
-
-`--server` runs the local web interface on loopback, plus an outbound connection if enrolled. `term2-web` remains local by default even when enrolled. Losing the coordinator disconnects remote access, not the local server or active turns. To disconnect locally and forget the machine credential, run `term2 --logout-connect`. Use **Remove** on the account page to invalidate the registration there as well.
+To use a web chat from your phone over the internet, follow the [Term2 Connect guide](/term2/remote/connect/). `term2 --server` starts the local interface and uses a saved registration if present. The `term2-web` launcher below stays local by default even when registered. Its optional LAN pairing is separate from Connect.
 
 ## Start the browser interface
 

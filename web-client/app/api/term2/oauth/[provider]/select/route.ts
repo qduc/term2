@@ -1,5 +1,13 @@
 import { term2GatewayClient } from '@/lib/server/term2-gateway-client.js';
-import { errorResponse, forward, readJsonBody, rpc, validateOpaqueId, LocalValidationError } from '@/lib/server/proxy';
+import {
+  errorResponse,
+  forward,
+  readJsonBody,
+  rpc,
+  validateOAuthAccountId,
+  validateOpaqueId,
+  LocalValidationError,
+} from '@/lib/server/proxy';
 
 export const runtime = 'nodejs';
 
@@ -15,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
       purpose: 'oauth_select',
       method: 'POST',
       rpcPath: rpc.oauthSelect(provider),
-      body: { accountId: validateOpaqueId(body.accountId, 'account ID') },
+      body: { accountId: validateOAuthAccountId(body.accountId) },
     });
   } catch (error) {
     return errorResponse(error);

@@ -130,6 +130,7 @@ export class ServerGlobalRoutes {
       case 'oauth_delete': {
         const [provider, resource] = route.interactionId!.split('\u0000');
         if (provider !== 'codex' && provider !== 'grok') return invalid('OAuth');
+        if (route.purpose === 'oauth_delete' && !validate.isOAuthAccountId(resource)) return invalid('OAuth');
         if (route.purpose === 'oauth_select' && !validate.isOAuthSelectBody(body)) return invalid('OAuth');
         if (route.purpose === 'oauth_login') {
           if (body !== undefined && !validate.isOAuthLoginBody(body)) return invalid('OAuth');

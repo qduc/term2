@@ -1,6 +1,6 @@
 import { parseAgentConfigureResultV2, type AgentConfigureResultV2 } from '@qduc/agent-wire';
 import { httpClient, HttpError, type HttpResponse } from '../http';
-import { Term2ApiError, object, only, text, optionalText, OPAQUE_ID, id } from './term2-response';
+import { Term2ApiError, object, only, text, optionalText, OPAQUE_ID, id, oauthAccountId } from './term2-response';
 import {
   validateAssistantInstructionsPreview,
   validateProviderExportResponse,
@@ -694,14 +694,14 @@ export const term2Client = {
   oauthSelect(provider: string, accountId: string, signal?: AbortSignal) {
     return postJson(
       `/term2/oauth/${encodeURIComponent(id(provider))}/select`,
-      { accountId: id(accountId) },
+      { accountId: oauthAccountId(accountId) },
       validateOAuthResult,
       signal,
     );
   },
   oauthDelete(provider: string, accountId: string, signal?: AbortSignal) {
     return deleteJson(
-      `/term2/oauth/${encodeURIComponent(id(provider))}/accounts/${encodeURIComponent(id(accountId))}`,
+      `/term2/oauth/${encodeURIComponent(id(provider))}/accounts/${encodeURIComponent(oauthAccountId(accountId))}`,
       validateOAuthResult,
       signal,
     );

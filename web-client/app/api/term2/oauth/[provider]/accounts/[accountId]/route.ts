@@ -1,5 +1,5 @@
 import { term2GatewayClient } from '@/lib/server/term2-gateway-client.js';
-import { errorResponse, forward, rpc, validateOpaqueId } from '@/lib/server/proxy';
+import { errorResponse, forward, rpc, validateOAuthAccountId, validateOpaqueId } from '@/lib/server/proxy';
 import { assertLocalStateChangingRequest } from '@/lib/server/request-guards';
 
 export const runtime = 'nodejs';
@@ -11,7 +11,7 @@ export async function DELETE(
   try {
     const { provider: rawProvider, accountId: rawAccountId } = await params;
     const provider = validateOpaqueId(rawProvider, 'provider');
-    const accountId = validateOpaqueId(rawAccountId, 'account ID');
+    const accountId = validateOAuthAccountId(rawAccountId);
     assertLocalStateChangingRequest(request);
     return await forward(term2GatewayClient, {
       purpose: 'oauth_delete',

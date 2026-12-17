@@ -272,6 +272,7 @@ async function writeSettings(
       ...(route.contextCompaction ? { contextCompaction: { enabled: true, compactThreshold: 0.8 } } : {}),
     },
     app: { liteMode: true },
+    sandbox: { enabled: false },
   };
   if (route.type) {
     settings.providers = [

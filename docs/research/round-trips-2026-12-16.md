@@ -127,3 +127,24 @@ commit and graded by the fix's own new tests). `base` is `main` before this bran
   commit's dependencies into each workspace before the run.
 - Editing a runner script while bash is executing it corrupts the running command (bash
   reads scripts incrementally). Four runs lost their event logs that way.
+
+## Follow-up: grep context lines (2026-12-17, not yet measured)
+
+The real-task chains above often run "grep, then read the region around a match". Two
+rival harnesses shortcut that step, by their published tool designs (not measured
+here): Claude Code's search tool takes before/after/context line counts, and Codex
+CLI models search with `rg` through the shell, where `-C` is one flag away. term2's
+`grep` returned match lines only, so seeing the code around a match cost a
+`read_file` response.
+
+`grep` now takes `context_lines` (0 to 10). Context lines come back as `path-line-text`
+with `--` between groups, as `rg` and `grep -C` print them, and the direct-call line
+cap grows with the context (50 lines per unit of match width, up to 300; the
+character cap still bounds the result).
+
+This has no request-count evidence yet: the environment that made the change had no
+model access. Measure it the way the "Real tasks" table was measured (same nine tasks,
+`main` before the change against the branch) before treating it as a win. The other
+rival shortcut for the "edit, then check" step is editor diagnostics returned with the
+edit result (opencode does this through language servers); it is a larger change and
+untried.

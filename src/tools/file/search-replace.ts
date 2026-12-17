@@ -62,7 +62,7 @@ function detectSummarizationMarkers(content: string): string | null {
 const searchReplaceOperationSchema = z.object({
   search_content: z.string().describe('Exact text to find; a lone <...> line is a gap.'),
   replace_content: z.string(),
-  match_all: z.boolean().optional().default(false).describe('Replace every match (default: exactly one required).'),
+  match_all: z.boolean().default(false).optional().describe('Replace every match (default: exactly one required).'),
 });
 
 const searchReplaceParametersSchema = z.object({

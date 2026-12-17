@@ -40,7 +40,7 @@ export interface ModelPickerProps {
   onSelectEffort: (effort: NonNullable<SessionConfigUpdate['reasoningEffort']>) => void;
   onToggleFavorite?: (favoriteKey: string) => void;
   onRefreshModels: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
   /** The shown model or effort is staged and not yet applied to the chat. */
   pending?: boolean;
   /** One line shown at the top of the panel, e.g. how picks apply here. */
@@ -201,7 +201,7 @@ function ModelPickerPanel({
   onSelectEffort: (effort: NonNullable<SessionConfigUpdate['reasoningEffort']>) => void;
   onToggleFavorite?: (favoriteKey: string) => void;
   onRefreshModels: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
   onClose: () => void;
 }) {
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -339,7 +339,7 @@ function ModelPickerPanel({
 
   const handleConnectProvider = useCallback(() => {
     onClose();
-    onOpenSettings();
+    onOpenSettings?.();
   }, [onClose, onOpenSettings]);
 
   const commitItem = useCallback(
@@ -446,7 +446,7 @@ function ModelPickerPanel({
         onSelectModel={handleSelectModelRow}
         onPickCustom={pickCustom}
         onToggleFavorite={onToggleFavorite}
-        onConnectProvider={handleConnectProvider}
+        onConnectProvider={onOpenSettings ? handleConnectProvider : undefined}
       />
       <ReasoningEffortSection
         effortValue={effortValue}
@@ -456,9 +456,11 @@ function ModelPickerPanel({
       />
       <div className="flex items-center justify-between border-t px-3 py-1.5 text-meta">
         <span className="text-muted-foreground">↑↓ navigate · ↵ select</span>
-        <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={handleConnectProvider}>
-          Manage providers
-        </Button>
+        {onOpenSettings && (
+          <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={handleConnectProvider}>
+            Manage providers
+          </Button>
+        )}
       </div>
     </div>
   );

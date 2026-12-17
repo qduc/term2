@@ -165,6 +165,9 @@ replaces history after the last retained user input and leaves filesystem change
 A retry that fails before producing a row shows its outcome on the retained exchange.
 Explicit history commands in the composer also ask before replacing history. Model
 choices stay in the composer and apply to the next send or retry.
+Connect uses the same model catalog and session config discovery as the local composer.
+Remote model and effort picks apply only to that chat: Connect permits reading settings
+but not writing defaults or favorites, administering providers, or changing approval mode.
 
 Runtime notices (retry, compaction, history edits) render inside their turn, after the row each followed
 (`present.ts` `placeNotices`, the TUI's rule): a retry line stays where the retry happened instead of

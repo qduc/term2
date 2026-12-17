@@ -6,7 +6,7 @@ import { Notice } from '@/components/ui/notice';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
 import { NoticeLine } from '../TurnTimeline';
-import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
+import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { FolderSwitcher } from './FolderSwitcher';
 
 const STARTER_PROMPTS = [
@@ -132,6 +132,7 @@ export function ModelBlockedCard() {
     }),
     shallowEqual,
   );
+  const { localControlEnabled } = useShellEnv();
   const settingsLoaded = useStoreSelector(shell.data.settings, (s) => Boolean(s.data));
   if (!(f.modelBlocked || (f.needsModelChoice && settingsLoaded))) return null;
   return (
@@ -150,9 +151,11 @@ export function ModelBlockedCard() {
         {f.hasAnyConfiguredProvider && (
           <Button type="button" size="sm" onClick={() => shell.composer.current?.openModelPicker()}>Choose model</Button>
         )}
-        <Button type="button" onClick={ops.openProviderSetup} variant="outline" size="sm">
-          {f.hasAnyConfiguredProvider ? 'Open provider settings' : 'Connect an AI service'}
-        </Button>
+        {localControlEnabled && (
+          <Button type="button" onClick={ops.openProviderSetup} variant="outline" size="sm">
+            {f.hasAnyConfiguredProvider ? 'Open provider settings' : 'Connect an AI service'}
+          </Button>
+        )}
       </div>
     </Notice>
   );

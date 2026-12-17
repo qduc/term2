@@ -20,7 +20,7 @@ export function createCommandRunner(deps: {
   ops: () => Pick<ShellOperations, 'applySessionConfig'>;
   /** Resolves the promise `ops.send` returned for this request id. */
   sendSettled(requestId: string, accepted: boolean): void;
-  localControlEnabled: boolean;
+  modelControlEnabled: boolean;
 }): (command: ShellCommand) => void {
   const { dispatch, session, data } = deps;
   const isCurrentDraft = (tag: Tag) =>
@@ -50,7 +50,7 @@ export function createCommandRunner(deps: {
         return;
       case 'loadConfig': {
         const id = command.tag.sessionId;
-        if (!deps.localControlEnabled || !id) return;
+        if (!deps.modelControlEnabled || !id) return;
         void term2Client
           .readSessionConfig(id)
           .then((config) => dispatch({ type: 'CONFIG_LOADED', tag: command.tag, config }))

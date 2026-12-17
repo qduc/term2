@@ -43,6 +43,7 @@ import {
   getDefaultShellSandboxRunner,
   resolveWindowsGitBash,
   sandboxFailure,
+  sandboxUnavailableNote,
 } from '../shell/sandbox/shell-sandbox-runner.js';
 import type { DeniedReadInfo } from '../shell/sandbox/denied-read-detector.js';
 import { getProjectAllowReadStore } from '../shell/sandbox/denied-read-stores.js';
@@ -149,6 +150,8 @@ export type ShellToolDefinition = Omit<
   needsApproval: (params: ShellToolParams, context?: unknown) => Promise<boolean> | boolean;
   execute: (params: ShellToolParams, context?: unknown, details?: unknown) => Promise<string>;
   postExecutePause?: PostExecutePauseDescriptor<ShellToolParams>;
+  /** Appended to every presentation of the description: '' unless the sandbox cannot run. */
+  sandboxNote?: string;
 };
 
 interface ShellCommandResult {
@@ -697,7 +700,8 @@ export function presentForegroundShell<T extends AnyScriptedToolDefinition>(
 ): AnyScriptedToolDefinition {
   return {
     ...tool,
-    description: getShellDescription(options.searchViaShell, false),
+    description:
+      getShellDescription(options.searchViaShell, false) + ((tool as { sandboxNote?: string }).sandboxNote ?? ''),
     parameters: foregroundShellParameters,
     canonicalParameters: shellParametersSchema,
   };
@@ -786,11 +790,17 @@ export function createShellToolDefinition(deps: {
   // stale value would let needsApproval and execute disagree about Docker. A read
   // session's only confinement is the sandbox, so the setting does not apply to it.
   const isSandboxEnabled = () => readSession || settingsService.get('sandbox.enabled') !== false;
+  // A read session cannot escape the sandbox and SSH never uses it, so neither gets the note.
+  const sandboxNote =
+    readSession || !allowUnsandboxed || executionContext?.getSSHService() || !isSandboxEnabled()
+      ? ''
+      : sandboxUnavailableNote(shellSandboxRunner.knownAvailability?.());
 
   return {
     name: 'shell',
     scriptedReturnSchema: z.string(),
-    description: shellDescription,
+    description: shellDescription + sandboxNote,
+    sandboxNote,
     parameters: shellParametersSchema,
     needsApproval: async (params, context) => {
       if (settingsService.get('shell.autoApproveMode') === 'always') {

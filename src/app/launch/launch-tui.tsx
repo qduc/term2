@@ -1,4 +1,5 @@
 import { executeShellCommand } from '../../tools/shell/execute-shell.js';
+import { warnIfLocalSandboxUnavailable } from '../sandbox-warning.js';
 import { leftRunningNotice, rejoinCommand } from './left-running.js';
 import { formatShellExecutionOutput } from '../../shared/utils/shell/shell-output.js';
 /** The interactive terminal client on the direct host. The app owns the connection and replaces it across sessions. */
@@ -437,6 +438,9 @@ async function runTui(
 /** Runs after `prepareInteractiveTerminal` confirmed the start and sent the terminal probe. */
 export async function launchTui(request: InteractiveRequest, terminal: InteractiveTerminal): Promise<number> {
   const pending: Restart = {};
+  // Before the TUI owns the screen, like the MCP notices below.
+  if (!request.ssh)
+    await warnIfLocalSandboxUnavailable(request.selection.settings, (line) => stderr.write(`${line}\n`));
   let useDaemon = daemonAllowedFor(request, (line) => stderr.write(`${line}\n`));
   let exitCode = 0;
   let exitCodeSet = false;

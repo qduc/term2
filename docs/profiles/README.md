@@ -34,7 +34,9 @@ The [definition](../../src/config/profiles/registry.ts) loads
 [bare.md](../../src/session/prompts/bare.md) as the main prompt. `buildPromptSpec`
 and the [main agent factory](../../src/app/agent.ts) use the effective capabilities
 to render tool guidance, then assemble the enabled project instructions, skills
-catalog, and short environment line. Local project and global `AGENTS.md`
+catalog, and environment line with a shallow project tree (the tree saved the
+listing turn most models spend first; see
+[the round-trip notes](../research/round-trips-2026-12-16.md)). Local project and global `AGENTS.md`
 instructions are loaded on the host. Remote project instructions come from the
 remote workspace. Skills are loaded through shell or through `read_file` when the
 read-only surface withholds shell. A project can separately opt into

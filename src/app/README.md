@@ -305,13 +305,20 @@ run-code runtime, the same owner used by tool assembly.
 
 A read session's shell runs only inside the local sandbox (`readSession` on the
 shell tool), whatever `sandbox.enabled` says. `createDirectRuntimes` probes
-availability once per local read session (`probeReadSessionSandbox`) before
+availability once per local read session (`probeSessionSandbox`) before
 building it, and passes the answer as `ToolSurfaceOptions.sandboxAvailable`;
 configuration rebuilds reuse it. Without `true` (unavailable, probe failed, SSH)
 the surface withholds shell from the root and its child agents, keeps the
 dedicated search tools, and the prompt carries
 a one-line notice (`buildPromptSpec`, `shellWithheld`). The shell guard stays as the backstop
 for a sandbox that stops working mid-session.
+
+Any other local session with `sandbox.enabled` waits for the same probe
+(`probeSessionSandbox`); the runner answers it once per process. When the
+sandbox cannot run (say, `socat` is missing on Linux), the shell tool appends
+`sandboxNote` to its description, so the model asks for `sandbox: "unsandboxed"`
+(still approval-gated) instead of spending a call on the refusal. The TUI and
+headless launchers print the same finding once on stderr (`sandbox-warning.ts`).
 
 `web_search` is offered only when the configured search provider has its key or
 base URL (`isWebSearchAvailable`); `web_fetch` needs no configuration and is always

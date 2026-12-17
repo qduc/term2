@@ -28,6 +28,8 @@ export type SandboxLeaseRelease = (() => void) & {
 
 export interface ShellSandboxRunner {
   availability(): Promise<SandboxAvailability>;
+  /** The settled result of an earlier availability() probe, without probing; undefined before one settles. */
+  knownAvailability?(): SandboxAvailability | undefined;
   /** Hold the process-wide sandbox configuration through command execution. */
   acquire?(signal?: AbortSignal): Promise<SandboxLeaseRelease>;
   wrap(

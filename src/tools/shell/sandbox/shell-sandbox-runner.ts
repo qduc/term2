@@ -77,6 +77,19 @@ export function sandboxFailure(
   });
 }
 
+/**
+ * Model-facing note for a sandbox found unable to run, so the model asks for an unsandboxed
+ * run up front instead of spending a call on the refusal above. '' when it can run or is unknown.
+ */
+export function sandboxUnavailableNote(availability: SandboxAvailability | undefined): string {
+  if (!availability || availability.type === 'available') return '';
+  const reason = 'reason' in availability && availability.reason ? `: ${availability.reason}` : '';
+  return (
+    ` The shell sandbox cannot run on this machine (${availability.type}${reason}), so sandboxed commands are refused. ` +
+    'Set sandbox: "unsandboxed" on each command; every unsandboxed run needs approval.'
+  );
+}
+
 /** Denials every sandboxed shell produces that never explain a failure. */
 const BENIGN_VIOLATION = /\) deny\(\d+\) (?:sysctl-read|system-info) /;
 /** The kernel log reaches the monitor shortly after the command exits. */
@@ -127,8 +140,24 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
   static #initializedNetworkScope: SandboxNetworkApprovalScope | undefined;
   static #managerOperation: Promise<void> = Promise.resolve();
   static #activeLeaseToken: symbol | undefined;
+  // Probed once per process: a missing binary does not appear mid-run, and
+  // re-checking on every command only repeated the same refusal to the model.
+  static #availability: Promise<SandboxAvailability> | undefined;
+  static #knownAvailability: SandboxAvailability | undefined;
 
-  async availability(): Promise<SandboxAvailability> {
+  availability(): Promise<SandboxAvailability> {
+    AnthropicShellSandboxRunner.#availability ??= this.#probeAvailability().then((availability) => {
+      AnthropicShellSandboxRunner.#knownAvailability = availability;
+      return availability;
+    });
+    return AnthropicShellSandboxRunner.#availability;
+  }
+
+  knownAvailability(): SandboxAvailability | undefined {
+    return AnthropicShellSandboxRunner.#knownAvailability;
+  }
+
+  async #probeAvailability(): Promise<SandboxAvailability> {
     let SandboxManager: typeof RuntimeSandboxManager;
     try {
       if (process.platform === 'win32') {
@@ -149,7 +178,12 @@ export class AnthropicShellSandboxRunner implements ShellSandboxRunner {
       return { type: 'unsupported_platform', reason: 'Sandbox runtime does not support this platform.' };
     }
 
-    const dependencyCheck = SandboxManager.checkDependencies();
+    let dependencyCheck: ReturnType<typeof SandboxManager.checkDependencies>;
+    try {
+      dependencyCheck = SandboxManager.checkDependencies();
+    } catch (error) {
+      return { type: 'missing_dependency', reason: error instanceof Error ? error.message : String(error) };
+    }
     if (dependencyCheck.errors.length > 0) {
       return { type: 'missing_dependency', reason: dependencyCheck.errors.join('; ') };
     }

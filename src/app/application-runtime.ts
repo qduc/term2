@@ -21,7 +21,7 @@ import type { DirectVerificationOperations } from '../session/goals/goal-verific
 import { DEFAULT_BUDGETS } from '../session/completion-verification/contracts.js';
 import type { DirectConversationRuntime, DirectRuntimeContext } from '../session/store.js';
 import type { Workspace } from '../tools/index.js';
-import { createToolSurface, probeReadSessionSandbox } from './tool-surface.js';
+import { createToolSurface, probeSessionSandbox } from './tool-surface.js';
 import { sessionApprovalReview, workspaceSnapshotPort } from './lib/approval-model.js';
 import type { DirectHookRuntime } from './application-hooks.js';
 import {
@@ -204,10 +204,10 @@ export function createDirectRuntimes(
       if (context.binding?.client === 'ssh' && context.binding.id !== options.sessionBinding?.id) {
         throw new Error('resume conversation belongs to a different SSH workspace');
       }
-      // Before anything is registered for this session: the probe is the only wait here.
-      const sandboxAvailable = await probeReadSessionSandbox(context.workspace);
       const policy = { ...options, ...options.sessionPolicy?.(context.id, { binding: context.binding }) };
       const settings = createSessionSettings(policy, context);
+      // Before anything is registered for this session: the probe is the only wait here.
+      const sandboxAvailable = await probeSessionSandbox(context.workspace, settings.get('sandbox.enabled') !== false);
       const assistantInstructions =
         context.assistantInstructions ?? context.metadata?.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS;
       const rolloverEnabled = assistantFeatureEnabled(assistantInstructions, 'rollover');

@@ -410,3 +410,182 @@ it('dispatches auto-approved parallel-safe reads together, keeping serial calls,
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
 });
+
+it('keeps match_all optional in search_replace schema, requires one match when omitted, and recovers from a length-stopped tool call', async () => {
+  type ToolSchema = {
+    function: {
+      name: string;
+      parameters?: {
+        properties?: {
+          replacements?: {
+            items?: {
+              properties?: Record<string, { default?: unknown }>;
+              required?: string[];
+            };
+          };
+        };
+      };
+    };
+  };
+  const requests: Array<{
+    tools: ToolSchema[];
+    messages: Array<{ role: string; tool_call_id?: string; content?: unknown }>;
+  }> = [];
+  const scriptedResponses = [
+    // 1. Call search_replace without match_all on a unique match -> replaces exactly one match.
+    {
+      finish_reason: 'tool_calls',
+      delta: {
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call-unique',
+            type: 'function',
+            function: {
+              name: 'search_replace',
+              arguments: JSON.stringify({
+                path: 'target.txt',
+                replacements: [{ search_content: 'unique_token', replace_content: 'REPLACED_ONCE' }],
+              }),
+            },
+          },
+        ],
+      },
+    },
+    // 2. Call search_replace without match_all on a duplicated match -> rejected, file untouched.
+    {
+      finish_reason: 'tool_calls',
+      delta: {
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call-dup',
+            type: 'function',
+            function: {
+              name: 'search_replace',
+              arguments: JSON.stringify({
+                path: 'target.txt',
+                replacements: [{ search_content: 'dup_line', replace_content: 'CHANGED' }],
+              }),
+            },
+          },
+        ],
+      },
+    },
+    // 3. Length-stopped response with a truncated tool call -> skipped with error result, run continues.
+    {
+      finish_reason: 'length',
+      delta: {
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call-truncated',
+            type: 'function',
+            function: {
+              name: 'search_replace',
+              arguments:
+                '{"path":"target.txt","replacements":[{"search_content":"REPLACED_ONCE","replace_content":"BAD',
+            },
+          },
+        ],
+      },
+    },
+    // 4. Model re-issues a smaller valid edit after receiving the length-stop error result.
+    {
+      finish_reason: 'tool_calls',
+      delta: {
+        tool_calls: [
+          {
+            index: 0,
+            id: 'call-retry',
+            type: 'function',
+            function: {
+              name: 'search_replace',
+              arguments: JSON.stringify({
+                path: 'target.txt',
+                replacements: [{ search_content: 'REPLACED_ONCE', replace_content: 'FINAL_VALUE' }],
+              }),
+            },
+          },
+        ],
+      },
+    },
+    // 5. Final answer.
+    {
+      finish_reason: 'stop',
+      delta: { content: 'LENGTH_RECOVERY_OK' },
+    },
+  ] as const;
+
+  const server = createServer(async (req, res) => {
+    if (req.method === 'GET') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ data: [] }));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+    const step = scriptedResponses[requests.length - 1];
+    if (!step) throw new Error(`Unexpected request #${requests.length}`);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(
+      `data: ${JSON.stringify({
+        id: `response-${requests.length}`,
+        object: 'chat.completion.chunk',
+        model: 'meta/muse-ember',
+        choices: [{ index: 0, delta: step.delta, finish_reason: step.finish_reason }],
+      })}\n\ndata: [DONE]\n\n`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Fixture did not bind');
+  const lease = await createIsolatedWorkspaceLease({
+    prepare: async (root, paths) => {
+      await mkdir(join(root, 'project'));
+      await writeFile(join(root, 'project/target.txt'), 'unique_token\ndup_line\ndup_line\n');
+      await mkdir(paths.logDir, { recursive: true });
+      await writeFile(
+        join(paths.logDir, 'settings.json'),
+        JSON.stringify({
+          agent: {
+            modelSelection: { provider: 'openrouter', model: 'meta/muse-ember' },
+            retryAttempts: 0,
+            openrouter: { apiKey: 'fixture', baseUrl: `http://127.0.0.1:${address.port}/v1` },
+          },
+          sandbox: { enabled: false },
+        }),
+      );
+    },
+  });
+  try {
+    const result = await lease.runCli({
+      cwd: join(lease.root, 'project'),
+      args: ['--auto-approve', '--json', 'Update target.txt.'],
+      deadlineMs: 15000,
+    });
+    expect(result.exitCode, result.stderr + result.stdout).toBe(0);
+    expect(result.stdout).toContain('LENGTH_RECOVERY_OK');
+    expect(requests).toHaveLength(5);
+
+    const searchReplaceSchema = requests[0]!.tools.find((t) => t.function.name === 'search_replace');
+    const itemSchema = searchReplaceSchema?.function.parameters?.properties?.replacements?.items;
+    expect(itemSchema?.properties?.match_all?.default).toBe(false);
+    expect(itemSchema?.required).toEqual(['search_content', 'replace_content']);
+
+    const toolMessages = requests[4]!.messages.filter((m) => m.role === 'tool');
+    const dupResult = toolMessages.find((m) => m.tool_call_id === 'call-dup');
+    expect(String(dupResult?.content)).toContain('must match exactly once');
+    const lengthResult = toolMessages.find((m) => m.tool_call_id === 'call-truncated');
+    expect(String(lengthResult?.content)).toMatch(/token limit/i);
+    expect(String(lengthResult?.content)).toMatch(/truncated/i);
+    expect(String(lengthResult?.content)).toMatch(/smaller edits/i);
+
+    expect(await readFile(join(lease.root, 'project/target.txt'), 'utf8')).toBe('FINAL_VALUE\ndup_line\ndup_line\n');
+  } finally {
+    await lease.cleanup();
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
+});

@@ -197,6 +197,12 @@ search (script-only tool).
 - **1 — no return value: not observed.** `Script returned no result` appears
   zero times across all 21 session dirs from the run. Both models returned
   values from scripts on the first attempt.
+  **Reopened 2026-12-16:** weaker models do it. DeepSeek V4.1 Flash wrote
+  `console.log`-only scripts and spent a turn rerunning them with `return` in 6
+  of 15 runs of a term2-vs-pi comparison. The prior won, and wording could not
+  fix it, so a script that returns nothing now gets its console output as the
+  result; one that neither returns nor prints still gets the hint. In 12 small
+  probe runs that fallback fired 4 times, each a turn the retry would have cost.
 - **2 — script-only tools undiscovered: not observed, both mechanisms worked.**
   Luna called `tools.describe` before using a script-only tool; Sonnet called
   `memory_search` and web search inside a script without describing first, and

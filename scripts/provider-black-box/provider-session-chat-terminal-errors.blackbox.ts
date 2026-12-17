@@ -187,6 +187,7 @@ async function runOneShot(row: ChatRow, mode: Mode, options: { json: boolean; re
             reasoningEffort: 'medium',
           },
           app: { liteMode: true },
+          sandbox: { enabled: false },
           providers: [
             {
               id: row.providerId,

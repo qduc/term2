@@ -15,7 +15,7 @@ import { ModelPicker } from '../ModelPicker';
 import { readDefaultToolToggles, summarizeToolToggles } from '../tool-switches';
 import { UsagePopover } from '../UsagePopover';
 import { allPresets, presetToolToggles, toAssistantInstructions } from '../../../lib/term2/context-presets';
-import { useChatFacts, useSessionView, useShell, useShellState } from './ShellContext';
+import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 
 /** Under the message box: skills and commands, the model and approval pickers, usage, and send/steer/stop. */
 export const ComposerToolbar = memo(function ComposerToolbar({
@@ -35,6 +35,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
 }) {
   const shell = useShell();
   const { dispatch, ops, session } = shell;
+  const { localControlEnabled } = useShellEnv();
   const skillsOpen = useShellState((s) => s.panels.skills);
   const draftInstructions = useShellState((s) => s.draft?.assistantInstructions);
   const armedSkill = useShellState((s) => s.composer.armedSkill);
@@ -119,7 +120,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               onMentionFile={onMentionFile}
               onUseSkill={ops.toggleSkills}
               context={
-                (f.isDraft ? Boolean(draftInstructions && pickerConfig) : Boolean(chatInstructions))
+                localControlEnabled && (f.isDraft ? Boolean(draftInstructions && pickerConfig) : Boolean(chatInstructions))
                   ? {
                       readOnly: contextReadOnly,
                       presets: () => allPresets().map((preset) => preset.name),
@@ -181,22 +182,24 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             busy={configBusy}
             onSelectModel={handleSelectModel}
             onSelectEffort={handleSelectEffort}
-            onToggleFavorite={settings ? handleToggleFavorite : undefined}
+            onToggleFavorite={localControlEnabled && settings ? handleToggleFavorite : undefined}
             onRefreshModels={handleRefreshModels}
-            onOpenSettings={handleOpenSettings}
+            onOpenSettings={localControlEnabled ? handleOpenSettings : undefined}
             pending={f.staged}
             note={f.pickerNote}
             warning={f.pickerWarning}
             side={popoverSide}
           />
-          <ApprovalPicker
-            mode={pickerConfig.approvalMode ?? 'off'}
-            disabled={f.pickerDisabled}
-            busy={configBusy}
-            side={popoverSide}
-            onSelect={(approvalMode) => void ops.updateSessionConfig({ approvalMode })}
-          />
-          {contextName && (
+          {localControlEnabled && (
+            <ApprovalPicker
+              mode={pickerConfig.approvalMode ?? 'off'}
+              disabled={f.pickerDisabled}
+              busy={configBusy}
+              side={popoverSide}
+              onSelect={(approvalMode) => void ops.updateSessionConfig({ approvalMode })}
+            />
+          )}
+          {localControlEnabled && contextName && (
             <Button
               type="button"
               variant="outline"

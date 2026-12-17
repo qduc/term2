@@ -10,6 +10,8 @@ import type { Term2SessionView } from '../../../lib/term2/types';
 import type { SettingsSectionId } from '../settings/settings-catalog';
 import { PageEffects } from './PageEffects';
 import { RunningTasksProvider } from './RunningTasksContext';
+import { isTerm2LocalControlEnabled } from '../flags';
+import { isRemoteShell } from '@/lib/transport';
 import { ShellFeeds } from './ShellFeeds';
 
 /** What the page was opened with; fixed for a render, never state. */
@@ -44,7 +46,12 @@ export function Term2ShellProvider({
   children: ReactNode;
 }) {
   const [runtime] = useState(() =>
-    createShellRuntime({ localControlEnabled: env.localControlEnabled, authUserId }),
+    createShellRuntime({
+      // The runtime lives through hydration, when env may still hold the server snapshot.
+      localControlEnabled: env.localControlEnabled && !isRemoteShell(),
+      modelControlEnabled: isTerm2LocalControlEnabled(),
+      authUserId,
+    }),
   );
   useEffect(() => {
     runtime.start();

@@ -34,6 +34,7 @@ export type ChatFactInputs = {
   readonly chats: readonly SessionListItem[];
   readonly folderDetails: Readonly<Record<string, FolderDetail>>;
   readonly localControlEnabled: boolean;
+  readonly modelControlEnabled: boolean;
 };
 
 export type ChatFacts = {
@@ -294,7 +295,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const stagedConfig = stagedOf(shell.staged, sessionId);
     const stagedForChat = !isDraft && stagedConfig?.sessionId === sessionId ? stagedConfig : null;
     const sessionPickerConfig = sessionPickerConfigOf(sessionConfig, stagedForChat);
-    const pickerNote = isDraft
+    const pickerNote = isDraft && localControlEnabled
       ? 'A model you pick here becomes the default for new chats.'
       : 'Changes apply when you send or retry.';
     const firstSend = isDraft || !lastTurn;
@@ -341,10 +342,10 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       pickerConfig?.modelId &&
         (selectedProvider?.disabled || (firstSend && modelsChecked && !loadingModels && !selectedModelListed)),
     );
-    const modelBlocked = localControlEnabled && Boolean(pickerConfig) && (missingCredential || modelUnavailable);
+    const modelBlocked = inputs.modelControlEnabled && Boolean(pickerConfig) && (missingCredential || modelUnavailable);
     const sendBlocked =
       configBusy ||
-      (localControlEnabled &&
+      (inputs.modelControlEnabled &&
         !hasStreamingTurn &&
         (needsModelChoice ||
           modelBlocked ||

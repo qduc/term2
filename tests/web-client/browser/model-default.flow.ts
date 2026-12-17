@@ -6,6 +6,44 @@ import { startModelDouble, type WebApp } from './launch.js';
 const chip = (page: import('@playwright/test').Page) =>
   page.getByRole('button', { name: 'Choose model and reasoning effort' });
 
+test('Connect can pick a model for a draft and a resumed chat without writing host defaults', async ({
+  page,
+  launch,
+}) => {
+  const app = await launch({ scripts: { first: [{ text: 'first reply' }], second: [{ text: 'second reply' }] } });
+  await openDraftChat(page, app);
+  // Connect marks the exported document and injects a request transport before hydration.
+  await page.route(`${app.origin}/?*`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('<html', '<html data-term2-remote') });
+  });
+  await page.addInitScript(() => {
+    Object.assign(window, { __TERM2_TRANSPORT__: (request: Request) => fetch(request) });
+  });
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && new URL(request.url()).pathname === '/api/term2/settings')
+      writes.push(request.method());
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${app.origin}/?machine=test&account=1&term2=1`);
+  await chip(page).click();
+  await expect(page.getByRole('button', { name: /Approval mode:/ })).toHaveCount(0);
+  await expect(page.getByText('Manage providers')).toHaveCount(0);
+  await page.getByRole('option', { name: /mock-beta/ }).click();
+  await send(page, 'first');
+  await expect(turns(page).first()).toContainText('first reply');
+  expect(app.model.turn('first')[0]?.model).toBe('mock-beta');
+  await page.reload();
+  await expect(chip(page)).toHaveAttribute('title', /Model: mock-beta/);
+  await chip(page).click();
+  await page.getByRole('option', { name: /mock-alpha/ }).click();
+  await send(page, 'second');
+  await expect(turns(page).last()).toContainText('second reply');
+  expect(app.model.turn('second')[0]?.model).toBe('mock-alpha');
+  expect(writes).toEqual([]);
+});
+
 test('refreshing the web picker fetches the provider catalog again', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
   await openDraftChat(page, app);

@@ -48,9 +48,10 @@ export interface ShellRuntime {
 
 export function createShellRuntime(options: {
   localControlEnabled: boolean;
+  modelControlEnabled: boolean;
   authUserId?: string | null;
 }): ShellRuntime {
-  const { localControlEnabled, authUserId = null } = options;
+  const { localControlEnabled, modelControlEnabled, authUserId = null } = options;
   // It starts with no chat open: the first URL_CHANGED opens the address bar's chat like any later change, so the
   // open chat always gets its config loaded.
   let state: ShellState = initialShellState(null);
@@ -62,7 +63,7 @@ export function createShellRuntime(options: {
       return () => listeners.delete(listener);
     },
   };
-  const data = createServerData({ localControlEnabled });
+  const data = createServerData({ modelControlEnabled });
   const session = new OpenSession({ chatTitled: data.chatTitled });
   const sessionListStream = createSessionListStream({
     open: (signal) => term2Client.openSessionListEvents(undefined, signal),
@@ -86,6 +87,7 @@ export function createShellRuntime(options: {
         chats: data.chats.get().data.sessions,
         folderDetails: data.folderDetails.get(),
         localControlEnabled,
+        modelControlEnabled,
       }),
   );
   const composer: { current: ComposerHandle | null } = { current: null };
@@ -154,7 +156,7 @@ export function createShellRuntime(options: {
     for (const command of commands) runCommand(command);
   }
 
-  const ops = createShellOperations({ store, dispatch, session, data, prefs, facts, composer });
+  const ops = createShellOperations({ store, dispatch, session, data, prefs, facts, composer, localControlEnabled });
   runCommand = createCommandRunner({
     getState: () => state,
     dispatch,
@@ -163,7 +165,7 @@ export function createShellRuntime(options: {
     prefs,
     ops: () => ops,
     sendSettled: ops.sendSettled,
-    localControlEnabled,
+    modelControlEnabled,
   });
 
   let started = false;
@@ -181,7 +183,7 @@ export function createShellRuntime(options: {
       if (!started) {
         started = true;
         void ops.reloadLists();
-        if (localControlEnabled) {
+        if (modelControlEnabled) {
           void data.settings.load();
           void data.models.load();
         }

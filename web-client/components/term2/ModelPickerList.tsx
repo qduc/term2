@@ -212,7 +212,7 @@ export function VirtualModelList({
   onSelectModel: (provider: string, modelId: string) => void;
   onPickCustom: () => void;
   onToggleFavorite?: (key: string) => void;
-  onConnectProvider: () => void;
+  onConnectProvider?: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const handledTickRef = useRef(-1);
@@ -323,18 +323,22 @@ export function VirtualModelList({
                 Couldn’t load models.
               </p>
               <p>{modelsError}</p>
-              <Button type="button" size="sm" onClick={onConnectProvider}>
-                Connect a provider
-              </Button>
+              {onConnectProvider && (
+                <Button type="button" size="sm" onClick={onConnectProvider}>
+                  Connect a provider
+                </Button>
+              )}
             </div>
           ) : effectiveTab === 'favorites' ? (
             <p>No favorite models yet. Click the star next to any model to pin it here.</p>
           ) : totalModelCount === 0 ? (
             <div className="space-y-2">
-              <p>No models loaded yet. Connect an AI provider in Settings to see its models.</p>
-              <Button type="button" size="sm" onClick={onConnectProvider}>
-                Connect a provider
-              </Button>
+              <p>No models loaded yet. Connect an AI provider in Settings{onConnectProvider ? '' : ' on your computer'} to see its models.</p>
+              {onConnectProvider && (
+                <Button type="button" size="sm" onClick={onConnectProvider}>
+                  Connect a provider
+                </Button>
+              )}
             </div>
           ) : activeProviderId !== null ? (
             <div className="space-y-1">

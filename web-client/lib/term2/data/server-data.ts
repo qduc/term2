@@ -130,7 +130,7 @@ function sortCanonical(sessions: readonly SessionListItem[]): SessionListItem[] 
   return [...sessions].sort(compareChats);
 }
 
-export function createServerData(options: { localControlEnabled: boolean }): ServerData {
+export function createServerData(options: { modelControlEnabled: boolean }): ServerData {
   const client = term2Client;
   const settings = createResource<SettingsProjection | null>({
     initial: null,
@@ -148,8 +148,8 @@ export function createServerData(options: { localControlEnabled: boolean }): Ser
     fetchFresh: async () => (await client.listModels({ refresh: true })).models,
   });
   let modelRefresh: Promise<ModelSummary[]> | undefined;
-  // With local control off there is no model catalog to ask for.
-  const models: Resource<ModelSummary[]> = options.localControlEnabled
+  // With model control off there is no model catalog to ask for.
+  const models: Resource<ModelSummary[]> = options.modelControlEnabled
     ? {
         ...catalog,
         // Settings can mount before the refresh reaches the gateway. Don't let

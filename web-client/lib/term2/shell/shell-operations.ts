@@ -61,6 +61,7 @@ export interface ShellOperations {
 }
 
 export function createShellOperations(runtime: {
+  localControlEnabled: boolean;
   readonly store: ReadableStore<ShellState>;
   dispatch(action: ShellAction): void;
   readonly session: OpenSession;
@@ -306,6 +307,7 @@ export function createShellOperations(runtime: {
 
     /** A model or effort picked in a blank chat becomes the default for blank chats. */
     async saveBlankChatDefault(selection) {
+      if (!runtime.localControlEnabled) return;
       const changes: Array<{ key: string; value: unknown }> = [];
       if (selection.modelSelection) changes.push({ key: 'agent.modelSelection', value: selection.modelSelection });
       if (selection.reasoningEffort) changes.push({ key: 'agent.reasoningEffort', value: selection.reasoningEffort });

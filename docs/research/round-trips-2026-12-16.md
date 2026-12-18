@@ -278,3 +278,22 @@ its solves), with median requests per run last. `score.mjs` prints the same tabl
 saved result folders, and `explain.mjs` summarizes how each saved run ended (stop reason,
 files edited, test runs, final message) to sort failures by cause without a model call.
 
+### Grading only what each issue asks (2026-12-18)
+
+Before reading any run's transcript, the real fixes' tests were compared with the issue
+texts. Two tasks are graded on things their issues never ask for: click #3362 asks that
+hyphenated option names stay whole, and its fix's tests also require that long words are
+never cut, that wide indents do not loop, and that `write_text` and `write_dl` keep words
+whole; isort #1922 asks that headings respect `comment_prefix`, and its fix's tests call a
+new helper, `settings.format_section_comment`, that the issue does not name. ky #888 and
+handlebars #2149 have smaller gaps (ky's tests for another realm and a superclass tag
+getter, handlebars's rendering of an explicit null). No harness solved click, isort, ky or
+handlebars. A one-line `break_on_hyphens=False` fix for click passes everything except the
+tests for unasked behaviour.
+
+So `real.mjs` now grades each run twice: the full grade as before, and an issue-only grade
+that runs the same suite without the fix's tests for unasked behaviour (`issueGrade`).
+`--check` confirmed both fail on every base commit and pass with every real fix. Round 3
+kept no run's changes, so its runs cannot be regraded; `run.mjs` now saves each run's diff
+and grade output, and `real.mjs --regrade` grades saved diffs again without a model.
+

@@ -21,7 +21,7 @@
 // Override a harness command with --cmd name='template', where {prompt} is replaced by the
 // shell-quoted prompt and {model} by --model. A custom harness needs a parser below, or its
 // request count reads as unknown (the pass/fail still counts).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,28 +194,40 @@ async function main() {
         const started = Date.now();
         const result = await run(command, workspace, (task.timeoutMinutes ?? RUN_TIMEOUT_MINUTES) * 60_000);
         const parsed = harness.parse(result.stdout);
+        const base = path.join(outDir, `${task.id}.${name}.${label}.${n}`);
+        // The run's changes, saved before grading touches the workspace, so it can be regraded.
+        if (fs.existsSync(path.join(workspace, '.git'))) {
+          spawnSync('git', ['add', '-A', '-N', '.'], { cwd: workspace });
+          const root = spawnSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: workspace, encoding: 'utf8' });
+          const diff = spawnSync('git', ['diff', '--binary', root.stdout.trim().split('\n')[0]], {
+            cwd: workspace,
+            encoding: 'utf8',
+            maxBuffer: 64 * 1024 * 1024,
+          });
+          fs.writeFileSync(`${base}.diff`, diff.stdout ?? '');
+        }
+        const graded = task.gradeDetail ? task.gradeDetail(workspace) : { full: task.grade(workspace) };
+        if (graded.log) fs.writeFileSync(`${base}.grade.log`, graded.log);
         const row = {
           task: task.id,
           set: task.set,
           label,
           harness: name,
           run: n,
-          passed: task.grade(workspace),
+          passed: graded.full,
+          ...(graded.issue === undefined ? {} : { passedIssue: graded.issue }),
           requests: parsed.requests,
           inputTokens: parsed.inputTokens,
           seconds: Math.round((Date.now() - started) / 1000),
           exitCode: result.code,
         };
         rows.push(row);
-        fs.writeFileSync(
-          path.join(outDir, `${task.id}.${name}.${label}.${n}.out`),
-          `$ ${command}\n${result.stdout}\n--- stderr\n${result.stderr}`,
-        );
+        fs.writeFileSync(`${base}.out`, `$ ${command}\n${result.stdout}\n--- stderr\n${result.stderr}`);
         fs.rmSync(workspace, { recursive: true, force: true });
         console.log(
-          `${task.id.padEnd(16)} ${name.padEnd(9)} run ${n}: ${row.passed ? 'pass' : 'FAIL'}, ${
-            row.requests ?? '?'
-          } requests, ${row.inputTokens ?? '?'} input tokens, ${row.seconds}s`,
+          `${task.id.padEnd(16)} ${name.padEnd(9)} run ${n}: ${row.passed ? 'pass' : 'FAIL'}${
+            row.passedIssue === undefined ? '' : ` (issue tests: ${row.passedIssue ? 'pass' : 'FAIL'})`
+          }, ${row.requests ?? '?'} requests, ${row.inputTokens ?? '?'} input tokens, ${row.seconds}s`,
         );
       }
     }

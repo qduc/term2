@@ -6,7 +6,8 @@
 // Pass rate comes first, then cost per solved task: every request and input token the harness
 // spent in the set, failed runs included, divided by the runs it passed. A harness that quits
 // early looks cheap per run but not per solve. Median requests per run is kept last, as a
-// secondary number. run.mjs prints the same table at the end of each invocation; this script
+// secondary number. Real-set runs add a solved count under the grade limited to what each issue
+// asks. run.mjs prints the same table at the end of each invocation; this script
 // combines saved results.json files, for example one folder per build.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,8 +24,12 @@ const fixed = (value, digits = 1) => (value === null || !Number.isFinite(value) 
 
 /** rows: results.json rows ({ task, set, label, harness, passed, requests, inputTokens }). */
 export function scoreTable(rows) {
+  // Real-set rows also carry passedIssue: the grade limited to what the issue asks (see real.mjs).
+  const withIssue = rows.some((row) => row.passedIssue !== undefined);
   const lines = [
-    'harness/label         set        solved   pass rate  requests/solve  input tokens/solve  median requests/run',
+    `harness/label         set        solved   pass rate  requests/solve  input tokens/solve  median requests/run${
+      withIssue ? '  issue-only solved' : ''
+    }`,
   ];
   const keys = [...new Set(rows.map((row) => `${row.harness}/${row.label ?? row.harness}`))];
   for (const key of keys) {
@@ -42,8 +47,11 @@ export function scoreTable(rows) {
           `${fixed((100 * solved) / group.length, 0)}%`.padEnd(10),
           (solved && requests !== null ? fixed(requests / solved) : '-').padEnd(15),
           (solved && tokens !== null ? fixed(tokens / solved, 0) : '-').padEnd(19),
-          fixed(median(group.map((row) => row.requests))),
-        ].join(' '),
+          fixed(median(group.map((row) => row.requests))).padEnd(withIssue ? 20 : 0),
+          withIssue ? `${group.filter((row) => row.passedIssue).length}/${group.length}` : '',
+        ]
+          .join(' ')
+          .trimEnd(),
       );
     }
   }

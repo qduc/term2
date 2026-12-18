@@ -150,11 +150,11 @@ for (const dir of dirs) {
     const run = harness === 'pi' ? piRun(list) : term2Run(list);
     const timedOut = row.exitCode === null || (row.seconds ?? 0) >= 29 * 60;
     console.log(
-      `\n== ${task} ${harness}/${label} #${n}: ${row.passed === undefined ? '?' : row.passed ? 'PASS' : 'FAIL'}, ${
-        row.requests ?? run.requests.length
-      } requests, ${row.inputTokens ?? '?'} input tokens, ${row.seconds ?? '?'}s, exit ${row.exitCode ?? 'none'}${
-        timedOut ? ' (timed out)' : ''
-      }`,
+      `\n== ${task} ${harness}/${label} #${n}: ${row.passed === undefined ? '?' : row.passed ? 'PASS' : 'FAIL'}${
+        row.passedIssue === undefined ? '' : ` (issue-only ${row.passedIssue ? 'PASS' : 'FAIL'})`
+      }, ${row.requests ?? run.requests.length} requests, ${row.inputTokens ?? '?'} input tokens, ${
+        row.seconds ?? '?'
+      }s, exit ${row.exitCode ?? 'none'}${timedOut ? ' (timed out)' : ''}`,
     );
     console.log(`  stop: ${run.stops.length ? run.stops.join('; ') : '(no stop record)'}`);
     console.log(`  edited: ${run.edits.size ? [...run.edits].join(', ') : '(nothing)'}`);

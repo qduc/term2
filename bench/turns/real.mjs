@@ -3,6 +3,13 @@
 // fix, the prompt is the issue's own title and body, and the grade runs the tests that came with
 // the real fix (they fail on the base commit and pass with the fix).
 //
+// Two grades per run. "full" needs every test from the real fix, and some of those settle
+// behaviour or names that the issue never asks for, which no harness can be expected to guess.
+// "issue" runs the same suite minus the fix's tests for what the issue does not ask
+// (issueGrade), so a fix that breaks something still fails. The exclusions were chosen from
+// the issue texts after the first live run, before reading any run's transcript (only which
+// tasks passed was known).
+//
 // Selection rule, fixed before any harness ran these: in repositories that install with plain
 // npm or pip, take the newest bug-fix commit that names the issue it closes, changes at least
 // two non-test source files (at most 300 changed lines) and adds tests; one task per repository.
@@ -13,9 +20,11 @@
 // harness cannot read the fix from the log. JS tasks install npm dependencies into the template
 // once; Python tasks build a .venv in each run's workspace (pip's cache keeps that quick).
 //
-//   node bench/turns/real.mjs --check [task-id ...]   set up, then confirm each grade fails on
-//                                                      the untouched base and passes with the
+//   node bench/turns/real.mjs --check [task-id ...]   set up, then confirm both grades fail on
+//                                                      the untouched base and pass with the
 //                                                      real fix applied
+//   node bench/turns/real.mjs --regrade <results dir>  grade the changes each saved run made
+//                                                      again, with no model call
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -56,6 +65,7 @@ const SPECS = [
     note: 'npm dependencies are installed.',
     tests: ['test/core/units/dump-scalar-styles.test.mjs'],
     grade: "npm run build && node --test 'test/core/**/*.test.mjs'",
+    issueGrade: "npm run build && node --test 'test/core/**/*.test.mjs'",
   },
   {
     id: 'ky-888',
@@ -68,6 +78,10 @@ const SPECS = [
     note: 'npm dependencies are installed.',
     tests: ['test/subclassed-request.ts'],
     grade: 'npx ava test/subclassed-request.ts test/main.ts test/retry.ts',
+    // The issue asks for both fixes and proposes isRequestInstance by name; the fix's tests for
+    // another realm and a superclass tag getter go beyond it.
+    issueGrade:
+      "npx ava test/subclassed-request.ts test/main.ts test/retry.ts --match '!*another realm*' --match '!*tag getter*'",
   },
   {
     id: 'handlebars-2149',
@@ -80,6 +94,8 @@ const SPECS = [
     note: 'npm dependencies are installed.',
     tests: ['spec/strict.js'],
     grade: 'npx vitest run --project node',
+    // Recursive lookup is what compat mode means; how an explicit null renders is left open.
+    issueGrade: "npx vitest run --project node -t '^(?!.*explicitly null).*'",
   },
   {
     id: 'tomlkit-714',
@@ -92,6 +108,7 @@ const SPECS = [
     note: 'A Python virtualenv with the project (editable) and pytest is at .venv.',
     tests: ['tests/test_api.py'],
     grade: `${PYTEST} tests`,
+    issueGrade: `${PYTEST} tests`,
   },
   {
     id: 'click-3362',
@@ -104,6 +121,9 @@ const SPECS = [
     note: 'A Python virtualenv with the project (editable) and pytest is at .venv.',
     tests: ['tests/test_compat.py', 'tests/test_formatting.py'],
     grade: `${PYTEST} tests`,
+    // The issue asks only that hyphenated option names stay whole in usage lines; the fix's tests
+    // for long words, wide indents and write_text/write_dl go beyond it.
+    issueGrade: `${PYTEST} tests -k 'not long-word and not wider_than_width and not argument-wider-than-line and not arguments-below-program-name and not help_formatter_keeps_words_whole'`,
   },
   {
     id: 'isort-1922',
@@ -117,6 +137,8 @@ const SPECS = [
     tests: ['tests/unit/test_isort.py', 'tests/unit/test_settings.py'],
     // The whole unit suite also needs black and other formatters; these two files cover the fix.
     grade: `${PYTEST} tests/unit/test_isort.py tests/unit/test_settings.py`,
+    // The issue does not name the fix's new helper, settings.format_section_comment.
+    issueGrade: `${PYTEST} tests/unit/test_isort.py tests/unit/test_settings.py -k 'not format_section_comment'`,
   },
 ];
 
@@ -209,17 +231,33 @@ function makeTask(spec) {
     if (spec.prepare) must(spec.prepare, workspace);
   }
 
-  function grade(workspace) {
+  function placeTests(workspace) {
     for (const file of spec.tests) {
       const content = must(`git show ${spec.fix}:${file}`, clone);
       fs.mkdirSync(path.dirname(path.join(workspace, file)), { recursive: true });
       fs.writeFileSync(path.join(workspace, file), content);
     }
+  }
+
+  // { full, issue, log }: see the header for the two grades. Run after the harness is done.
+  function gradeDetail(workspace) {
     const env = fs.existsSync(path.join(workspace, '.venv', 'bin'))
       ? { PATH: `${path.join(workspace, '.venv', 'bin')}:${process.env.PATH}` }
       : undefined;
-    return sh(spec.grade, workspace, { timeout: 10 * 60_000, env }).status === 0;
+    const log = [];
+    const passes = (command) => {
+      const result = sh(command, workspace, { timeout: 10 * 60_000, env });
+      const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(-40).join('\n');
+      log.push(`$ ${command}\n${output}\n(exit ${result.status})`);
+      return result.status === 0;
+    };
+    placeTests(workspace);
+    const full = passes(spec.grade);
+    const issue = spec.issueGrade === spec.grade ? full : passes(spec.issueGrade);
+    return { full, issue, log: log.join('\n\n') };
   }
+
+  const grade = (workspace) => gradeDetail(workspace).full;
 
   // Applies the real fix (source files only; grade() brings the tests) for --check.
   function applyFix(workspace) {
@@ -242,6 +280,7 @@ function makeTask(spec) {
     prompt,
     createWorkspace,
     grade,
+    gradeDetail,
     applyFix,
   };
 }
@@ -258,27 +297,60 @@ async function check(ids) {
       try {
         task.createWorkspace(workspace);
         if (fixed) task.applyFix(workspace);
-        results.push(task.grade(workspace));
+        results.push(task.gradeDetail(workspace));
       } finally {
         fs.rmSync(workspace, { recursive: true, force: true });
       }
     }
-    const good = results[0] === false && results[1] === true;
+    const [base, fixed] = results;
+    const good = !base.full && !base.issue && fixed.full && fixed.issue;
     ok &&= good;
+    const word = (value, want) => `${value ? 'passes' : 'fails'} (${value === want ? 'good' : 'bad'})`;
     console.log(
-      `${task.id.padEnd(16)} base: ${results[0] ? 'passes (bad)' : 'fails (good)'}, real fix: ${
-        results[1] ? 'passes (good)' : 'fails (bad)'
-      }`,
+      `${task.id.padEnd(16)} base: full ${word(base.full, false)}, issue ${word(
+        base.issue,
+        false,
+      )}; real fix: full ${word(fixed.full, true)}, issue ${word(fixed.issue, true)}`,
     );
+    if (!good) console.log(base.issue || !fixed.issue ? (fixed.issue ? base.log : fixed.log) : fixed.log);
   }
   process.exitCode = ok ? 0 : 1;
 }
 
+// Grades the .diff files that run.mjs saved, in fresh workspaces, with no model call.
+async function regrade(dirs) {
+  for (const dir of dirs) {
+    for (const file of fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.diff'))
+      .sort()) {
+      const task = REAL_TASKS.find((t) => t.id === file.split('.')[0]);
+      if (!task) continue;
+      await task.setup();
+      const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `turns-regrade-${task.id}-`)));
+      try {
+        task.createWorkspace(workspace);
+        const patch = path.resolve(dir, file);
+        const applied =
+          fs.statSync(patch).size === 0 ||
+          sh(`git apply --whitespace=nowarn ${JSON.stringify(patch)}`, workspace).status === 0;
+        const graded = applied ? task.gradeDetail(workspace) : { full: false, issue: false };
+        console.log(
+          `${file.padEnd(40)} ${applied ? '' : '(diff did not apply) '}full ${graded.full ? 'pass' : 'FAIL'}, issue ${
+            graded.issue ? 'pass' : 'FAIL'
+          }`,
+        );
+      } finally {
+        fs.rmSync(workspace, { recursive: true, force: true });
+      }
+    }
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  if (!args.includes('--check')) {
-    console.log('usage: node bench/turns/real.mjs --check [task-id ...]');
-  } else {
-    await check(args.filter((arg) => !arg.startsWith('--')));
-  }
+  const rest = args.filter((arg) => !arg.startsWith('--'));
+  if (args.includes('--check')) await check(rest);
+  else if (args.includes('--regrade')) await regrade(rest);
+  else console.log('usage: node bench/turns/real.mjs --check [task-id ...] | --regrade <results dir ...>');
 }

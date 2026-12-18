@@ -38,7 +38,19 @@ unauthenticated requests are refused) and installs dependencies, all cached unde
 `bench/turns/.cache/real/`. Check the setup before spending model runs:
 
 ```bash
-node bench/turns/real.mjs --check   # each grade must fail on the base and pass with the real fix
+node bench/turns/real.mjs --check   # both grades must fail on the base and pass with the real fix
+```
+
+Each run gets two grades. The full grade needs every test from the real fix, but some of
+those check behaviour or names the issue never asks for: click's fix also changes how long
+words wrap, and isort's tests call a helper the issue does not name. A one-line fix of
+exactly what click's issue asks passes the issue-only grade and fails the full one. The
+issue-only grade runs the same suite without the fix's tests for unasked behaviour, so a
+fix that breaks something still fails. Each run's changes are saved as a `.diff` beside its
+output, with the grade's output in `.grade.log`, so runs can be regraded without a model:
+
+```bash
+node bench/turns/real.mjs --regrade bench/turns/results/<dir>
 ```
 
 ## Live run (real models, your logins)

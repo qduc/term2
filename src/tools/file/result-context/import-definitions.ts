@@ -141,6 +141,8 @@ async function resolvePythonModule(specifier: string, fromRelative: string, root
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const isReferenced = (text: string, name: string) =>
+  new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`).test(text);
 
 /**
  * The definitions block for a read of `absolutePath` whose shown lines are
@@ -175,16 +177,14 @@ export async function localImportDefinitions(options: {
   const valueImports = outline.imports.filter(
     (entry) => !/^\s*import\s+type\b/.test(sourceLines[entry.line - 1] ?? ''),
   );
-  const candidates = importedNames(valueImports).filter((name) =>
-    new RegExp(`(?<![\\w$])${escapeRegExp(name.local)}(?![\\w$])`).test(usedText),
-  );
+  const candidates = importedNames(valueImports).filter((name) => isReferenced(usedText, name.local));
   if (candidates.length === 0) return '';
 
   const blocks: string[] = [];
   let totalLines = 0;
   const fileCache = new Map<
     string,
-    { lines: string[]; decls: Array<{ name: string; line: number; kind: string }> } | null
+    { lines: string[]; decls: Array<{ name: string; line: number; kind: string }>; imports: ImportedName[] } | null
   >();
   const seen = new Set<string>();
 
@@ -204,7 +204,11 @@ export async function localImportDefinitions(options: {
     if (target === absolutePath) continue;
 
     if (!fileCache.has(target)) {
-      let entry: { lines: string[]; decls: Array<{ name: string; line: number; kind: string }> } | null = null;
+      let entry: {
+        lines: string[];
+        decls: Array<{ name: string; line: number; kind: string }>;
+        imports: ImportedName[];
+      } | null = null;
       try {
         if (await mayRead(target)) {
           const stat = await fs.stat(target);
@@ -212,7 +216,13 @@ export async function localImportDefinitions(options: {
             const text = await fs.readFile(target, 'utf8');
             const targetProvider = getProvider(target);
             const targetOutline = targetProvider?.extractOutline?.(text);
-            if (targetOutline) entry = { lines: text.split('\n'), decls: targetOutline.decls };
+            if (targetOutline) {
+              entry = {
+                lines: text.split('\n'),
+                decls: targetOutline.decls,
+                imports: importedNames(targetOutline.imports),
+              };
+            }
           }
         }
       } catch {
@@ -241,7 +251,13 @@ export async function localImportDefinitions(options: {
     for (let i = startIdx; i <= lastShown; i++) body.push(`${i + 1}: ${file.lines[i]}`);
     if (lastShown < endIdx) body.push(`… (continues to line ${endIdx + 1})`);
     totalLines += lastShown - startIdx + 1;
-    blocks.push(`--- ${resolved.split(path.sep).join('/')} (${decl.kind} ${decl.name})\n${body.join('\n')}`);
+    // Name where the body's own imported names come from, so the next hop needs no read of this file's header.
+    const bodyText = body.join('\n');
+    const sources = file.imports
+      .filter((imported) => isReferenced(bodyText, imported.local))
+      .map((imported) => `${imported.local} from '${imported.specifier}'`);
+    const uses = sources.length > 0 ? `; uses ${sources.join(', ')}` : '';
+    blocks.push(`--- ${resolved.split(path.sep).join('/')} (${decl.kind} ${decl.name}${uses})\n${bodyText}`);
   }
 
   if (blocks.length === 0) return '';

@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+// Live turn count: run each fixture task with real coding-agent CLIs and count the model
+// requests each needed, with pass/fail from the task's own tests.
+//
+//   node bench/turns/run.mjs --harness term2,claude,codex --runs 3 [--model <id>] [task-id ...]
+//
+// Uses whatever CLIs and logins already exist on this machine; it signs in to nothing.
+// Each run gets a fresh copy of the fixture in a temporary directory. Results go to stdout as
+// a table and to bench/turns/results/<timestamp>.json with each run's raw output saved beside it.
+//
+// Override a harness command with --cmd name='template', where {prompt} is replaced by the
+// shell-quoted prompt and {model} by --model. A custom harness needs a parser below, or its
+// request count reads as unknown (the pass/fail still counts).
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TASKS } from './tasks.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const RUN_TIMEOUT_MS = 15 * 60_000;
+
+const quote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
+const jsonLines = (text) =>
+  text
+    .split('\n')
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+
+// requests: model requests the run made. Each parser reads the CLI's own machine output.
+// Status: term2 and claude are documented formats; the others are best effort and untested here.
+const HARNESSES = {
+  term2: {
+    cmd: 'term2 --json --approval-mode always {modelFlag} {prompt}',
+    modelFlag: '-m {model}',
+    parse: (out) => {
+      const summary = jsonLines(out).find((event) => event.type === 'run_summary');
+      return { requests: summary?.requests?.completed ?? null, inputTokens: summary?.tokens?.input ?? null };
+    },
+  },
+  claude: {
+    cmd: 'claude -p --output-format json --dangerously-skip-permissions {modelFlag} {prompt}',
+    modelFlag: '--model {model}',
+    parse: (out) => {
+      const result = jsonLines(out).findLast((event) => event.type === 'result') ?? {};
+      const usage = result.usage ?? {};
+      const input =
+        usage.input_tokens !== undefined
+          ? usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+          : null;
+      return { requests: result.num_turns ?? null, inputTokens: input };
+    },
+  },
+  codex: {
+    cmd: 'codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {modelFlag} {prompt}',
+    modelFlag: '-m {model}',
+    // One "turn" in codex is the whole task; count completed model responses instead.
+    parse: (out) => {
+      const events = jsonLines(out);
+      const responses = events.filter((e) =>
+        /response\.completed|token_count/.test(e.type ?? e.msg?.type ?? ''),
+      ).length;
+      const usage = events.findLast((e) => e.type === 'turn.completed')?.usage;
+      return { requests: responses || null, inputTokens: usage?.input_tokens ?? null };
+    },
+  },
+  gemini: {
+    cmd: 'gemini --yolo --output-format json {modelFlag} -p {prompt}',
+    modelFlag: '-m {model}',
+    parse: (out) => {
+      const start = out.indexOf('{');
+      let doc = {};
+      try {
+        doc = JSON.parse(out.slice(start));
+      } catch {
+        // not JSON
+      }
+      const models = Object.values(doc.stats?.models ?? {});
+      const sum = (pick) => (models.length ? models.reduce((n, m) => n + (pick(m) ?? 0), 0) : null);
+      return { requests: sum((m) => m.api?.totalRequests), inputTokens: sum((m) => m.tokens?.prompt) };
+    },
+  },
+  opencode: {
+    cmd: 'opencode run --format json {modelFlag} {prompt}',
+    modelFlag: '-m {model}',
+    parse: (out) => {
+      const steps = jsonLines(out).filter((e) => e.type === 'step_finish' || e.part?.type === 'step-finish').length;
+      return { requests: steps || null, inputTokens: null };
+    },
+  },
+  pi: {
+    cmd: 'pi --mode json {modelFlag} -p {prompt}',
+    modelFlag: '--model {model}',
+    parse: (out) => {
+      const ends = jsonLines(out).filter(
+        (e) => e.type === 'message_end' && (e.message?.role ?? 'assistant') === 'assistant',
+      );
+      return { requests: ends.length || null, inputTokens: null };
+    },
+  },
+};
+
+function run(command, cwd) {
+  return new Promise((resolve) => {
+    const child = spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), RUN_TIMEOUT_MS);
+    child.stdout.on('data', (chunk) => (stdout += chunk));
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+function option(args, name, fallback) {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : fallback;
+}
+
+const median = (values) => {
+  const sorted = values.filter((v) => typeof v === 'number').sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+async function main() {
+  const args = process.argv.slice(2);
+  const harnesses = option(args, '--harness', 'term2').split(',');
+  const runs = Number(option(args, '--runs', '1'));
+  const model = option(args, '--model', '');
+  const overrides = Object.fromEntries(
+    args.flatMap((arg, i) => (args[i - 1] === '--cmd' ? [arg.split(/=(.*)/s).slice(0, 2)] : [])),
+  );
+  const valued = new Set(['--harness', '--runs', '--model', '--cmd']);
+  const only = args.filter((arg, i) => !arg.startsWith('--') && !valued.has(args[i - 1]));
+  const tasks = TASKS.filter((task) => only.length === 0 || only.includes(task.id));
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const outDir = path.join(here, 'results', stamp);
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const rows = [];
+  for (const task of tasks) {
+    for (const name of harnesses) {
+      const harness = HARNESSES[name] ?? { parse: () => ({ requests: null, inputTokens: null }) };
+      const template = overrides[name] ?? harness.cmd;
+      if (!template) throw new Error(`No command for harness ${name}; pass --cmd ${name}='...'`);
+      for (let n = 1; n <= runs; n++) {
+        const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `turns-${task.id}-`)));
+        for (const [file, content] of Object.entries(task.files)) {
+          fs.mkdirSync(path.dirname(path.join(workspace, file)), { recursive: true });
+          fs.writeFileSync(path.join(workspace, file), content);
+        }
+        const command = template
+          .replace('{modelFlag}', model && harness.modelFlag ? harness.modelFlag.replace('{model}', quote(model)) : '')
+          .replace('{model}', quote(model))
+          .replace('{prompt}', quote(task.prompt));
+        const started = Date.now();
+        const result = await run(command, workspace);
+        const parsed = harness.parse(result.stdout);
+        const row = {
+          task: task.id,
+          harness: name,
+          run: n,
+          passed: task.grade(workspace),
+          requests: parsed.requests,
+          inputTokens: parsed.inputTokens,
+          seconds: Math.round((Date.now() - started) / 1000),
+          exitCode: result.code,
+        };
+        rows.push(row);
+        fs.writeFileSync(
+          path.join(outDir, `${task.id}.${name}.${n}.out`),
+          `$ ${command}\n${result.stdout}\n--- stderr\n${result.stderr}`,
+        );
+        fs.rmSync(workspace, { recursive: true, force: true });
+        console.log(
+          `${task.id.padEnd(16)} ${name.padEnd(9)} run ${n}: ${row.passed ? 'pass' : 'FAIL'}, ${
+            row.requests ?? '?'
+          } requests, ${row.inputTokens ?? '?'} input tokens, ${row.seconds}s`,
+        );
+      }
+    }
+  }
+  fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ model, runs, rows }, null, 2));
+  console.log('\nharness   median requests per task (sum of task medians)   passed');
+  for (const name of harnesses) {
+    const mine = rows.filter((row) => row.harness === name);
+    const perTask = tasks.map((task) => median(mine.filter((row) => row.task === task.id).map((row) => row.requests)));
+    const total = perTask.every((v) => v !== null) ? perTask.reduce((a, b) => a + b, 0) : '?';
+    console.log(
+      `${name.padEnd(9)} ${String(total).padEnd(48)} ${mine.filter((row) => row.passed).length}/${mine.length}`,
+    );
+  }
+  console.log(`\nraw output: ${outDir}`);
+}
+
+await main();

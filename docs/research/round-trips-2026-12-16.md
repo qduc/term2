@@ -146,5 +146,57 @@ This has no request-count evidence yet: the environment that made the change had
 model access. Measure it the way the "Real tasks" table was measured (same nine tasks,
 `main` before the change against the branch) before treating it as a win. The other
 rival shortcut for the "edit, then check" step is editor diagnostics returned with the
-edit result (opencode does this through language servers); it is a larger change and
-untried.
+edit result (opencode does this through language servers); the next section takes a
+lighter version of it. Bare does not register `grep` (it reaches models only as
+`tools.grep` inside `run_code`), so this change matters to other profiles and scripts.
+
+## Follow-up: tool results that answer the next step (2026-12-18, estimated only)
+
+Each change below folds the answer to a step a model usually takes next into the result
+it already gets. Rival designs named here are from their published tools, not measured.
+
+- **Edits show what the file now reads.** `search_replace`, `apply_patch` and
+  `create_file` append the changed lines with two lines of context (up to 40 lines) and,
+  when the edit introduced one, a syntax error: TypeScript and JavaScript through Node's
+  type stripper, JSON, and Python through `ast.parse` (local runs only). A file that did
+  not parse before the edit is not reported. Claude Code's and pi's edit tools return a
+  snippet or diff; opencode returns language-server diagnostics. This targets the
+  read-back after an edit (4% of Muse's repo responses) and the corruption repair loop,
+  where a test run used to be the first sign of a broken edit.
+- **Reads show one hop of imported definitions.** A direct `read_file` of a TypeScript,
+  JavaScript or Python file in the workspace appends the bodies of the functions,
+  classes and constants its shown lines use from local imports, each with the local
+  imports that body uses in turn, so the next hop's file is known too. Bounds: 5
+  definitions, 25 lines each (15 for a class), 80 lines in all, only files a read would
+  open without approval, nothing for `import type` names or type declarations, and
+  nothing when the result would exceed the byte cap. This targets the import chain that
+  every family but Luna followed one file per response.
+- **The prompt names the project's checks.** The environment section lists check
+  commands from `package.json` scripts (with the package manager from `packageManager`
+  or the lockfile), Makefile targets, Python tool config, Cargo and Go. When a workspace
+  has no `AGENTS.md`, its `CLAUDE.md` is read instead, as Claude Code users already keep
+  one.
+
+`bench/turns/simulate.mjs` replays a scripted step-at-a-time policy against real builds
+through a fake provider, on four fixture tasks shaped like those chains
+(`bench/turns/README.md`). Requests, `main` (e119d98) against this branch:
+
+| Task | lean | careful (reads edits back) |
+| --- | --- | --- |
+| JS import trace, two hops | 6 → 5 | 7 → 5 |
+| Python import trace, two hops | 6 → 5 | 7 → 5 |
+| Broken first edit | 7 → 5 | 8 → 5 |
+| Unnamed project checks | 5 → 4 | 6 → 4 |
+| Total | 24 → 19 | 28 → 19 |
+
+Every run passed its tests on both builds, and input bytes fell with the requests
+(each request resends the history). This is an estimate of what each saving is worth
+when a model acts on the new information; it is not evidence that real models do. A
+real task contains some of these chains, not only them, so the share saved on the
+nine-task set will be smaller than the 21 to 32% above. Before treating any of it as a
+win, measure it as the "Real tasks" table was measured, and against rivals with
+`node bench/turns/run.mjs --harness term2,claude,codex,gemini,opencode,pi --runs 3`.
+
+Integration and e2e suites failed the same 112 tests on `main` and on this branch in the
+environment that made the change (no shell sandbox, no external agent CLIs, root user);
+none is new.

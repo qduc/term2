@@ -42,3 +42,6 @@ Thumbs.db
 # pnpm store (created by local installs; not part of the project)
 .pnpm-store/
 .claude/worktrees/
+
+# bench/turns live-run output
+bench/turns/results/

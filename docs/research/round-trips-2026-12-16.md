@@ -163,19 +163,16 @@ it already gets. Rival designs named here are from their published tools, not me
   snippet or diff; opencode returns language-server diagnostics. This targets the
   read-back after an edit (4% of Muse's repo responses) and the corruption repair loop,
   where a test run used to be the first sign of a broken edit.
-- **Reads show one hop of imported definitions.** A direct `read_file` of a TypeScript,
-  JavaScript or Python file in the workspace appends the bodies of the functions,
-  classes and constants its shown lines use from local imports, each with the local
-  imports that body uses in turn, so the next hop's file is known too. Bounds: 5
-  definitions, 25 lines each (15 for a class), 80 lines in all, only files a read would
-  open without approval, nothing for `import type` names or type declarations, and
-  nothing when the result would exceed the byte cap. This targets the import chain that
-  every family but Luna followed one file per response.
 - **The prompt names the project's checks.** The environment section lists check
   commands from `package.json` scripts (with the package manager from `packageManager`
   or the lockfile), Makefile targets, Python tool config, Cargo and Go. When a workspace
   has no `AGENTS.md`, its `CLAUDE.md` is read instead, as Claude Code users already keep
   one.
+
+- **The prompt says which instruction files exist.** Instruction files are loaded from
+  the workspace and each parent directory (nearest three parents, 32 KB each, outermost
+  first), as Claude Code, Codex and pi load theirs, and a closing line names every file
+  found, or says there are none, and that subdirectories were not checked.
 
 `bench/turns/simulate.mjs` replays a scripted step-at-a-time policy against real builds
 through a fake provider, on four fixture tasks shaped like those chains
@@ -183,19 +180,56 @@ through a fake provider, on four fixture tasks shaped like those chains
 
 | Task | lean | careful (reads edits back) |
 | --- | --- | --- |
-| JS import trace, two hops | 6 → 5 | 7 → 5 |
-| Python import trace, two hops | 6 → 5 | 7 → 5 |
+| JS import trace, two hops | 6 → 6 | 7 → 6 |
+| Python import trace, two hops | 6 → 6 | 7 → 6 |
 | Broken first edit | 7 → 5 | 8 → 5 |
 | Unnamed project checks | 5 → 4 | 6 → 4 |
-| Total | 24 → 19 | 28 → 19 |
+| Total | 24 → 21 | 28 → 21 |
 
-Every run passed its tests on both builds, and input bytes fell with the requests
-(each request resends the history). This is an estimate of what each saving is worth
-when a model acts on the new information; it is not evidence that real models do. A
-real task contains some of these chains, not only them, so the share saved on the
-nine-task set will be smaller than the 21 to 32% above. Before treating any of it as a
-win, measure it as the "Real tasks" table was measured, and against rivals with
-`node bench/turns/run.mjs --harness term2,claude,codex,gemini,opencode,pi --runs 3`.
+Every run passed its tests on both builds. The policy was written to act on exactly
+these changes, so this says what each saving is worth when a model uses it, not that
+real models do. The four tasks are the "targeted" set; `bench/turns/heldout.mjs` adds a
+held-out set of ordinary chores (rename a symbol, fix code behind a failing test, add a
+small feature with a test, sync a README with a CLI's options) written without these
+changes in mind, measured live only.
+
+### Live run on one model (2026-12-18)
+
+`run.mjs` on the owner's machine, gpt-6-luna for both harnesses (term2 through its
+opencode provider, pi through openai-codex), 2 runs per task, targeted set only, all 24
+runs passed. Median requests per task: `main` 8.0, this branch (with the
+imported-definitions read since removed) 7.5, pi 5.9. Two runs per cell is within the
+spread seen earlier, so this is no evidence either way for the branch.
+
+`trace.mjs` on those runs (term2's are `main`'s; the branch's were overwritten when both
+builds wrote one folder, since fixed) showed where term2 spent the extra requests:
+
+- **Looking for instruction files.** In five of eight runs term2's first requests were
+  `rg --files -g AGENTS.md`, `find .. -name AGENTS.md` and shell loops over candidate
+  paths, in fixtures that had none. The prompt never said none existed. Addressed by the
+  instruction-files line above.
+- **Reading a skill and its references.** Both harnesses read the user's own
+  engineering skill when the task matched its description (term2 in four runs, pi in
+  one). The skill catalog's wording matches pi's, and following a user's skill is the
+  user's choice, so the harness is left as it is.
+- **Probing after the tests pass.** `main` re-ran reproductions and re-read files after
+  a passing test run; pi mostly stopped. Edit results now show the changed lines, which
+  covers the read-back; a rule telling the model to stop once checks pass was considered
+  and not added, as it would trade verification for a count.
+
+### Keeping the harness neutral
+
+The owner's rule for this work is to keep only changes that would help any task on any
+model, not the benchmark tasks, one scenario or one model's habits. Reviewed against it:
+
+- Kept: grep context lines, edit results with changed lines and new syntax errors, the
+  check commands from the project's manifests, the `CLAUDE.md` fallback, and the
+  instruction-files line. Each returns facts the model would otherwise fetch with a call.
+- Dropped: appending imported definitions to code reads. It added text to every code
+  read for the import-chain tasks written to show it off, and its live gain was within
+  noise.
+- Not added: rules aimed at what one model did in the traces (stop after checks pass,
+  skip skill references).
 
 Integration and e2e suites failed the same 112 tests on `main` and on this branch in the
 environment that made the change (no shell sandbox, no external agent CLIs, root user);

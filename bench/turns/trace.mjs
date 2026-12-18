@@ -55,7 +55,7 @@ for (const dir of process.argv.slice(2)) {
     .sort()) {
     const text = fs.readFileSync(path.join(dir, file), 'utf8');
     const list = events(text);
-    const harness = file.split('.').at(-3);
+    const harness = path.basename(file).split('.')[1];
     const requests = harness === 'term2' ? term2Requests(list) : harness === 'pi' ? piRequests(list) : [];
     const calls = requests.reduce((sum, request) => sum + request.length, 0);
     console.log(`\n== ${file}: ${requests.length} requests, ${calls} tool calls`);

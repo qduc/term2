@@ -1,7 +1,9 @@
 # Turn counts per task
 
-Two tools share the same four fixture tasks (`tasks.mjs`), each with its own tests as the
-grader:
+Two task sets, each task graded by its own tests or checks.
+
+The targeted set (`tasks.mjs`) was written to exercise particular harness changes; the
+offline simulator runs only these:
 
 | Task | Chain it exercises |
 | --- | --- |
@@ -10,11 +12,20 @@ grader:
 | `syntax-slip` | The first edit breaks the file's syntax, as a model that leaks or truncates edit text does. |
 | `project-checks` | "Run the project's checks" in a repository whose checks the prompt does not name. |
 
+The held-out set (`heldout.mjs`) holds ordinary chores written without any change in
+mind: `rename-symbol`, `failing-test`, `py-feature` and `docs-sync`. A gain that shows on
+the targeted set but not here is fitting the benchmark, not improving the harness.
+
 ## Live run (real models, your logins)
 
 ```bash
 pnpm build && node bench/turns/run.mjs --harness term2,claude,codex,gemini,opencode,pi --runs 3
 ```
+
+`--set targeted|heldout|all` picks the tasks (default all) and the summary reports each set
+apart. Each invocation writes to its own `bench/turns/results/<time>-<label>-<pid>/`, so two
+builds can run at once; `--label` names the folder and the raw output files (default: the
+harness names).
 
 It runs each CLI already installed and signed in on the machine; it signs in to nothing and
 skips nothing on your behalf, so a harness that is not installed shows as `FAIL` with `?`
@@ -28,7 +39,7 @@ node bench/turns/run.mjs --harness term2 --cmd term2='node dist/cli.js --json --
 Request counts come from each CLI's own machine output: term2's `run_summary.requests.completed`
 and Claude Code's `num_turns` follow documented formats. The codex, gemini, opencode and pi
 parsers are best effort and were not run here (no model access); check a saved raw output in
-`bench/turns/results/<time>/` before trusting their numbers, and fix the parser in `run.mjs`
+`bench/turns/results/<time>-<label>-<pid>/` before trusting their numbers, and fix the parser in `run.mjs`
 if it reads `?`.
 
 For a fair comparison, run every harness on the same model and keep the runs per cell at 3
@@ -52,7 +63,7 @@ acts on the extra information, not whether real models do.
 ## What each request did
 
 ```bash
-node bench/turns/trace.mjs bench/turns/results/<time>
+node bench/turns/trace.mjs bench/turns/results/<time>-<label>-<pid>
 ```
 
 Prints one line per request with the tool calls the model made in it, for term2 and pi runs,

@@ -29,10 +29,29 @@ export function getEnvInfo(settingsService: ISettingsService, executionContext?:
   }${checks ? `\n${checks}` : ''}`;
 }
 
-/** Global instructions precede workspace instructions; unreadable global text is optional. */
+/** The instruction file a directory carries: AGENTS.md, else CLAUDE.md, which many repositories use instead. */
+function instructionFileIn(dir: string): string | undefined {
+  for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+    const file = path.join(dir, name);
+    try {
+      if (fs.statSync(file).isFile()) return file;
+    } catch {
+      // absent
+    }
+  }
+  return undefined;
+}
+
+const MAX_PARENT_INSTRUCTION_FILES = 3;
+const MAX_PARENT_INSTRUCTION_BYTES = 32 * 1024;
+
+/**
+ * Global instructions come first, then the parents' (outermost first), then the workspace's, as
+ * other coding agents load them. A closing line names where term2 looked, so a model need not
+ * search the filesystem to learn whether an instruction file exists. Unreadable files are optional.
+ */
 export function getAgentsInstructions(cwd: string): string {
   const globalAgentsPath = path.join(os.homedir(), '.agents', 'AGENTS.md');
-  const agentsPath = path.join(cwd, 'AGENTS.md');
   const parts: string[] = [];
   try {
     if (fs.existsSync(globalAgentsPath)) {
@@ -42,24 +61,58 @@ export function getAgentsInstructions(cwd: string): string {
   } catch {
     // A missing global file must not hide the workspace's instructions.
   }
-  if (fs.existsSync(agentsPath)) {
+
+  const parents: string[] = [];
+  for (let dir = path.dirname(cwd); ; dir = path.dirname(dir)) {
+    const file = instructionFileIn(dir);
+    if (file) parents.push(file);
+    if (path.dirname(dir) === dir) break;
+  }
+  const included: string[] = [];
+  const left: string[] = [];
+  const parentBlocks: string[] = [];
+  // The nearest parents are the most specific; they are shown outermost first.
+  for (const file of parents) {
+    let contents = '';
     try {
-      const contents = fs.readFileSync(agentsPath, 'utf-8').trim();
-      parts.push(`\n\nAGENTS.md contents:\n${contents}`);
+      if (included.length < MAX_PARENT_INSTRUCTION_FILES && fs.statSync(file).size <= MAX_PARENT_INSTRUCTION_BYTES) {
+        contents = fs.readFileSync(file, 'utf-8').trim();
+      }
+    } catch {
+      // An unreadable parent file is optional context.
+    }
+    if (contents) included.unshift(file);
+    else left.push(file);
+    if (contents) parentBlocks.unshift(`\n\n${file} contents (a parent directory of the workspace):\n${contents}`);
+  }
+  parts.push(...parentBlocks);
+
+  const own = instructionFileIn(cwd);
+  if (own?.endsWith('AGENTS.md')) {
+    try {
+      parts.push(`\n\nAGENTS.md contents:\n${fs.readFileSync(own, 'utf-8').trim()}`);
     } catch (e: any) {
       parts.push(`\n\nFailed to read AGENTS.md: ${e.message}`);
     }
-  } else {
-    // Many repositories carry only CLAUDE.md; without it the model spends a response finding and reading it.
-    const claudePath = path.join(cwd, 'CLAUDE.md');
+  } else if (own) {
     try {
-      if (fs.existsSync(claudePath)) {
-        const contents = fs.readFileSync(claudePath, 'utf-8').trim();
-        if (contents) parts.push(`\n\nCLAUDE.md contents (this workspace has no AGENTS.md):\n${contents}`);
-      }
+      const contents = fs.readFileSync(own, 'utf-8').trim();
+      if (contents) parts.push(`\n\nCLAUDE.md contents (this workspace has no AGENTS.md):\n${contents}`);
     } catch {
       // An unreadable CLAUDE.md is optional context.
     }
   }
+
+  const shown = [...included, ...(own ? [own] : [])];
+  const found = shown.length
+    ? `found and included above: ${shown.join(', ')}${
+        left.length ? `; found but not included: ${left.join(', ')}` : ''
+      }.`
+    : left.length
+    ? `found but not included: ${left.join(', ')}.`
+    : 'there are none.';
+  parts.push(
+    `\n\nInstruction files: term2 looked for AGENTS.md and CLAUDE.md in the workspace and each parent directory; ${found} Subdirectories were not checked.`,
+  );
   return parts.join('');
 }

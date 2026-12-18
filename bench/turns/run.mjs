@@ -2,11 +2,17 @@
 // Live turn count: run each fixture task with real coding-agent CLIs and count the model
 // requests each needed, with pass/fail from the task's own tests.
 //
-//   node bench/turns/run.mjs --harness term2,claude,codex --runs 3 [--model <id>] [task-id ...]
+//   node bench/turns/run.mjs --harness term2,claude,codex --runs 3 [--model <id>] [--label main]
+//                            [--set targeted|heldout|all] [task-id ...]
+//
+// Two task sets: "targeted" (tasks.mjs) was written to exercise particular harness changes, and
+// "heldout" (heldout.mjs) holds ordinary chores written without them in mind. Report both: a gain
+// on the targeted set alone may only fit the benchmark.
 //
 // Uses whatever CLIs and logins already exist on this machine; it signs in to nothing.
 // Each run gets a fresh copy of the fixture in a temporary directory. Results go to stdout as
-// a table and to bench/turns/results/<timestamp>.json with each run's raw output saved beside it.
+// a table and to bench/turns/results/<timestamp>-<label>-<pid>/results.json, with each run's raw
+// output saved beside it, so concurrent invocations never share a folder.
 //
 // Override a harness command with --cmd name='template', where {prompt} is replaced by the
 // shell-quoted prompt and {model} by --model. A custom harness needs a parser below, or its
@@ -17,6 +23,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASKS } from './tasks.mjs';
+import { HELDOUT_TASKS } from './heldout.mjs';
+
+const SETS = { targeted: TASKS.map((t) => ({ set: 'targeted', ...t })), heldout: HELDOUT_TASKS };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const RUN_TIMEOUT_MS = 15 * 60_000;
@@ -142,11 +151,15 @@ async function main() {
   const overrides = Object.fromEntries(
     args.flatMap((arg, i) => (args[i - 1] === '--cmd' ? [arg.split(/=(.*)/s).slice(0, 2)] : [])),
   );
-  const valued = new Set(['--harness', '--runs', '--model', '--cmd']);
+  const set = option(args, '--set', 'all');
+  const label = option(args, '--label', harnesses.join('+')).replace(/[^\w-]+/g, '_');
+  const valued = new Set(['--harness', '--runs', '--model', '--cmd', '--set', '--label']);
   const only = args.filter((arg, i) => !arg.startsWith('--') && !valued.has(args[i - 1]));
-  const tasks = TASKS.filter((task) => only.length === 0 || only.includes(task.id));
+  const pool = set === 'all' ? [...SETS.targeted, ...SETS.heldout] : SETS[set];
+  if (!pool) throw new Error(`Unknown --set ${set}; use targeted, heldout or all`);
+  const tasks = pool.filter((task) => only.length === 0 || only.includes(task.id));
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const outDir = path.join(here, 'results', stamp);
+  const outDir = path.join(here, 'results', `${stamp}-${label}-${process.pid}`);
   fs.mkdirSync(outDir, { recursive: true });
 
   const rows = [];
@@ -170,6 +183,8 @@ async function main() {
         const parsed = harness.parse(result.stdout);
         const row = {
           task: task.id,
+          set: task.set,
+          label,
           harness: name,
           run: n,
           passed: task.grade(workspace),
@@ -180,7 +195,7 @@ async function main() {
         };
         rows.push(row);
         fs.writeFileSync(
-          path.join(outDir, `${task.id}.${name}.${n}.out`),
+          path.join(outDir, `${task.id}.${name}.${label}.${n}.out`),
           `$ ${command}\n${result.stdout}\n--- stderr\n${result.stderr}`,
         );
         fs.rmSync(workspace, { recursive: true, force: true });
@@ -192,15 +207,22 @@ async function main() {
       }
     }
   }
-  fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ model, runs, rows }, null, 2));
-  console.log('\nharness   median requests per task (sum of task medians)   passed');
+  fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ model, runs, label, set, rows }, null, 2));
+  console.log(`\n[${label}] harness  set        sum of per-task median requests   passed`);
   for (const name of harnesses) {
-    const mine = rows.filter((row) => row.harness === name);
-    const perTask = tasks.map((task) => median(mine.filter((row) => row.task === task.id).map((row) => row.requests)));
-    const total = perTask.every((v) => v !== null) ? perTask.reduce((a, b) => a + b, 0) : '?';
-    console.log(
-      `${name.padEnd(9)} ${String(total).padEnd(48)} ${mine.filter((row) => row.passed).length}/${mine.length}`,
-    );
+    for (const group of [...new Set(tasks.map((task) => task.set))]) {
+      const inSet = tasks.filter((task) => task.set === group);
+      const mine = rows.filter((row) => row.harness === name && row.set === group);
+      const perTask = inSet.map((task) =>
+        median(mine.filter((row) => row.task === task.id).map((row) => row.requests)),
+      );
+      const total = perTask.every((v) => v !== null) ? perTask.reduce((a, b) => a + b, 0) : '?';
+      console.log(
+        `${name.padEnd(16)} ${group.padEnd(10)} ${String(total).padEnd(33)} ${
+          mine.filter((row) => row.passed).length
+        }/${mine.length}`,
+      );
+    }
   }
   console.log(`\nraw output: ${outDir}`);
 }

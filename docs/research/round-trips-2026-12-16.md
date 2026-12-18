@@ -217,6 +217,15 @@ builds wrote one folder, since fixed) showed where term2 spent the extra request
   covers the read-back; a rule telling the model to stop once checks pass was considered
   and not added, as it would trade verification for a count.
 
+### Second live run (2026-12-18)
+
+Same model and setup, 5 runs per task, both sets, 119 of 120 runs passed. Median requests
+per task, targeted set: `main` 7.75, this branch 7.75, pi 6.0; held-out set: `main` 7.25,
+this branch 7.15, pi 7.5. The branch and `main` are within noise of each other on both
+sets, and pi's lead on the targeted set does not carry to the held-out one. The fixture
+tasks finish in 5 to 11 requests, too few for a harness difference to show, which led to
+the real-issue set below.
+
 ### Keeping the harness neutral
 
 The owner's rule for this work is to keep only changes that would help any task on any
@@ -234,3 +243,23 @@ model, not the benchmark tasks, one scenario or one model's habits. Reviewed aga
 Integration and e2e suites failed the same 112 tests on `main` and on this branch in the
 environment that made the change (no shell sandbox, no external agent CLIs, root user);
 none is new.
+
+## Real-issue set (2026-12-18, not yet run)
+
+`bench/turns/real.mjs` adds six already-fixed issues from public repositories outside this
+project: nodeca/js-yaml #817, sindresorhus/ky #888, handlebars-lang/handlebars.js #2149
+(with #1741), python-poetry/tomlkit #714, pallets/click #3362 and PyCQA/isort #1922. They
+were picked by a rule written down before any harness ran them: in repositories that set up
+with plain npm or pip, the newest 2026 bug-fix commit that names the issue it
+closes, changes two or more non-test source files (at most 300 lines) and adds tests; one
+per repository. Candidates that needed another package manager (zod) or whose install pulls
+GitHub tarballs (marked) were skipped before looking at their fixes' effect on any harness.
+
+Each run starts from the commit before the fix, exported with no git history so the fix is
+not in the log, with the issue's title and body as the prompt. The grade copies in the test
+files from the real fix and runs the project's tests (the whole suite where it sets up
+cleanly; ky and isort run the test files that cover the fix, because their full suites need
+browsers or extra formatters). `real.mjs --check` confirmed on this branch that every grade
+fails on the base commit and passes with the real fix applied. Git submodules are filled
+from their own repositories, because two of the suites read fixtures from them.
+

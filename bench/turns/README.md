@@ -1,6 +1,6 @@
 # Turn counts per task
 
-Two task sets, each task graded by its own tests or checks.
+Three task sets, each task graded by its own tests or checks.
 
 The targeted set (`tasks.mjs`) was written to exercise particular harness changes; the
 offline simulator runs only these:
@@ -16,14 +16,40 @@ The held-out set (`heldout.mjs`) holds ordinary chores written without any chang
 mind: `rename-symbol`, `failing-test`, `py-feature` and `docs-sync`. A gain that shows on
 the targeted set but not here is fitting the benchmark, not improving the harness.
 
+The real set (`real.mjs`) holds already-fixed GitHub issues from outside repositories, set
+up SWE-bench style: the workspace is the commit before the fix (exported with no git
+history), the prompt is the issue's own title and body, and the grade runs the tests that
+came with the real fix. Tasks were picked by a rule fixed before any harness ran them (the
+newest linked-issue bug fix per repository that changes two or more source files and adds
+tests):
+
+| Task | Repository | Language | Real fix |
+| --- | --- | --- | --- |
+| `js-yaml-817` | nodeca/js-yaml | TypeScript | 10 source files |
+| `ky-888` | sindresorhus/ky | TypeScript | 3 source files |
+| `handlebars-2149` | handlebars-lang/handlebars.js | JavaScript | 2 source files, two issues |
+| `tomlkit-714` | python-poetry/tomlkit | Python | 3 source files |
+| `click-3362` | pallets/click | Python | 2 source files |
+| `isort-1922` | PyCQA/isort | Python | 2 source files |
+
+It needs git, npm, `python3` with `venv` and network. The first run of a task clones the
+repository, reads the issue from the GitHub API (set `GITHUB_TOKEN` or sign in to `gh` if
+unauthenticated requests are refused) and installs dependencies, all cached under
+`bench/turns/.cache/real/`. Check the setup before spending model runs:
+
+```bash
+node bench/turns/real.mjs --check   # each grade must fail on the base and pass with the real fix
+```
+
 ## Live run (real models, your logins)
 
 ```bash
 pnpm build && node bench/turns/run.mjs --harness term2,claude,codex,gemini,opencode,pi --runs 3
 ```
 
-`--set targeted|heldout|all` picks the tasks (default all) and the summary reports each set
-apart. Each invocation writes to its own `bench/turns/results/<time>-<label>-<pid>/`, so two
+`--set` takes a comma list of `targeted`, `heldout` and `real`, or `all` (default
+`targeted,heldout`), and the summary reports each set apart. A real-set run takes minutes, so
+its timeout is 30 minutes instead of 15. Each invocation writes to its own `bench/turns/results/<time>-<label>-<pid>/`, so two
 builds can run at once; `--label` names the folder and the raw output files (default: the
 harness names).
 

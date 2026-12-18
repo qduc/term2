@@ -3,11 +3,14 @@
 // requests each needed, with pass/fail from the task's own tests.
 //
 //   node bench/turns/run.mjs --harness term2,claude,codex --runs 3 [--model <id>] [--label main]
-//                            [--set targeted|heldout|all] [task-id ...]
+//                            [--set targeted,heldout|real|all] [task-id ...]
 //
-// Two task sets: "targeted" (tasks.mjs) was written to exercise particular harness changes, and
-// "heldout" (heldout.mjs) holds ordinary chores written without them in mind. Report both: a gain
-// on the targeted set alone may only fit the benchmark.
+// Three task sets: "targeted" (tasks.mjs) was written to exercise particular harness changes,
+// "heldout" (heldout.mjs) holds ordinary chores written without them in mind, and "real"
+// (real.mjs) holds already-fixed issues from outside repositories, graded by the real fix's tests.
+// Report them separately: a gain on the targeted set alone may only fit the benchmark. --set takes
+// a comma list; the default is targeted,heldout, and "all" adds real, which needs network for its
+// one-time setup and takes far longer per run.
 //
 // Uses whatever CLIs and logins already exist on this machine; it signs in to nothing.
 // Each run gets a fresh copy of the fixture in a temporary directory. Results go to stdout as
@@ -24,11 +27,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASKS } from './tasks.mjs';
 import { HELDOUT_TASKS } from './heldout.mjs';
+import { REAL_TASKS } from './real.mjs';
 
-const SETS = { targeted: TASKS.map((t) => ({ set: 'targeted', ...t })), heldout: HELDOUT_TASKS };
+const SETS = {
+  targeted: TASKS.map((t) => ({ set: 'targeted', ...t })),
+  heldout: HELDOUT_TASKS,
+  real: REAL_TASKS,
+};
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const RUN_TIMEOUT_MS = 15 * 60_000;
+const RUN_TIMEOUT_MINUTES = 15;
 
 const quote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const jsonLines = (text) =>
@@ -116,12 +124,12 @@ const HARNESSES = {
   },
 };
 
-function run(command, cwd) {
+function run(command, cwd, timeoutMs) {
   return new Promise((resolve) => {
     const child = spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
     let stdout = '';
     let stderr = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), RUN_TIMEOUT_MS);
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('close', (code) => {
@@ -151,13 +159,16 @@ async function main() {
   const overrides = Object.fromEntries(
     args.flatMap((arg, i) => (args[i - 1] === '--cmd' ? [arg.split(/=(.*)/s).slice(0, 2)] : [])),
   );
-  const set = option(args, '--set', 'all');
+  const set = option(args, '--set', 'targeted,heldout');
   const label = option(args, '--label', harnesses.join('+')).replace(/[^\w-]+/g, '_');
   const valued = new Set(['--harness', '--runs', '--model', '--cmd', '--set', '--label']);
   const only = args.filter((arg, i) => !arg.startsWith('--') && !valued.has(args[i - 1]));
-  const pool = set === 'all' ? [...SETS.targeted, ...SETS.heldout] : SETS[set];
-  if (!pool) throw new Error(`Unknown --set ${set}; use targeted, heldout or all`);
+  const setNames = set === 'all' ? Object.keys(SETS) : set.split(',');
+  const unknown = setNames.filter((name) => !SETS[name]);
+  if (unknown.length) throw new Error(`Unknown --set ${unknown.join(',')}; use targeted, heldout, real or all`);
+  const pool = setNames.flatMap((name) => SETS[name]);
   const tasks = pool.filter((task) => only.length === 0 || only.includes(task.id));
+  for (const task of tasks) await task.setup?.();
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const outDir = path.join(here, 'results', `${stamp}-${label}-${process.pid}`);
   fs.mkdirSync(outDir, { recursive: true });
@@ -170,16 +181,18 @@ async function main() {
       if (!template) throw new Error(`No command for harness ${name}; pass --cmd ${name}='...'`);
       for (let n = 1; n <= runs; n++) {
         const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `turns-${task.id}-`)));
-        for (const [file, content] of Object.entries(task.files)) {
+        if (task.createWorkspace) task.createWorkspace(workspace);
+        for (const [file, content] of Object.entries(task.files ?? {})) {
           fs.mkdirSync(path.dirname(path.join(workspace, file)), { recursive: true });
           fs.writeFileSync(path.join(workspace, file), content);
         }
+        const prompt = typeof task.prompt === 'function' ? task.prompt() : task.prompt;
         const command = template
           .replace('{modelFlag}', model && harness.modelFlag ? harness.modelFlag.replace('{model}', quote(model)) : '')
           .replace('{model}', quote(model))
-          .replace('{prompt}', quote(task.prompt));
+          .replace('{prompt}', quote(prompt));
         const started = Date.now();
-        const result = await run(command, workspace);
+        const result = await run(command, workspace, (task.timeoutMinutes ?? RUN_TIMEOUT_MINUTES) * 60_000);
         const parsed = harness.parse(result.stdout);
         const row = {
           task: task.id,

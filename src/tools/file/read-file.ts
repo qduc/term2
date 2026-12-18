@@ -4,6 +4,7 @@ import { resolveWorkspacePath, relaxedNumber } from '../utils.js';
 import type { ScriptedToolDefinition, FormatCommandMessage } from '../types.js';
 import { isReadPreApproved } from './read-access.js';
 import { readFileGlobPathNote } from './glob-path-hint.js';
+import { localImportDefinitions } from './result-context/index.js';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 import type { FileReadAccessPort, NestedReadAccessPort } from '../access-port.js';
 import {
@@ -25,6 +26,7 @@ const READ_FILE_DESCRIPTION =
   'Read a file, optionally a 1-indexed line range; images return as image content. ' +
   'Prefer whole files (under 1,000 lines) or large windows to small chunks. ' +
   'Not for cross-file search (inside run_code, use tools.grep(...)). ' +
+  'A code read also shows the definitions its lines use from local imports. ' +
   'Large results are truncated; read the "Full output saved to" path for the rest.';
 const READ_FILE_DESCRIPTION_OUTSIDE =
   'Read a file anywhere on the filesystem, optionally a 1-indexed line range; images return as image content. ' +
@@ -436,7 +438,29 @@ export const createReadFileToolDefinition = (
             '',
           ].join('\n'),
         });
-        if (!bounded.truncated) return bounded.text;
+        if (!bounded.truncated) {
+          if (executionContext?.isRemote()) return bounded.text;
+          const definitions = await localImportDefinitions({
+            absolutePath,
+            root: cwd,
+            source: content,
+            shownText: fileContent,
+            mayRead: (target) =>
+              isReadPreApproved({
+                path: target,
+                context,
+                executionContext,
+                allowOutsideWorkspace: false,
+                settingsService,
+                sessionAccess,
+                nestedCompatibility,
+              }),
+          }).catch(() => '');
+          const withDefinitions = definitions ? `${bounded.text}\n\n${definitions}` : bounded.text;
+          return Buffer.byteLength(withDefinitions, 'utf8') <= resolveResultMaxBytesForCall(context, maxResultBytes)
+            ? withDefinitions
+            : bounded.text;
+        }
         // The cut text still opens with a header for the whole range: say which lines it actually holds.
         return markReadFileCut({
           cutText: bounded.text,

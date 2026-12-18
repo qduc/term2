@@ -27,7 +27,7 @@
           "tools": [
             {
               "name": "read_file",
-              "schema": "16fa2570da77a172"
+              "schema": "5761b4743fca63e9"
             },
             {
               "name": "grep",

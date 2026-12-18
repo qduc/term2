@@ -31,7 +31,7 @@
             },
             {
               "name": "read_file",
-              "schema": "16fa2570da77a172"
+              "schema": "5761b4743fca63e9"
             },
             {
               "name": "create_file",
@@ -39,7 +39,7 @@
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "7e8929fc5149b202"
             },
             {
               "name": "run_subagent",
@@ -97,7 +97,7 @@
             },
             {
               "name": "read_file",
-              "schema": "16fa2570da77a172"
+              "schema": "5761b4743fca63e9"
             },
             {
               "name": "create_file",
@@ -105,7 +105,7 @@
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "7e8929fc5149b202"
             },
             {
               "name": "run_subagent",
@@ -164,7 +164,7 @@
             },
             {
               "name": "read_file",
-              "schema": "686ace76b6cef886"
+              "schema": "987243d2b16a38d7"
             },
             {
               "name": "grep",
@@ -260,7 +260,7 @@
             },
             {
               "name": "read_file",
-              "schema": "16fa2570da77a172"
+              "schema": "5761b4743fca63e9"
             },
             {
               "name": "create_file",
@@ -268,7 +268,7 @@
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "7e8929fc5149b202"
             },
             {
               "name": "run_subagent",

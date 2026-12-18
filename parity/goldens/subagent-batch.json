@@ -39,7 +39,7 @@
             },
             {
               "name": "search_replace",
-              "schema": "7e8929fc5149b202"
+              "schema": "bb6bfe463f32a59a"
             },
             {
               "name": "run_subagent",
@@ -47,7 +47,7 @@
             },
             {
               "name": "run_code",
-              "schema": "fb245a3f85293d62"
+              "schema": "7c9e5c890fdc241b"
             }
           ],
           "other": {
@@ -105,7 +105,7 @@
             },
             {
               "name": "search_replace",
-              "schema": "7e8929fc5149b202"
+              "schema": "bb6bfe463f32a59a"
             },
             {
               "name": "run_subagent",
@@ -113,7 +113,7 @@
             },
             {
               "name": "run_code",
-              "schema": "fb245a3f85293d62"
+              "schema": "7c9e5c890fdc241b"
             }
           ],
           "other": {
@@ -168,7 +168,7 @@
             },
             {
               "name": "grep",
-              "schema": "0e0efc4bc8cbfc67"
+              "schema": "abc131de31ffd39f"
             },
             {
               "name": "glob",
@@ -268,7 +268,7 @@
             },
             {
               "name": "search_replace",
-              "schema": "7e8929fc5149b202"
+              "schema": "bb6bfe463f32a59a"
             },
             {
               "name": "run_subagent",
@@ -276,7 +276,7 @@
             },
             {
               "name": "run_code",
-              "schema": "fb245a3f85293d62"
+              "schema": "7c9e5c890fdc241b"
             }
           ],
           "other": {

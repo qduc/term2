@@ -39,7 +39,7 @@
             },
             {
               "name": "search_replace",
-              "schema": "7e8929fc5149b202"
+              "schema": "bb6bfe463f32a59a"
             },
             {
               "name": "run_subagent",
@@ -47,7 +47,7 @@
             },
             {
               "name": "run_code",
-              "schema": "fb245a3f85293d62"
+              "schema": "7c9e5c890fdc241b"
             }
           ],
           "other": {

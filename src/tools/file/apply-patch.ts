@@ -20,11 +20,9 @@ import {
 } from '../format-helpers.js';
 import { ExecutionContext } from '../execution-context.js';
 import { withFileLock } from './file-locks.js';
-import { createEditFeedbackCollector } from './result-context/index.js';
 import { TOOL_NAME_APPLY_PATCH } from '../tool-names.js';
 import {
   boundToolResultText,
-  isScriptedToolCall,
   resolveResultMaxBytesForCall,
   truncateToUtf8Bytes,
 } from '../../shared/utils/output/bound-tool-result.js';
@@ -222,8 +220,7 @@ const APPLY_PATCH_DESCRIPTION =
   '```\n\n' +
   'On failure, earlier operations in the same patch may already be applied — check the per-operation result lines and re-read files before retrying.\n' +
   'Put the whole script in the single patch argument.\n' +
-  'Returns a plain-text summary with one line per operation: Created <path>, Updated <path>, or Error: <reason>. ' +
-  'Updated files are followed by their changed lines as they now read (no need to read them back), and a syntax error the patch introduced is reported.';
+  'Returns a plain-text summary with one line per operation: Created <path>, Updated <path>, or Error: <reason>.';
 
 export function createApplyPatchToolDefinition(deps: {
   loggingService: ILoggingService;
@@ -444,7 +441,6 @@ export function createApplyPatchToolDefinition(deps: {
         return mkdir(p, { recursive: true });
       };
 
-      const feedback = createEditFeedbackCollector({ scripted: isScriptedToolCall(context), local: !isRemote });
       const runOperation = async ({ type, path: filePath, diff, moveTo }: ApplyPatchOperation) => {
         // Standard modes enforce the workspace boundary in `needsApproval`;
         // YOLO deliberately reaches execute without a permission prompt.
@@ -477,7 +473,6 @@ export function createApplyPatchToolDefinition(deps: {
               }
               await writeFileFn(targetPath, content);
               sessionAccess?.recordCreatedFile(targetPath, cwd);
-              await feedback.note(filePath, undefined, content);
 
               if (enableFileLogging) {
                 try {
@@ -546,7 +541,6 @@ export function createApplyPatchToolDefinition(deps: {
               } else {
                 await writeFileFn(targetPath, patched);
               }
-              await feedback.note(moveTo ?? filePath, original, patched);
 
               if (enableFileLogging) {
                 try {
@@ -619,8 +613,7 @@ export function createApplyPatchToolDefinition(deps: {
               : `Error: ${(item.error || 'unknown error').replace(/\n/g, ' ')}`,
           )
           .join('\n');
-        const fullText = feedback.appendTo(joined);
-        return (await boundToolResultText({ fullText, maxBytes: resolveResultMaxBytesForCall(context) })).text;
+        return (await boundToolResultText({ fullText: joined, maxBytes: resolveResultMaxBytesForCall(context) })).text;
       } catch (error: any) {
         if (enableFileLogging) {
           loggingService.error('File operation failed', {

@@ -231,9 +231,13 @@ the real-issue set below.
 The owner's rule for this work is to keep only changes that would help any task on any
 model, not the benchmark tasks, one scenario or one model's habits. Reviewed against it:
 
-- Kept: grep context lines, edit results with changed lines and new syntax errors, the
-  check commands from the project's manifests, the `CLAUDE.md` fallback, and the
-  instruction-files line. Each returns facts the model would otherwise fetch with a call.
+- Kept: the check commands from the project's manifests, the `CLAUDE.md` fallback,
+  instruction files from parent directories, and the instruction-files line. Each returns
+  facts the model would otherwise fetch with a call.
+- Dropped after the second live run (2026-12-18): grep context lines and edit results with
+  changed lines and new syntax errors. Both are neutral, but neither moved a live number,
+  and they added code and result text to every search and edit. They remain in this
+  branch's history.
 - Dropped: appending imported definitions to code reads. It added text to every code
   read for the import-chain tasks written to show it off, and its live gain was within
   noise.
@@ -262,4 +266,15 @@ cleanly; ky and isort run the test files that cover the fix, because their full 
 browsers or extra formatters). `real.mjs --check` confirmed on this branch that every grade
 fails on the base commit and passes with the real fix applied. Git submodules are filled
 from their own repositories, because two of the suites read fixtures from them.
+
+### Scoring by solves (2026-12-18)
+
+On the real-issue set, term2 solved 4 of 12 runs on both builds (22.5 and 24.3 requests per
+run) and pi 2 of 12 (15.0 per run). pi used fewer requests per run by stopping early; per
+solved issue term2 spent about 68 requests and pi about 90. Requests per run rewards
+giving up, so `run.mjs` now reports pass rate first, then requests and input tokens per
+solved task (everything the harness spent in the set, failed runs included, divided by
+its solves), with median requests per run last. `score.mjs` prints the same table for
+saved result folders, and `explain.mjs` summarizes how each saved run ended (stop reason,
+files edited, test runs, final message) to sort failures by cause without a model call.
 

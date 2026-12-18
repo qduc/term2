@@ -14,7 +14,8 @@
 //
 // Uses whatever CLIs and logins already exist on this machine; it signs in to nothing.
 // Each run gets a fresh copy of the fixture in a temporary directory. Results go to stdout as
-// a table and to bench/turns/results/<timestamp>-<label>-<pid>/results.json, with each run's raw
+// a table (pass rate and cost per solved task first; see score.mjs) and to
+// bench/turns/results/<timestamp>-<label>-<pid>/results.json, with each run's raw
 // output saved beside it, so concurrent invocations never share a folder.
 //
 // Override a harness command with --cmd name='template', where {prompt} is replaced by the
@@ -28,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { TASKS } from './tasks.mjs';
 import { HELDOUT_TASKS } from './heldout.mjs';
 import { REAL_TASKS } from './real.mjs';
+import { scoreTable } from './score.mjs';
 
 const SETS = {
   targeted: TASKS.map((t) => ({ set: 'targeted', ...t })),
@@ -119,7 +121,12 @@ const HARNESSES = {
       const ends = jsonLines(out).filter(
         (e) => e.type === 'message_end' && (e.message?.role ?? 'assistant') === 'assistant',
       );
-      return { requests: ends.length || null, inputTokens: null };
+      // Input as term2 counts it: fresh input plus cache reads and writes.
+      const usages = ends.map((e) => e.message?.usage).filter((u) => typeof u?.input === 'number');
+      const input = usages.length
+        ? usages.reduce((n, u) => n + u.input + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0), 0)
+        : null;
+      return { requests: ends.length || null, inputTokens: input };
     },
   },
 };
@@ -143,13 +150,6 @@ function option(args, name, fallback) {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : fallback;
 }
-
-const median = (values) => {
-  const sorted = values.filter((v) => typeof v === 'number').sort((a, b) => a - b);
-  if (sorted.length === 0) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
 
 async function main() {
   const args = process.argv.slice(2);
@@ -221,22 +221,7 @@ async function main() {
     }
   }
   fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ model, runs, label, set, rows }, null, 2));
-  console.log(`\n[${label}] harness  set        sum of per-task median requests   passed`);
-  for (const name of harnesses) {
-    for (const group of [...new Set(tasks.map((task) => task.set))]) {
-      const inSet = tasks.filter((task) => task.set === group);
-      const mine = rows.filter((row) => row.harness === name && row.set === group);
-      const perTask = inSet.map((task) =>
-        median(mine.filter((row) => row.task === task.id).map((row) => row.requests)),
-      );
-      const total = perTask.every((v) => v !== null) ? perTask.reduce((a, b) => a + b, 0) : '?';
-      console.log(
-        `${name.padEnd(16)} ${group.padEnd(10)} ${String(total).padEnd(33)} ${
-          mine.filter((row) => row.passed).length
-        }/${mine.length}`,
-      );
-    }
-  }
+  console.log(`\n${scoreTable(rows)}`);
   console.log(`\nraw output: ${outDir}`);
 }
 

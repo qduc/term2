@@ -17,8 +17,6 @@ import {
   createBaseMessage,
 } from '../format-helpers.js';
 import { ExecutionContext } from '../execution-context.js';
-import { introducedSyntaxError } from './result-context/index.js';
-import { isScriptedToolCall } from '../../shared/utils/output/bound-tool-result.js';
 
 const CREATE_FILE_DESCRIPTION =
   'Create a file (overwrite=true to replace one). To edit, use search_replace; inside run_code, use tools.search_replace(...).';
@@ -151,14 +149,8 @@ export function createCreateFileToolDefinition(deps: {
         return true;
       }
     },
-    execute: async (params, context) => {
+    execute: async (params) => {
       if (sessionAccess?.isReadOnly) return 'Error: create_file is unavailable in a read-only session.';
-      // A syntax error in what was just written comes back with the result, so no check run is needed to find it.
-      const withSyntaxNote = async (message: string, filePath: string, written: string, local: boolean) => {
-        if (isScriptedToolCall(context)) return message;
-        const note = await introducedSyntaxError(filePath, undefined, written, { local });
-        return note ? `${message}\n${note}` : message;
-      };
       const enableFileLogging = settingsService.get('tools.logFileOperations');
       try {
         const { path: filePath, content, overwrite = false } = params;
@@ -226,7 +218,7 @@ export function createCreateFileToolDefinition(deps: {
             loggingService.debug('File overwritten', { path: filePath });
           }
 
-          return withSyntaxNote(`Overwrote ${filePath}`, filePath, contentToWrite, !isRemote);
+          return `Overwrote ${filePath}`;
         }
 
         if (!exists) {
@@ -250,7 +242,7 @@ export function createCreateFileToolDefinition(deps: {
           loggingService.debug('File created', { path: filePath });
         }
 
-        return withSyntaxNote(`Created ${filePath}`, filePath, content, !isRemote);
+        return `Created ${filePath}`;
       } catch (error: any) {
         if (enableFileLogging) {
           loggingService.error('File operation failed: create_file', {

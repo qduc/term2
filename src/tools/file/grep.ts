@@ -7,7 +7,7 @@ import type { ScriptedToolDefinition, FormatCommandMessage } from '../types.js';
 import { isReadPreApproved, isSessionReadGranted } from './read-access.js';
 import type { FileReadAccessPort, NestedReadAccessPort } from '../access-port.js';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
-import { resolveWorkspacePath, relaxedNumber } from '../utils.js';
+import { resolveWorkspacePath } from '../utils.js';
 import { grepGlobPathHint, looksLikeGlob } from './glob-path-hint.js';
 import { expandHome } from '../workspace/path-identity.js';
 import {
@@ -21,11 +21,6 @@ import {
 
 const execPromise = util.promisify(exec);
 
-/** Context beyond this is a file read, not a search result. */
-const GREP_MAX_CONTEXT_LINES = 10;
-/** Upper bound on the direct-call line cap once context lines widen each match. */
-const GREP_MAX_LINES_WITH_CONTEXT = 300;
-
 const searchParametersSchema = z.object({
   pattern: z.string().describe('Uses normal JSON string escaping.'),
   path: z.string().describe('Directory or file to search; "." for the current directory.'),
@@ -34,12 +29,6 @@ const searchParametersSchema = z.object({
   include: z.string().optional().describe('Search only files matching this glob.'),
   exclude: z.string().optional().describe('Skip files matching this glob.'),
   no_ignore: z.boolean().optional().describe('Also search ignored files.'),
-  context_lines: relaxedNumber
-    .int()
-    .min(0)
-    .max(GREP_MAX_CONTEXT_LINES)
-    .optional()
-    .describe('Lines shown before and after each match, so the code around it needs no separate read.'),
 });
 
 export type SearchToolParams = z.infer<typeof searchParametersSchema>;
@@ -167,8 +156,7 @@ const buildGrepDescription = (globAvailable: boolean, orchestratorMode: boolean)
   const base =
     'Search file contents (regex; fixed_strings for literals). ' +
     `Not for finding files by name (inside run_code, use ${fileListTool === 'glob' ? 'tools.glob(...)' : 'shell'}). ` +
-    'Returns up to 50 path:line:text matches (more from inside run_code). ' +
-    'With context_lines, context lines read path-line-text and "--" separates groups.';
+    'Returns up to 50 path:line:text matches (more from inside run_code).';
   if (!orchestratorMode) {
     return base;
   }
@@ -178,8 +166,7 @@ const buildGrepDescription = (globAvailable: boolean, orchestratorMode: boolean)
     `Do NOT use this to list files by name (inside run_code, use ${
       fileListTool === 'glob' ? 'tools.glob(...)' : 'shell'
     }) or to explore relationships between files (inside run_code, use tools.code_context_search(...)). ` +
-    'Returns up to 50 matches as path:line:matched_text (more from inside run_code), or a note if results are truncated. ' +
-    'With context_lines, context lines read path-line-text and "--" separates groups.'
+    'Returns up to 50 matches as path:line:matched_text (more from inside run_code), or a note if results are truncated.'
   );
 };
 
@@ -267,7 +254,6 @@ export const createGrepToolDefinition = (
         include,
         exclude,
         no_ignore,
-        context_lines = 0,
       } = params;
 
       // Validate pattern is not empty
@@ -286,11 +272,7 @@ export const createGrepToolDefinition = (
       // another match) makes whatever the script computes from it wrong.
       // Same defect class as read_file/glob/code_context_search.
       const scripted = isScriptedToolCall(context);
-      // Context lines widen each match into a group, so the direct cap grows
-      // with them; the character cap still bounds what reaches the model.
-      const limit = scripted
-        ? SCRIPTED_GREP_MAX_RESULTS
-        : Math.min(50 * (1 + 2 * context_lines), GREP_MAX_LINES_WITH_CONTEXT);
+      const limit = scripted ? SCRIPTED_GREP_MAX_RESULTS : 50;
       // trimOutput also applies its own character cap independent of the
       // line count; a scripted call must not trip that secondary cap either,
       // so it gets the same larger byte budget the script's return value is
@@ -307,7 +289,6 @@ export const createGrepToolDefinition = (
           args.push('--multiline');
         }
         if (no_ignore) args.push('--no-ignore');
-        if (context_lines > 0) args.push('--context', String(context_lines));
         if (include) {
           const patterns = expandBraces(include);
           for (const pattern of patterns) {
@@ -325,7 +306,6 @@ export const createGrepToolDefinition = (
         args = ['-r', '-n', '-H', '-I']; // -H: name the file even for a single-file path; -I to ignore binary
         if (ignore_case) args.push('-i');
         if (fixed_strings) args.push('-F');
-        if (context_lines > 0) args.push(`-C${context_lines}`);
         if (include) {
           const patterns = expandBraces(include);
           for (const pattern of patterns) {
@@ -376,8 +356,7 @@ export const createGrepToolDefinition = (
       const outputTrimmed = trimOutput(trimmed, limit, maxCharacters);
 
       if (lineCount > limit) {
-        const contextHint = context_lines > 0 ? ', or use fewer context_lines' : '';
-        return `${outputTrimmed}\n\nNote: ${lineCount} lines exceed the ${limit}-line limit. Narrow your search (pattern, path, or include)${contextHint}.`;
+        return `${outputTrimmed}\n\nNote: ${lineCount} lines exceed the ${limit}-line limit. Narrow your search (pattern, path, or include).`;
       }
 
       return outputTrimmed || 'No matches found.';
@@ -413,9 +392,6 @@ const formatGrepCommandMessage: FormatCommandMessage = (item, index, toolCallArg
   }
   if (args?.exclude) {
     parts.push(`--exclude "${args.exclude}"`);
-  }
-  if (typeof args?.context_lines === 'number' && args.context_lines > 0) {
-    parts.push(`--context ${args.context_lines}`);
   }
 
   const command = parts.join(' ');

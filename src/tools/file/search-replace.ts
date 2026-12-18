@@ -30,8 +30,6 @@ import {
 import { ExecutionContext } from '../execution-context.js';
 import { getApprovalPresentationCapability } from '../tool-capabilities.js';
 import { withFileLock } from './file-locks.js';
-import { createEditFeedbackCollector } from './result-context/index.js';
-import { isScriptedToolCall } from '../../shared/utils/output/bound-tool-result.js';
 import {
   normalizeToEOL,
   prepareMatchContext,
@@ -287,7 +285,6 @@ const formatSearchReplaceCommandMessage: FormatCommandMessage = (item, index, _t
 const SEARCH_REPLACE_DESCRIPTION =
   'Replace text in a file. Exact matches are preferred; fallbacks tolerate whitespace, indentation, line-ending and escaping differences. Each search must match once unless match_all.\n' +
   'Gap matching: put <...> on its own line between a head and tail anchor to replace a large block without retyping it. The whole span is replaced, so anchor on a few distinctive lines, never a lone } or blank line. Omit the anchors from replace_content to delete them too; repeat them to keep them.\n' +
-  'The result shows the changed lines as they now read (no need to read the file back) and reports a syntax error the edit introduced.\n' +
   'To create files, use create_file; inside run_code, use tools.create_file(...).';
 
 export function createSearchReplaceToolDefinition(deps: {
@@ -534,20 +531,17 @@ export function createSearchReplaceToolDefinition(deps: {
         }
 
         const output: Array<Record<string, unknown>> = new Array(operations.length);
-        const feedback = createEditFeedbackCollector({ scripted: isScriptedToolCall(context), local: !isRemote });
 
         for (const [targetPath, group] of groups) {
           await withFileLock(targetPath, async () => {
             let content = '';
             let fileExists = true;
-            let fileExisted = true;
 
             try {
               content = await readFileFn(targetPath);
             } catch (error: any) {
               if (error?.code === 'ENOENT') {
                 fileExists = false;
-                fileExisted = false;
               } else {
                 throw error;
               }
@@ -614,13 +608,11 @@ export function createSearchReplaceToolDefinition(deps: {
               // Nothing is written when any replacement failed.
             } else if (changed) {
               await writeFileFn(targetPath, nextContent);
-              await feedback.note(group[0].operation.path, fileExisted ? content : undefined, nextContent);
             }
           });
         }
 
-        const rendered = renderBatchResult(output as BatchEntry[], params.path);
-        return feedback.appendTo(rendered);
+        return renderBatchResult(output as BatchEntry[], params.path);
       } catch (error: any) {
         if (enableFileLogging) {
           loggingService.error('File operation failed', {

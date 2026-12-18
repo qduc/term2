@@ -86,6 +86,28 @@ does not know them. The same policy runs against every build, so a difference co
 what the build's tools return. It measures how many requests a saving is worth when the model
 acts on the extra information, not whether real models do.
 
+## Scoring
+
+The table at the end of a live run leads with pass rate, then requests and input tokens per
+solved task: everything a harness spent in the set, failed runs included, divided by the
+runs it passed. Median requests per run comes last, because a harness that quits early
+looks cheap per run and expensive per solve. To score saved folders together (one per
+build, say):
+
+```bash
+node bench/turns/score.mjs bench/turns/results/<dir> [more dirs...]
+```
+
+## How each run ended
+
+```bash
+node bench/turns/explain.mjs bench/turns/results/<dir> [--failed] [--calls]
+```
+
+Prints, per run, how the harness stopped (completed, error, budget or context pause,
+timeout), the files it edited, each test-like command with its output's summary lines, and
+the end of its final message, for term2 and pi runs. Use it to sort failures by cause.
+
 ## What each request did
 
 ```bash

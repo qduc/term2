@@ -48,3 +48,12 @@ already shows the new text, testing after an edit, and looking up the check comm
 does not know them. The same policy runs against every build, so a difference comes only from
 what the build's tools return. It measures how many requests a saving is worth when the model
 acts on the extra information, not whether real models do.
+
+## What each request did
+
+```bash
+node bench/turns/trace.mjs bench/turns/results/<time>
+```
+
+Prints one line per request with the tool calls the model made in it, for term2 and pi runs,
+so a gap in request counts can be traced to the step that cost it.

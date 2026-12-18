@@ -199,6 +199,9 @@ export async function runTask(cli, task, profile) {
       requests: provider.requests.length,
       inputBytes: provider.requests.reduce((sum, request) => sum + request.bytes, 0),
       passed: graded,
+      ...(process.env.TURNS_KEEP_BODIES
+        ? { bodies: provider.requests.map((request) => request.body), stdout: result.stdout }
+        : {}),
       exitCode: result.code,
       stderr: result.stderr.slice(-2000),
     };

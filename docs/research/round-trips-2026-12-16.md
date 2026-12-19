@@ -401,3 +401,26 @@ after 7 requests in 34.6 s with the same `Connection error.` the live runs showe
 - **History grows twice as fast**: term2 makes about 1.6 times the requests and puts about
   twice the tool output into history, half from shell commands (mostly test runs) and half
   from file reads.
+
+### Reasoning tokens in round 3 (2026-12-19)
+
+`bench/turns/round3-reasoning.txt` is the same read with reasoning counted:
+
+- **Reasoning is most of term2's output**: 6,000 of 9,600 output tokens per run (62%), about
+  250 per request. Its visible output, about 150 per request, is close to pi's whole output,
+  126 per request, and pi's output count includes its reasoning (pi-ai reads the provider's
+  `output_tokens`). So the output gap is reasoning, not longer replies or tool calls.
+- **pi reasoned on 72 of its 180 replies** (none on either ky run). pi 0.73's default thinking
+  level is `medium`, sent as `reasoning.effort` with a reasoning summary; whether term2-dev's pi
+  settings override it is not in the logs. term2 sends no effort by default, so the provider's
+  default applies.
+- **The two did not run through the same provider**: term2 through OpenCode, pi through
+  openai-codex. A provider can apply its own default effort and its own prices, so neither the
+  reasoning counts nor the reported dollars compare like for like.
+
+The neutral response is in the benchmark, not the harness: `run.mjs --effort <level>` now
+passes the same effort to every harness (`--reasoning` for term2, `--thinking` for pi,
+`model_reasoning_effort` for codex) and records it in `results.json`, and term2 rows record
+reasoning tokens. A cost comparison should pin the effort and use the same provider for every
+harness. Lowering term2's default effort to win this benchmark would trade solve rate for
+price on one model and is not proposed.

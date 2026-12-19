@@ -2,7 +2,7 @@
 // Live turn count: run each fixture task with real coding-agent CLIs and count the model
 // requests each needed, with pass/fail from the task's own tests.
 //
-//   node bench/turns/run.mjs --harness term2,claude,codex --runs 3 [--model <id>] [--label main]
+//   node bench/turns/run.mjs --harness term2,claude,codex --runs 3 [--model <id>] [--effort <level>] [--label main]
 //                            [--set targeted,heldout|real|all] [task-id ...]
 //
 // Three task sets: "targeted" (tasks.mjs) was written to exercise particular harness changes,
@@ -19,7 +19,9 @@
 // output saved beside it, so concurrent invocations never share a folder.
 //
 // Override a harness command with --cmd name='template', where {prompt} is replaced by the
-// shell-quoted prompt and {model} by --model. A custom harness needs a parser below, or its
+// shell-quoted prompt, {model} by --model and {effort} by --effort. Pass --effort (low, medium,
+// high...) when comparing cost: without it each harness sends its own reasoning default, and
+// reasoning was most of the output-token gap in round 3. A custom harness needs a parser below, or its
 // request count reads as unknown (the pass/fail still counts).
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -57,8 +59,9 @@ const jsonLines = (text) =>
 // Status: term2 and claude are documented formats; the others are best effort and untested here.
 const HARNESSES = {
   term2: {
-    cmd: 'term2 --json --approval-mode always {modelFlag} {prompt}',
+    cmd: 'term2 --json --approval-mode always {modelFlag} {effortFlag} {prompt}',
     modelFlag: '-m {model}',
+    effortFlag: '--reasoning {effort}',
     parse: (out) => {
       const summary = jsonLines(out).find((event) => event.type === 'run_summary');
       const tokens = summary?.tokens ?? {};
@@ -67,6 +70,7 @@ const HARNESSES = {
         inputTokens: tokens.input ?? null,
         cachedTokens: tokens.cacheRead ?? null,
         outputTokens: tokens.output ?? null,
+        reasoningTokens: tokens.reasoning ?? null,
         failedRequests: jsonLines(out).filter((e) => e.type === 'cost_update' && e.record?.outcome !== 'completed')
           .length,
       };
@@ -86,8 +90,9 @@ const HARNESSES = {
     },
   },
   codex: {
-    cmd: 'codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {modelFlag} {prompt}',
+    cmd: 'codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {modelFlag} {effortFlag} {prompt}',
     modelFlag: '-m {model}',
+    effortFlag: '-c model_reasoning_effort={effort}',
     // One "turn" in codex is the whole task; count completed model responses instead.
     parse: (out) => {
       const events = jsonLines(out);
@@ -123,8 +128,9 @@ const HARNESSES = {
     },
   },
   pi: {
-    cmd: 'pi --mode json {modelFlag} -p {prompt}',
+    cmd: 'pi --mode json {modelFlag} {effortFlag} -p {prompt}',
     modelFlag: '--model {model}',
+    effortFlag: '--thinking {effort}',
     parse: (out) => {
       const ends = jsonLines(out).filter(
         (e) => e.type === 'message_end' && (e.message?.role ?? 'assistant') === 'assistant',
@@ -167,12 +173,14 @@ async function main() {
   const harnesses = option(args, '--harness', 'term2').split(',');
   const runs = Number(option(args, '--runs', '1'));
   const model = option(args, '--model', '');
+  // The same reasoning effort for every harness; without it each sends its own default.
+  const effort = option(args, '--effort', '');
   const overrides = Object.fromEntries(
     args.flatMap((arg, i) => (args[i - 1] === '--cmd' ? [arg.split(/=(.*)/s).slice(0, 2)] : [])),
   );
   const set = option(args, '--set', 'targeted,heldout');
   const label = option(args, '--label', harnesses.join('+')).replace(/[^\w-]+/g, '_');
-  const valued = new Set(['--harness', '--runs', '--model', '--cmd', '--set', '--label']);
+  const valued = new Set(['--harness', '--runs', '--model', '--effort', '--cmd', '--set', '--label']);
   const only = args.filter((arg, i) => !arg.startsWith('--') && !valued.has(args[i - 1]));
   const setNames = set === 'all' ? Object.keys(SETS) : set.split(',');
   const unknown = setNames.filter((name) => !SETS[name]);
@@ -190,6 +198,9 @@ async function main() {
       const harness = HARNESSES[name] ?? { parse: () => ({ requests: null, inputTokens: null }) };
       const template = overrides[name] ?? harness.cmd;
       if (!template) throw new Error(`No command for harness ${name}; pass --cmd ${name}='...'`);
+      if (effort && !harness.effortFlag && !template.includes('{effort}')) {
+        throw new Error(`Harness ${name} has no reasoning-effort flag; put {effort} in its --cmd or drop --effort`);
+      }
       for (let n = 1; n <= runs; n++) {
         const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `turns-${task.id}-`)));
         if (task.createWorkspace) task.createWorkspace(workspace);
@@ -201,6 +212,11 @@ async function main() {
         const command = template
           .replace('{modelFlag}', model && harness.modelFlag ? harness.modelFlag.replace('{model}', quote(model)) : '')
           .replace('{model}', quote(model))
+          .replace(
+            '{effortFlag}',
+            effort && harness.effortFlag ? harness.effortFlag.replace('{effort}', quote(effort)) : '',
+          )
+          .replace('{effort}', quote(effort))
           .replace('{prompt}', quote(prompt));
         const started = Date.now();
         const result = await run(command, workspace, (task.timeoutMinutes ?? RUN_TIMEOUT_MINUTES) * 60_000);
@@ -231,13 +247,17 @@ async function main() {
           inputTokens: parsed.inputTokens,
           ...(parsed.cachedTokens == null ? {} : { cachedTokens: parsed.cachedTokens }),
           ...(parsed.outputTokens == null ? {} : { outputTokens: parsed.outputTokens }),
+          ...(parsed.reasoningTokens == null ? {} : { reasoningTokens: parsed.reasoningTokens }),
           ...(parsed.failedRequests == null ? {} : { failedRequests: parsed.failedRequests }),
           seconds: Math.round((Date.now() - started) / 1000),
           exitCode: result.code,
         };
         rows.push(row);
         // Rewritten after every run, so a killed invocation still leaves the grades it reached.
-        fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ model, runs, label, set, rows }, null, 2));
+        fs.writeFileSync(
+          path.join(outDir, 'results.json'),
+          JSON.stringify({ model, effort: effort || 'harness default', runs, label, set, rows }, null, 2),
+        );
         fs.writeFileSync(`${base}.out`, `$ ${command}\n${result.stdout}\n--- stderr\n${result.stderr}`);
         fs.rmSync(workspace, { recursive: true, force: true });
         console.log(

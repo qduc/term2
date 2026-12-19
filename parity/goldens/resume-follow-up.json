@@ -31,7 +31,7 @@
             },
             {
               "name": "read_file",
-              "schema": "16fa2570da77a172"
+              "schema": "0e0df08b50e8b1ed"
             },
             {
               "name": "create_file",
@@ -107,7 +107,7 @@
             },
             {
               "name": "read_file",
-              "schema": "16fa2570da77a172"
+              "schema": "0e0df08b50e8b1ed"
             },
             {
               "name": "create_file",

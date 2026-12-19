@@ -21,22 +21,28 @@ import {
 } from '../../shared/utils/output/bound-tool-result.js';
 import { saveOutputArtifact } from '../../shared/utils/shell/shell-output.js';
 
+// One result holds at most the shared tool-output limit (tools.maxOutputChars, 20,000 by default), so a
+// 1,000-line file does not fit in one read. Saying so, and naming the next start_line in a cut result, keeps a model
+// from asking for a whole large file and then reading it again from the top.
+const READ_LIMIT_SENTENCE =
+  'One result holds about 20 KB by default (around 500 lines of code); a longer file or range comes back cut, ' +
+  'and the result names the start_line to read on from.';
 const READ_FILE_DESCRIPTION =
   'Read a file, optionally a 1-indexed line range; images return as image content. ' +
-  'Prefer whole files (under 1,000 lines) or large windows to small chunks. ' +
-  'Not for cross-file search (inside run_code, use tools.grep(...)). ' +
-  'Large results are truncated; read the "Full output saved to" path for the rest.';
+  'Prefer whole small files or large windows to small chunks. ' +
+  `${READ_LIMIT_SENTENCE} ` +
+  'Not for cross-file search (inside run_code, use tools.grep(...)).';
 const READ_FILE_DESCRIPTION_OUTSIDE =
   'Read a file anywhere on the filesystem, optionally a 1-indexed line range; images return as image content. ' +
-  'Prefer whole files (under 1,000 lines) or large windows to small chunks. ' +
-  'Large results are truncated; read the "Full output saved to" path for the rest.';
+  'Prefer whole small files or large windows to small chunks. ' +
+  READ_LIMIT_SENTENCE;
 const READ_FILE_DESCRIPTION_ORCHESTRATOR =
   'Inspect a known file directly, including to understand a small or clear area of the workspace. ' +
   'Image files are returned as image content for visual models. ' +
   'Delegate broad or separable exploration when it provides meaningful context compression or specialization. ' +
   'Supports line ranges — read the smallest relevant range. ' +
   'Returns the file path, total line count, and the requested lines. ' +
-  'Large results are truncated and the full payload is saved to a file; look for "Full output saved to" and read that path when you need more.';
+  READ_LIMIT_SENTENCE;
 
 const SAVED_NOTE_MARKER = '\nFull output saved to';
 
@@ -61,13 +67,16 @@ function markReadFileCut(params: {
   if (noteStart < 0) return cutText;
   const note = cutText.slice(noteStart + 1);
   const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
-  const build = (body: string, shown: string): string =>
+  const build = (body: string, shown: string, next = ''): string =>
     `${readFileHeader(filePath, totalLines, `${shown} of ${fromLine}-${toLine}, truncated`)}${body}\n` +
-    `[truncated: showing ${shown} of ${fromLine}-${toLine}; the rest was cut to fit the output limit.]\n${note}`;
+    `[truncated: showing ${shown} of ${fromLine}-${toLine}; the rest was cut to fit the output limit.${next}]\n${note}`;
+  // The next range of the same file, rather than the saved copy, which a read would cut at the same place.
+  const readOn = (line: number) =>
+    ` To read on, call read_file with start_line ${line}${toLine < totalLines ? ` and end_line ${toLine}` : ''}.`;
 
   const wholeLines = (count: number) => `lines ${fromLine}-${fromLine + count - 1}`;
-  // Sized with the widest range text, so the count found here still fits once its own range is written.
-  const budget = maxBytes - bytes(build('', wholeLines(numberedLines.length)));
+  // Sized with the widest range and next-step text, so the count found here still fits once they are written.
+  const budget = maxBytes - bytes(build('', wholeLines(numberedLines.length), readOn(toLine)));
   let used = 0;
   let count = 0;
   for (const line of numberedLines) {
@@ -76,7 +85,7 @@ function markReadFileCut(params: {
     used += cost;
     count += 1;
   }
-  if (count > 0) return build(numberedLines.slice(0, count).join('\n'), wholeLines(count));
+  if (count > 0) return build(numberedLines.slice(0, count).join('\n'), wholeLines(count), readOn(fromLine + count));
 
   // Not even the first line fits: show its start and say so, rather than nothing.
   const partial = `the start of line ${fromLine}`;

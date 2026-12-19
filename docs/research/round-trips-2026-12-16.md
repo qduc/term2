@@ -372,3 +372,32 @@ after 7 requests in 34.6 s with the same `Connection error.` the live runs showe
   ky's `Ky.ts`, 54 KB). Whether those pieces or test output fill most of the history is not
   in the logs read so far; `explain.mjs --tokens` reports tool output bytes by tool and the
   input of the first and last request from the saved outputs.
+
+### Token breakdown of round 3 (2026-12-19)
+
+`explain.mjs --tokens` on the saved round-3 outputs (25 term2 runs, 12 pi runs):
+
+| Per run, average | term2 | pi |
+| --- | --- | --- |
+| Requests | 24.4 | 15.0 |
+| Input tokens | 694,000 (90–96% cached) | 234,000 (83–95% cached) |
+| First request | 5,900 | 5,200 |
+| Last request | 45,700 | 21,100 |
+| Output tokens | 9,600 (394 per request) | 1,900 (126 per request) |
+| Tool output put into history | 115 KB | 60 KB |
+| Reported cost | $0.017 | $0.005 |
+| Wall time | 416 s | 96 s |
+
+- **Caching works** for both, so stable prefixes are not the problem.
+- **The fixed part is the same size**: the first request is about 6,000 tokens for term2 and
+  5,000 for pi.
+- **Output is the biggest gap.** term2 writes five times the output per run and three times
+  per request. Output costs several times input, so this is likely the largest share of the
+  difference. Output includes reasoning; term2 sends no reasoning effort by default (the
+  provider's own default applies), and how pi was set on term2-dev is not in these logs.
+  Until both run at the same effort, the cost comparison is not like for like.
+  `explain.mjs --tokens` now reports term2's reasoning tokens and whether pi's replies carried
+  thinking.
+- **History grows twice as fast**: term2 makes about 1.6 times the requests and puts about
+  twice the tool output into history, half from shell commands (mostly test runs) and half
+  from file reads.

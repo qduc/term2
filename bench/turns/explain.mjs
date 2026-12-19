@@ -113,6 +113,7 @@ function term2Run(list) {
           input: event.tokens.input,
           cached: event.tokens.cacheRead,
           output: event.tokens.output,
+          reasoning: event.tokens.reasoning ?? null,
           usd: event.cost?.usd ?? null,
         };
       stops.push(`summary: ${event.outcome}${event.error ? ` (${oneLine(event.error, 80)})` : ''}`);
@@ -149,7 +150,14 @@ function tokenLine(tokens, inputs) {
     ? `; per request ${inputs[0]} first, ${inputs.at(-1)} last, ${Math.max(...inputs)} max`
     : '';
   const usd = typeof tokens.usd === 'number' ? `; $${tokens.usd.toFixed(3)}` : '';
-  return `input ${tokens.input} (${share}% cached), output ${tokens.output ?? '?'}${growth}${usd}`;
+  // Reasoning is part of output; pi reports no count, only whether its replies carried thinking.
+  const reasoning =
+    typeof tokens.reasoning === 'number'
+      ? ` (${tokens.reasoning} reasoning)`
+      : typeof tokens.thinkingReplies === 'number'
+      ? ` (${tokens.thinkingReplies} of ${inputs.length} replies carried thinking)`
+      : '';
+  return `input ${tokens.input} (${share}% cached), output ${tokens.output ?? '?'}${reasoning}${growth}${usd}`;
 }
 
 function piRun(list) {
@@ -159,7 +167,7 @@ function piRun(list) {
   const stops = [];
   const pendingCommands = new Map();
   let finalText = '';
-  const piTokens = { input: 0, cached: 0, output: 0, usd: 0, seen: false };
+  const piTokens = { input: 0, cached: 0, output: 0, usd: 0, thinkingReplies: 0, seen: false };
   const outputBytes = {};
   const inputs = [];
   for (const event of list) {
@@ -172,6 +180,12 @@ function piRun(list) {
       piTokens.cached += u.cacheRead ?? 0;
       piTokens.output += u.output ?? 0;
       piTokens.usd += u.cost?.total ?? 0;
+      if (
+        (Array.isArray(message.content) ? message.content : []).some((part) =>
+          /thinking|reasoning/i.test(part.type ?? ''),
+        )
+      )
+        piTokens.thinkingReplies += 1;
       inputs.push(input);
     }
     if (event.type === 'message_end' && (message.role ?? 'assistant') === 'assistant') {

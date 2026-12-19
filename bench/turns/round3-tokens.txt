@@ -1,0 +1,149 @@
+$ node bench/turns/explain.mjs <real-main> <real-branch> <real2-main> <real2-branch> <real-pi> --tokens
+
+== handlebars-2149 term2/real-main #1: ?, 25 requests, ? input tokens, ?s, exit none
+  tokens: input 628805 (93% cached), output 11203; per request 5924 first, 45142 last, 45142 max; $0.017
+  tool output: read_file 73k, shell 16k, run_code 12k, apply_patch 0k
+
+== js-yaml-817 term2/real-main #1: ?, 19 requests, ? input tokens, ?s, exit none
+  tokens: input 468651 (90% cached), output 6553; per request 5743 first, 45989 last, 45989 max; $0.013
+  tool output: shell 88k, read_file 32k, apply_patch 0k
+
+== js-yaml-817 term2/real-main #2: ?, 27 requests, ? input tokens, ?s, exit none
+  tokens: input 739597 (94% cached), output 12286; per request 5743 first, 47914 last, 47914 max; $0.019
+  tool output: read_file 63k, shell 49k, apply_patch 0k
+
+== ky-888 term2/real-main #1: ?, 23 requests, ? input tokens, ?s, exit none
+  tokens: input 588478 (91% cached), output 7249; per request 6491 first, 55619 last, 55619 max; $0.016
+  tool output: shell 84k, read_file 78k, run_code 4k, apply_patch 0k
+
+== ky-888 term2/real-main #2: ?, 22 requests, ? input tokens, ?s, exit none
+  tokens: input 650287 (93% cached), output 6947; per request 6492 first, 48146 last, 48146 max; $0.016
+  tool output: read_file 87k, shell 42k, apply_patch 0k
+
+== js-yaml-817 term2/real-branch #1: ?, 24 requests, ? input tokens, ?s, exit none
+  tokens: input 580190 (92% cached), output 9951; per request 5744 first, 46037 last, 46037 max; $0.016
+  tool output: read_file 65k, shell 39k, apply_patch 0k
+
+== js-yaml-817 term2/real-branch #2: ?, 31 requests, ? input tokens, ?s, exit none
+  tokens: input 1186623 (95% cached), output 14668; per request 5744 first, 60454 last, 60454 max; $0.026
+  tool output: read_file 81k, shell 58k, apply_patch 0k
+
+== ky-888 term2/real-branch #1: ?, 20 requests, ? input tokens, ?s, exit none
+  tokens: input 462199 (90% cached), output 7928; per request 6490 first, 45106 last, 45106 max; $0.014
+  tool output: shell 85k, read_file 37k, apply_patch 0k
+
+== ky-888 term2/real-branch #2: ?, 27 requests, ? input tokens, ?s, exit none
+  tokens: input 787512 (93% cached), output 11279; per request 6491 first, 54422 last, 54422 max; $0.020
+  tool output: shell 86k, read_file 57k, apply_patch 1k
+
+== click-3362 term2/real2-main #1: FAIL, 19 requests, 340999 input tokens, 234s, exit 0
+  tokens: input 340999 (92% cached), output 6116; per request 5772 first, 25658 last, 25658 max; $0.009
+  tool output: shell 31k, read_file 29k, apply_patch 1k
+
+== click-3362 term2/real2-main #2: FAIL, 17 requests, 285259 input tokens, 252s, exit 0
+  tokens: input 285259 (91% cached), output 3767; per request 5772 first, 24474 last, 24474 max; $0.008
+  tool output: shell 37k, read_file 29k, apply_patch 0k
+
+== handlebars-2149 term2/real2-main #1: FAIL, 30 requests, 1049509 input tokens, 649s, exit 0
+  tokens: input 1049509 (94% cached), output 11988; per request 5924 first, 63545 last, 63545 max; $0.024
+  tool output: shell 70k, read_file 70k, apply_patch 0k
+
+== handlebars-2149 term2/real2-main #2: FAIL, 28 requests, 901095 input tokens, 526s, exit 0
+  tokens: input 901095 (94% cached), output 10153; per request 5924 first, 53007 last, 53007 max; $0.020
+  tool output: read_file 68k, shell 52k, apply_patch 0k
+
+== isort-1922 term2/real2-main #1: FAIL, 21 requests, 430344 input tokens, 227s, exit 0
+  tokens: input 430344 (92% cached), output 6541; per request 5376 first, 32982 last, 32982 max; $0.011
+  tool output: shell 60k, read_file 29k, apply_patch 0k
+
+== isort-1922 term2/real2-main #2: FAIL, 18 requests, 471602 input tokens, 174s, exit 0
+  tokens: input 471602 (92% cached), output 6958; per request 5374 first, 37051 last, 37051 max; $0.012
+  tool output: shell 63k, read_file 37k, apply_patch 0k
+
+== tomlkit-714 term2/real2-main #1: PASS, 30 requests, 967670 input tokens, 871s, exit 0
+  tokens: input 967670 (95% cached), output 15157; per request 6112 first, 52276 last, 52276 max; $0.023
+  tool output: read_file 72k, shell 53k, apply_patch 0k
+
+== tomlkit-714 term2/real2-main #2: PASS, 28 requests, 1054075 input tokens, 353s, exit 0
+  tokens: input 1054075 (95% cached), output 12066; per request 6115 first, 55622 last, 55622 max; $0.023
+  tool output: read_file 79k, shell 72k, apply_patch 0k
+
+== click-3362 term2/real2-branch #1: FAIL, 17 requests, 388070 input tokens, 271s, exit 0
+  tokens: input 388070 (92% cached), output 5682; per request 5771 first, 32460 last, 32460 max; $0.010
+  tool output: read_file 55k, shell 33k, apply_patch 1k
+
+== click-3362 term2/real2-branch #2: FAIL, 16 requests, 301525 input tokens, 240s, exit 0
+  tokens: input 301525 (91% cached), output 4765; per request 5773 first, 26308 last, 26308 max; $0.008
+  tool output: shell 58k, read_file 11k, apply_patch 1k
+
+== handlebars-2149 term2/real2-branch #1: FAIL, 28 requests, 944503 input tokens, 592s, exit 0
+  tokens: input 944503 (94% cached), output 14145; per request 5923 first, 59303 last, 59303 max; $0.023
+  tool output: read_file 85k, shell 52k, apply_patch 0k
+
+== handlebars-2149 term2/real2-branch #2: FAIL, 21 requests, 618847 input tokens, 327s, exit 0
+  tokens: input 618847 (92% cached), output 10849; per request 5923 first, 49417 last, 49417 max; $0.017
+  tool output: shell 87k, read_file 21k, apply_patch 0k
+
+== isort-1922 term2/real2-branch #1: FAIL, 23 requests, 599717 input tokens, 274s, exit 0
+  tokens: input 599717 (93% cached), output 8478; per request 5374 first, 42248 last, 42248 max; $0.015
+  tool output: shell 91k, read_file 31k, apply_patch 0k
+
+== isort-1922 term2/real2-branch #2: FAIL, 36 requests, 817861 input tokens, 380s, exit 0
+  tokens: input 817861 (96% cached), output 12853; per request 5375 first, 34235 last, 34235 max; $0.019
+  tool output: run_code 40k, shell 24k, read_file 8k, apply_patch 0k
+
+== tomlkit-714 term2/real2-branch #1: PASS, 32 requests, 1076304 input tokens, 813s, exit 1
+  tokens: input 1076304 (95% cached), output 10220; per request 6113 first, 49748 last, 49748 max; $0.022
+  tool output: read_file 81k, shell 49k, apply_patch 0k
+
+== tomlkit-714 term2/real2-branch #2: PASS, 28 requests, 1016989 input tokens, 479s, exit 0
+  tokens: input 1016989 (95% cached), output 12566; per request 6114 first, 55483 last, 55483 max; $0.023
+  tool output: read_file 122k, shell 25k, apply_patch 0k
+
+== click-3362 pi/real-pi #1: FAIL, 15 requests, ? input tokens, 164s, exit 0
+  tokens: input 233630 (91% cached), output 2076; per request 5000 first, 21280 last, 21280 max; $0.005
+  tool output: read 57k, bash 8k, edit 0k, write 0k
+
+== click-3362 pi/real-pi #2: FAIL, 11 requests, ? input tokens, 112s, exit 0
+  tokens: input 149617 (89% cached), output 1622; per request 5000 first, 16703 last, 16703 max; $0.004
+  tool output: read 39k, bash 9k, edit 0k
+
+== handlebars-2149 pi/real-pi #1: FAIL, 13 requests, ? input tokens, 68s, exit 0
+  tokens: input 240741 (89% cached), output 1968; per request 5212 first, 27395 last, 27395 max; $0.006
+  tool output: read 58k, bash 26k, edit 0k, write 0k
+
+== handlebars-2149 pi/real-pi #2: FAIL, 17 requests, ? input tokens, 85s, exit 0
+  tokens: input 246692 (91% cached), output 1757; per request 5214 first, 20943 last, 20943 max; $0.005
+  tool output: read 39k, bash 18k, edit 0k
+
+== isort-1922 pi/real-pi #1: FAIL, 17 requests, ? input tokens, 63s, exit 0
+  tokens: input 174947 (92% cached), output 1691; per request 4656 first, 14013 last, 14013 max; $0.004
+  tool output: bash 21k, read 13k, edit 0k
+
+== isort-1922 pi/real-pi #2: FAIL, 9 requests, ? input tokens, 43s, exit 0
+  tokens: input 113136 (83% cached), output 1010; per request 4654 first, 18761 last, 18761 max; $0.003
+  tool output: bash 39k, read 20k, edit 0k
+
+== js-yaml-817 pi/real-pi #1: FAIL, 23 requests, ? input tokens, 127s, exit 0
+  tokens: input 431282 (94% cached), output 2552; per request 4972 first, 26173 last, 26173 max; $0.008
+  tool output: bash 38k, read 30k, edit 0k
+
+== js-yaml-817 pi/real-pi #2: PASS, 11 requests, ? input tokens, 74s, exit 0
+  tokens: input 146638 (88% cached), output 1511; per request 4970 first, 17982 last, 17982 max; $0.004
+  tool output: read 26k, bash 18k, edit 0k
+
+== ky-888 pi/real-pi #1: FAIL, 11 requests, ? input tokens, 123s, exit 0
+  tokens: input 168750 (83% cached), output 1403; per request 5737 first, 27837 last, 27837 max; $0.005
+  tool output: bash 57k, read 32k, edit 0k
+
+== ky-888 pi/real-pi #2: FAIL, 25 requests, ? input tokens, 124s, exit 0
+  tokens: input 489264 (95% cached), output 2585; per request 5737 first, 25817 last, 25817 max; $0.009
+  tool output: bash 43k, read 29k, edit 1k
+
+== tomlkit-714 pi/real-pi #1: FAIL, 16 requests, ? input tokens, 105s, exit 0
+  tokens: input 296975 (92% cached), output 2910; per request 5382 first, 22872 last, 22872 max; $0.006
+  tool output: read 55k, bash 11k, edit 0k, write 0k
+
+== tomlkit-714 pi/real-pi #2: PASS, 12 requests, ? input tokens, 60s, exit 0
+  tokens: input 116555 (89% cached), output 1563; per request 5379 first, 13252 last, 13252 max; $0.003
+  tool output: bash 21k, read 7k, edit 0k

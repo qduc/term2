@@ -164,7 +164,7 @@ export class OpenAIChatCompletionsModel implements StreamedModelTurn {
       hasMaterialOutput = true;
       return text;
     };
-    for await (const chunk of response) {
+    for await (const chunk of rejectMalformedFrames(response as AsyncIterable<any>)) {
       if ((chunk as any).error != null) {
         pendingTrivialWhitespace = '';
         throw normalizeChatCompletionError((chunk as any).error);
@@ -383,6 +383,31 @@ function normalizeChatUsage(usage: any): StreamedModelUsage {
     ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
     ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
   };
+}
+
+/**
+ * The SDK parses each SSE `data:` line with JSON.parse while iterating. A frame
+ * cut or garbled in transit (a proxy truncating a line, a corrupted chunk)
+ * surfaces as a bare SyntaxError that ended the turn. It is a broken stream, so
+ * it fails like one: without a terminal event, recoverable by the engine.
+ */
+async function* rejectMalformedFrames<T>(stream: AsyncIterable<T>): AsyncGenerator<T> {
+  const iterator = stream[Symbol.asyncIterator]();
+  try {
+    for (;;) {
+      let next: IteratorResult<T>;
+      try {
+        next = await iterator.next();
+      } catch (error) {
+        if (error instanceof SyntaxError) throw missingStreamTerminal('malformed_frame');
+        throw error;
+      }
+      if (next.done) return;
+      yield next.value;
+    }
+  } finally {
+    await iterator.return?.();
+  }
 }
 
 function normalizeChatCompletionError(error: unknown): OpenAICompatibleError {

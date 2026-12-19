@@ -75,3 +75,91 @@ export function decodeSseText(input: string, carry = ''): { frames: SseFrame[]; 
   const frames = parts.map((part) => parseFrame(part.split('\n'))).filter((frame): frame is SseFrame => frame !== null);
   return { frames, carry: nextCarry };
 }
+
+/**
+ * Both server streams write a `: heartbeat` comment every 15 s. A connection that
+ * delivers nothing for three heartbeats is dead even though the socket never errored:
+ * a phone that switched networks or slept, or a NAT that dropped the flow, leaves
+ * `reader.read()` pending forever while the page still shows the session as live.
+ */
+export const STREAM_SILENCE_LIMIT_MS = 45_000;
+
+export class StreamSilentError extends Error {
+  constructor(limitMs: number) {
+    super(`No data or heartbeat for ${Math.round(limitMs / 1000)}s; reconnecting.`);
+    this.name = 'StreamSilentError';
+  }
+}
+
+/** One read that fails with StreamSilentError after `limitMs` of silence. The caller cancels the reader. */
+export async function readOrSilent<T>(
+  reader: ReadableStreamDefaultReader<T>,
+  limitMs = STREAM_SILENCE_LIMIT_MS,
+): Promise<ReadableStreamReadResult<T>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StreamSilentError(limitMs)), limitMs);
+  });
+  try {
+    return await Promise.race([reader.read(), silent]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The reconnect backoff, cut short when the browser reports the network is back or
+ * the page becomes visible again: waiting out a 10 s backoff after the phone wakes
+ * would leave a stale view on screen for nothing. Resolves `true` when woken early.
+ */
+export function waitToReconnect(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve(false);
+    const finish = (woken: boolean) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      if (typeof window !== 'undefined') window.removeEventListener('online', onWake);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+      resolve(woken);
+    };
+    const onAbort = () => finish(false);
+    const onWake = () => finish(true);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') finish(true);
+    };
+    const timer = setTimeout(() => finish(false), ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (typeof window !== 'undefined') window.addEventListener('online', onWake);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+  });
+}
+
+/**
+ * One connection attempt's signal: it follows `signal`, and aborts on its own if the
+ * response headers have not arrived within `limitMs` (a request sent into a dead
+ * network otherwise waits on the operating system's connect timeout). Call
+ * `connected()` once headers arrive, so a healthy long-lived body is never cut, and
+ * `release()` when the attempt is over, which detaches it from `signal`.
+ */
+export function connectAttempt(signal: AbortSignal, limitMs = STREAM_SILENCE_LIMIT_MS) {
+  const attempt = new AbortController();
+  const follow = () => attempt.abort(signal.reason);
+  if (signal.aborted) follow();
+  else signal.addEventListener('abort', follow, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(
+    () => attempt.abort(new StreamSilentError(limitMs)),
+    limitMs,
+  );
+  const connected = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  return {
+    signal: attempt.signal,
+    connected,
+    release() {
+      connected();
+      signal.removeEventListener('abort', follow);
+    },
+  };
+}

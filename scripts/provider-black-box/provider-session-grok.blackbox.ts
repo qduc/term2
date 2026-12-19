@@ -244,8 +244,9 @@ function reply(mode: Mode, request: GrokCapturedRequest, response: import('node:
 }
 
 // The loopback fixture always accepts the connection and injects its failures at the HTTP or
-// stream level, so a transport "Connection error." means the turn ended without reaching it.
-const UNREACHED = 'Connection error.';
+// stream level, so a transport connection failure means the turn ended without reaching it.
+// `toModelFailure` words the SDK's "Connection error." as "Could not reach the model provider (...)".
+const UNREACHED = ['Could not reach the model provider', 'Connection error.'];
 
 async function submitPrompt(text: string): Promise<void> {
   // submit-ok: error-path turns (native error, truncated stream, rejection) the test asserts after they end

@@ -150,6 +150,20 @@ separately from log copy. Provider rejection text does not establish an observed
 missing terminal. Recovery still distinguishes interrupted delivery from a
 provably unsent or ambiguous request; the persisted error remains portable.
 
+`toModelFailure` gives the same `connection_interrupted` evidence to three other
+ways a started stream ends early: undici's mid-body `TypeError: terminated` (a reset,
+dropped link or proxy cut), an OpenAI-SDK in-band error frame whose code or type is
+transient (`overloaded`, `server_error`, `api_error`, ...; those are also retryable
+before any output), and, from the chat-completions reader, a frame the SDK could not
+parse (`missingStreamTerminal('malformed_frame')`). The generation guard's
+`stream_inactivity` trip joins them one layer up (`asRecoverableStall`), once in a row:
+a stall on a request that was already a recovery dispatch stays terminal. A quota or
+balance frame never gets the evidence. The SDK's
+`Connection error.` and `terminated` messages are reworded as "Could not reach the
+model provider (...)" and "The connection to the model provider dropped while the
+response was streaming (...)". `tests/cli/network-recovery.integration.test.ts`
+drives each fault through the built CLI.
+
 ## Anthropic prompt caching
 
 Native Anthropic requests mark the last function-tool definition for a five-minute

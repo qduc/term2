@@ -1,4 +1,5 @@
 /** Live provider failures. Only the portable ModelError fields belong in facts. */
+import { APIConnectionError, APIError } from 'openai';
 import type { ModelCapabilities, ModelError } from './index.js';
 import { describeError, isAbortLikeError } from './error-helpers.js';
 import {
@@ -7,6 +8,7 @@ import {
   isPreviousResponseNotFoundError,
   isRecoverableIncompleteStreamClose,
   isRetryableTransportError,
+  isTerminatedError,
 } from './failure/retry-error-classification.js';
 import {
   isMissingChainedToolOutputError,
@@ -51,11 +53,12 @@ export function toModelFailure(error: unknown, signal?: AbortSignal, scope?: Fai
   }
   const reauthentication = findReauthenticationRequiredError(error);
   const typed = typedDispatchFailure(error);
-  const evidence = recoveryEvidence(error, typed, scope, status);
-  const described = describedFailure(error, typed, evidence);
   const code = providerCode(error);
   // A quota or balance fact is not a rate limit, even when the HTTP status is 429.
   const billing = billingClass(code, status, message);
+  // An in-band quota or balance frame ends the stream too, but no retry clears it.
+  const evidence = billing ? undefined : recoveryEvidence(error, typed, scope, status);
+  const described = describedFailure(error, typed, evidence);
   const kind: ModelError['kind'] =
     signal?.aborted || isAbortLikeError(error)
       ? 'cancelled'
@@ -122,6 +125,18 @@ function recoveryEvidence(
     return 'provider_state_rejected';
   if (isRecoverableIncompleteStreamClose(error)) return 'connection_interrupted';
   if (typed instanceof AmbiguousModelOutcomeError) return 'ambiguous_outcome';
+  // undici reports a socket that died while the response body was streaming
+  // (RST, a dropped Wi-Fi link, an idle proxy cut) as `TypeError: terminated`;
+  // failures before the response headers surface as `fetch failed` instead.
+  // That is the same event as a clean close without the protocol terminal
+  // above, so it gets the same evidence. Without it, a reset after the first
+  // streamed character ended the whole turn while a FIN at the same point
+  // was rolled back and retried.
+  if (!typed && isTerminatedError(error)) return 'connection_interrupted';
+  // A transient error frame inside an already-started stream ends it before
+  // its terminal event too; the provider closed the stream rather than the network.
+  if (!typed && isInBandStreamError(error) && classifyUpstreamRetryableError(error).retryable)
+    return 'connection_interrupted';
   if (decideRecoverableModelRetry(error, 0).kind === 'retry') return 'model_behavior';
   if (scope?.capabilities.standardServiceTier && scope.flex && status === 503) return 'service_tier_rejected';
   if (
@@ -206,7 +221,21 @@ function recoveryMessage(input: {
     return appendHint(input.message, MODEL_ID_HINT);
   }
   if (input.kind === 'rate_limit') return rateLimitMessage(input.message, input.retryAfterMs);
+  if (input.kind === 'network') return networkMessage(input.message);
   return input.message;
+}
+
+/**
+ * Transport errors reach the user as undici/SDK fragments ("terminated: other side
+ * closed", "Connection error.: getaddrinfo ENOTFOUND host"). Say which phase failed
+ * and keep the raw detail in parentheses for diagnosis.
+ */
+function networkMessage(message: string): string {
+  if (/^terminated\b/i.test(message))
+    return `The connection to the model provider dropped while the response was streaming (${message}).`;
+  if (!/^Connection error\./i.test(message)) return message;
+  const detail = message.replace(/^Connection error\.:?\s*/i, '');
+  return detail ? `Could not reach the model provider (${detail}).` : 'Could not reach the model provider.';
 }
 
 /** Append the typed retry-after when the producer sentence does not already state it. */
@@ -240,6 +269,11 @@ function statusOf(error: unknown): number | undefined {
   const value = error as { status?: unknown; statusCode?: unknown } | null;
   const status = value?.status ?? value?.statusCode;
   return typeof status === 'number' ? status : undefined;
+}
+
+/** The OpenAI SDK raises a stream's `data: {"error": ...}` frame as an APIError with no HTTP status. */
+function isInBandStreamError(error: unknown): boolean {
+  return error instanceof APIError && error.status === undefined && !(error instanceof APIConnectionError);
 }
 
 function isConnectionError(error: unknown): boolean {

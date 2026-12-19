@@ -61,7 +61,12 @@ imports Session, Engine or adopted code, and never opens conversation storage.
   the admission embedded in `turn_started` (never a second same-seq frame).
 - Plain stdout streams answer deltas and writes only the suffix a completed
   message did not stream. A completed turn ends stdout with one newline; a
-  failed or cancelled turn leaves partial output unterminated.
+  failed or cancelled turn leaves partial output unterminated. When recovery
+  withdraws an attempt that already streamed text (a cut stream retried from the
+  start), that text stays on stdout, which cannot be unwritten; the writer ends its
+  line and prints `[retry] The response was interrupted; restarting it from the
+  beginning.` on stderr, so the retried answer starts on its own line. JSON output
+  carries the restart in `text_delta.fullText`.
 - The programmatic `runDirectHeadless` result takes `finalText` from the accepted
   terminal answer, not a streamed or intermediate message. A failure or missing
   accepted answer returns an empty string. Legacy JSON completion records still

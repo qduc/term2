@@ -22,6 +22,7 @@ patchedDependencies:
   ink@7.0.1: patches/ink@7.0.1.patch
   # Next dev can publish an incomplete startup scan after a newer one. Recheck on upgrade.
   next@16.2.4: patches/next@16.2.4.patch
+  '@qduc/agent-core@0.3.0-alpha.4': patches/@qduc__agent-core@0.3.0-alpha.4.patch
 # The Claude executor drives the user's own `claude` binary; the SDK's bundled 400 MB copy is never used.
 ignoredOptionalDependencies:
   - '@anthropic-ai/claude-agent-sdk-darwin-arm64'

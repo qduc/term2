@@ -239,7 +239,20 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
         case 'message': {
           if (!forTurn) break;
           const message = event.payload.message;
-          if (message.role !== 'assistant' || message.draft === true || message.presentation?.withdrawn === true) break;
+          if (message.role === 'assistant' && message.presentation?.withdrawn === true) {
+            // A cut stream's partial text stays on stdout (it cannot be unwritten), but
+            // the retried answer must not run on from it mid-word: end the abandoned
+            // line and say why on stderr. `streamedByMessage` drops the key so a
+            // repeated withdrawal of the same draft writes nothing more.
+            const streamed = streamedByMessage.get(message.id) ?? 0;
+            streamedByMessage.delete(message.id);
+            if (output === 'plain' && streamed > 0) {
+              io.stdout.write('\n');
+              if (!quiet) io.stderr.write('[retry] The response was interrupted; restarting it from the beginning.\n');
+            }
+            break;
+          }
+          if (message.role !== 'assistant' || message.draft === true) break;
           const key = event.payload.replacesDraftId ?? message.id;
           const streamed = streamedByMessage.get(key) ?? 0;
           if (output === 'plain' && message.text.length > streamed) {

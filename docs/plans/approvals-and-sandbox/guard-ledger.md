@@ -4403,3 +4403,64 @@ checks remain; historical focused results are archived at
 `1c00c1f4:docs/test-results.json`. No live activation. Rollback must retain extended
 state; older binaries can refuse new optional fields. Independent verification
 disposition is historical evidence, not an assumed live-safety claim.
+
+## Provider stream stalls recover like cuts; web streams detect dead connections (2026-12-19)
+
+Supersedes the recovery semantics of "GenerationStreamDeadlines total-deadline false
+positive" and "Provider transport timeouts handed to the stream-idle guard" above. The
+idle window, its default and its configuration are unchanged.
+
+Incident (fault-injection sweep; regression coverage in `tests/cli/network-recovery.integration.test.ts` and `tests/web-client/browser/dead-connection.flow.ts`): a
+chat-completions stream cut after its first delivered frame ended the turn when the cut
+was a socket reset (`TypeError: terminated`), a stall, an in-band `overloaded` frame or a
+malformed frame, while a clean close at the same point (`IncompleteStreamTerminalError`)
+was rolled back and replayed from full history. The two differed only in how the
+transport failed, not in what was known about the request: in every case it was accepted
+and its outcome unobserved.
+
+```text
+Harm prevented: a network hiccup after the first streamed byte ending a turn (and its
+  tool-loop progress) that a retry would have finished; a dead web/phone event stream
+  showing a live session that receives nothing.
+Scope and execution paths: every guarded model.stream request (root, subagents,
+  non-interactive); the web client's session and session-list SSE readers.
+Guard class: inactivity watchdog (both).
+Enforcement owner: GenerationStreamDeadlines (unchanged); web: readOrSilent in
+  web-client/lib/term2/sse.ts.
+Recovery owner: the agent-core DirectRecovery episode, unchanged limits
+  (agent.retryAttempts transient retries, 90 s recovery clock). A `stream_inactivity` trip
+  is now rethrown by asRecoverableStall as ModelFailure(kind network, retryable) with
+  `connection_interrupted` evidence: the same path as a close without a terminal event.
+  Only the first stall in a row: a stall on a request that was itself a recovery
+  dispatch (`recovery.dispatchClaimed`) stays terminal, so a provider that is silent past
+  the window every time costs two windows, not one per configured retry (independent
+  review finding). Size, reasoning and runaway trips stay terminal (AmbiguousModelOutcomeError).
+Measured signal: unchanged for the provider guard. Web: no bytes at all, heartbeat comments
+  included, for STREAM_SILENCE_LIMIT_MS = 45 s; both servers write a heartbeat every 15 s.
+  The same limit bounds a connection attempt until its response headers arrive
+  (connectAttempt), since a request sent into a dead network otherwise waits on the OS.
+Legitimate work producing the same signal: a provider that buffers its whole answer
+  for longer than the idle window (the 600 s default exists for it); a trip there now costs
+  a replay rather than the turn. Web: none while the server heartbeats.
+Action: abort and retry (provider); cancel the reader and reconnect from the folded
+  cursor (web). The backoff restarts when the browser fires `online` or the page
+  becomes visible.
+Partial-work settlement: a text-only partial is withdrawn (its display stays, marked
+  withdrawn); an attempt whose only output was reasoning deltas or unfinished tool
+  arguments is withdrawable with nothing to remove (agent-core patch, see
+  docs/reference/release-agent-core.md). An admitted item (completed tool call) is
+  never withdrawn, so no tool runs twice. Known cosmetic limit: the abandoned attempt's
+  reasoning deltas stay displayed and the retry's follow them, as withdrawn text does.
+Retry, fallback, and provider-continuity semantics: full-history rebuild with chaining
+  disabled, as for any connection_interrupted retry.
+Observability: the guard message (window, streamed progress) becomes the retry notice
+  and, after the last retry, the turn error.
+Persisted-setting migration: none.
+Rollback boundary: asRecoverableStall in generation-guard.ts; the terminated, in-band
+  (never for quota/balance frames) and malformed-frame classification in model/failure.ts, upstream-retry-policy.ts and
+  openai-chat-completions-model.ts; the agent-core patch; the three web-client files.
+```
+
+Open question for the owner: the 600 s idle default means a dead connection still costs ten
+minutes before the retry. It was chosen for buffered providers that send nothing for
+minutes; lowering it is a default change and needs that evidence first.

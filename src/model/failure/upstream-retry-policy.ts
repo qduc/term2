@@ -24,6 +24,10 @@ type HeaderSource =
 
 const RATE_LIMIT_MESSAGE_PATTERNS = ['rate limit', 'too many requests', 'rate_limit'];
 
+/** Symbolic codes/types providers use for a transient server-side failure (OpenAI, Anthropic, gateways). */
+const TRANSIENT_ERROR_CODE =
+  /^(?:overloaded|overloaded_error|server_error|internal_error|internal_server_error|api_error|service_unavailable|unavailable|bad_gateway|gateway_timeout|upstream_error|timeout)$/;
+
 const getMessage = (error: unknown): string => {
   if (typeof error === 'string') return error;
   if (error && typeof error === 'object') {
@@ -226,6 +230,18 @@ function classifyUpstreamError(error: unknown): UpstreamRetryClassification {
       status: 429,
       retryAfterMs: getRetryAfterMs(error) ?? getRetryAfterMs((error as any).error),
       reason: 'rate-limit-code',
+    };
+  }
+
+  // In-band stream errors (`data: {"error": {...}}`) arrive without an HTTP
+  // status: the response already started with 200. Their code/type is the only
+  // signal, and an overloaded or internal failure there is as transient as the
+  // 503/529 it would have been before the headers were sent.
+  if (TRANSIENT_ERROR_CODE.test(rawCode) || TRANSIENT_ERROR_CODE.test(rawType)) {
+    return {
+      retryable: true,
+      retryAfterMs: getRetryAfterMs(error) ?? getRetryAfterMs((error as any).error),
+      reason: 'transient-error-code',
     };
   }
 

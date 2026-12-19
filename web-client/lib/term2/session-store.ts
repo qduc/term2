@@ -12,7 +12,7 @@ import { resolveImageRefs } from './image-refs';
 import { term2Client, Term2ApiError } from '../api/term2';
 import { isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';
 import { present, type PresentConnection, type PresentInteractions } from './present';
-import { SseDecoder } from './sse';
+import { connectAttempt, readOrSilent, SseDecoder, waitToReconnect } from './sse';
 import type { InteractionProjection, Term2ConnectionStatus, Term2SessionView } from './types';
 
 const MAX_RECONNECT_DELAY = 10_000;
@@ -130,7 +130,6 @@ export class Term2SessionStore {
   #controller: AbortController | null = null;
   #flushFrame: number | null = null;
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
-  #retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** With diagnostics on, the last frames received (for the diagnostics panel only; nothing reads state from it). */
   readonly frames: unknown[] | null;
 
@@ -169,7 +168,6 @@ export class Term2SessionStore {
   close(): void {
     this.#controller?.abort();
     this.#controller = null;
-    if (this.#retryTimer) clearTimeout(this.#retryTimer);
     this.#cancelFlush();
   }
 
@@ -266,9 +264,11 @@ export class Term2SessionStore {
     this.#connection = { phase: 'connecting', error: null };
     this.#publish(true);
     while (!signal.aborted) {
+      const attempt = connectAttempt(signal);
       try {
         const cursor = this.#snapshot?.seq ?? null;
-        const response = await term2Client.openDirectEvents(this.sessionId, cursor, signal);
+        const response = await term2Client.openDirectEvents(this.sessionId, cursor, attempt.signal);
+        attempt.connected();
         const replay = response.data.headers.get('x-term2-replay');
         if (replay !== 'atomic') {
           await response.data.body?.cancel();
@@ -281,7 +281,7 @@ export class Term2SessionStore {
         const sseDecoder = new SseDecoder();
         try {
           for (;;) {
-            const { value, done } = await reader.read();
+            const { value, done } = await readOrSilent(reader);
             if (done || signal.aborted) break;
             for (const sse of sseDecoder.read(decoder.decode(value, { stream: true }))) {
               if (sse.event === 'session.resync_required') throw new Error('Session observation interrupted.');
@@ -318,11 +318,12 @@ export class Term2SessionStore {
         }
         this.#connection = { ...this.#connection, phase: 'reconnecting', error: 'Connection interrupted; retrying.' };
         this.#publish(true);
+      } finally {
+        attempt.release();
       }
-      await new Promise<void>((resolve) => {
-        this.#retryTimer = setTimeout(resolve, delay);
-      });
-      delay = Math.min(MAX_RECONNECT_DELAY, delay * 2);
+      // The network coming back (or the page waking) retries now and restarts the backoff.
+      const woken = await waitToReconnect(delay, signal);
+      delay = woken ? BACKOFF_BASE : Math.min(MAX_RECONNECT_DELAY, delay * 2);
     }
   }
   #reloadRequired(message: string): void {

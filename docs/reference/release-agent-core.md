@@ -10,6 +10,21 @@ After the prerelease is available from npm, update Term2's manifest and lockfile
 together and verify the affected journeys through Term2. Term2's publishing
 workflow publishes only `@qduc/term2`.
 
+## Active patch: withdrawable progress-only attempts
+
+`patches/@qduc__agent-core@0.3.0-alpha.4.patch` (wired in `pnpm-workspace.yaml`
+`patchedDependencies`) changes `dist/engine/turn-model.js`. Before it, a stream cut after
+it had shown only reasoning deltas or unfinished tool-call arguments counted as committed
+output, so recovery stopped and the turn failed; a cut after visible text was rolled back
+and retried. The patch makes any attempt without an admitted item withdrawable (an admitted
+item, such as a completed tool call, still never is, so no tool runs twice) and skips the
+withdrawn-text event when there is no partial text to settle.
+`tests/cli/network-recovery.integration.test.ts` covers both cases through the built CLI.
+
+The source change is in `packages/core/src/engine/turn-model.ts` of
+`qduc/agent-runtime`. When a release carries it, bump the pin, delete the patch file and
+its `patchedDependencies` entry and the lockfile's `patch_hash`, and rerun that test.
+
 ## Retired unknown-model context patch
 
 Term2 pinned `@qduc/agent-core@0.2.0-alpha.2` with a pnpm patch that backported

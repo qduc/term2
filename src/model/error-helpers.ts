@@ -1,4 +1,6 @@
 const GENERIC_ERROR_MESSAGES = new Set([
+  // The OpenAI SDK's wrapper for anything its fetch throws; the cause says what actually failed.
+  'connection error.',
   'fetch failed',
   'failed to fetch',
   'network error',
@@ -87,7 +89,10 @@ export const describeError = (error: unknown): string => {
 
   const [firstMessage, ...rest] = messages;
   if (GENERIC_ERROR_MESSAGES.has(firstMessage.toLowerCase())) {
-    return `${firstMessage}: ${rest[0]}`;
+    // Skip wrappers that are generic too ("Connection error." around "fetch failed"), so the
+    // sentence names the failure itself, such as a reset socket or a refused connection.
+    const specific = rest.find((message) => !GENERIC_ERROR_MESSAGES.has(message.toLowerCase())) ?? rest[0];
+    return `${firstMessage}: ${specific}`;
   }
 
   return firstMessage;

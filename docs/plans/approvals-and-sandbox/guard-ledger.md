@@ -2429,11 +2429,17 @@ qualify. Settled-tool recovery still requires all completed pairs in reconciled
 history; it does not rerun completed tool bodies. Provider and in-loop retry
 continue refusing this timeout; only session recovery owns the new admission.
 
-Configuration: existing `agent.retryAttempts` (nonnegative integer, session
-fallback 2) remains authoritative, including 0/1/2/custom. No new setting, default,
+Configuration: existing `agent.retryAttempts` (nonnegative integer, default 6
+since 2026-12-19, was 2) remains authoritative, including 0/1/2/custom. No new setting, default,
 persistence migration or counter. For this typed exception only, existing shared
 physical-recovery/replay counters are compared with the configured retry count,
 not fixed 3/1. The classifier also checks its existing transient retry count.
+With the default of 6 this admits up to 6 zero-frame replays, about 7 × 90s of
+silence before the error, against 3 × 90s at 2; each replay may be a request the
+provider already ran. The default rose for ordinary dropped connections, which
+came in bursts of up to 4 in real runs and get about 31s of backoff at 6. A
+separate, lower cap for zero-frame and silent replays needs an
+`@qduc/agent-core` change (it has one `maxTransientRetries` knob).
 Only the measured watchdog wait is credited against elapsed recovery time, capped
 by elapsed time already charged. First failure starts the clock lazily; later
 90s receive silence cannot consume another retry's overhead allowance. Backoff,

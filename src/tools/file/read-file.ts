@@ -89,12 +89,15 @@ function markReadFileCut(params: {
 
   // Not even the first line fits: show its start and say so, rather than nothing.
   const partial = `the start of line ${fromLine}`;
-  const room = maxBytes - bytes(build('', partial));
+  const longLine = ` Line ${fromLine} alone is longer than the output limit.${
+    fromLine < toLine ? readOn(fromLine + 1) : ''
+  }`;
+  const room = maxBytes - bytes(build('', partial, longLine));
   // Too small a limit for the marker itself: the cut text is within the limit, keep it.
   if (room <= 0) return cutText;
   let start = (numberedLines[0] ?? '').slice(0, room);
   while (bytes(start) > room) start = start.slice(0, -1);
-  return build(start.replace(/[\uD800-\uDBFF]$/, ''), partial);
+  return build(start.replace(/[\uD800-\uDBFF]$/, ''), partial, longLine);
 }
 
 /** Detect image formats that the model adapters can send as image content. */

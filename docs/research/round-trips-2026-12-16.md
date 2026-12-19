@@ -337,3 +337,14 @@ term2 spent about 700,000 input tokens per run on the real set (16 runs of the s
 launch), about 29,000 per request, or about 2.8 million per solved issue. How much of that
 the provider served from its prompt cache is not in these logs; `run.mjs` now records
 cached and output tokens for term2 and pi, and `score.mjs` shows the cached share.
+
+### Retrying dropped connections longer (2026-12-19)
+
+`agent.retryAttempts` now defaults to 6 instead of 2. Retries back off from half a second,
+doubling each time, so term2 now keeps trying for about 30 seconds before it gives up on a
+request, instead of about 3. Only retryable failures are affected; authentication and
+invalid-request errors still stop at once, and a setting the user chose still wins. A
+temporary loopback check (a provider that drops the connection for the first few requests)
+against the built CLI with default settings: `main` gave up after 3 requests in 3.3 s with
+4 drops; this branch recovered after 4 drops (5 requests, 9.1 s) and, with 7 drops, gave up
+after 7 requests in 34.6 s with the same `Connection error.` the live runs showed.

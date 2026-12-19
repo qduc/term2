@@ -117,7 +117,7 @@ const AgentSettingsObjectSchema = z.object({
   // for this many ms. Re-arms on every streamed delta, so long legitimate
   // reasoning survives while a silent stall is cut. 0 disables it.
   maxModelStreamIdleMs: z.number().int().nonnegative().default(600_000),
-  retryAttempts: z.number().int().nonnegative().default(2),
+  retryAttempts: z.number().int().nonnegative().default(6),
   transport: z.enum(['websocket', 'http']).default('websocket'),
   maxParallelToolCalls: z
     .number()
@@ -1190,7 +1190,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
     maxStreamOutputChars: 100_000,
     maxModelRequestDurationMs: 0,
     maxModelStreamIdleMs: 600_000,
-    retryAttempts: 2,
+    retryAttempts: 6,
     transport: 'websocket',
     maxParallelToolCalls: 3,
     backgroundCheckIn: {

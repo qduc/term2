@@ -913,7 +913,9 @@ row('R14', 'no prompt, non-TTY, outside home: interactive-terminal refusal', asy
   }
 });
 
-row('R15', 'stalled stream: idle limit ends the turn as failed, text kept, no retry', async () => {
+row('R15', 'stalled stream: retried once, a second stall ends the turn as failed, retry text kept', async () => {
+  // A stall is recovered like a cut connection, but only once in a row: a provider that stalls again
+  // must not cost every configured retry a full idle window.
   const stalled = () => ({
     actions: [{ data: chunk({ role: 'assistant', content: 'partial' }) }, { hold: true }],
   });
@@ -921,13 +923,24 @@ row('R15', 'stalled stream: idle limit ends the turn as failed, text kept, no re
   try {
     const r = await runCli(s, ['say hello']);
     assert.equal(r.code, 1, r.stderr);
-    assert.equal(r.stdout, 'partial');
-    assert.equal(s.requests.length, 1, 'a stall is not retried');
-    assert.match(r.stderr, /^error Model request stalled with no streamed output[^\n]*\(text 7, [^\n]*\n$/);
-    const file = onlyFile(s.convDir);
-    const facts = readFacts(file);
+    assert.equal(r.stdout, 'partial\npartial', 'the abandoned line is ended before the retry prints');
+    assert.equal(s.requests.length, 2, 'one retry, not one per configured attempt');
+    assert.match(
+      r.stderr,
+      /^\[retry\] The response was interrupted; restarting it from the beginning\.\nerror Model request stalled with no streamed output[^\n]*\(text 7, [^\n]*\n$/,
+    );
+    const facts = readFacts(onlyFile(s.convDir));
     assert.equal(facts.at(-1).outcome, 'failed');
-    assert.equal(deltas(facts), 'partial');
+    const texts = facts.filter((fact) => fact.type === 'text_delta');
+    assert.deepEqual(
+      texts.map((fact) => [fact.delta, fact.withdrawn === true]),
+      [
+        ['partial', false],
+        ['', true],
+        ['partial', false],
+      ],
+      'the first attempt is withdrawn; the retry text is kept',
+    );
   } finally {
     await s.close();
   }

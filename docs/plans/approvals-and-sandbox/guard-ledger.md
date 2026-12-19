@@ -4447,8 +4447,8 @@ Action: abort and retry (provider); cancel the reader and reconnect from the fol
   becomes visible.
 Partial-work settlement: a text-only partial is withdrawn (its display stays, marked
   withdrawn); an attempt whose only output was reasoning deltas or unfinished tool
-  arguments is withdrawable with nothing to remove (agent-core patch, see
-  docs/reference/release-agent-core.md). An admitted item (completed tool call) is
+  arguments is withdrawable with nothing to remove (`@qduc/agent-core`
+  0.3.0-alpha.5, qduc/agent-runtime#23). An admitted item (completed tool call) is
   never withdrawn, so no tool runs twice. Known cosmetic limit: the abandoned attempt's
   reasoning deltas stay displayed and the retry's follow them, as withdrawn text does.
 Retry, fallback, and provider-continuity semantics: full-history rebuild with chaining
@@ -4458,7 +4458,7 @@ Observability: the guard message (window, streamed progress) becomes the retry n
 Persisted-setting migration: none.
 Rollback boundary: asRecoverableStall in generation-guard.ts; the terminated, in-band
   (never for quota/balance frames) and malformed-frame classification in model/failure.ts, upstream-retry-policy.ts and
-  openai-chat-completions-model.ts; the agent-core patch; the three web-client files.
+  openai-chat-completions-model.ts; the agent-core pin (alpha.5); the three web-client files.
 ```
 
 Open question for the owner: the 600 s idle default means a dead connection still costs ten

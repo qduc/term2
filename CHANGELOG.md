@@ -1,3 +1,25 @@
+## [2.9.0] - 2026-12-20
+
+### Features
+
+- Let YOLO mode bypass permission gates and surface the Docker approval prompt variant in the web UI.
+- Detect an unusable shell sandbox once per process and report it up front in TUI/headless output (honouring `--quiet`) and shell tool guidance; unsandboxed execution remains approval-gated.
+- Recover from `max_tokens` tool-call stops and make `match_all` optional on `search_replace`.
+
+### Improvements
+
+- Reduce agent round trips by including the shallow project tree in the Bare prompt and steering the model to batch independent tool calls, edits, and checks.
+- Steer single direct-tool calls away from `run_code`, and return console output when a `run_code` script prints results without returning a value.
+- Raise the default `agent.retryAttempts` from `2` to `6` (about 30 seconds of retries with backoff instead of about 3 seconds), and include the underlying cause on generic `Connection error.` failures.
+- State the real result-size limit in `read_file` and point to the next `start_line` when a file or long line is truncated.
+- Detect dead web session and session-list event streams after 45 seconds without bytes, reconnect from the stream cursor, and end backoff early when coming back online or returning to the tab.
+
+### Fixes
+
+- Recover from mid-stream socket resets, transient in-band error frames, malformed SSE frames, and a first stream-inactivity stall while keeping billing/quota errors terminal; pin `@qduc/agent-core` `0.3.0-alpha.5` so attempts that streamed only reasoning or partial tool arguments can withdraw and retry.
+- In plain headless output, end an abandoned partial line and note the retry on stderr instead of concatenating two attempts.
+- Restore per-chat model and effort selection in the Connect composer.
+
 ## [2.8.0] - 2026-12-16
 
 ### Features

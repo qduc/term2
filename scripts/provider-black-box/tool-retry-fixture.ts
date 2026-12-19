@@ -221,7 +221,10 @@ export async function captureApprovalPrompts(options: {
     for (const needle of options.awaitText) {
       // The loopback fixture always answers: a connection error ended the turn, so no prompt is coming.
       await child
-        .waitForVisibleOutput(needle, { timeoutMs: 30000, failOn: 'Connection error.' })
+        .waitForVisibleOutput(needle, {
+          timeoutMs: 30000,
+          failOn: ['Could not reach the model provider', 'Connection error.'],
+        })
         .catch((error: unknown) => {
           throw new Error(
             `No prompt showing ${JSON.stringify(needle)}; screen:\n${child.readVisibleOutput().slice(-3000)}`,

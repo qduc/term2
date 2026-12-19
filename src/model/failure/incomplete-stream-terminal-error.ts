@@ -8,6 +8,7 @@ export class IncompleteStreamTerminalError extends Error {
 
 const missingTerminalCopy = {
   chat_finish_reason: 'Streamed response ended without a finish reason',
+  malformed_frame: 'Streamed response contained a malformed event and was abandoned',
   response_completion: 'Streamed response ended without a completion.',
   codex_completed_response: 'Codex streamed response ended without a completed response event.',
   codex_unary_terminal: 'Codex connection closed before a terminal response event.',

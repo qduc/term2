@@ -82,7 +82,7 @@ export const FAILURE_EXPECTATIONS: Record<string, Partial<Record<FailureScenario
     },
     'early-close': {
       ...dropped,
-      message: 'Connection error.: other side closed',
+      message: 'Could not reach the model provider (other side closed).',
       retryable: true,
       notice: unreached('openai'),
     },
@@ -98,7 +98,7 @@ export const FAILURE_EXPECTATIONS: Record<string, Partial<Record<FailureScenario
     },
     'early-close': {
       ...dropped,
-      message: 'Connection error.: other side closed',
+      message: 'Could not reach the model provider (other side closed).',
       retryable: true,
       notice: unreached('codex'),
     },
@@ -114,7 +114,7 @@ export const FAILURE_EXPECTATIONS: Record<string, Partial<Record<FailureScenario
     },
     'early-close': {
       ...dropped,
-      message: 'Connection error.: other side closed',
+      message: 'Could not reach the model provider (other side closed).',
       retryable: true,
       notice: unreached('openrouter'),
     },
@@ -130,7 +130,7 @@ export const FAILURE_EXPECTATIONS: Record<string, Partial<Record<FailureScenario
     },
     'early-close': {
       ...dropped,
-      message: 'Connection error.: other side closed',
+      message: 'Could not reach the model provider (other side closed).',
       retryable: true,
       notice: unreached('fixture-chat-resilience'),
     },

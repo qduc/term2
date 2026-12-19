@@ -69,8 +69,12 @@ it('hands a guarded SSE stall to the application but still times out stalled Cod
 
     try {
       await Promise.all([
+        // The guard owns the stall, and reports it as an interrupted connection the engine may retry.
         expect(guarded.stream(request, signal)[Symbol.asyncIterator]().next()).rejects.toMatchObject({
-          code: 'stream_inactivity',
+          kind: 'network',
+          retryable: true,
+          recoveryEvidence: 'connection_interrupted',
+          cause: { code: 'stream_inactivity' },
         }),
         expect(guarded.compact!(request, signal)).rejects.toMatchObject({ cause: { code: 'UND_ERR_BODY_TIMEOUT' } }),
       ]);

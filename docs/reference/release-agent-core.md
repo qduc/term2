@@ -10,6 +10,18 @@ After the prerelease is available from npm, update Term2's manifest and lockfile
 together and verify the affected journeys through Term2. Term2's publishing
 workflow publishes only `@qduc/term2`.
 
+## Withdrawable progress-only attempts (0.3.0-alpha.5)
+
+Until `0.3.0-alpha.5` ([agent-runtime #23](https://github.com/qduc/agent-runtime/pull/23)),
+a stream cut after the attempt had shown only reasoning deltas or unfinished tool-call
+arguments counted as committed output, so recovery stopped and the turn failed; a cut
+after visible text was rolled back and retried. Since alpha.5 any attempt without an
+admitted item is withdrawable (an admitted item, such as a completed tool call, still
+never is, so no tool runs twice), and the withdrawn-text event is skipped when there is
+no partial text to settle. Term2 briefly carried this as a pnpm patch on alpha.4 and
+dropped it with the alpha.5 pin. `tests/cli/network-recovery.integration.test.ts` covers
+both cases through the built CLI.
+
 ## Retired unknown-model context patch
 
 Term2 pinned `@qduc/agent-core@0.2.0-alpha.2` with a pnpm patch that backported

@@ -4,7 +4,7 @@
  */
 import type { HttpResponse } from '../../http';
 import { Term2ApiError, validateSessionItem } from '../../api/term2';
-import { decodeSseText } from '../sse';
+import { connectAttempt, decodeSseText, readOrSilent, waitToReconnect } from '../sse';
 import type { SessionListItem } from '../types';
 
 const BACKOFF_BASE_MS = 500;
@@ -29,21 +29,6 @@ function isTerminalError(error: unknown): boolean {
   return error.status === 401 || error.status === 403 || error.code === 'protocol_incompatible';
 }
 
-function waitForDelay(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 function parseJsonObject(raw: string): Record<string, unknown> {
   const parsed = JSON.parse(raw) as unknown;
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -61,15 +46,17 @@ export function createSessionListStream(deps: SessionListStreamDeps): SessionLis
     while (!signal.aborted && runGeneration === generation) {
       let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
       let forceImmediateReconnect = false;
+      const attempt = connectAttempt(signal);
       try {
-        const res = await deps.open(signal);
+        const res = await deps.open(attempt.signal);
+        attempt.connected();
         const body = res.data?.body;
         if (!body) throw new Error('Session-list SSE response has no body');
         reader = body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
         while (!signal.aborted && runGeneration === generation) {
-          const chunk = await reader.read();
+          const chunk = await readOrSilent(reader);
           if (chunk.done) break;
           const decoded = decodeSseText(buffer + decoder.decode(chunk.value, { stream: true }));
           buffer = decoded.carry;
@@ -111,6 +98,7 @@ export function createSessionListStream(deps: SessionListStreamDeps): SessionLis
         if (signal.aborted || runGeneration !== generation) return;
         if (isTerminalError(error)) return;
       } finally {
+        attempt.release();
         if (reader) {
           await reader.cancel().catch(() => undefined);
           reader.releaseLock();
@@ -121,8 +109,8 @@ export function createSessionListStream(deps: SessionListStreamDeps): SessionLis
         delayMs = BACKOFF_BASE_MS;
         continue;
       }
-      await waitForDelay(delayMs, signal);
-      delayMs = Math.min(MAX_BACKOFF_MS, delayMs * 2);
+      const woken = await waitToReconnect(delayMs, signal);
+      delayMs = woken ? BACKOFF_BASE_MS : Math.min(MAX_BACKOFF_MS, delayMs * 2);
     }
   }
 

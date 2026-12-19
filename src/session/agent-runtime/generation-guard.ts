@@ -1,4 +1,5 @@
 import { AmbiguousModelOutcomeError } from '../../model/failure/retry-errors.js';
+import { ModelFailure } from '../../model/failure.js';
 import type { Model, ModelEvent, ModelRegistry, ModelRequest } from '../../model/index.js';
 import { withApplicationTimeout } from '../../model/providers/fetch/provider-dispatcher.js';
 import type { StreamedModelTurnOutput } from '../../model/streamed-model-turn.js';
@@ -427,9 +428,35 @@ function resolveGenerationGuardOptions(options?: GenerationGuardOptions): Resolv
 }
 
 /**
+ * A stream that went silent past its idle window is a dead connection from the
+ * caller's side: the guard aborted it before the protocol's terminal event,
+ * exactly like a socket reset or a close without a finish reason. It carries
+ * the same `connection_interrupted` evidence, so the engine rolls back a
+ * text-only partial and rebuilds the request from accepted history. Before this,
+ * a stalled connection (a laptop changing networks, a NAT that dropped the flow)
+ * ended the turn after the idle window, while a reset at the same point was retried.
+ *
+ * Only the first stall in a row is recoverable: when the stalled request was
+ * itself a recovery dispatch, the trip stays terminal. A dead connection is
+ * replaced by the first retry; a model or provider that is silent past the
+ * window every time would otherwise cost the full window once per configured
+ * retry. Size and runaway trips are model behaviour, not transport, and stay terminal.
+ */
+function asRecoverableStall(error: unknown, request: ModelRequest): unknown {
+  if (!(error instanceof GenerationGuardError) || error.code !== 'stream_inactivity') return error;
+  if (request.recovery?.dispatchClaimed === true) return error;
+  return new ModelFailure(
+    { kind: 'network', message: error.message, retryable: true },
+    error,
+    'connection_interrupted',
+  );
+}
+
+/**
  * Per-request generation limits wrapped around every model the application resolves:
- * a stalled stream and oversized text end the turn as a failure, above the provider
- * so a trip is not retried. Text passes `observeText` before it can be shown.
+ * oversized text ends the turn as a failure, above the provider so the trip is not
+ * retried; a stalled stream fails as an interrupted connection the engine may
+ * recover (`asRecoverableStall`). Text passes `observeText` before it can be shown.
  */
 export function withGenerationGuard(
   models: ModelRegistry,
@@ -466,6 +493,8 @@ export function withGenerationGuard(
         if (next.value.type === 'reasoning_delta') guard.observeReasoning(next.value.delta);
         yield next.value;
       }
+    } catch (error) {
+      throw asRecoverableStall(error, request);
     } finally {
       deadlines.dispose();
       stop.abort();

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Summarize how each saved live run ended, to sort failures by cause without re-running a model:
 //
-//   node bench/turns/explain.mjs bench/turns/results/<dir> [more dirs...] [--calls] [--failed]
+//   node bench/turns/explain.mjs bench/turns/results/<dir> [more dirs...] [--calls] [--failed] [--tokens]
 //
 // Per run: pass/fail and cost from results.json; how the harness stopped (completed, error,
 // budget or context pause, timeout); the files it edited; each test-like command with the
 // last two summary lines of its output; and the end of its final message. --calls adds the
-// tool calls per request (as trace.mjs prints them); --failed keeps only runs that failed.
+// tool calls per request (as trace.mjs prints them); --failed keeps only runs that failed;
+// --tokens prints only each run's header and its token line (totals, cached share, per-request growth).
 // Reads term2's --json events fully and pi's --mode json events on a best-effort basis.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const showCalls = args.includes('--calls');
 const failedOnly = args.includes('--failed');
+const tokensOnly = args.includes('--tokens');
 const dirs = args.filter((arg) => !arg.startsWith('--'));
 
 const events = (text) =>
@@ -58,9 +60,16 @@ function term2Run(list) {
   let pendingText = '';
   let finalText = '';
   let completed = null;
+  let tokens = null;
+  const inputs = [];
+  const outputBytes = {};
   for (const event of list) {
     if (event.type === 'text_delta') pendingText += event.delta ?? '';
     else if (event.type === 'cost_update') {
+      const usage = event.record?.usage;
+      const input =
+        typeof usage?.prompt_tokens === 'number' ? usage.prompt_tokens + (usage.cache_creation_tokens ?? 0) : null;
+      if (input !== null) inputs.push(input);
       requests.push({ calls: [], text: pendingText, outcome: event.record?.outcome, retries: [] });
       pendingText = '';
     } else if (event.type === 'retry') {
@@ -81,6 +90,10 @@ function term2Run(list) {
       // Tool results appear only in the final record's turn items.
       for (const item of event.turnItems ?? []) {
         if (item?.type !== 'tool_result') continue;
+        const bytes = Buffer.byteLength(
+          typeof item.output === 'string' ? item.output : JSON.stringify(item.output ?? ''),
+        );
+        outputBytes[item.toolName] = (outputBytes[item.toolName] ?? 0) + bytes;
         const call = callsById.get(item.callId);
         if (call && (item.status !== 'completed' || item.isError))
           call.error = `${item.status}: ${oneLine(lastLines(item.output, 1), 80)}`;
@@ -95,6 +108,13 @@ function term2Run(list) {
       }
     } else if (event.type === 'run_summary') {
       completed = event.requests?.completed ?? null;
+      if (event.tokens)
+        tokens = {
+          input: event.tokens.input,
+          cached: event.tokens.cacheRead,
+          output: event.tokens.output,
+          usd: event.cost?.usd ?? null,
+        };
       stops.push(`summary: ${event.outcome}${event.error ? ` (${oneLine(event.error, 80)})` : ''}`);
     } else if (event.type === 'completed') {
       finalText = event.finalText ?? '';
@@ -116,7 +136,20 @@ function term2Run(list) {
     if (r.retries.length) parts.push(`[then retry ${r.retries.join('; ')}]`);
     return parts.join(' ');
   });
-  return { requests: lines, edits, tests, stops, finalText };
+  return { requests: lines, edits, tests, stops, finalText, tokens: tokenLine(tokens, inputs), outputBytes };
+}
+
+// One line on what the run's input was made of: totals, the cached share, and how the input of a
+// single request grew from the first request (system prompt, tools, task) to the last.
+function tokenLine(tokens, inputs) {
+  if (!tokens || typeof tokens.input !== 'number') return null;
+  const share =
+    tokens.input && typeof tokens.cached === 'number' ? Math.round((100 * tokens.cached) / tokens.input) : '?';
+  const growth = inputs.length
+    ? `; per request ${inputs[0]} first, ${inputs.at(-1)} last, ${Math.max(...inputs)} max`
+    : '';
+  const usd = typeof tokens.usd === 'number' ? `; $${tokens.usd.toFixed(3)}` : '';
+  return `input ${tokens.input} (${share}% cached), output ${tokens.output ?? '?'}${growth}${usd}`;
 }
 
 function piRun(list) {
@@ -126,8 +159,21 @@ function piRun(list) {
   const stops = [];
   const pendingCommands = new Map();
   let finalText = '';
+  const piTokens = { input: 0, cached: 0, output: 0, usd: 0, seen: false };
+  const outputBytes = {};
+  const inputs = [];
   for (const event of list) {
     const message = event.message ?? {};
+    if (event.type === 'message_end' && (message.role ?? 'assistant') === 'assistant' && message.usage) {
+      const u = message.usage;
+      const input = (u.input ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
+      piTokens.seen = true;
+      piTokens.input += input;
+      piTokens.cached += u.cacheRead ?? 0;
+      piTokens.output += u.output ?? 0;
+      piTokens.usd += u.cost?.total ?? 0;
+      inputs.push(input);
+    }
     if (event.type === 'message_end' && (message.role ?? 'assistant') === 'assistant') {
       const parts = Array.isArray(message.content) ? message.content : [];
       const calls = parts.filter((part) => /tool/i.test(part.type ?? ''));
@@ -150,6 +196,9 @@ function piRun(list) {
           `stopReason: ${message.stopReason}${message.errorMessage ? ` (${oneLine(message.errorMessage, 100)})` : ''}`,
         );
     } else if (event.type === 'message_end' && /tool/i.test(message.role ?? '')) {
+      const text = (Array.isArray(message.content) ? message.content : []).map((part) => part.text ?? '').join('\n');
+      const name = message.toolName ?? 'tool';
+      outputBytes[name] = (outputBytes[name] ?? 0) + Buffer.byteLength(text);
       const command = pendingCommands.get(message.toolCallId);
       if (command && TESTLIKE.test(command)) {
         const output = (Array.isArray(message.content) ? message.content : [])
@@ -161,7 +210,15 @@ function piRun(list) {
       }
     }
   }
-  return { requests, edits, tests, stops, finalText };
+  return {
+    requests,
+    edits,
+    tests,
+    stops,
+    finalText,
+    tokens: piTokens.seen ? tokenLine({ ...piTokens, usd: piTokens.usd || null }, inputs) : null,
+    outputBytes,
+  };
 }
 
 for (const dir of dirs) {
@@ -188,7 +245,18 @@ for (const dir of dirs) {
         row.seconds ?? '?'
       }s, exit ${row.exitCode ?? 'none'}${timedOut ? ' (timed out)' : ''}`,
     );
+    // Bytes of tool output the run put into its own history, by tool: what later requests carry.
+    const outputs = Object.entries(run.outputBytes ?? {})
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, bytes]) => `${name} ${Math.round(bytes / 1000)}k`)
+      .join(', ');
+    if (tokensOnly) {
+      console.log(`  tokens: ${run.tokens ?? '(not recorded)'}`);
+      console.log(`  tool output: ${outputs || '(not recorded)'}`);
+      continue;
+    }
     console.log(`  stop: ${run.stops.length ? run.stops.join('; ') : '(no stop record)'}`);
+    if (run.tokens) console.log(`  tokens: ${run.tokens}`);
     console.log(`  edited: ${run.edits.size ? [...run.edits].join(', ') : '(nothing)'}`);
     for (const test of run.tests.slice(-6)) console.log(`  test ${test}`);
     if (run.tests.length > 6) console.log(`  (${run.tests.length - 6} earlier test runs not shown)`);

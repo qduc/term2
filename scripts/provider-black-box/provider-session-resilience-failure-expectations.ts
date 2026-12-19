@@ -80,7 +80,12 @@ export const FAILURE_EXPECTATIONS: Record<string, Partial<Record<FailureScenario
       notice: 'none',
       partial: undefined,
     },
-    'early-close': { ...dropped, message: 'Connection error.: other side closed', retryable: true, notice: unreached('openai') },
+    'early-close': {
+      ...dropped,
+      message: 'Connection error.: other side closed',
+      retryable: true,
+      notice: unreached('openai'),
+    },
     incomplete: incompleteStream('Streamed response ended without a completion.'),
   },
   'codex-http': {
@@ -91,7 +96,12 @@ export const FAILURE_EXPECTATIONS: Record<string, Partial<Record<FailureScenario
       notice: 'none',
       partial: undefined,
     },
-    'early-close': { ...dropped, message: 'Connection error.: other side closed', retryable: true, notice: unreached('codex') },
+    'early-close': {
+      ...dropped,
+      message: 'Connection error.: other side closed',
+      retryable: true,
+      notice: unreached('codex'),
+    },
     incomplete: incompleteStream('Codex streamed response ended without a completed response event.'),
   },
   'openrouter-http': {
@@ -102,7 +112,12 @@ export const FAILURE_EXPECTATIONS: Record<string, Partial<Record<FailureScenario
       notice: answeredWithError('openrouter'),
       partial: undefined,
     },
-    'early-close': { ...dropped, message: 'Connection error.: other side closed', retryable: true, notice: unreached('openrouter') },
+    'early-close': {
+      ...dropped,
+      message: 'Connection error.: other side closed',
+      retryable: true,
+      notice: unreached('openrouter'),
+    },
     incomplete: incompleteStream('Streamed response ended without a finish reason'),
   },
   'runtime-openai-compatible-chat': {

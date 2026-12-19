@@ -348,3 +348,27 @@ temporary loopback check (a provider that drops the connection for the first few
 against the built CLI with default settings: `main` gave up after 3 requests in 3.3 s with
 4 drops; this branch recovered after 4 drops (5 requests, 9.1 s) and, with 7 drops, gave up
 after 7 requests in 34.6 s with the same `Connection error.` the live runs showed.
+
+### Where the drops and the tokens come from (2026-12-19, from code and saved logs)
+
+- **Not WebSocket.** term2 defaults to WebSocket only for the OpenAI and Codex providers; the
+  OpenCode provider used in these runs sends GPT models over plain HTTP through the OpenAI
+  SDK (`opencode-model-provider.ts`). The drops came in bursts that also failed the retries
+  0.5, 1 and 2 seconds later, which a stale reused socket would not do (the retry opens a
+  fresh one), so they look like real outages of a few seconds on that route. Retrying longer
+  is the fix; nothing in the transport needed changing.
+- **The error now says why.** The SDK wraps whatever its fetch throws in `Connection error.`,
+  and that was the whole message in all 51 drops. `describeError` now names the first
+  specific cause under it (for a closed socket: `Connection error.: other side closed`), so
+  the next logs can tell a reset from a refusal or a timeout.
+- **The fixed part of a request is small.** Measured locally against a loopback provider in
+  each task's workspace: the system prompt is 2.5 to 4.6 KB and the tool definitions 11.3 KB,
+  about 4,000 tokens, before the user's own skills catalog and global instructions. So most of
+  the roughly 29,000 input tokens per request is conversation history.
+- **Big files are read in pieces.** A read returns at most 20 KB, about 580 lines of Python,
+  while the description invites whole files under 1,000 lines. 107 of term2's 360 file reads
+  (30%) were of a file it had already read in that run, mostly the files over the cap
+  (tomlkit's `items.py`, 80 KB, up to 10 reads in one run; handlebars's compiler, 32 KB;
+  ky's `Ky.ts`, 54 KB). Whether those pieces or test output fill most of the history is not
+  in the logs read so far; `explain.mjs --tokens` reports tool output bytes by tool and the
+  input of the first and last request from the saved outputs.

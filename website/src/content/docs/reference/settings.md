@@ -52,7 +52,7 @@ This page is generated from `src/config/settings/` by `pnpm --dir website build`
 | `agent.maxStreamOutputChars` | `number` | `100000` | ✓ Yes | — | Maximum streamed text or tool-argument characters per model request; reasoning above this is truncated, not aborted |
 | `agent.maxModelRequestDurationMs` | `number` | `0` | ✓ Yes | — | Optional total wall-clock ceiling for one model request, in milliseconds (0 disables; opt-in backstop) |
 | `agent.maxModelStreamIdleMs` | `number` | `600000` | No | — | Abort a request that streams no output for this many milliseconds; re-arms on each streamed delta so long reasoning survives (0 disables) |
-| `agent.retryAttempts` | `number` | `2` | ✓ Yes | — | Number of retry attempts for failed requests |
+| `agent.retryAttempts` | `number` | `6` | ✓ Yes | — | Number of retry attempts for failed requests |
 | `agent.transport` | `websocket \\| http` | `"websocket"` | ✓ Yes | — | How term2 connects to model providers: a persistent WebSocket or plain HTTP requests (websocket\|http) |
 | `agent.maxParallelToolCalls` | `number` | `3` | ✓ Yes | — | Maximum number of tool calls allowed to run at the same time |
 | `agent.backgroundCheckIn.enabled` | `boolean` | `true` | ✓ Yes | — | Wake the agent periodically to check on a still-running background shell job or subagent while idle |

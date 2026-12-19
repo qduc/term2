@@ -222,6 +222,8 @@ async function main() {
           exitCode: result.code,
         };
         rows.push(row);
+        // Rewritten after every run, so a killed invocation still leaves the grades it reached.
+        fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ model, runs, label, set, rows }, null, 2));
         fs.writeFileSync(`${base}.out`, `$ ${command}\n${result.stdout}\n--- stderr\n${result.stderr}`);
         fs.rmSync(workspace, { recursive: true, force: true });
         console.log(
@@ -232,7 +234,6 @@ async function main() {
       }
     }
   }
-  fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ model, runs, label, set, rows }, null, 2));
   console.log(`\n${scoreTable(rows)}`);
   console.log(`\nraw output: ${outDir}`);
 }

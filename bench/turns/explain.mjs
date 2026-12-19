@@ -46,20 +46,31 @@ const TESTLIKE = /\b(test|tests|pytest|ava|vitest|jest|mocha|unittest|tox|npm ru
 const EDIT_TOOLS = /edit|write|patch|replace|create_file|str_replace/i;
 const pathOf = (input = {}) => input.path ?? input.file_path ?? input.filePath ?? input.target_file ?? null;
 
+// One entry per model request: its tool calls, the text it streamed, its settlement outcome
+// (a request that failed and was retried still costs a request) and any retry announced after it.
 function term2Run(list) {
   const requests = [];
   const edits = new Set();
   const tests = [];
   const stops = [];
   const commands = new Map();
+  const callsById = new Map();
+  let pendingText = '';
   let finalText = '';
+  let completed = null;
   for (const event of list) {
-    if (event.type === 'cost_update') requests.push([]);
-    else if (event.type === 'tool_started') {
+    if (event.type === 'text_delta') pendingText += event.delta ?? '';
+    else if (event.type === 'cost_update') {
+      requests.push({ calls: [], text: pendingText, outcome: event.record?.outcome, retries: [] });
+      pendingText = '';
+    } else if (event.type === 'retry') {
+      requests.at(-1)?.retries.push(`${event.retryType ?? 'retry'}: ${oneLine(event.errorMessage, 90)}`);
+    } else if (event.type === 'tool_started') {
       const input = event.arguments ?? {};
       if (typeof input.command === 'string') commands.set(event.toolCallId, input.command);
-      if (requests.length)
-        requests.at(-1).push(`${event.toolName} ${oneLine(pathOf(input) ?? input.command ?? input.pattern ?? '', 60)}`);
+      const call = { label: `${event.toolName} ${oneLine(pathOf(input) ?? input.command ?? input.pattern ?? '', 60)}` };
+      callsById.set(event.toolCallId, call);
+      requests.at(-1)?.calls.push(call);
       if (EDIT_TOOLS.test(event.toolName) && pathOf(input)) edits.add(pathOf(input));
       if (event.toolName === 'apply_patch' && typeof input.patch === 'string')
         for (const match of input.patch.matchAll(/\*\*\* (?:Update|Add|Delete) File: (\S+)/g)) edits.add(match[1]);
@@ -69,7 +80,11 @@ function term2Run(list) {
       if (event.terminalCause) stops.push(`terminalCause: ${oneLine(JSON.stringify(event.terminalCause), 120)}`);
       // Tool results appear only in the final record's turn items.
       for (const item of event.turnItems ?? []) {
-        const command = item?.type === 'tool_result' ? commands.get(item.callId) : undefined;
+        if (item?.type !== 'tool_result') continue;
+        const call = callsById.get(item.callId);
+        if (call && (item.status !== 'completed' || item.isError))
+          call.error = `${item.status}: ${oneLine(lastLines(item.output, 1), 80)}`;
+        const command = commands.get(item.callId);
         if (command && TESTLIKE.test(command))
           tests.push(
             `${item.status === 'completed' ? 'ran ' : item.status}  ${oneLine(command, 70)}  → ${oneLine(
@@ -79,12 +94,29 @@ function term2Run(list) {
           );
       }
     } else if (event.type === 'run_summary') {
+      completed = event.requests?.completed ?? null;
       stops.push(`summary: ${event.outcome}${event.error ? ` (${oneLine(event.error, 80)})` : ''}`);
     } else if (event.type === 'completed') {
       finalText = event.finalText ?? '';
     }
   }
-  return { requests, edits, tests, stops, finalText };
+  const failedCalls = requests.flatMap((r) => r.calls).filter((call) => call.error).length;
+  const notCompleted = requests.filter((r) => r.outcome && r.outcome !== 'completed').length;
+  stops.push(
+    `requests: ${requests.length} settled, ${
+      completed ?? '?'
+    } completed per summary, ${notCompleted} not completed; ${failedCalls} tool calls failed`,
+  );
+  const lines = requests.map((r) => {
+    const calls = r.calls.map((call) => (call.error ? `${call.label} ✗ (${call.error})` : call.label));
+    const parts = [
+      calls.length ? calls.join(', ') : `(text only${r.text ? `: "${oneLine(r.text, 110)}"` : ', no text'})`,
+    ];
+    if (r.outcome && r.outcome !== 'completed') parts.unshift(`[${r.outcome}]`);
+    if (r.retries.length) parts.push(`[then retry ${r.retries.join('; ')}]`);
+    return parts.join(' ');
+  });
+  return { requests: lines, edits, tests, stops, finalText };
 }
 
 function piRun(list) {
@@ -162,8 +194,12 @@ for (const dir of dirs) {
     if (run.tests.length > 6) console.log(`  (${run.tests.length - 6} earlier test runs not shown)`);
     console.log(`  final: ${oneLine(run.finalText, 400) || '(none)'}`);
     if (showCalls)
-      run.requests.forEach((calls, i) =>
-        console.log(`    r${i + 1}: ${calls.length ? calls.join(', ') : '(text only)'}`),
+      run.requests.forEach((request, i) =>
+        console.log(
+          `    r${i + 1}: ${
+            typeof request === 'string' ? request : request.length ? request.join(', ') : '(text only)'
+          }`,
+        ),
       );
   }
 }

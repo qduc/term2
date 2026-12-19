@@ -64,7 +64,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log('usage: node bench/turns/score.mjs bench/turns/results/<dir> [more dirs...]');
   } else {
     const rows = dirs.flatMap((dir) => {
-      const doc = JSON.parse(fs.readFileSync(path.join(dir, 'results.json'), 'utf8'));
+      const file = path.join(dir, 'results.json');
+      // An invocation that was killed never wrote results.json; its runs have no grades to score.
+      if (!fs.existsSync(file)) {
+        console.error(`skipped ${dir}: no results.json (the invocation did not finish)`);
+        return [];
+      }
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
       return doc.rows.map((row) => ({ label: doc.label, ...row }));
     });
     console.log(scoreTable(rows));

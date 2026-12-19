@@ -297,3 +297,27 @@ that runs the same suite without the fix's tests for unasked behaviour (`issueGr
 kept no run's changes, so its runs cannot be regraded; `run.mjs` now saves each run's diff
 and grade output, and `real.mjs --regrade` grades saved diffs again without a model.
 
+
+### Round-3 transcripts (2026-12-19)
+
+`explain.mjs` on the first launch of round 3 (term2 `main` and the branch on js-yaml, ky and
+handlebars, 9 runs; pi on all six tasks). Every term2 run ended normally with a confident
+fix and its own new tests passing; none timed out, gave up or left a broken edit. ky's runs
+all added the `isRequestInstance` helper the issue proposes, and handlebars's passed their
+own strict-plus-compat tests, so these failures look like the real fixes' tests checking
+more than the issues ask, not harness faults. That stays unconfirmed: round 3 kept no diffs
+to regrade.
+
+Where term2's requests went, in those 9 runs (218 requests):
+
+- 33 requests (15%) made no tool call. Some are the final answer, but most come in runs of
+  two or three, mid-task or at the very end, which a normal turn does not do: a turn ends
+  at the first response without tool calls. Retried failed attempts are the likely cause;
+  `explain.mjs` now prints each request's outcome, text and retry so the next read can tell.
+- 26 requests (12%) read the user's engineering skill and its references, at the start and
+  again for a bug retro at the end. That follows the user's own skill, as pi does with the
+  same skills, so the harness is left as it is.
+
+pi failed js-yaml (a test it broke and did not fix) and stopped tomlkit at a partial fix it
+reported as partial; its click, isort, ky and handlebars runs ended with their own tests
+passing, like term2's.

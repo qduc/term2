@@ -321,3 +321,19 @@ Where term2's requests went, in those 9 runs (218 requests):
 pi failed js-yaml (a test it broke and did not fix) and stopped tomlkit at a partial fix it
 reported as partial; its click, isort, ky and handlebars runs ended with their own tests
 passing, like term2's.
+
+### All round-3 runs (2026-12-19)
+
+The second read covered all 25 term2 runs and pi's 12. It settles the requests without a
+tool call: every one that was not the final answer was a failed attempt, retried after
+`upstream: Connection error.` That is 51 of 637 attempts (8%), in clusters of up to four.
+With `agent.retryAttempts` at its default of 2, term2 waits about 0.5, 1 and 2 seconds
+between tries, so a drop longer than a few seconds ends the run: tomlkit on the branch,
+run 1, finished its fix and then failed four times in a row, leaving no final answer. pi's
+output does not record failed attempts, so whether its route to the model dropped as
+often is unknown.
+
+term2 spent about 700,000 input tokens per run on the real set (16 runs of the second
+launch), about 29,000 per request, or about 2.8 million per solved issue. How much of that
+the provider served from its prompt cache is not in these logs; `run.mjs` now records
+cached and output tokens for term2 and pi, and `score.mjs` shows the cached share.

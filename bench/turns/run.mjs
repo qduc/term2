@@ -61,7 +61,15 @@ const HARNESSES = {
     modelFlag: '-m {model}',
     parse: (out) => {
       const summary = jsonLines(out).find((event) => event.type === 'run_summary');
-      return { requests: summary?.requests?.completed ?? null, inputTokens: summary?.tokens?.input ?? null };
+      const tokens = summary?.tokens ?? {};
+      return {
+        requests: summary?.requests?.completed ?? null,
+        inputTokens: tokens.input ?? null,
+        cachedTokens: tokens.cacheRead ?? null,
+        outputTokens: tokens.output ?? null,
+        failedRequests: jsonLines(out).filter((e) => e.type === 'cost_update' && e.record?.outcome !== 'completed')
+          .length,
+      };
     },
   },
   claude: {
@@ -123,10 +131,13 @@ const HARNESSES = {
       );
       // Input as term2 counts it: fresh input plus cache reads and writes.
       const usages = ends.map((e) => e.message?.usage).filter((u) => typeof u?.input === 'number');
-      const input = usages.length
-        ? usages.reduce((n, u) => n + u.input + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0), 0)
-        : null;
-      return { requests: ends.length || null, inputTokens: input };
+      const total = (pick) => (usages.length ? usages.reduce((n, u) => n + (pick(u) ?? 0), 0) : null);
+      return {
+        requests: ends.length || null,
+        inputTokens: total((u) => u.input + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0)),
+        cachedTokens: total((u) => u.cacheRead),
+        outputTokens: total((u) => u.output),
+      };
     },
   },
 };
@@ -218,6 +229,9 @@ async function main() {
           ...(graded.issue === undefined ? {} : { passedIssue: graded.issue }),
           requests: parsed.requests,
           inputTokens: parsed.inputTokens,
+          ...(parsed.cachedTokens == null ? {} : { cachedTokens: parsed.cachedTokens }),
+          ...(parsed.outputTokens == null ? {} : { outputTokens: parsed.outputTokens }),
+          ...(parsed.failedRequests == null ? {} : { failedRequests: parsed.failedRequests }),
           seconds: Math.round((Date.now() - started) / 1000),
           exitCode: result.code,
         };

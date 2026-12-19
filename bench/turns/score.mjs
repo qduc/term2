@@ -22,14 +22,22 @@ const median = (values) => {
 const sum = (values) => (values.every((v) => typeof v === 'number') ? values.reduce((a, b) => a + b, 0) : null);
 const fixed = (value, digits = 1) => (value === null || !Number.isFinite(value) ? '-' : value.toFixed(digits));
 
+const cachedShare = (group) => {
+  const cached = sum(group.map((row) => row.cachedTokens));
+  const input = sum(group.map((row) => row.inputTokens));
+  return cached === null || !input ? '-' : `${fixed((100 * cached) / input, 0)}%`;
+};
+
 /** rows: results.json rows ({ task, set, label, harness, passed, requests, inputTokens }). */
 export function scoreTable(rows) {
   // Real-set rows also carry passedIssue: the grade limited to what the issue asks (see real.mjs).
   const withIssue = rows.some((row) => row.passedIssue !== undefined);
+  // Share of input tokens served from the provider's prompt cache, where the harness reports it.
+  const withCache = rows.some((row) => typeof row.cachedTokens === 'number');
   const lines = [
     `harness/label         set        solved   pass rate  requests/solve  input tokens/solve  median requests/run${
       withIssue ? '  issue-only solved' : ''
-    }`,
+    }${withCache ? '  cached input' : ''}`,
   ];
   const keys = [...new Set(rows.map((row) => `${row.harness}/${row.label ?? row.harness}`))];
   for (const key of keys) {
@@ -48,7 +56,10 @@ export function scoreTable(rows) {
           (solved && requests !== null ? fixed(requests / solved) : '-').padEnd(15),
           (solved && tokens !== null ? fixed(tokens / solved, 0) : '-').padEnd(19),
           fixed(median(group.map((row) => row.requests))).padEnd(withIssue ? 20 : 0),
-          withIssue ? `${group.filter((row) => row.passedIssue).length}/${group.length}` : '',
+          withIssue
+            ? `${group.filter((row) => row.passedIssue).length}/${group.length}`.padEnd(withCache ? 18 : 0)
+            : '',
+          withCache ? cachedShare(group) : '',
         ]
           .join(' ')
           .trimEnd(),

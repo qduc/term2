@@ -21,7 +21,9 @@ export function getEnvInfo(settingsService: ISettingsService, executionContext?:
   // The tree replaces the listing a model would otherwise spend its first response on.
   const topLevel = !executionContext?.isRemote() ? `${getProjectTreeForPrompt(cwd)}` : '';
   // Each following prompt section opens with its own blank line.
-  return `${hostLine}; cwd (you're already here, don't \`cd\` to it): ${cwd}${home}; date: ${now}${topLevel ? `\n${topLevel.trimEnd()}` : ''}`;
+  return `${hostLine}; cwd (you're already here, don't \`cd\` to it): ${cwd}${home}; date: ${now}${
+    topLevel ? `\n${topLevel.trimEnd()}` : ''
+  }`;
 }
 
 /** Global instructions precede workspace instructions; unreadable global text is optional. */

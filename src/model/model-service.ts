@@ -5,6 +5,7 @@ import { BOUNDARY_REGEX, scoreSubsequence } from '../shared/utils/subsequence-fi
 import { getProvider } from './providers/index.js';
 import type { ProviderDefinition } from './providers/registry.js';
 import { getModelContextWindow } from './providers/model-catalog/catalog.js';
+import { decodeStoredCustomProviderConfigs } from '../config/settings/custom-provider-normalization.js';
 import { describeError } from './error-helpers.js';
 import type { ILoggingService, ISettingsService } from '../shared/service-interfaces.js';
 
@@ -14,12 +15,23 @@ export type ModelInfo = {
   provider: string;
   unavailableReason?: 'missing-credentials' | 'missing-codex-login' | 'missing-grok-login';
   default_reasoning_level?: string;
-  /** Context window in tokens from the vendored model catalog, when known. */
+  /**
+   * Effective context window in tokens when known: the user's declared window,
+   * else what the provider's listing reports for the model, else the vendored
+   * catalog's (see `resolveContextWindow`).
+   */
   contextWindow?: number;
+  /**
+   * The window this provider's own listing reported for the model, kept apart
+   * from `contextWindow` so consumers that need the provider's raw claim can
+   * re-apply precedence when the declaration or catalog changes without a
+   * refetch.
+   */
+  reportedContextWindow?: number;
 };
 
 export type DiskModelCacheEntry = {
-  version: 3;
+  version: 4;
   provider: string;
   timestamp: number;
   models: ModelInfo[];
@@ -111,9 +123,11 @@ function readDiskCache(
     if (!parsed || typeof parsed !== 'object') {
       return null;
     }
-    // Older catalogs used broader eligibility rules. Refetch rather than
-    // preserve entries produced by an obsolete provider adapter policy.
-    if (parsed.version !== 3) {
+    // Version 4 entries carry the provider-reported window next to the
+    // effective one; earlier versions used broader eligibility rules or
+    // predate reported windows. Refetch rather than preserve entries
+    // produced by an obsolete provider adapter policy.
+    if (parsed.version !== 4) {
       return null;
     }
     if (parsed.provider !== provider) {
@@ -195,7 +209,7 @@ function writeDiskCache(
     fs.mkdirSync(dir, { recursive: true });
     const now = nowFn ?? testClock ?? Date.now;
     const payload: DiskModelCacheEntry = {
-      version: 3,
+      version: 4,
       provider,
       timestamp: now(),
       models,
@@ -282,11 +296,7 @@ export async function fetchModels(
       fetchImpl,
     );
     if (deps.discovery) deps.signal?.throwIfAborted();
-    let models: ModelInfo[] = rawModels.map((m) => ({
-      ...m,
-      provider,
-      contextWindow: getModelContextWindow(provider, m.id),
-    }));
+    let models: ModelInfo[] = rawModels.map((m) => toModelInfo(provider, m, settingsService, providerDef));
 
     let isDegraded = previous !== null && previous.length > 0 && isStrictSubsetModels(models, previous);
 
@@ -302,11 +312,7 @@ export async function fetchModels(
           fetchImpl,
         );
         if (deps.discovery) deps.signal?.throwIfAborted();
-        const retryModels: ModelInfo[] = retryRaw.map((m) => ({
-          ...m,
-          provider,
-          contextWindow: getModelContextWindow(provider, m.id),
-        }));
+        const retryModels: ModelInfo[] = retryRaw.map((m) => toModelInfo(provider, m, settingsService, providerDef));
         if (!isStrictSubsetModels(retryModels, previous!)) {
           models = retryModels;
           isDegraded = false;
@@ -370,6 +376,78 @@ export async function fetchModels(
 
     throw error;
   }
+}
+
+/** The `contextWindows` entry a custom provider declares for `model`, if any. */
+export function declaredContextWindow(
+  settings: ISettingsService,
+  provider: ProviderDefinition,
+  model: string,
+): number | undefined {
+  if (!provider.isRuntimeDefined) return undefined;
+  return decodeStoredCustomProviderConfigs(settings.getDynamic('providers')).find((entry) => entry.id === provider.id)
+    ?.contextWindows?.[model];
+}
+
+/**
+ * The window that sizes a model, in precedence order:
+ *
+ * 1. what the user declared for this endpoint (`contextWindows` on a custom
+ *    provider) — a gateway may serve a different window than the vendor's
+ *    model, and the declaration is the user's explicit statement about it;
+ * 2. what the provider's own model listing reports for the model;
+ * 3. the vendored catalog's description of the vendor's model.
+ *
+ * Undefined when none of the three knows; callers then fall back to their own
+ * scheduling assumption (see `UNKNOWN_MODEL_CONTEXT_WINDOW` in provider.ts).
+ */
+export function resolveContextWindow(sources: {
+  declared?: number;
+  reported?: number;
+  catalog?: number;
+}): number | undefined {
+  return sources.declared ?? sources.reported ?? sources.catalog;
+}
+
+/**
+ * The list shape for one raw listing entry: the provider's own reported window
+ * wins over the vendored catalog, and a window the user declared for a custom
+ * provider wins over both. The reported value is kept separately so the
+ * runtime can re-apply precedence from a warm cache without a refetch.
+ */
+function toModelInfo(
+  provider: string,
+  raw: { id: string; name?: string; default_reasoning_level?: string; contextWindow?: number },
+  settingsService: ISettingsService,
+  providerDef: ProviderDefinition,
+): ModelInfo {
+  const reported = raw.contextWindow;
+  return {
+    ...raw,
+    provider,
+    ...(reported !== undefined ? { reportedContextWindow: reported } : {}),
+    contextWindow: resolveContextWindow({
+      declared: declaredContextWindow(settingsService, providerDef, raw.id),
+      reported,
+      catalog: getModelContextWindow(provider, raw.id),
+    }),
+  };
+}
+
+/**
+ * The window this provider's own listing reported for `model`, from the
+ * warmest listing on hand: the in-memory cache if fresh, else an unexpired
+ * disk entry. Never fetches and never populates either cache, like
+ * `peekCachedModels`. The synchronous runtime registry uses it so a discovered
+ * window reaches compaction scheduling without a network round trip; a cold
+ * or expired cache yields undefined and the caller falls back.
+ */
+export function peekReportedContextWindow(
+  provider: string,
+  model: string,
+  opts?: { cacheDir?: string; now?: () => number; ttlMs?: number },
+): number | undefined {
+  return peekCachedModels(provider, opts)?.find((m) => m.id === model)?.reportedContextWindow;
 }
 
 export function clearModelCache(provider?: string, opts?: { cacheDir?: string }): void {

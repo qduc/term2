@@ -111,7 +111,7 @@ it.each(['openai-compatible', 'openai', 'anthropic', 'google'] as const)(
     expect(requestedUrls).toHaveLength(1);
     expect(new URL(requestedUrls[0]!).hostname).toBe('api.orcarouter.ai');
     const cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-    expect(cache.version).toBe(3);
+    expect(cache.version).toBe(4);
     expect(cache.models.map((model: { id: string }) => model.id)).toEqual(ids);
   },
 );

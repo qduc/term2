@@ -1,12 +1,13 @@
 import type { ProviderDeps, ProviderFetch } from './registry.js';
 import { buildOpenAICompatibleUrl } from './common/openai-compatible-utils.js';
+import { reportedContextWindow } from './openai-compatible-models.js';
 
 /** Catalog I/O can be supplied independently of inference or global fetch. */
 export function createOpenAIModelCatalog(options: { baseURL?: string; fetchImpl?: ProviderFetch } = {}) {
   return async function fetchOpenAIModels(
     deps: ProviderDeps,
     fetchImpl: ProviderFetch = options.fetchImpl ?? fetch,
-  ): Promise<Array<{ id: string; name?: string }>> {
+  ): Promise<Array<{ id: string; name?: string; contextWindow?: number }>> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -35,9 +36,10 @@ export function createOpenAIModelCatalog(options: { baseURL?: string; fetchImpl?
       .map((item: any) => {
         const id = item?.id || item?.model || '';
         const name = item?.name || item?.display_name || item?.description;
-        return id ? { id, name } : null;
+        const contextWindow = reportedContextWindow(item);
+        return id ? { id, name, ...(contextWindow !== undefined ? { contextWindow } : {}) } : null;
       })
       .filter(Boolean)
-      .reverse() as Array<{ id: string; name?: string }>;
+      .reverse() as Array<{ id: string; name?: string; contextWindow?: number }>;
   };
 }

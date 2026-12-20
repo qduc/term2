@@ -14,14 +14,67 @@ export function getModelListItems(providerType: string | undefined, body: any): 
   return Array.isArray(body?.data) ? body.data : null;
 }
 
-export function mapModelListItem(providerType: string | undefined, item: any): { id: string; name?: string } | null {
+/**
+ * A provider-reported context window is only usable as a positive token
+ * count. Digit strings are accepted because a few gateways serialize large
+ * limits that way; anything else (0 meaning "unknown" on some servers,
+ * negatives, non-finite) is not a window.
+ */
+function parseReportedContextWindow(value: unknown): number | undefined {
+  const parsed = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
+  return typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
+}
+
+/**
+ * The context window a model-listing item itself reports, across the field
+ * spellings providers actually send: OpenRouter and most gateways use
+ * `context_length`/`context_window`, vLLM uses `max_model_len`, Anthropic's
+ * Models API uses `max_input_tokens`, Google's uses `inputTokenLimit`, and
+ * Codex's backend uses `context_window` (with `max_context_window` as the
+ * looser bound). Output caps (`max_tokens`, `outputTokenLimit`) are
+ * deliberately absent: they are not the context window. First valid field
+ * wins; a gateway that knows its own limit outranks our vendored catalog.
+ */
+export function reportedContextWindow(item: unknown): number | undefined {
+  if (!item || typeof item !== 'object') return undefined;
+  const record = item as Record<string, unknown>;
+  for (const field of [
+    'context_length',
+    'context_window',
+    'max_context_length',
+    'max_model_len',
+    'max_input_tokens',
+    'inputTokenLimit',
+    'contextLength',
+    'maxContextLength',
+  ]) {
+    const value = parseReportedContextWindow(record[field]);
+    if (value !== undefined) return value;
+  }
+  const topProvider = record.top_provider as Record<string, unknown> | undefined;
+  const topProviderWindow = parseReportedContextWindow(topProvider?.context_length);
+  if (topProviderWindow !== undefined) return topProviderWindow;
+  const meta = record.meta as Record<string, unknown> | undefined;
+  const metaWindow = parseReportedContextWindow(meta?.n_ctx) ?? parseReportedContextWindow(meta?.context_length);
+  if (metaWindow !== undefined) return metaWindow;
+  const limit = record.limit as Record<string, unknown> | undefined;
+  const limitWindow = parseReportedContextWindow(limit?.context);
+  if (limitWindow !== undefined) return limitWindow;
+  return parseReportedContextWindow(record.max_context_window);
+}
+
+export function mapModelListItem(
+  providerType: string | undefined,
+  item: any,
+): { id: string; name?: string; contextWindow?: number } | null {
+  const contextWindow = reportedContextWindow(item);
   if (providerType === 'google') {
     const id = item?.baseModelId || String(item?.name || '').replace(/^models\//, '');
     const name = item?.displayName || item?.description;
-    return id ? { id, name } : null;
+    return id ? { id, name, ...(contextWindow !== undefined ? { contextWindow } : {}) } : null;
   }
 
   const id = item?.id || item?.model || '';
   const name = item?.name || item?.display_name || item?.description;
-  return id ? { id, name } : null;
+  return id ? { id, name, ...(contextWindow !== undefined ? { contextWindow } : {}) } : null;
 }

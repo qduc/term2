@@ -7,9 +7,10 @@ import {
 import { stringArray } from './provider-settings.js';
 
 /**
- * Term2's scheduling assumption for models it cannot size from the catalogue,
- * supplied to the core as `Model.contextWindow`. It only schedules automatic
- * compaction; it is not provider capacity or an admission limit.
+ * Term2's scheduling assumption for models it cannot size from a declaration,
+ * the provider's own listing, or the catalogue, supplied to the core as
+ * `Model.contextWindow`. It only schedules automatic compaction; it is not
+ * provider capacity or an admission limit.
  */
 const UNKNOWN_MODEL_CONTEXT_WINDOW = 500_000;
 /**
@@ -49,6 +50,7 @@ import { createProviderRegistry as createSourceProviderRegistry } from './provid
 import { createOpenAICompatibleProviderDefinition } from './providers/openai-compatible-lazy.js';
 import { decodeStoredCustomProviderConfigs } from '../config/settings/custom-provider-normalization.js';
 import { getModelContextWindow } from './providers/model-catalog/catalog.js';
+import { declaredContextWindow, peekReportedContextWindow, resolveContextWindow } from './model-service.js';
 import { MODEL_CATALOG } from './providers/model-catalog/catalog.generated.js';
 import { ModelFailure, toModelFailure } from './failure.js';
 import { physicalModelStream } from './retry.js';
@@ -134,17 +136,6 @@ function configuredProviders(settings: ISettingsService): SourceProviderRegistry
   return providers;
 }
 
-/** The `contextWindows` entry a custom provider declares for `model`, if any. */
-function declaredContextWindow(
-  settings: ISettingsService,
-  provider: ProviderDefinition,
-  model: string,
-): number | undefined {
-  if (!provider.isRuntimeDefined) return undefined;
-  return decodeStoredCustomProviderConfigs(settings.getDynamic('providers')).find((entry) => entry.id === provider.id)
-    ?.contextWindows?.[model];
-}
-
 function lazyModel(
   ref: ModelRef,
   provider: ProviderDefinition,
@@ -198,10 +189,16 @@ function lazyModel(
     variants.set(transport, created);
     return created;
   };
-  // A window the user declared for this endpoint outranks the vendored catalogue, which
-  // describes the vendor's model and not what a particular gateway serves.
-  const catalogContextWindow =
-    declaredContextWindow(deps.settings, provider, ref.model) ?? getModelContextWindow(ref.provider, ref.model);
+  // A window the user declared for this endpoint outranks what the provider's own
+  // listing reports, which outranks the vendored catalogue: the catalogue describes
+  // the vendor's model and not what a particular gateway serves. The listing peek
+  // reads whatever listing is already warm — this registry is synchronous and
+  // never fetches; a cold cache falls through to the catalogue.
+  const catalogContextWindow = resolveContextWindow({
+    declared: declaredContextWindow(deps.settings, provider, ref.model),
+    reported: peekReportedContextWindow(ref.provider, ref.model),
+    catalog: getModelContextWindow(ref.provider, ref.model),
+  });
   const scope = effortUpdateScope(deps.settings.get('agent.cachePreservingEffort'));
   const declared = scope ? provider.effortUpdateLevels?.(ref.model, scope) : undefined;
   // Whether this session's endpoint refused a marker is the session log's to say (effort-fallback.ts).

@@ -2,6 +2,7 @@ import http from 'node:http';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ModelCatalogSession } from '../../../src/model/models/model-catalog-session.js';
 import { fetchModels, type FetchModelsDeps } from '../../../src/model/model-service.js';
+import { getModelContextWindow } from '../../../src/model/providers/model-catalog/catalog.js';
 import { createProviderRegistry } from '../../../src/model/providers/index.js';
 import { createOpenAIModelCatalog } from '../../../src/model/providers/openai-model-catalog.js';
 import type { ProviderDefinition, ProviderFetch } from '../../../src/model/providers/registry.js';
@@ -147,6 +148,28 @@ it('preserves a registered factory transport through the session unless explicit
   expect(factoryFetch).toHaveBeenCalledTimes(1);
   expect(forbiddenGlobal).not.toHaveBeenCalled();
   expect(requests.map(({ path }) => path)).toEqual(['/factory/models', '/factory/models']);
+});
+
+it('sizes models from the window the listing reports, ahead of the vendored catalog', async () => {
+  const dependencies = deps(undefined, async () => [
+    // The vendored catalog lists gpt-4 at a much smaller window; the
+    // listing's word wins, and the raw reported value is kept beside it.
+    { id: 'gpt-4', contextWindow: 200_000 },
+    { id: 'fixture-reported-only', contextWindow: 32_000 },
+    { id: 'fixture-silent' },
+  ]);
+  const models = await fetchModels(dependencies, 'openai');
+  const byId = new Map(models.map((model) => [model.id, model]));
+  const catalogWindow = getModelContextWindow('openai', 'gpt-4');
+  // Pin the fixture's meaning: the catalog knows this model, at another value.
+  expect(catalogWindow).toBeDefined();
+  expect(catalogWindow).not.toBe(200_000);
+  expect(byId.get('gpt-4')?.contextWindow).toBe(200_000);
+  expect(byId.get('gpt-4')?.reportedContextWindow).toBe(200_000);
+  expect(byId.get('fixture-reported-only')?.contextWindow).toBe(32_000);
+  expect(byId.get('fixture-reported-only')?.reportedContextWindow).toBe(32_000);
+  expect(byId.get('fixture-silent')?.contextWindow).toBeUndefined();
+  expect(byId.get('fixture-silent')?.reportedContextWindow).toBeUndefined();
 });
 
 it('retains the provider default fetch when neither caller nor factory supplies one', async () => {

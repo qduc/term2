@@ -17,7 +17,7 @@ export function isOrcaRouterBaseUrl(baseUrl: string): boolean {
 export function parseOrcaRouterModels(
   providerType: string | undefined,
   body: unknown,
-): Array<{ id: string; name?: string }> {
+): Array<{ id: string; name?: string; contextWindow?: number }> {
   const endpointType = providerType === 'anthropic' ? 'anthropic' : providerType === 'google' ? 'gemini' : 'openai';
   const items = getModelListItems(providerType, body);
   if (!items) {

@@ -209,6 +209,10 @@ const TranscriptTurn = memo(function TranscriptTurn({
 }) {
   const shell = useShell();
   const { ops } = shell;
+  const historyCut = () => {
+    const view = shell.session.view.get();
+    return `${view.sessionId}:through:${view.lastAppliedSequence}`;
+  };
   const commandDisabled = useChatFacts((facts) => facts.commandDisabled) || readOnly;
   // What this turn reads of the chat's own intent; it goes when the page shows something else.
   const local = useShellState(
@@ -253,6 +257,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
             disabled={commandDisabled}
             laterTurns={laterTurns}
             onResend={ops.retryReply}
+            historyCut={historyCut}
           />
         ) : null}
         {!turn.backgroundProgress && turn.usage?.totalTokens ? (
@@ -279,6 +284,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           disabled={commandDisabled}
           laterTurns={laterTurns}
           onResend={ops.resendFromTurn}
+          historyCut={historyCut}
         />
       )}
       <div className="relative min-w-0">

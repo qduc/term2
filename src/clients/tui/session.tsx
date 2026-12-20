@@ -330,9 +330,9 @@ export function TuiSession({
       } else if (/^\/providers(?:\s|$)/.test(command)) {
         if (!menuStack.openFrame('providers')) throw new Error('Provider management is unavailable.');
       } else if (command.trim() === '/compact') {
-        compact.start(connection, command, setNotice);
+        compact.start(connection, command, setNotice, state.historyCut);
       } else if (typed.kind === 'command') {
-        const directNotice = await directSlashCommand(connection, command, setNotice);
+        const directNotice = await directSlashCommand(connection, command, setNotice, state.historyCut);
         if (directNotice !== null) setNotice(directNotice);
         else {
           const result = await integration.command(connection, command);

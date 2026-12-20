@@ -37,6 +37,8 @@ export type DirectQueueRecord = {
   readonly outcome?: DirectQueueOutcome;
 };
 export type DirectQueueState = {
+  /** Count of accepted queue facts, reconstructed on replay. */
+  readonly revision?: number;
   readonly records: readonly DirectQueueRecord[];
   /** Steers precede follow-ups; each class keeps its receipt order. */
   readonly pending: readonly string[];
@@ -86,7 +88,7 @@ export type DirectQueueFact =
 export type DirectQueueEdit =
   | { readonly text: string; readonly attachments?: readonly ContentPart[] }
   | { readonly content: readonly ContentPart[] };
-export type DirectQueueCommand =
+export type DirectQueueCommand = (
   | { readonly kind: 'edit'; readonly messageId: string; readonly edit: DirectQueueEdit }
   | { readonly kind: 'retract'; readonly messageId: string }
   /** Discard ordinary queued input, not pending active-turn steers or the foreground. */
@@ -104,9 +106,10 @@ export type DirectQueueCommand =
       readonly preservePendingSteers?: boolean;
     }
   /** Reopen materialization, never an instruction to restart a run. */
-  | { readonly kind: 'recover' };
+  | { readonly kind: 'recover' }
+) & { readonly expectedQueueRevision?: number };
 export type DirectQueueMutation =
-  | { readonly kind: 'accepted' | 'too_late' | 'no_op' }
+  | { readonly kind: 'accepted' | 'too_late' | 'no_op' | 'stale' }
   | { readonly kind: 'rejected'; readonly reason: 'invalid' };
 export type DirectQueueEffect =
   | {

@@ -46,6 +46,69 @@ test('long user messages collapse on send and reload and can be expanded', async
   await expect(turns(page).first().getByRole('button', { name: 'Show more' })).toBeVisible();
 });
 
+test('a queued edit retains its draft and cannot overwrite another tab’s edit', async ({ page, launch }) => {
+  const app = await launch({ scripts: { waiting: [{ text: 'done', hold: 'root' }] } });
+  await openDraftChat(page, app);
+  await send(page, 'waiting');
+  await app.model.held('root');
+  try {
+    const composer = page.getByRole('textbox', { name: 'Message' });
+    await composer.fill('queued original');
+    await composer.press('Enter');
+    await page.getByRole('button', { name: 'Edit queued message' }).click();
+    const draft = page.getByRole('textbox', { name: 'Edit queued message' });
+    await draft.fill('losing draft');
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await other.getByRole('button', { name: 'Edit queued message' }).click();
+    const winner = other.getByRole('textbox', { name: 'Edit queued message' });
+    await winner.fill('winning draft');
+    await winner.press('Enter');
+    await expect(other.getByText('winning draft', { exact: true })).toBeVisible();
+    const conflict = page.waitForResponse((res) => res.url().endsWith('/queue'));
+    await draft.press('Enter');
+    expect((await conflict).status()).toBe(409);
+    await expect(draft).toHaveValue('losing draft');
+    await other.reload();
+    await expect(other.getByText('winning draft', { exact: true })).toBeVisible();
+    await other.getByRole('button', { name: 'Remove queued message' }).click();
+    await expect(other.getByText('winning draft', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Unsaved queue edit' })).toHaveValue('losing draft');
+  } finally {
+    app.model.release('root');
+  }
+  await expectNoRunningTurn(page);
+});
+
+test('an edit opened before another tab adds a turn cannot erase that turn', async ({ page, launch }) => {
+  const app = await launch({
+    scripts: { original: [{ text: 'Original reply' }], later: [{ text: 'Other tab reply' }] },
+  });
+  await openDraftChat(page, app);
+  await send(page, 'original');
+  await expect(turns(page).first()).toContainText('Original reply');
+  await expectNoRunningTurn(page);
+  await turns(page).first().getByRole('button', { name: 'Edit message' }).click();
+  const draft = page.getByRole('textbox', { name: 'Edit message' });
+  await draft.fill('stale revision');
+
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(turns(other).first()).toContainText('Original reply');
+  await send(other, 'later');
+  await expect(turns(other).last()).toContainText('Other tab reply');
+  await expectNoRunningTurn(other);
+  await expect(turns(page).last()).toContainText('Other tab reply');
+  await expect(draft).toHaveValue('stale revision');
+  const response = page.waitForResponse((res) => res.url().endsWith('/edit-retry'));
+  await turns(page).first().getByRole('button', { name: 'Send', exact: true }).click();
+  expect(await (await response).json()).toMatchObject({ receipt: { outcome: { kind: 'rejected', code: 'stale' } } });
+  await other.reload();
+  await expect(turns(other)).toHaveCount(2);
+  await expect(turns(other).last()).toContainText('Other tab reply');
+  expect(app.model.unscripted()).toEqual([]);
+});
+
 test('first send creates the chat, and its transcript survives a reload', async ({ page, launch }) => {
   const prompt = 'say the first flow reply';
   const reply = 'first flow reply from the model double';

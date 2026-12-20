@@ -390,6 +390,7 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
         ...state,
         queue: event.payload.entries,
         queueState: event.payload.state,
+        queueRevision: event.payload.queueRevision,
         queuePauseReason: event.payload.pauseReason ?? null,
         submissions: event.payload.submissions ?? state.submissions,
         ...(event.payload.admission

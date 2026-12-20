@@ -3,6 +3,7 @@ import type { ImageAttachmentPayload } from './types';
 
 export type EditRetryRequest = {
   clientRequestId: string;
+  expectedRevision?: string;
   targetId: string;
   text: string;
   attachments?: ImageAttachmentPayload[];

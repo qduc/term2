@@ -13,7 +13,8 @@ export function QueueBar({
   view: Term2SessionView;
   onManageQueue: (action: QueueManageAction) => Promise<boolean>;
 }) {
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; revision?: number } | null>(null);
+  const revision = view.session?.queueRevision;
   const [editDraft, setEditDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -21,14 +22,17 @@ export function QueueBar({
   const queueState = view.session?.queueState;
   const paused = queueState === 'paused';
 
-  if (entries.length === 0 && !paused) return null;
+  const removed = editing && !entries.some((entry) => entry.messageId === editing.id);
+  if (entries.length === 0 && !paused && !removed) return null;
 
   const runAction = async (action: QueueManageAction) => {
     setBusy(true);
     try {
-      const ok = await onManageQueue(action);
+      // A live update while typing must not silently rebase the draft.
+      const expectedQueueRevision = action.action === 'edit' ? editing?.revision : revision;
+      const ok = await onManageQueue({ ...action, expectedQueueRevision });
       if (ok && action.action === 'edit') {
-        setEditingId(null);
+        setEditing(null);
         setEditDraft('');
       }
     } finally {
@@ -38,6 +42,16 @@ export function QueueBar({
 
   return (
     <div className="pointer-events-auto mx-auto mb-2 max-w-[46rem] space-y-1.5">
+      {removed && (
+        <div className="rounded-card border border-border bg-muted px-3 py-2 text-meta">
+          <p role="status">This message left the queue. You can still copy your unsaved edit.</p>
+          <div className="flex items-center gap-2">
+            <input readOnly aria-label="Unsaved queue edit" value={editDraft}
+              className="min-w-0 flex-1 rounded-sm border border-border bg-card px-2 py-1" />
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)}>Dismiss</Button>
+          </div>
+        </div>
+      )}
       {paused && (
         <div
           role="status"
@@ -95,7 +109,7 @@ export function QueueBar({
                 >
                   {entry.delivery === 'steering' ? 'Steer' : 'Next'}
                 </span>
-                {editingId === entry.messageId ? (
+                {editing?.id === entry.messageId ? (
                   <form
                     className="flex min-w-0 flex-1 items-center gap-1.5"
                     onSubmit={(event) => {
@@ -112,7 +126,7 @@ export function QueueBar({
                       onKeyDown={(event) => {
                         if (event.key === 'Escape') {
                           event.preventDefault();
-                          setEditingId(null);
+                          setEditing(null);
                         }
                       }}
                       disabled={busy}
@@ -128,7 +142,7 @@ export function QueueBar({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditingId(null)}
+                      onClick={() => setEditing(null)}
                       className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
                       aria-label="Cancel edit"
                     >
@@ -140,10 +154,10 @@ export function QueueBar({
                     <span className="min-w-0 flex-1 truncate text-foreground">{entry.text}</span>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || Boolean(editing)}
                       aria-label="Edit queued message"
                       onClick={() => {
-                        setEditingId(entry.messageId);
+                        setEditing({ id: entry.messageId, revision });
                         setEditDraft(entry.text);
                       }}
                       className="rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"

@@ -9,8 +9,9 @@ import { contentText, publicContent } from './public.js';
 export function publicQueue(
   queue: DirectQueueState,
   turnResults: readonly WireTurnResult[] = [],
-): Pick<WireSnapshot, 'queue' | 'queueState' | 'queuePauseReason' | 'submissions'> {
+): Pick<WireSnapshot, 'queue' | 'queueRevision' | 'queueState' | 'queuePauseReason' | 'submissions'> {
   return {
+    queueRevision: queue.revision ?? 0,
     queue: directQueuePending(queue).map((record) => {
       const content = publicContent(record.content);
       return {

@@ -20,6 +20,7 @@ import { buildCopySelections } from '../../shared/utils/copy-selections.js';
 import { isControlSocketName } from '../../clients/control/index.js';
 import type { DirectConnection } from '../../host/in-process-direct-types.js';
 import { previewConfirmation, receiptNotice, sendNativeCommand, submitText } from '../../clients/tui/commands.js';
+import { tuiHistoryCut } from '../../clients/tui/state.js';
 import type { BridgeStatus, TuiConnection, TuiIntegration } from '../../clients/tui/integration.js';
 import type { WireCommand, WireSnapshot } from '../../protocol/wire.js';
 import type { DirectSessionTarget } from '../application-target.js';
@@ -53,12 +54,13 @@ type Configuration = Extract<WireCommand, { type: 'configure' }>['configuration'
  */
 async function configure(
   connection: TuiConnection,
+  expectedRevision: string,
   configuration: Configuration,
   /** What a completed change says, so the user sees the new value rather than a command id. */
   done?: string,
   onConfigured?: () => Promise<void>,
 ): Promise<CommandResult> {
-  const command = { type: 'configure', commandId: randomUUID(), configuration } as const;
+  const command = { type: 'configure', commandId: randomUUID(), configuration, expectedRevision } as const;
   const result = await sendNativeCommand(connection, command);
   const configured = result.kind === 'finished' && result.receipt.outcome?.kind === 'configured';
   if (configured) {
@@ -158,6 +160,7 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
     const reference = provider === undefined ? legacy.modelId : `${provider}/${legacy.modelId}`;
     const done = provider === undefined ? `Model set to ${reference}.` : `Set model to ${legacy.modelId} (${provider})`;
     const selected = parseModel(reference);
+    const expectedRevision = tuiHistoryCut(latest());
     // Legacy model-command.ts saves the selection as the default for the next launch.
     const save = async (result: CommandResult): Promise<CommandResult> => {
       if (result.applied) await backend.saveApprovalPreference(connection.sessionId, 'agent.modelSelection');
@@ -165,7 +168,8 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
     };
     const refresh = () => backend.refreshSessionSettings?.(connection.sessionId) ?? Promise.resolve();
     // Legacy set a `<id> [--provider=]` selection without checking the catalog; the menu submits that form.
-    if (provider !== undefined) return await save(await configure(connection, { model: selected }, done, refresh));
+    if (provider !== undefined)
+      return await save(await configure(connection, expectedRevision, { model: selected }, done, refresh));
     const catalog = await backend.modelCatalog(connection.sessionId, selected.provider);
     if (catalog.error || catalog.models.length === 0) {
       throw new Error(
@@ -181,7 +185,7 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
           .join(', ')}.`,
       );
     }
-    return await save(await configure(connection, { model: selected }, done, refresh));
+    return await save(await configure(connection, expectedRevision, { model: selected }, done, refresh));
   };
 
   const effort = async (connection: TuiConnection, value: string | undefined): Promise<CommandResult> => {
@@ -193,6 +197,7 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
       throw new Error(`Unknown effort '${value}'. Use: ${VALID_REASONING_EFFORTS.join(', ')}.`);
     return configure(
       connection,
+      tuiHistoryCut(latest()),
       { reasoning: value as NonNullable<Configuration['reasoning']> },
       `Reasoning effort set to ${value}.`,
       () => backend.refreshSessionSettings?.(connection.sessionId) ?? Promise.resolve(),

@@ -9,6 +9,7 @@ import type { OwnedConversationTurn } from './conversation-turn.js';
 
 export function abortConversation(input: {
   readonly expectedTurnId: TurnId;
+  readonly expectedQueueRevision?: number;
   readonly discardQueue: boolean;
   readonly returnSteers: boolean;
   readonly closed: boolean;
@@ -18,8 +19,12 @@ export function abortConversation(input: {
   readonly journal: ConversationJournal;
   readonly environment: DirectQueueEnvironment;
 }): DirectAbortResult {
-  const { expectedTurnId, discardQueue, returnSteers, closed, active, completionHeld, facts, journal, environment } =
-    input;
+  const { expectedTurnId, expectedQueueRevision, closed, active, completionHeld, facts, journal, environment } = input;
+  // A stale Stop still stops its exact turn, but cannot discard or take
+  // ownership of input added or edited by another UI since the displayed cut.
+  const current = expectedQueueRevision === undefined || expectedQueueRevision === (journal.queueState.revision ?? 0);
+  const discardQueue = current && input.discardQueue;
+  const returnSteers = current && input.returnSteers;
   if (closed || journal.failure)
     return { kind: 'not_admitting', reason: journal.failure?.message ?? 'session is closed' };
   const target = active?.turnId ?? completionHeld;

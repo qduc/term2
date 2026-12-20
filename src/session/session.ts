@@ -405,12 +405,13 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
     command: executeCommand,
     submit,
     submitWithDelivery: submit,
-    editQueue: (messageId, edit) => mutate({ kind: 'edit', messageId, edit }),
-    retractQueue: (messageId) => mutate({ kind: 'retract', messageId }),
-    resumeQueue: () => mutate({ kind: 'resume' }),
-    discardQueue: () => mutate({ kind: 'discard' }),
-    abort: (expectedTurnId, discardQueue, returnSteers) =>
-      conversation.abort(expectedTurnId, discardQueue, returnSteers),
+    editQueue: (messageId, edit, expectedQueueRevision) =>
+      mutate({ kind: 'edit', messageId, edit, expectedQueueRevision }),
+    retractQueue: (messageId, expectedQueueRevision) => mutate({ kind: 'retract', messageId, expectedQueueRevision }),
+    resumeQueue: (expectedQueueRevision) => mutate({ kind: 'resume', expectedQueueRevision }),
+    discardQueue: (expectedQueueRevision) => mutate({ kind: 'discard', expectedQueueRevision }),
+    abort: (expectedTurnId, discardQueue, returnSteers, expectedQueueRevision) =>
+      conversation.abort(expectedTurnId, discardQueue, returnSteers, expectedQueueRevision),
     answerBudget: (requestId, decision, provenance) => conversation.answerBudget(requestId, decision, provenance),
     setGoal: (generation, goal, source) => conversation.setGoal(generation, goal, source),
     answer(requestId, decision, provenance) {

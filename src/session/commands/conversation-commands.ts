@@ -90,6 +90,14 @@ export class ConversationCommands {
       return Promise.resolve({
         result: { kind: 'not_admitting' as const, reason: `Session rolled over to ${this.destination()}` },
       });
+    // A UI may have a displayed log cursor rather than a command revision.
+    // Check the original cut, not a fresh revision fetched at confirmation time.
+    const expected = request.expectedRevision;
+    const prefix = `${this.id}:through:`;
+    const current =
+      expected === undefined ||
+      expected === proposal.fact.revision ||
+      (expected.startsWith(prefix) && this.journal.historyCurrentThrough(Number(expected.slice(prefix.length))));
     // Reserve synchronously, before cancellation or any async model operation.
     if (!this.journal.commit([proposal.fact])) throw new Error(this.journal.failure!.message);
     const finish = (outcome: DirectCommandOutcome): DirectCommandResult => {
@@ -107,12 +115,16 @@ export class ConversationCommands {
     // admission, not in a host preflight followed by a racy later mutation.
     // The original keyed receipt was already replayed above; later state
     // must not turn that same invocation into a different outcome or grant.
-    if (request.expectedRevision !== undefined && request.expectedRevision !== proposal.fact.revision)
+    if (!current)
       return Promise.resolve({
         result: finish({ kind: 'rejected', code: 'stale', message: 'The command revision is no longer current.' }),
       });
     if (
-      request.admission === 'idle' &&
+      // Rewind targets expire when a turn starts. Never cancel a newer foreground
+      // while waiting to discover that the caller's target is stale.
+      (request.admission === 'idle' ||
+        request.operation.kind === 'rewind' ||
+        request.operation.kind === 'edit_retry') &&
       (this.admission.active ||
         this.admission.completionHeld ||
         this.journal.queueState.active ||

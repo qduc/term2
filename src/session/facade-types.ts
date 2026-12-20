@@ -248,11 +248,16 @@ export interface DirectSession {
   rewindTargets(): readonly import('./commands/command-types.js').DirectRewindTarget[];
   submit(request: DirectSubmission): Promise<DirectAdmission>;
   submitWithDelivery(request: DirectQueueSubmission, expectedSteerTurnId?: TurnId): Promise<DirectAdmission>;
-  editQueue(messageId: string, edit: DirectQueueEdit): Promise<DirectQueueMutation>;
-  retractQueue(messageId: string): Promise<DirectQueueMutation>;
-  resumeQueue(): Promise<DirectQueueMutation>;
-  discardQueue(): Promise<DirectQueueMutation>;
-  abort(expectedTurnId: TurnId, discardQueue?: boolean, returnSteers?: boolean): DirectAbortResult;
+  editQueue(messageId: string, edit: DirectQueueEdit, expectedQueueRevision?: number): Promise<DirectQueueMutation>;
+  retractQueue(messageId: string, expectedQueueRevision?: number): Promise<DirectQueueMutation>;
+  resumeQueue(expectedQueueRevision?: number): Promise<DirectQueueMutation>;
+  discardQueue(expectedQueueRevision?: number): Promise<DirectQueueMutation>;
+  abort(
+    expectedTurnId: TurnId,
+    discardQueue?: boolean,
+    returnSteers?: boolean,
+    expectedQueueRevision?: number,
+  ): DirectAbortResult;
   answerBudget(
     requestId: InteractionRequestId,
     decision: import('../engine/types.js').BudgetDecision,

@@ -109,6 +109,15 @@ export class ConversationJournal {
   get historyRevision(): number {
     return this.#historyRevision;
   }
+  /** The complete logical lineage is contiguous and one-based. Receipts and
+   * background progress after a displayed cursor do not invalidate history. */
+  historyCurrentThrough(seq: number): boolean {
+    if (!Number.isSafeInteger(seq) || seq < 1 || seq > this.facts.length) return false;
+    for (let i = this.facts.length - 1; i >= seq; --i) {
+      if (changesRootHistory(this.facts[i]!)) return false;
+    }
+    return true;
+  }
   get notifications(): Readonly<DirectNotificationState> {
     return this.#folded.notifications;
   }

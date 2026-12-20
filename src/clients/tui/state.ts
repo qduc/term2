@@ -75,6 +75,7 @@ export type InteractionView = {
 };
 
 export type QueueItem = {
+  readonly queueRevision?: number;
   readonly id: string;
   readonly text: string;
   readonly displayText?: string;
@@ -93,8 +94,13 @@ export type TaskView = {
   readonly wire?: WireTask;
 };
 
+export function tuiHistoryCut(snapshot: WireSnapshot): string {
+  return `${snapshot.sessionId}:through:${snapshot.seq ?? 0}`;
+}
+
 export type TuiState = {
   readonly sessionId: string;
+  readonly historyCut?: string;
   readonly status: string;
   readonly activeTurnId: string | null;
   readonly terminalOutcome?: NonNullable<WireSnapshot['terminal']>['outcome'];
@@ -123,6 +129,7 @@ export type TuiState = {
   /** Approvals the session is still reviewing; nothing is asked yet. Absent means none. */
   readonly reviewing?: readonly import('../../protocol/wire.js').WireReviewingApproval[];
   readonly queue: readonly QueueItem[];
+  readonly queueRevision?: number;
   readonly queueState: string;
   readonly queuePauseReason?: string | null;
   readonly tasks: readonly TaskView[];

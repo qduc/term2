@@ -102,6 +102,7 @@ export type WireSnapshot = {
   readonly turnUsage?: readonly { readonly turnId: string; readonly usage: WireUsage }[];
   readonly retryEligibility: WireRetry;
   readonly queue: readonly WireQueueEntry[];
+  readonly queueRevision?: number;
   readonly queueState:
     | 'idle'
     | 'running'
@@ -272,6 +273,7 @@ export type WireEventPayloads = {
   queue_changed: {
     readonly change: WireQueueChange;
     readonly entries: readonly WireQueueEntry[];
+    readonly queueRevision?: number;
     readonly state: WireSnapshot['queueState'];
     readonly pauseReason?: WireSnapshot['queuePauseReason'];
     readonly admission?: WireAdmission;

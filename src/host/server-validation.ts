@@ -347,7 +347,7 @@ export function editRetryBody(body: unknown): {
   };
 }
 
-export function isQueueBody(body: unknown): body is
+export function isQueueBody(body: unknown): body is { expectedQueueRevision?: number } & (
   | {
       action: 'edit';
       messageId: string;
@@ -356,18 +356,23 @@ export function isQueueBody(body: unknown): body is
     }
   | { action: 'retract'; messageId: string }
   | { action: 'resume' }
-  | { action: 'discard' } {
+  | { action: 'discard' }
+) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const v = body as Record<string, unknown>;
-  if (v.action === 'resume' || v.action === 'discard') return Object.keys(v).length === 1;
+  const revision = v.expectedQueueRevision;
+  if (revision !== undefined && (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0))
+    return false;
+  const keys = Object.keys(v).filter((key) => key !== 'expectedQueueRevision');
+  if (v.action === 'resume' || v.action === 'discard') return keys.length === 1;
   if (v.action === 'retract') {
-    return Object.keys(v).every((k) => k === 'action' || k === 'messageId') && isOpaqueId(v.messageId);
+    return keys.every((k) => k === 'action' || k === 'messageId') && isOpaqueId(v.messageId);
   }
   if (v.action === 'edit') {
     const hasAttachments = v.attachments !== undefined;
     if (hasAttachments && !isImageAttachments(v.attachments)) return false;
     return (
-      Object.keys(v).every((k) => ['action', 'messageId', 'text', 'attachments'].includes(k)) &&
+      keys.every((k) => ['action', 'messageId', 'text', 'attachments'].includes(k)) &&
       isOpaqueId(v.messageId) &&
       typeof v.text === 'string' &&
       (v.text.trim().length > 0 || hasAttachments) &&

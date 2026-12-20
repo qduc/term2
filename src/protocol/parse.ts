@@ -204,6 +204,17 @@ function budgetDecision(raw: unknown): WireBudgetDecision {
       return invalid('Invalid budget decision');
   }
 }
+function queuePrecondition({ expectedQueueRevision }: ObjectValue) {
+  if (expectedQueueRevision === undefined) return {};
+  if (
+    typeof expectedQueueRevision !== 'number' ||
+    !Number.isSafeInteger(expectedQueueRevision) ||
+    expectedQueueRevision < 0
+  )
+    return invalid('Invalid queue revision');
+  return { expectedQueueRevision };
+}
+
 function commandPreconditions(value: ObjectValue): { readonly admission?: 'idle'; readonly expectedRevision?: string } {
   const admission =
     value.admission === undefined
@@ -305,7 +316,9 @@ export function parseWireCommand(raw: unknown): WireCommand {
         ...(value.provenance !== undefined ? { provenance: provenance(value.provenance) } : {}),
       };
     case 'cancel': {
-      fields(value, ['type', 'target', 'expectedTurnId', 'discardQueue', 'returnSteers']);
+      fields(value, ['type', 'target', 'expectedTurnId', 'discardQueue', 'returnSteers', 'expectedQueueRevision']);
+      if (value.expectedQueueRevision !== undefined && value.expectedTurnId === undefined)
+        invalid('Queue revision requires an expected-turn abort');
       if (
         value.discardQueue !== undefined &&
         (typeof value.discardQueue !== 'boolean' || value.expectedTurnId === undefined)
@@ -322,6 +335,7 @@ export function parseWireCommand(raw: unknown): WireCommand {
         value.expectedTurnId !== undefined
           ? {
               expectedTurnId: id(value.expectedTurnId, 'expectedTurnId'),
+              ...queuePrecondition(value),
               ...(value.discardQueue !== undefined ? { discardQueue: value.discardQueue as boolean } : {}),
               ...(value.returnSteers !== undefined ? { returnSteers: value.returnSteers as boolean } : {}),
             }
@@ -357,17 +371,18 @@ export function parseWireCommand(raw: unknown): WireCommand {
         ...commandPreconditions(value),
       };
     case 'queue_edit':
-      fields(value, ['type', 'messageId', 'text', 'attachments']);
+      fields(value, ['type', 'messageId', 'text', 'attachments', 'expectedQueueRevision']);
       if (value.attachments !== undefined && !Array.isArray(value.attachments)) invalid('Expected attachments array');
       return {
         type: 'queue_edit',
+        ...queuePrecondition(value),
         messageId: id(value.messageId, 'messageId'),
         text: text(value.text, 'text'),
         ...(value.attachments !== undefined ? { attachments: (value.attachments as unknown[]).map(content) } : {}),
       };
     case 'queue_retract':
-      fields(value, ['type', 'messageId']);
-      return { type: 'queue_retract', messageId: id(value.messageId, 'messageId') };
+      fields(value, ['type', 'messageId', 'expectedQueueRevision']);
+      return { type: 'queue_retract', messageId: id(value.messageId, 'messageId'), ...queuePrecondition(value) };
     case 'task_control':
       fields(value, ['type', 'taskId', 'action']);
       return {
@@ -416,6 +431,8 @@ export function parseWireCommand(raw: unknown): WireCommand {
       return { type: value.type };
     case 'queue_resume':
     case 'queue_discard':
+      fields(value, ['type', 'expectedQueueRevision']);
+      return { type: value.type, ...queuePrecondition(value) };
     case 'list_rewind_targets':
     case 'reset':
       fields(value, ['type']);

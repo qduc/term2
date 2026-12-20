@@ -58,7 +58,7 @@ export function useQueueSelection(
         actions.edit(item);
       } else if (input === 'd') {
         setSelectedId(null);
-        void queueAction(connection, 'retract', item.id).catch((error: unknown) =>
+        void queueAction(connection, 'retract', item.queueRevision, item.id).catch((error: unknown) =>
           setNotice(error instanceof Error ? error.message : String(error)),
         );
       }

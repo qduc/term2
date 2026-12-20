@@ -54,6 +54,7 @@ export function emptyWireSnapshot({
     reasoningIdentity: null,
     retryEligibility: { turn: false, tool: false },
     queue: [],
+    queueRevision: 0,
     queueState: 'idle',
     queuePauseReason: null,
     submissions: [],

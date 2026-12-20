@@ -1009,13 +1009,13 @@ export const term2Client = {
       signal,
     );
   },
-  commands(sessionId: string, commandId: Term2CommandId, clientRequestId: string, signal?: AbortSignal, executionId?: string) {
+  commands(sessionId: string, commandId: Term2CommandId, clientRequestId: string, signal?: AbortSignal, executionId?: string, expectedRevision?: string) {
     if (!(TERM2_COMMAND_IDS as readonly string[]).includes(commandId)) throw new Term2ApiError(400, 'Invalid command');
     if (typeof clientRequestId !== 'string' || !OPAQUE_ID.test(clientRequestId))
       throw new Term2ApiError(400, 'Invalid command request');
     return postJson(
       `/agent/sessions/${encodeURIComponent(sessionId)}/commands`,
-      { commandId, clientRequestId, executionId },
+      { commandId, clientRequestId, executionId, expectedRevision },
       validateCommand,
       signal,
     );

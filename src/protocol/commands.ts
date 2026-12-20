@@ -84,7 +84,12 @@ async function dispatch(
         return {
           ok: true,
           kind: 'abort',
-          result: session.abort(command.expectedTurnId as TurnId, command.discardQueue, command.returnSteers),
+          result: session.abort(
+            command.expectedTurnId as TurnId,
+            command.discardQueue,
+            command.returnSteers,
+            command.expectedQueueRevision,
+          ),
         };
       }
       if (command.target?.kind === 'task')
@@ -114,17 +119,21 @@ async function dispatch(
     }
     case 'queue_edit':
       return queueResult(
-        await session.editQueue(command.messageId, {
-          text: command.text,
-          ...(command.attachments !== undefined ? { attachments: command.attachments } : {}),
-        }),
+        await session.editQueue(
+          command.messageId,
+          {
+            text: command.text,
+            ...(command.attachments !== undefined ? { attachments: command.attachments } : {}),
+          },
+          command.expectedQueueRevision,
+        ),
       );
     case 'queue_retract':
-      return queueResult(await session.retractQueue(command.messageId));
+      return queueResult(await session.retractQueue(command.messageId, command.expectedQueueRevision));
     case 'queue_resume':
-      return queueResult(await session.resumeQueue());
+      return queueResult(await session.resumeQueue(command.expectedQueueRevision));
     case 'queue_discard':
-      return queueResult(await session.discardQueue());
+      return queueResult(await session.discardQueue(command.expectedQueueRevision));
     case 'task_control':
       return taskResult(
         command.action === 'cancel' && !operations.controlTask
@@ -233,6 +242,8 @@ async function answerInteraction(
 /** Planner outcomes are effects only after the owning Session has durably accepted them. */
 function queueResult(result: DirectQueueMutation): WireCommandResult {
   if (result.kind === 'accepted' || result.kind === 'no_op') return accepted;
+  if (result.kind === 'stale')
+    return { ok: false, code: 'too_late', message: 'The queue changed. Review the current queue before trying again.' };
   if (result.kind === 'too_late')
     return { ok: false, code: 'too_late', message: 'Queued input is no longer editable or retractable.' };
   return { ok: false, code: 'invalid_command', message: 'Queue mutation was rejected.' };

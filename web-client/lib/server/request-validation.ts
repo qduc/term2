@@ -61,7 +61,9 @@ export function validateAbortBody(body: Record<string, unknown>) {
 }
 
 export function validateCommandBody(body: Record<string, unknown>) {
-  const allowed = ['commandId', 'clientRequestId', 'executionId'];
+  const allowed = ['commandId', 'clientRequestId', 'executionId', 'expectedRevision'];
+  if (body.expectedRevision !== undefined && (typeof body.expectedRevision !== 'string' || !body.expectedRevision || body.expectedRevision.length > 256))
+    throw new RequestValidationError('Invalid history revision');
   if (Object.keys(body).some((k) => !allowed.includes(k))) throw new RequestValidationError('Invalid request body');
   if (typeof body.commandId !== 'string' || !COMMAND_IDS.has(body.commandId)) {
     throw new RequestValidationError('Invalid command ID');
@@ -74,6 +76,7 @@ export function validateCommandBody(body: Record<string, unknown>) {
   }
   return {
     commandId: body.commandId,
+    ...(body.expectedRevision !== undefined ? { expectedRevision: body.expectedRevision } : {}),
     clientRequestId: opaqueId(body.clientRequestId, 'client request ID'),
     ...(body.executionId !== undefined ? { executionId: body.executionId } : {}),
   };

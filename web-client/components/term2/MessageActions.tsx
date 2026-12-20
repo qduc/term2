@@ -21,7 +21,7 @@ import { UserContent } from './UserContent';
  * to retry its actual content, not the display summary's synthetic image marker.
  * Resolves to an error message, or null when the retry was admitted.
  */
-export type ResendFromTurn = (turnId: string, text?: string, retainedImageIndexes?: readonly number[]) => Promise<string | null>;
+export type ResendFromTurn = (turnId: string, text?: string, retainedImageIndexes?: readonly number[], expectedRevision?: string) => Promise<string | null>;
 
 function laterTurnsNote(laterTurns: number): string {
   return laterTurns === 0 ? '' : ` and the ${laterTurns === 1 ? 'turn' : `${laterTurns} turns`} after it`;
@@ -45,9 +45,11 @@ export function UserMessage({
   disabled,
   laterTurns,
   onResend,
+  historyCut,
 }: {
   turnId: string;
   text: string;
+  historyCut: () => string;
   content?: readonly unknown[];
   copied: boolean;
   onCopy: () => void;
@@ -59,6 +61,7 @@ export function UserMessage({
   const original = content?.length ? content.map((part) => part && typeof part === 'object' && 'type' in part && part.type === 'text' && 'text' in part && typeof part.text === 'string' ? part.text : '').join('') : text;
   const skill = attachedSkill(original);
   const [editing, setEditing] = useState(false);
+  const editRevision = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState(text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +94,7 @@ export function UserMessage({
     setBusy(true);
     setError(null);
     const edited = skill ? skill.prefix + (next ? '\n\n' + next : '') : next;
-    const failure = await onResend(turnId, edited, images.flatMap((_, index) => removedImages.includes(index) ? [] : [index]));
+    const failure = await onResend(turnId, edited, images.flatMap((_, index) => removedImages.includes(index) ? [] : [index]), editRevision.current);
     setBusy(false);
     if (failure) setError(failure);
     else setEditing(false);
@@ -175,6 +178,7 @@ export function UserMessage({
             setRemovedImages([]);
             setDraft(skill?.request ?? original);
             setError(null);
+            editRevision.current = historyCut();
             setEditing(true);
           }}
         >
@@ -194,8 +198,10 @@ export function RetryReply({
   disabled,
   laterTurns,
   onResend,
+  historyCut,
 }: {
   turnId: string;
+  historyCut: () => string;
   userText: string;
   disabled: boolean;
   laterTurns: number;
@@ -203,11 +209,12 @@ export function RetryReply({
   onResend: ResendFromTurn;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const retryRevision = useRef<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
   const retry = async () => {
     setBusy(true);
-    await onResend(turnId);
+    await onResend(turnId, undefined, undefined, retryRevision.current);
     setBusy(false);
     setConfirming(false);
   };
@@ -222,7 +229,11 @@ export function RetryReply({
         variant="ghost"
         size="icon-xs"
         className="text-muted-foreground"
-        onClick={() => (laterTurns > 0 ? setConfirming(true) : void retry())}
+        onClick={() => {
+          retryRevision.current = historyCut();
+          if (laterTurns > 0) setConfirming(true);
+          else void retry();
+        }}
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
       </Button>

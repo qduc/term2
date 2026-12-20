@@ -389,8 +389,9 @@ function conversation(
     commandRevision: commands.revision,
     rewindTargets: commands.rewindTargets,
     command: commands.command,
-    abort: (expectedTurnId, discardQueue = true, returnSteers = false) =>
+    abort: (expectedTurnId, discardQueue = true, returnSteers = false, expectedQueueRevision) =>
       abortConversation({
+        expectedQueueRevision,
         expectedTurnId,
         discardQueue,
         returnSteers,

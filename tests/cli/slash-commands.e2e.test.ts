@@ -482,6 +482,8 @@ it('Enter on an arrow-picked command runs it', { timeout: TIMEOUT_MS }, () =>
   runCommand('/usage', '', undefined, 'pick-enter'),
 );
 
+it('the slash picker runs /mcp', { timeout: TIMEOUT_MS }, () => runCommand('/mcp', 'No MCP servers are configured.'));
+
 it('/providers opens the legacy provider manager', { timeout: TIMEOUT_MS }, () =>
   runCommand('/providers', 'Your Providers', undefined, false, undefined, ['Configured providers:']),
 );

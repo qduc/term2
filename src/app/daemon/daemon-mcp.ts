@@ -8,9 +8,24 @@ import { createDirectMcpCredentialStore, createDirectMcpRefresh } from '../appli
 import type { DirectRuntimeOptions } from '../application-runtime.js';
 import { createDirectMcp, createDirectMcpOAuth } from '../mcp/mcp.js';
 
-function serverStatus({ name, state, tools }: McpServerSnapshot) {
-  return { name, state, toolCount: tools.length };
+function serverStatus({ name, provenance, transport, state, tools, error }: McpServerSnapshot) {
+  return {
+    name,
+    provenance,
+    transport,
+    state,
+    toolCount: tools.length,
+    ...(error !== undefined ? { error } : {}),
+  };
 }
+
+type LoginAttempt = {
+  readonly attempt: Promise<
+    { readonly ok: true; readonly server: McpServerSnapshot } | { readonly ok: false; readonly error: unknown }
+  >;
+  readonly authUrl: Promise<string>;
+  readonly seenAuthUrl: () => string | undefined;
+};
 
 export function createDaemonMcp(options: {
   readonly conversationsDir: string;
@@ -45,6 +60,7 @@ export function createDaemonMcp(options: {
   };
 
   const workspaces = new Map<string, ReturnType<typeof open>>();
+  const pendingLogins = new Map<string, LoginAttempt>();
   let closing: Promise<void> | undefined;
   const getOrOpen = (workspace: Workspace) => {
     if (closing) throw new DirectProtocolError('closed', 'Daemon MCP is closing.');
@@ -100,19 +116,55 @@ export function createDaemonMcp(options: {
       const active = root ? await workspaces.get(root) : undefined;
       return { servers: active ? active.mcp.snapshot().map(serverStatus) : [] };
     },
-    async login(root: string | undefined, serverId: string) {
+    async login(root: string | undefined, serverId: string, options: { readonly handoffUrl?: boolean } = {}) {
       const active = root ? await workspaces.get(root) : undefined;
       if (!active || !active.mcp.snapshot().some(({ name }) => name === serverId)) {
         throw new DirectProtocolError('not_found', 'Unknown MCP server in this workspace.');
       }
-      try {
-        await active.mcp.whenSettled();
-        const server = await active.mcp.login(serverId);
-        return { server: serverStatus(server) };
-      } catch (error) {
-        onWarning(`MCP login failed: ${String(error)}`);
-        throw new DirectProtocolError('unavailable', 'MCP login could not complete. See the daemon log.');
+      const key = `${root ?? ''}\0${serverId}`;
+      let entry = pendingLogins.get(key);
+      if (!entry) {
+        let resolveAuthUrl!: (url: string) => void;
+        const authUrl = new Promise<string>((resolve) => {
+          resolveAuthUrl = resolve;
+        });
+        let seenAuthUrl: string | undefined;
+        const attempt = (async () => {
+          try {
+            await active.mcp.whenSettled();
+            const server = await active.mcp.login(serverId, (url) => {
+              seenAuthUrl = url;
+              resolveAuthUrl(url);
+            });
+            return { ok: true as const, server };
+          } catch (error) {
+            onWarning(`MCP login failed: ${String(error)}`);
+            return { ok: false as const, error };
+          }
+        })();
+        const created: LoginAttempt = { attempt, authUrl, seenAuthUrl: () => seenAuthUrl };
+        entry = created;
+        pendingLogins.set(key, created);
+        void attempt.finally(() => {
+          if (pendingLogins.get(key) === created) pendingLogins.delete(key);
+        });
       }
+      const finish = (result: Awaited<LoginAttempt['attempt']>): Record<string, unknown> => {
+        if (!result.ok) {
+          throw new DirectProtocolError('unavailable', 'MCP login could not complete. See the daemon log.');
+        }
+        return { server: serverStatus(result.server) };
+      };
+      if (options.handoffUrl) {
+        const seen = entry.seenAuthUrl();
+        if (seen !== undefined) return { authorizationUrl: seen };
+        const first = await Promise.race([
+          entry.authUrl.then((authorizationUrl) => ({ kind: 'url' as const, authorizationUrl })),
+          entry.attempt.then((result) => ({ kind: 'done' as const, result })),
+        ]);
+        return first.kind === 'url' ? { authorizationUrl: first.authorizationUrl } : finish(first.result);
+      }
+      return finish(await entry.attempt);
     },
     close() {
       closing ??= Promise.allSettled(workspaces.values()).then(async (opened) => {

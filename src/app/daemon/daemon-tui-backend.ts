@@ -343,10 +343,13 @@ async function openDaemonTuiSession(
         return mapMcpStatusView(raw);
       },
       async mcpLogin(_sessionId, serverId, onAuthorizationUrl) {
-        const raw = await host.loginMcp(serverId, launched.workspace.workspaceId);
-        const server = (raw['server'] as Record<string, unknown> | undefined) ?? raw;
-        const authUrl = typeof raw['authorizationUrl'] === 'string' ? raw['authorizationUrl'] : undefined;
+        const workspaceId = launched.workspace.workspaceId;
+        const started = await host.loginMcp(serverId, workspaceId, { handoffUrl: true });
+        const authUrl = typeof started['authorizationUrl'] === 'string' ? started['authorizationUrl'] : undefined;
         if (authUrl) onAuthorizationUrl?.(authUrl);
+        // A handoff returns as soon as the URL exists; joining the in-flight login waits for the browser callback.
+        const raw = authUrl ? await host.loginMcp(serverId, workspaceId) : started;
+        const server = (raw['server'] as Record<string, unknown> | undefined) ?? raw;
         return {
           name: String(server['name'] ?? serverId),
           state: String(server['state'] ?? 'connected'),

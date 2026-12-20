@@ -73,7 +73,7 @@ for (const [cols, rows] of [
       expect(menu).toContain('Commands');
       expect(menu).toContain('╰');
       expect(menu).toContain('Setup');
-      expect(menu).toContain('Conversation');
+      expect(menu).toContain('/mcp');
       expect(menu).toContain('❯ /model');
       // Navigate past the first window; the selected command must remain visible.
       for (const name of [
@@ -82,6 +82,8 @@ for (const [cols, rows] of [
         'settings',
         'auto-approve',
         'skills',
+        'mcp',
+        'mcp-login',
         'clear',
         'resume',
         'goal',
@@ -133,7 +135,6 @@ for (const [cols, rows] of [
         '/mentor',
         '/orchestrator',
         '/sandbox',
-        '/mcp',
         '/tasks',
         '/queue',
         '/answer',

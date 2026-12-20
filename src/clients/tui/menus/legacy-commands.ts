@@ -44,6 +44,12 @@ export const COMMAND_SECTIONS: readonly (readonly [string, readonly Entry[]])[] 
         expectsArgs: true,
         completion: { type: 'skills', trigger: '/skills ' },
       },
+      { name: 'mcp', description: 'Show configured MCP servers and their connection state' },
+      {
+        name: 'mcp-login',
+        description: 'Sign in to an OAuth MCP server',
+        expectsArgs: true,
+      },
     ],
   ],
   [

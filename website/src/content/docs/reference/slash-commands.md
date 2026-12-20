@@ -22,6 +22,7 @@ Type `/` at the start of a prompt to open the command menu.
 | **`/resume`** | `[conversation-id\|ls]` | Resume a saved conversation or browse conversations. |
 | **`/providers`** | — | Open interactive provider manager (list, add, edit, remove providers or switch OAuth accounts). |
 | **`/mcp`** | — | Show configured MCP servers and their connection state. |
+| **`/mcp-login`** | `<server>` | Sign in to an OAuth-protected MCP server. |
 | **`/skills`** | `[skill-name]` | Activate a skill for the next request. |
 | **`/settings`** | `[key] [value]` | View or modify runtime configuration settings. |
 | **`/goal`** | `[show\|set <outcome> [--criteria <text>]\|achieved\|abandon]` | Inspect or update the durable session goal; `/clear` retains it. |

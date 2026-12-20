@@ -73,7 +73,7 @@ items are stable and depended on by old conversation logs; they are not unfinish
 | Skins | `ui.skin` | Core (`classic`), Supported (`rail`, `cards`, `ledger`, `zen`) | `classic` is the default. |
 | Desktop notifications | `app.notifications*` | Supported | Depends on terminal support. |
 | First-run setup, home-directory guard | automatic | Supported | |
-| Typed-only commands | `/sandbox`, `/mcp`, `/mcp-login`, `/profile`, `/bare`, `/lite` | Supported (`/mcp`, `/mcp-login`, `/sandbox`), Compatibility (`/profile`, `/bare`, `/lite`) | Absent from `/help`. One built-in profile remains, so the profile commands select nothing new. |
+| Typed-only commands | `/sandbox`, `/profile`, `/bare`, `/lite` | Supported (`/sandbox`), Compatibility (`/profile`, `/bare`, `/lite`) | Absent from `/help`. One built-in profile remains, so the profile commands select nothing new. |
 
 ## Models and providers
 

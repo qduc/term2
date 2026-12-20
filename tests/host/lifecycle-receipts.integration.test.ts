@@ -524,6 +524,102 @@ it('refuses a queue edit that arrives after a cancel discarded the item', async 
   }
 });
 
+it('protects a live turn and queued input from a second UI acting on an older snapshot', async () => {
+  const entered = gate();
+  const release = gate();
+  const opened = await openHost({
+    stream: async function* () {
+      entered.release();
+      await release.promise;
+      yield { type: 'done', stopReason: 'end_turn' };
+    },
+  });
+  const live = fold(opened.live, opened.live.snapshot);
+  const other = fold(opened.other, opened.other.snapshot);
+  try {
+    await opened.live.send({ type: 'submit', requestId: 'root', text: 'Hold the turn' });
+    await entered.promise;
+    await opened.other.send({ type: 'submit', requestId: 'follow', text: 'original', delivery: 'follow_up' });
+    const before = await live.until((_batch, state) => texts(state).includes('original'));
+    const second = await other.until((_batch, state) => texts(state).includes('original'));
+    const expectedQueueRevision = before.queueRevision;
+    expect(expectedQueueRevision).toBeGreaterThan(0);
+    expect(second.queueRevision).toBe(expectedQueueRevision);
+    const messageId = before.queue[0]!.messageId;
+    const edit = { type: 'queue_edit' as const, messageId, expectedQueueRevision };
+    expect(await opened.live.send({ ...edit, text: 'winner' })).toMatchObject({ ok: true });
+    expect(await opened.other.send({ ...edit, text: 'lost update' })).toMatchObject({ ok: false, code: 'too_late' });
+    expect(await opened.other.send({ type: 'queue_retract', messageId, expectedQueueRevision })).toMatchObject({
+      ok: false,
+    });
+    expect(await opened.other.send({ type: 'queue_discard', expectedQueueRevision })).toMatchObject({ ok: false });
+    expect(await opened.other.send({ type: 'rewind', commandId: 'old', targetId: 'obsolete' })).toMatchObject({
+      ok: false,
+      code: 'command_rejected',
+      receipt: { outcome: { code: 'busy' } },
+    });
+    const fresh = await other.until((_batch, state) => texts(state).includes('winner'));
+    expect(fresh.activeTurnId).toBe(before.activeTurnId);
+    expect(
+      await opened.other.send({ ...edit, expectedQueueRevision: fresh.queueRevision, text: 'reviewed' }),
+    ).toMatchObject({ ok: true });
+    expect(texts(await live.until((_batch, state) => texts(state).includes('reviewed')))).toEqual(['reviewed']);
+    expect(JSON.stringify(readFactLines(opened.logPath))).not.toContain('lost update');
+    expect(
+      await opened.other.send({
+        type: 'cancel',
+        expectedTurnId: before.activeTurnId!,
+        discardQueue: true,
+        expectedQueueRevision,
+      }),
+    ).toMatchObject({ ok: true, result: { kind: 'aborted', discardedMessageIds: [] } });
+    release.release();
+    expect(texts(await live.until((_batch, state) => state.queueState === 'paused'))).toEqual(['reviewed']);
+  } finally {
+    release.release();
+  }
+});
+
+it('does not rebase an older edit on a newly fetched rewind target after another UI adds a turn', async () => {
+  const opened = await openHost({
+    stream: async function* () {
+      yield { type: 'text_delta', delta: 'answer' };
+      yield { type: 'done', stopReason: 'end_turn' };
+    },
+  });
+  const ui = fold(opened.live, opened.live.snapshot);
+  const submit = async (text: string) => {
+    expect(await opened.other.send({ type: 'submit', requestId: text, text })).toMatchObject({ ok: true });
+    return ui.until((batch) =>
+      batch.events.some((event) => event.type === 'queue_changed' && event.payload.change.type === 'queue_settled'),
+    );
+  };
+  const before = await submit('first');
+  const after = await submit('second');
+  const targets = await opened.live.send({ type: 'list_rewind_targets' });
+  if (!targets.ok || targets.kind !== 'rewind_targets') throw new Error('Missing rewind targets');
+  const targetId = targets.targets.find((target) => target.discardedTurns > 0)!.id;
+  const edit = {
+    type: 'edit_retry' as const,
+    commandId: 'older-edit',
+    targetId,
+    expectedRevision: `${before.sessionId}:through:${before.seq}`,
+    content: [{ type: 'text' as const, text: 'stale draft' }],
+  };
+  expect(await opened.live.send(edit)).toMatchObject({ ok: false, receipt: { outcome: { code: 'stale' } } });
+  expect(await opened.live.send(edit)).toMatchObject({ ok: false, replayed: true });
+  expect(readFactLines(opened.logPath).some((line) => line.fact.type === 'history_replaced')).toBe(false);
+  // Rejected receipts advanced the log but did not invalidate the other UI's history.
+  expect(
+    await opened.other.send({
+      type: 'rewind',
+      commandId: 'reviewed',
+      targetId,
+      expectedRevision: `${after.sessionId}:through:${after.seq}`,
+    }),
+  ).toMatchObject({ ok: true });
+});
+
 it('applies an edit of a still-queued follow-up while a retry waits for the running turn', async () => {
   const rootEntered = gate();
   const releaseRoot = gate();

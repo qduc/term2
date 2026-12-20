@@ -80,5 +80,5 @@ export function ChatDock({ isEmptyDraft, scrollToLatest }: { isEmptyDraft: boole
 function DockQueueBar() {
   const shell = useShell();
   const view = useSessionView((v) => v);
-  return <QueueBar view={view} onManageQueue={shell.session.manageQueue} />;
+  return <QueueBar key={view.sessionId} view={view} onManageQueue={shell.session.manageQueue} />;
 }

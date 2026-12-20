@@ -72,6 +72,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     restoreImages: ImageRef[];
     restoreOther: readonly WireContent[];
     restoreOriginal: readonly WireContent[];
+    queueRevision?: number;
     knownParts?: readonly WireContent[];
     skillPrefix?: string;
   } | null>(null);
@@ -134,7 +135,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
       });
     cancellationEpoch.current++;
     const operation = (async () => {
-      const result = await cancelForegroundWithSteers(connection, turnId);
+      const result = await cancelForegroundWithSteers(connection, turnId, state.queueRevision);
       if (submitted) editor.accepted(submitted, true, [], submittedRevision);
       // Legacy drops pending steers on cancellation (conversation-adapter's 'Pending submission was cancelled'):
       // none come back to the draft. A queue edit of a dropped steer ends and its saved draft returns.
@@ -244,7 +245,14 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     targetId: string,
     disposition: 'edit' | 'resend',
   ): Promise<string | null> => {
-    const result = await sendNativeCommand(connection, { type: 'rewind', commandId: randomUUID(), targetId });
+    // Slash aliases can select a target fetched after the user typed the command.
+    // Bind that selection to the original render, not just the new target ID.
+    const result = await sendNativeCommand(connection, {
+      type: 'rewind',
+      commandId: randomUUID(),
+      targetId,
+      expectedRevision: state.historyCut,
+    });
     if (result.kind !== 'finished' || result.receipt.outcome?.kind !== 'rewound') return receiptNotice(result);
     const draft = primaryDraft(result.receipt.outcome.draft.content);
     restoreDraft(draft);
@@ -269,6 +277,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
       restoreImages: images,
       restoreOther: otherParts,
       restoreOriginal: originalParts,
+      queueRevision: item.queueRevision,
       knownParts: parts,
       ...(item.skillEdit ? { skillPrefix: item.skillEdit.prefix } : {}),
     });
@@ -312,6 +321,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
       await queueAction(
         connection,
         'edit',
+        editing.queueRevision,
         editing.id,
         withSkillPrefix(editing.skillPrefix, clean),
         changed ? parts : undefined,
@@ -327,9 +337,17 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     } catch (error) {
       if (await wasEditInvalidatedAfter(epoch, editing.id, true)) return null;
       if (error instanceof WireCommandFailure && error.code === 'too_late') {
+        // Enter clears the input before the command settles. Restore the exact
+        // submitted draft alongside anything typed or attached in the meantime.
+        const submitted = activeSubmission.current;
+        if (submitted)
+          await restoreLateSteer(
+            submitted.input,
+            wireAttachments(submitted.images, submitted.otherParts, submitted.originalParts),
+          );
         setEditing(null);
         return editing.knownParts
-          ? 'Queued input is no longer editable. Your edited draft and attachments are preserved; review before resubmitting.'
+          ? 'The queue changed. Your edited draft and attachments are preserved; review before resubmitting.'
           : 'Queued input is no longer editable. Your edited text is preserved, but original attachments were unavailable; review before resubmitting.';
       }
       throw error;

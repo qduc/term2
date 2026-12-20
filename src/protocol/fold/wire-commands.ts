@@ -55,6 +55,7 @@ export type WireCommand =
     }
   | {
       readonly type: 'cancel';
+      readonly expectedQueueRevision?: number;
       readonly target?: WireCancelTarget;
       readonly expectedTurnId?: string;
       readonly discardQueue?: boolean;
@@ -74,13 +75,14 @@ export type WireCommand =
     } & WireCommandPreconditions)
   | {
       readonly type: 'queue_edit';
+      readonly expectedQueueRevision?: number;
       readonly messageId: string;
       readonly text: string;
       readonly attachments?: readonly WireContent[];
     }
-  | { readonly type: 'queue_retract'; readonly messageId: string }
-  | { readonly type: 'queue_resume' }
-  | { readonly type: 'queue_discard' }
+  | { readonly type: 'queue_retract'; readonly messageId: string; readonly expectedQueueRevision?: number }
+  | { readonly type: 'queue_resume'; readonly expectedQueueRevision?: number }
+  | { readonly type: 'queue_discard'; readonly expectedQueueRevision?: number }
   | {
       readonly type: 'task_control';
       readonly taskId: string;

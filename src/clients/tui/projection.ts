@@ -12,7 +12,14 @@ import { historyReplacedMessage } from '../../protocol/fold/reducer-nested.js';
 import { settledNoticeAnchor } from '../../protocol/fold/reducer-notices.js';
 import { formatReferenceCost, formatSessionCost, summarizeCost } from '../../shared/cost/model-cost.js';
 import { subscriptionReferenceCost } from '../../protocol/costs.js';
-import { type InteractionView, type Message, type TaskView, type ToolView, type TuiState } from './state.js';
+import {
+  tuiHistoryCut,
+  type InteractionView,
+  type Message,
+  type TaskView,
+  type ToolView,
+  type TuiState,
+} from './state.js';
 
 const SILENT_HISTORY_EDITS = new Set(['rewind', 'retry_turn', 'retry_tool', 'compaction'].map(historyReplacedMessage));
 
@@ -308,6 +315,7 @@ export function projectSnapshot(snapshot: WireSnapshot): TuiState {
   const accepted = acceptedReasoning(snapshot);
   return {
     sessionId: snapshot.sessionId,
+    historyCut: tuiHistoryCut(snapshot),
     status: snapshot.status,
     activeTurnId: snapshot.activeTurnId,
     terminalOutcome: snapshot.terminal?.outcome,
@@ -332,12 +340,14 @@ export function projectSnapshot(snapshot: WireSnapshot): TuiState {
       const skill = skillPresentation(submissions.get(entry.messageId));
       return {
         id: entry.messageId,
+        queueRevision: snapshot.queueRevision,
         text: entry.text,
         delivery: entry.delivery,
         content: entry.content,
         ...(skill ? { displayText: skill.display, skillEdit: { prefix: skill.prefix, request: skill.request } } : {}),
       };
     }),
+    queueRevision: snapshot.queueRevision,
     queueState: snapshot.queueState,
     queuePauseReason: snapshot.queuePauseReason,
     tasks: snapshot.tasks.map(taskView),

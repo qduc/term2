@@ -399,7 +399,7 @@ export function createShellOperations(runtime: {
     },
 
     // Edit and Retry preserve the original admission through one durable native command.
-    async resendFromTurn(turnId, text, retainedImageIndexes) {
+    async resendFromTurn(turnId, text, retainedImageIndexes, expectedRevision) {
       const entry = facts.get();
       const { sessionId, sendBlocked } = entry;
       if (!sessionId) return 'This chat is not open.';
@@ -407,7 +407,8 @@ export function createShellOperations(runtime: {
       dispatch({ type: 'RETRY_ERROR', tag: currentTag(store.get()), error: null });
       let targets: RewindTargetSummary[];
       // Rewind targets name the user message; every presented turn carries its opening message's id.
-      const turn = session.view.get().turns.find((item) => item.turnId === turnId);
+      const view = session.view.get();
+      const turn = view.turns.find((item) => item.turnId === turnId);
       const messageId = turn?.userMessageId;
       const parts = turn?.userContent ?? [];
       const sources = parts.flatMap((part) =>
@@ -443,13 +444,14 @@ export function createShellOperations(runtime: {
         return 'This message exceeds the web attachment limits and cannot be edited here.';
       return session.edits.submit(sessionId, {
         clientRequestId: crypto.randomUUID(), targetId: target.targetId, text: editedText,
+        expectedRevision: expectedRevision ?? `${view.sessionId}:through:${view.lastAppliedSequence}`,
         ...(selectedImages.length ? { attachments: selectedImages } : {}),
       });
     },
 
-    async retryReply(turnId, text) {
+    async retryReply(turnId, text, retainedImageIndexes, expectedRevision) {
       const tag = currentTag(store.get());
-      const failure = await ops.resendFromTurn(turnId, text);
+      const failure = await ops.resendFromTurn(turnId, text, retainedImageIndexes, expectedRevision);
       if (failure) dispatch({ type: 'RETRY_ERROR', tag, error: { turnId, message: failure } });
       return failure;
     },

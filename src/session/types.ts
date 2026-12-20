@@ -95,6 +95,7 @@ export type Conversation = {
     expectedTurnId: import('../engine/index.js').TurnId,
     discardQueue?: boolean,
     returnSteers?: boolean,
+    expectedQueueRevision?: number,
   ): import('./facade-types.js').DirectAbortResult;
   /** Actual accepted request for this completed root, consumed before foreground queue dispatch. */
   rolloverAtBoundary(

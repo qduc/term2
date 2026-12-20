@@ -494,6 +494,18 @@ receipt replay happens before evaluating current preconditions. Changed
 preconditions under the same key remain a native conflict; protocol does not add
 a lock, retry loop, default idle policy or replay flag.
 `list_rewind_targets` maps native revision-scoped IDs/labels, not a UI index guess.
+Rewind and edit-retry require idle admission even for older clients: checking a
+stale target must not cancel a newer turn. A UI can bind `expectedRevision` to
+`<sessionId>:through:<seq>` from the displayed snapshot when editing began.
+Session accepts that cut only if no root history or configuration fact follows
+it. Fetching fresh rewind targets at save time never refreshes the original cut.
+
+`queueRevision` in snapshots and `queue_changed` counts accepted queue facts
+across the logical lineage. UI edit, retract, discard and resume commands send
+`expectedQueueRevision` from the displayed queue (at edit start, not save).
+Mismatch returns `too_late` without changing the queue. A targeted cancel with
+a stale queue revision still stops that turn but retains pending input instead
+of discarding or transferring it. Omission keeps legacy wire behavior.
 
 Server legacy command selector `commandId:compact|retry-tool|retry-turn` is NOT the
 wire invocation ID. Map its stable `clientRequestId` verbatim to wire commandId,

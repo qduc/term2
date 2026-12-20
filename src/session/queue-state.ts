@@ -74,6 +74,10 @@ export function directQueueEditedContent(
 
 /** Fold only accepted native queue facts. Unknown/stale operations belong in the planner. */
 export function reduceDirectQueue(state: DirectQueueState, fact: DirectQueueFact): DirectQueueState {
+  return { ...foldQueue(state, fact), revision: (state.revision ?? 0) + 1 };
+}
+
+function foldQueue(state: DirectQueueState, fact: DirectQueueFact): DirectQueueState {
   switch (fact.type) {
     case 'queue_submitted': {
       const record = fact.record;
@@ -224,7 +228,7 @@ export function reduceDirectQueue(state: DirectQueueState, fact: DirectQueueFact
       return { ...state, pause: undefined };
     case 'queue_recovered': {
       const next = state.active
-        ? reduceDirectQueue(state, { type: 'queue_settled', turnId: state.active.turnId, outcome: 'interrupted' })
+        ? foldQueue(state, { type: 'queue_settled', turnId: state.active.turnId, outcome: 'interrupted' })
         : state;
       return { ...next, pause: next.pending.length ? 'recovered_interrupted' : undefined };
     }

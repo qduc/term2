@@ -125,6 +125,8 @@ export function planDirectQueue(
   command: DirectQueueCommand,
   environment: DirectQueueEnvironment,
 ): DirectQueuePlan {
+  if (command.expectedQueueRevision !== undefined && command.expectedQueueRevision !== (state.revision ?? 0))
+    return makePlan(state, [], { kind: 'stale' });
   switch (command.kind) {
     case 'edit': {
       const record = directQueuePending(state).find((item) => item.messageId === command.messageId);

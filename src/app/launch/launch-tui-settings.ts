@@ -22,6 +22,7 @@ import { CATEGORY_KEYS, HIDDEN_SETTINGS, SETTINGS_CATEGORIES } from '../settings
 import { getSettingMetadata } from '../../config/settings/settings-ui-metadata.js';
 import { createSettingsCommand, parseSettingValue } from '../settings/settings-command.js';
 import { receiptNotice, sendNativeCommand } from '../../clients/tui/commands.js';
+import { tuiHistoryCut } from '../../clients/tui/state.js';
 import type { TuiConnection, TuiIntegration } from '../../clients/tui/integration.js';
 import type { WireConfigureRequest, WireSnapshot } from '../../protocol/wire.js';
 import type { SettingsService } from '../settings/settings.js';
@@ -85,11 +86,17 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
   /** One keyed command, sent once. Sending the current model changes nothing but the tool graph. */
   const rebuild = async (
     connection: TuiConnection,
+    snapshot: WireSnapshot,
     undo: () => Promise<void> | void,
     done: string,
     applied?: () => Promise<CommandResult> | CommandResult,
   ): Promise<CommandResult> => {
-    const command = { type: 'configure', commandId: randomUUID(), configuration: { model: latest().model } } as const;
+    const command = {
+      type: 'configure',
+      commandId: randomUUID(),
+      configuration: { model: snapshot.model },
+      expectedRevision: tuiHistoryCut(snapshot),
+    } as const;
     const result = await sendNativeCommand(connection, command);
     if (result.kind === 'finished' && result.receipt.outcome?.kind === 'configured')
       return applied ? await applied() : { message: done, applied: true };
@@ -110,6 +117,7 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
     done: string,
     key: 'shell.autoApproveMode' | 'sandbox.enabled' | readonly ('shell.autoApproveMode' | 'shell.showReview')[],
   ): Promise<CommandResult> => {
+    const snapshot = latest();
     await apply();
     await backend.flushSettings?.();
     const save = async (): Promise<CommandResult> => {
@@ -121,7 +129,7 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
         applied: true,
       };
     };
-    return detailsOf(connection.sessionId).rebuilt ? rebuild(connection, undo, done, save) : save();
+    return detailsOf(connection.sessionId).rebuilt ? rebuild(connection, snapshot, undo, done, save) : save();
   };
 
   return {
@@ -167,11 +175,12 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
         return acknowledgeProfile(targetId);
       }
       if (SELECTION_KEYS.has(key)) {
+        const expectedRevision = tuiHistoryCut(latest());
         // Legacy's settings command parses, saves and words it; the Session then switches to the saved value.
         const before = settings.getDynamic(key);
         command.action(args);
-        await backend.flushSettings?.();
         const after = settings.getDynamic(key);
+        await backend.flushSettings?.();
         if (isDeepStrictEqual(before, after)) {
           const refused = messages.some((message) => message.startsWith('Error'));
           return { message: messages.join('\n'), ...(refused ? {} : { applied: true }) };
@@ -184,6 +193,7 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
         const result = await sendNativeCommand(connection, {
           type: 'configure',
           commandId: randomUUID(),
+          expectedRevision,
           configuration,
         });
         if (result.kind === 'finished' && result.receipt.outcome?.kind === 'configured') {
@@ -191,6 +201,7 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
           return { message: messages.join('\n'), applied: true };
         }
         if (result.kind === 'rejected' || result.kind === 'error') {
+          if (!isDeepStrictEqual(settings.getDynamic(key), after)) throw new Error(receiptNotice(result));
           if (before === undefined) settings.reset(key);
           else settings.setDynamic(key, before);
           await backend.flushSettings?.();
@@ -204,7 +215,12 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
         if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
           return { message: `Error: ${key} must be a number between 0 and 2` };
         }
-        const configure = { type: 'configure', commandId: randomUUID(), configuration: { temperature } } as const;
+        const configure = {
+          type: 'configure',
+          commandId: randomUUID(),
+          configuration: { temperature },
+          expectedRevision: tuiHistoryCut(latest()),
+        } as const;
         const result = await sendNativeCommand(connection, configure);
         const applied = result.kind === 'finished' && result.receipt.outcome?.kind === 'configured';
         if (applied) await backend.refreshSessionSettings?.(connection.sessionId);
@@ -217,10 +233,12 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
         return { message: messages.join('\n'), applied: true };
       }
 
+      const snapshot = latest();
       const before = settings.getDynamic(key);
       command.action(args);
+      const after = settings.getDynamic(key);
       await backend.flushSettings?.();
-      if (isDeepStrictEqual(before, settings.getDynamic(key))) {
+      if (isDeepStrictEqual(before, after)) {
         // The command refused the value and said why; otherwise the value was already set, which legacy's
         // menus save as a no-op (a pool saved unchanged closes back to the list).
         const refused = messages.some((message) => message.startsWith('Error'));
@@ -228,11 +246,12 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
       }
       // The command saved the value as legacy does; a refused rebuild takes it back on disk as well.
       const undo = async () => {
+        if (!isDeepStrictEqual(settings.getDynamic(key), after)) return;
         if (before === undefined) settings.reset(key);
         else settings.setDynamic(key, before);
         await backend.flushSettings?.();
       };
-      return rebuild(connection, undo, messages.join('\n'));
+      return rebuild(connection, snapshot, undo, messages.join('\n'));
     },
 
     sandbox(connection: TuiConnection): Promise<CommandResult> {

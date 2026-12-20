@@ -202,6 +202,7 @@ export class DirectProjection {
             {
               change: publicQueueChange(fact),
               entries: queue.queue,
+              queueRevision: queue.queueRevision,
               state: queue.queueState,
               pauseReason: queue.queuePauseReason,
               submissions: queue.submissions,

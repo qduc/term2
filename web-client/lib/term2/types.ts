@@ -143,11 +143,11 @@ export interface MessageSubmitOptions {
   attachments?: ImageAttachmentPayload[];
 }
 
-export type QueueManageAction =
+export type QueueManageAction = { expectedQueueRevision?: number } & (
   | { action: 'edit'; messageId: string; text: string }
   | { action: 'retract'; messageId: string }
   | { action: 'resume' }
-  | { action: 'discard' };
+  | { action: 'discard' });
 
 export type TaskControlAction =
   | { action: 'cancel' | 'check_in' | 'foreground' | 'background'; taskId: string }

@@ -38,6 +38,7 @@ export interface Term2SessionFacts {
   })[];
   admissions: WireSnapshot['admissions'];
   queue: WireSnapshot['queue'];
+  queueRevision?: number;
   queueState: WireSnapshot['queueState'];
   queuePauseReason: NonNullable<WireSnapshot['queuePauseReason']> | null;
   notifications: NonNullable<WireSnapshot['notifications']>;
@@ -496,6 +497,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     }),
     admissions: snapshot.admissions,
     queue: snapshot.queue,
+    queueRevision: snapshot.queueRevision,
     queueState: snapshot.queueState,
     queuePauseReason: snapshot.queuePauseReason ?? null,
     notifications: snapshot.notifications ?? { notices: [], deliveries: [] },

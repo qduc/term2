@@ -22,7 +22,7 @@ export function useQueuePaused(options: {
   const { state, connection, replaceInput, notice } = options;
   const shown = options.active && state.queueState === 'paused' && !options.draft.startsWith('/');
   const run = (action: 'resume' | 'discard') =>
-    void queueAction(connection, action).catch((error: unknown) =>
+    void queueAction(connection, action, state.queueRevision).catch((error: unknown) =>
       notice(error instanceof Error ? error.message : String(error)),
     );
   return {

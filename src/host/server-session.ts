@@ -315,7 +315,9 @@ export async function handleSessionRoute(
           : body.action === 'resume'
           ? { type: 'queue_resume' }
           : { type: 'queue_discard' };
-      const result = await connection.send(command);
+      const result = await connection.send({ ...command, expectedQueueRevision: body.expectedQueueRevision });
+      if (!result.ok && result.code === 'too_late')
+        return publicError(409, 'too_late', 'The queue changed. Review it before trying again.');
       if (!result.ok) return commandFailure(result);
       return { status: 200, body: { ok: true } };
     }

@@ -278,7 +278,9 @@ export class OpenSession {
     this.#setPending(id);
     this.#setCommand(null);
     try {
-      const result = await term2Client.commands(id, commandId, crypto.randomUUID(), undefined, executionId);
+      const view = this.#currentView();
+      const expectedRevision = `${view.sessionId}:through:${view.lastAppliedSequence}`;
+      const result = await term2Client.commands(id, commandId, crypto.randomUUID(), undefined, executionId, expectedRevision);
       if (result.outcome !== 'accepted') this.#setCommand({ sessionId: id, ...commandNoticeFor(commandId, result) });
     } catch (error) {
       const message =
@@ -398,7 +400,8 @@ export class OpenSession {
     if (!id || !activeTurnId || !owner) return;
     owner.setOverlay({ status: 'aborting', error: null });
     try {
-      await term2Client.abort(id, activeTurnId);
+      // Stop targets the foreground, never another client's queued input.
+      await term2Client.abort(id, activeTurnId, undefined, { discardQueue: false });
     } catch (error) {
       if (owner !== this.#store || this.#sessionId !== id) return;
       owner.setOverlay({ status: 'error', error: error instanceof Error ? error.message : 'Abort result unknown' });

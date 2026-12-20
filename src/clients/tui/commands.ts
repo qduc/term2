@@ -132,6 +132,7 @@ export async function answerInteraction(
 export async function cancelForegroundWithSteers(
   connection: TuiConnection,
   expectedTurnId?: string,
+  expectedQueueRevision?: number,
 ): Promise<{
   readonly message: string;
   /** Accepted and aborted cancels are routine. The composer drops those lines. Refusals stay visible. */
@@ -144,7 +145,7 @@ export async function cancelForegroundWithSteers(
 }> {
   const result = await connection.send({
     type: 'cancel',
-    ...(expectedTurnId ? { expectedTurnId, discardQueue: false, returnSteers: true } : {}),
+    ...(expectedTurnId ? { expectedTurnId, discardQueue: false, returnSteers: true, expectedQueueRevision } : {}),
   });
   if (!result.ok) throw new WireCommandFailure(result.code, result.message);
   if (result.kind === 'accepted') return { message: 'Cancellation requested.', routine: true, returnedSteers: [] };
@@ -283,13 +284,19 @@ export async function directSlashCommand(
   connection: TuiConnection,
   input: string,
   notice: (text: string) => void,
+  expectedRevision?: string,
 ): Promise<string | null> {
   const commandId = randomUUID();
   switch (input.trim()) {
     case '/compact': {
       // Legacy compact-command.ts announces at once, then adds the outcome as a second line.
       notice('Compacting context...');
-      const result = await sendNativeCommand(connection, { type: 'compact', commandId });
+      const result = await sendNativeCommand(connection, {
+        type: 'compact',
+        commandId,
+        expectedRevision,
+        admission: 'idle',
+      });
       // Legacy's manual-compaction and compact-command wording, word for word.
       const outcome = result.kind === 'finished' || result.kind === 'rejected' ? result.receipt?.outcome : undefined;
       if (outcome?.kind === 'compacted')
@@ -309,7 +316,13 @@ export async function directSlashCommand(
     case '/retry-turn':
     case '/retry-tool': {
       const tool = input.trim() === '/retry-tool';
-      const result = await sendNativeCommand(connection, { type: 'retry', commandId, target: tool ? 'tool' : 'turn' });
+      const result = await sendNativeCommand(connection, {
+        type: 'retry',
+        commandId,
+        target: tool ? 'tool' : 'turn',
+        expectedRevision,
+        admission: 'idle',
+      });
       // Legacy retry-tool-command.ts / retry-failed-turn-command.ts: silent on success, one line when nothing ran.
       if (result.kind === 'finished' && result.receipt.outcome?.kind === 'retried') return '';
       if (result.kind === 'rejected') return tool ? 'No tool call to retry.' : 'Retry did not produce a new response.';
@@ -331,9 +344,9 @@ export function compactTracker() {
   let inFlight = 0;
   return {
     /** Start /compact; 'Compacting context...' shows at once and its outcome as a later notice. */
-    start(connection: TuiConnection, command: string, notice: (text: string) => void): void {
+    start(connection: TuiConnection, command: string, notice: (text: string) => void, expectedRevision?: string): void {
       inFlight += 1;
-      void directSlashCommand(connection, command, notice)
+      void directSlashCommand(connection, command, notice, expectedRevision)
         .then(
           (text) => text !== null && notice(text),
           (error: unknown) => notice(error instanceof Error ? error.message : String(error)),
@@ -350,6 +363,7 @@ export function compactTracker() {
 export async function queueAction(
   connection: TuiConnection,
   action: 'edit' | 'retract' | 'resume' | 'discard',
+  expectedQueueRevision: number | undefined,
   messageId?: string,
   text?: string,
   attachments?: readonly WireContent[],
@@ -360,6 +374,7 @@ export async function queueAction(
       requireAccepted(
         await connection.send({
           type: 'queue_edit',
+          expectedQueueRevision,
           messageId,
           text,
           ...(attachments !== undefined ? { attachments } : {}),
@@ -368,13 +383,13 @@ export async function queueAction(
       return;
     case 'retract':
       if (!messageId) throw new Error('Select a queued message.');
-      requireAccepted(await connection.send({ type: 'queue_retract', messageId }));
+      requireAccepted(await connection.send({ type: 'queue_retract', messageId, expectedQueueRevision }));
       return;
     case 'resume':
-      requireAccepted(await connection.send({ type: 'queue_resume' }));
+      requireAccepted(await connection.send({ type: 'queue_resume', expectedQueueRevision }));
       return;
     case 'discard':
-      requireAccepted(await connection.send({ type: 'queue_discard' }));
+      requireAccepted(await connection.send({ type: 'queue_discard', expectedQueueRevision }));
       return;
   }
 }

@@ -149,7 +149,7 @@ This page is generated from `src/config/settings/` by `pnpm --dir website build`
 | `app.notifications` | `boolean` | `true` | ✓ Yes | — | Enable desktop notifications when the terminal is unfocused (true\|false) |
 | `app.notificationsOnApproval` | `boolean` | `true` | ✓ Yes | — | Notify when the agent pauses awaiting tool-call approval (true\|false) |
 | `app.notificationsOnComplete` | `boolean` | `true` | ✓ Yes | — | Notify when the agent finishes responding (true\|false) |
-| `app.keepAwake` | `boolean` | `true` | ✓ Yes | — | Keep the computer awake while the agent, a background subagent or a shell command is running (true\|false) |
+| `app.keepAwake` | `boolean` | `true` | ✓ Yes | `TERM2_KEEP_AWAKE` | Keep the computer awake while the agent, a background subagent or a shell command is running (true\|false) |
 | `app.searchViaShell` | `string` | `"auto"` | ✓ Yes | — | Use shell commands (ripgrep/find) for codebase search instead of built-in tools; only `on` withholds them, `auto` matches `off` (auto\|on\|off) |
 
 ## Memory & Skills
@@ -189,9 +189,9 @@ This page is generated from `src/config/settings/` by `pnpm --dir website build`
 | `webSearch.provider` | `string` | `"exa"` | ✓ Yes | `WEB_SEARCH_PROVIDER` | Web search provider (exa, tavily, firecrawl, searxng) |
 | `webSearch.tavily.apiKey` | `string` | — | ✓ Yes | `TAVILY_API_KEY` | Tavily search API key |
 | `webSearch.exa.apiKey` | `string` | — | ✓ Yes | `EXA_API_KEY` | Exa search API key (optional; uses Exa MCP without a key) |
-| `webSearch.firecrawl.apiKey` | `string` | — | No | — | Firecrawl API key |
-| `webSearch.firecrawl.baseUrl` | `string` | — | No | — | Firecrawl API base URL |
-| `webSearch.searxng.baseUrl` | `string` | — | No | — | SearXNG base URL |
+| `webSearch.firecrawl.apiKey` | `string` | — | No | `FIRECRAWL_API_KEY` | Firecrawl API key |
+| `webSearch.firecrawl.baseUrl` | `string` | — | No | `FIRECRAWL_BASE_URL` | Firecrawl API base URL |
+| `webSearch.searxng.baseUrl` | `string` | — | No | `SEARXNG_BASE_URL` | SearXNG base URL |
 
 ## Hooks & Environment
 

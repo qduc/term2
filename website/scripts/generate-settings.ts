@@ -7,6 +7,7 @@ import {
   RUNTIME_MODIFIABLE_SETTINGS,
 } from '../../src/config/settings/settings-schema.js';
 import { getSettingMetadata } from '../../src/config/settings/settings-ui-metadata.js';
+import { SETTING_ENV_VARIABLES } from '../../src/config/settings/settings-env.js';
 import { resolveSettingAtPath, unwrapSchema } from '../../src/config/settings/setting-schema-utils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,27 +25,12 @@ function getPath(obj: any, keyPath: string): any {
   return curr;
 }
 
-// Known environment variable mappings from settings-env.ts and provider-credentials.ts
+// Environment variable per setting: settings-env.ts is the source of truth, plus env reads outside its override map.
 const ENV_VAR_MAP: Record<string, string> = {
-  'shell.showReview': 'TERM2_SHOW_REVIEW',
-  'shell.autoApproveMode': 'SHELL_AUTO_APPROVE_MODE',
-  'sandbox.enabled': 'SANDBOX_ENABLED',
-  'agent.openai.apiKey': 'OPENAI_API_KEY',
-  'agent.openrouter.apiKey': 'OPENROUTER_API_KEY',
-  'agent.openrouter.baseUrl': 'OPENROUTER_BASE_URL',
-  'agent.openrouter.referrer': 'OPENROUTER_REFERRER',
-  'agent.openrouter.title': 'OPENROUTER_TITLE',
+  ...SETTING_ENV_VARIABLES,
   'agent.model': 'OPENROUTER_MODEL',
-  'logging.logLevel': 'LOG_LEVEL',
-  'logging.disableLogging': 'DISABLE_LOGGING',
-  'logging.debugLogging': 'DEBUG_LOGGING',
   'environment.nodeEnv': 'NODE_ENV',
   'app.shellPath': 'SHELL, COMSPEC',
-  'tools.logFileOperations': 'LOG_FILE_OPERATIONS',
-  'debug.debugBashTool': 'DEBUG_BASH_TOOL',
-  'webSearch.tavily.apiKey': 'TAVILY_API_KEY',
-  'webSearch.exa.apiKey': 'EXA_API_KEY',
-  'webSearch.provider': 'WEB_SEARCH_PROVIDER',
 };
 
 // Formatter for evaluated default values

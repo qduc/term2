@@ -15,6 +15,7 @@ import { getModelContextWindow } from '../model/providers/model-catalog/catalog.
 import { SkillsService, type SkillInfo } from '../tools/skills/skills-service.js';
 import { SettingsService, type DurableWriteResult } from './settings/settings-service.js';
 import { createDirectInProcessHost } from '../host/in-process-direct.js';
+import { createKeepAwake, createPlatformInhibitor, type SleepInhibitor } from './lib/keep-awake.js';
 import type { DirectHost, Principal } from '../host/in-process-direct-types.js';
 import { DirectProtocolError } from '../protocol/errors.js';
 import type { DirectCommandCapabilities } from '../protocol/capabilities.js';
@@ -66,6 +67,8 @@ export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
   readonly autoDrainBackgroundNotifications?: boolean | ((sessionId: string) => boolean);
   /** Optional lifecycle observer feeding a host-owned SessionIndex without reading logs. */
   readonly onSessionLifecycle?: import('../host/in-process-direct-types.js').DirectHostDeps['onSessionLifecycle'];
+  /** Replaces the OS sleep inhibitor (`lib/keep-awake.ts`); absent means the platform's own. */
+  readonly sleepInhibitor?: SleepInhibitor | null;
   /** Close idle sessions no client uses (`DirectHostDeps.closeUnattached`); the daemon's choice. */
   readonly closeUnattached?: import('../host/in-process-direct-types.js').DirectHostDeps['closeUnattached'];
 };
@@ -289,6 +292,11 @@ export async function createDirectApplication(options: DirectApplicationOptions)
       await runtime.dispose?.();
     }
   };
+  const keepAwake = createKeepAwake({
+    enabled: () => selection.settings.get('app.keepAwake') !== false,
+    inhibitor: options.sleepInhibitor === undefined ? createPlatformInhibitor() : options.sleepInhibitor ?? undefined,
+    onUnavailable: (message) => selection.logger.warn(message),
+  });
   const host = createDirectInProcessHost({
     sessions,
     defaultModel: selection.settings.get('agent.modelSelection') as ModelRef,
@@ -297,7 +305,10 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     ...(options.autoDrainBackgroundNotifications
       ? { autoDrainBackgroundNotifications: options.autoDrainBackgroundNotifications }
       : {}),
-    ...(options.onSessionLifecycle ? { onSessionLifecycle: options.onSessionLifecycle } : {}),
+    onSessionLifecycle: (event) => {
+      keepAwake.observe(event);
+      options.onSessionLifecycle?.(event);
+    },
     ...(options.closeUnattached ? { closeUnattached: options.closeUnattached } : {}),
     authorize: (principal, access) => authority.authorize(principal, access),
     resolveWorkspace: (principal, grant) => authority.resolveGrant(principal, grant),
@@ -504,6 +515,7 @@ export async function createDirectApplication(options: DirectApplicationOptions)
     },
     async close() {
       refresh?.close();
+      keepAwake.dispose();
       try {
         await host.dispose();
       } finally {

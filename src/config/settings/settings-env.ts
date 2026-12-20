@@ -32,6 +32,8 @@ export function buildEnvOverrides(supervised?: boolean): Partial<SettingsData> {
   const app: DeepPartial<SettingsData['app']> = {
     shellPath: env.SHELL || env.COMSPEC,
   };
+  if (env.TERM2_KEEP_AWAKE !== undefined)
+    app.keepAwake = parseStrictBooleanEnv('TERM2_KEEP_AWAKE', env.TERM2_KEEP_AWAKE);
 
   const tools: DeepPartial<SettingsData['tools']> = {};
   if (env.LOG_FILE_OPERATIONS !== undefined) tools.logFileOperations = booleanEnvOr(env.LOG_FILE_OPERATIONS, true);
@@ -142,6 +144,7 @@ function readPath(source: unknown, key: string): unknown {
  * the user what overrides a saved value. Keep in step with buildEnvOverrides.
  */
 export const SETTING_ENV_VARIABLES: Record<string, string> = {
+  'app.keepAwake': 'TERM2_KEEP_AWAKE',
   'shell.showReview': 'TERM2_SHOW_REVIEW',
   'shell.autoApproveMode': 'SHELL_AUTO_APPROVE_MODE',
   'sandbox.enabled': 'SANDBOX_ENABLED',

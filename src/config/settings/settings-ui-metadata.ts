@@ -108,6 +108,7 @@ const SETTING_LABELS: Record<string, string> = {
   [SETTING_KEYS.APP_NOTIFICATIONS]: 'Notifications',
   [SETTING_KEYS.APP_NOTIFICATIONS_ON_APPROVAL]: 'Approval notifications',
   [SETTING_KEYS.APP_NOTIFICATIONS_ON_COMPLETE]: 'Completion notifications',
+  [SETTING_KEYS.APP_KEEP_AWAKE]: 'Keep computer awake',
   [SETTING_KEYS.APP_SEARCH_VIA_SHELL]: 'Code search via shell',
   [SETTING_KEYS.TOOLS_LOG_FILE_OPS]: 'Log file operations',
   [SETTING_KEYS.TOOLS_SHELL_ENABLED]: 'Shell tools',
@@ -298,6 +299,8 @@ const FALLBACK_SETTING_DESCRIPTIONS: Record<string, string> = {
   [SETTING_KEYS.APP_NOTIFICATIONS]: 'Enable desktop notifications when the terminal is unfocused (true|false)',
   [SETTING_KEYS.APP_NOTIFICATIONS_ON_APPROVAL]: 'Notify when the agent needs tool-call approval (true|false)',
   [SETTING_KEYS.APP_NOTIFICATIONS_ON_COMPLETE]: 'Notify when the agent finishes responding (true|false)',
+  [SETTING_KEYS.APP_KEEP_AWAKE]:
+    'Stop the computer sleeping while the agent, a background subagent or a shell command is running (true|false)',
   [SETTING_KEYS.WEB_SEARCH_PROVIDER]: 'Web search provider (exa, tavily, firecrawl, searxng)',
   [SETTING_KEYS.WEB_SEARCH_TAVILY_API_KEY]: 'Tavily search API key',
   [SETTING_KEYS.WEB_SEARCH_EXA_API_KEY]: 'Exa search API key (optional; uses Exa MCP without a key)',

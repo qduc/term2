@@ -401,6 +401,13 @@ const AppSettingsSchema = z.object({
     .optional()
     .default(true)
     .describe('Notify when the agent finishes responding (true|false)'),
+  keepAwake: z
+    .boolean()
+    .optional()
+    .default(true)
+    .describe(
+      'Keep the computer awake while the agent, a background subagent or a shell command is running (true|false)',
+    ),
   searchViaShell: z
     .union([z.boolean(), z.enum(['auto', 'on', 'off'])])
     .transform((val) => (typeof val === 'boolean' ? (val ? 'on' : 'off') : val))
@@ -854,6 +861,7 @@ export interface SettingsWithSources {
     notifications: SettingWithSource<boolean>;
     notificationsOnApproval: SettingWithSource<boolean>;
     notificationsOnComplete: SettingWithSource<boolean>;
+    keepAwake: SettingWithSource<boolean>;
     searchViaShell: SettingWithSource<'auto' | 'on' | 'off'>;
   };
   tools: {
@@ -1015,6 +1023,7 @@ export const SETTING_KEYS = {
   APP_NOTIFICATIONS: 'app.notifications',
   APP_NOTIFICATIONS_ON_APPROVAL: 'app.notificationsOnApproval',
   APP_NOTIFICATIONS_ON_COMPLETE: 'app.notificationsOnComplete',
+  APP_KEEP_AWAKE: 'app.keepAwake',
   APP_SEARCH_VIA_SHELL: 'app.searchViaShell',
   TOOLS_LOG_FILE_OPS: 'tools.logFileOperations',
   TOOLS_SHELL_ENABLED: 'tools.shell.enabled',
@@ -1121,6 +1130,7 @@ export const RUNTIME_MODIFIABLE_SETTINGS = new Set<string>([
   SETTING_KEYS.APP_NOTIFICATIONS,
   SETTING_KEYS.APP_NOTIFICATIONS_ON_APPROVAL,
   SETTING_KEYS.APP_NOTIFICATIONS_ON_COMPLETE,
+  SETTING_KEYS.APP_KEEP_AWAKE,
   SETTING_KEYS.APP_SEARCH_VIA_SHELL,
   SETTING_KEYS.SHELL_AUTO_APPROVE_MODE,
   SETTING_KEYS.SHELL_SHOW_REVIEW,
@@ -1288,6 +1298,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
     notifications: true,
     notificationsOnApproval: true,
     notificationsOnComplete: true,
+    keepAwake: true,
     searchViaShell: 'auto',
   },
   tools: {

@@ -149,6 +149,7 @@ This page is generated from `src/config/settings/` by `pnpm --dir website build`
 | `app.notifications` | `boolean` | `true` | ✓ Yes | — | Enable desktop notifications when the terminal is unfocused (true\|false) |
 | `app.notificationsOnApproval` | `boolean` | `true` | ✓ Yes | — | Notify when the agent pauses awaiting tool-call approval (true\|false) |
 | `app.notificationsOnComplete` | `boolean` | `true` | ✓ Yes | — | Notify when the agent finishes responding (true\|false) |
+| `app.keepAwake` | `boolean` | `true` | ✓ Yes | — | Keep the computer awake while the agent, a background subagent or a shell command is running (true\|false) |
 | `app.searchViaShell` | `string` | `"auto"` | ✓ Yes | — | Use shell commands (ripgrep/find) for codebase search instead of built-in tools; only `on` withholds them, `auto` matches `off` (auto\|on\|off) |
 
 ## Memory & Skills

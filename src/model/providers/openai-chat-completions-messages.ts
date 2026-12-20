@@ -1,7 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Item } from '../index.js';
 import { historyToInput } from '../provider-items.js';
-import { acceptsProviderOpaqueTag } from './provider-opaque-compatibility.js';
+import {
+  OPENAI_RESPONSES_OPAQUE_TAG,
+  acceptsProviderOpaqueTag,
+  providerOpaqueLane,
+} from './provider-opaque-compatibility.js';
 import type { StreamedModelTurnRequest } from '../streamed-model-turn.js';
 
 /**
@@ -43,10 +47,11 @@ export function projectHistoryForEstimate(
   provider: string,
   fallback: (items: readonly Item[]) => unknown[],
 ): unknown[] {
+  const lane = providerOpaqueLane(provider);
   let foreign = false;
   for (const item of history) {
     if (!isChatPayload(item)) continue;
-    if (isOwnOpaqueTag(item.provider, provider))
+    if (lane !== OPENAI_RESPONSES_OPAQUE_TAG && isOwnOpaqueTag(item.provider, lane))
       return openAICompatibleMessages(historyToInput(history, provider), provider);
     foreign = true;
   }

@@ -31,6 +31,11 @@
 /** The lane tag every OpenAI Responses adapter produces and accepts. */
 export const OPENAI_RESPONSES_OPAQUE_TAG = 'openai';
 
+/** Codex and OpenAI share a replay lane, even though their backend identities differ. */
+export function providerOpaqueLane(provider: string): string {
+  return provider === 'codex' ? OPENAI_RESPONSES_OPAQUE_TAG : provider;
+}
+
 /**
  * Grok speaks the Responses wire shape but is a different vendor, so its
  * encrypted reasoning and native items are not interchangeable with OpenAI's.

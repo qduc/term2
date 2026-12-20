@@ -1,3 +1,15 @@
+## [2.10.0] - 2026-12-20
+
+### Features
+
+- Render Mermaid diagrams in the web UI: a `mermaid` code fence in agent text now shows the drawn diagram by default, with its source one click away, a copy button, and light/dark theming that follows the app. Mermaid loads lazily only when a reply contains a diagram, and a fence that fails to parse keeps its source on screen with a “diagram failed to render” note instead of disappearing.
+- Keep the computer awake while Term2 is working: while a turn is running or a background shell or subagent task is active, an operating-system sleep lock is held via a helper process (`caffeinate` on macOS, `systemd-inhibit` on Linux, PowerShell on Windows), so a crash cannot leave the machine pinned awake; a turn merely waiting for your answer does not hold it. Controlled by the new `app.keepAwake` setting (default on, runtime-modifiable, `TERM2_KEEP_AWAKE` environment variable).
+
+### Fixes
+
+- Reject stale conversation and queue edits from another attached UI instead of overwriting newer shared state: mutations based on a superseded revision no longer clobber changes made through the other interface.
+- Restore `/mcp` and `/mcp-login` in the terminal slash-command menu, and complete the daemon MCP OAuth handoff: the OAuth sign-in URL is handed off from daemon sessions and MCP server status fields are preserved.
+
 ## [2.9.0] - 2026-12-20
 
 ### Features

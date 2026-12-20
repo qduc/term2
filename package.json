@@ -1,7 +1,7 @@
 {
   "name": "@qduc/term2",
   "version": "2.9.0",
-  "description": "A terminal-based AI assistant that can help you get things done on your computer",
+  "description": "Terminal coding agent for long, unattended runs: durable goals, an independent completion check, memory across sessions, and recovery from dropped connections.",
   "license": "MIT",
   "author": "qduc",
   "keywords": [
@@ -18,7 +18,7 @@
     "type": "git",
     "url": "https://github.com/qduc/term2.git"
   },
-  "homepage": "https://github.com/qduc/term2",
+  "homepage": "https://term2.dev/",
   "bugs": {
     "url": "https://github.com/qduc/term2/issues"
   },

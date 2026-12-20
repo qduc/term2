@@ -1,36 +1,14 @@
 'use client';
 
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
-import { Check, Copy } from 'lucide-react';
 import { parseLocalFileLink, sessionFileRawUrl } from '../../lib/term2/file-links';
+import { CopyButton } from './CopyButton';
 import { useFilePreview, type FilePreviewContextValue } from './FilePreview';
+import { MermaidBlock } from './MermaidBlock';
 import type { RevealFade } from './useSmoothText';
-
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-label={copied ? 'Copied' : label}
-      className="inline-flex items-center gap-1 rounded-control px-1.5 py-0.5 text-meta text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      onClick={() => {
-        void navigator.clipboard
-          ?.writeText(text)
-          .then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          })
-          .catch(() => undefined);
-      }}
-    >
-      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-      {copied ? 'Copied' : label}
-    </button>
-  );
-}
 
 function highlight(code: string, language: string | undefined): string | null {
   try {
@@ -76,6 +54,7 @@ const baseComponents: Components = {
     const props = (child as { props?: { className?: string; children?: ReactNode } } | undefined)?.props;
     const language = /language-([\w+-]+)/.exec(props?.className ?? '')?.[1];
     const code = String(props?.children ?? '').replace(/\n$/, '');
+    if (language === 'mermaid') return <MermaidBlock code={code} />;
     return <CodeBlock code={code} language={language} />;
   },
   code({ className, children }) {

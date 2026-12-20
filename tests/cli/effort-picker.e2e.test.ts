@@ -138,6 +138,8 @@ it('Ctrl+T puts /effort in the composer like legacy, and Escape cancels', { time
   session!.write('\x14');
   await waitForHarnessComposerValue(idlePath, '/effort ', { timeoutMs: 30_000 });
   await session!.waitForOutput('Reasoning effort', 30_000);
+  // The title can paint before the option rows; wait for the value the assertion reads.
+  await session!.waitForOutput('none', 30_000);
   expect(session!.getVisibleOutput()).toContain('none');
   session!.write('\x1b');
   await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });

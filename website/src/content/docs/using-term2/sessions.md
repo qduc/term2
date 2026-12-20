@@ -82,6 +82,40 @@ Set an outcome with `--goal` at launch or `/goal set <outcome>` in chat; optiona
 
 While a goal is active, the agent reports a `goal_check` before ending a turn. A valid `achieved` check that ends the turn closes the goal; blocked, deferred, or incomplete checks keep it active. Reminders are bounded, so an unresolved stop-check notice does not mean the goal was completed.
 
+When `agent.completionVerification` is on (the default), an `achieved` check does not close the goal by itself. See [independent completion verification](/term2/safety/approvals/#independent-completion-verification).
+
+## Persistent Project Memory
+
+Persistent project memory is on by default (`memory.enabled` and `tools.memory.enabled`). A checkout and its git worktrees share one project store, because the store is keyed by the same project identity that scopes sessions.
+
+On Linux, project items are Markdown files under `~/.local/share/term2-nodejs/memory/projects/<hash>/items/*.md`. macOS uses `~/Library/Application Support/term2-nodejs/memory/projects/<hash>/items/*.md`. Windows uses `%LOCALAPPDATA%\term2-nodejs\Data\memory\projects\<hash>\items\*.md`. Override the root with `memory.directory`. Global memories sit in the same memory root, outside `projects/`.
+
+The model reads and writes memory through tools. By default it uses `memory_retrieve` to look up relevant items and `memory_create` (or `memory_update` / `memory_delete`) when a durable preference, correction, or decision should be kept. Disable persistence with `memory.enabled`, or hide the main agent's memory tools with `tools.memory.enabled`. Memory is local-workspace only; SSH sessions do not use the local store.
+
+## Detach and Rejoin a Background Session
+
+On supported platforms, local sessions run in a per-user daemon. `/detach` leaves the current session running and exits the terminal UI. Closing the terminal does the same: the daemon keeps the turn and background tasks going. `/quit` also leaves daemon work running.
+
+On the way out, term2 prints what is still running and the command to come back. While an approval prompt is open you cannot type `/detach`; close the terminal instead.
+
+Check or stop the daemon from a host terminal as the same user:
+
+```bash
+term2 daemon status
+term2 daemon stop
+```
+
+`term2 daemon status` prints JSON with the daemon PID and counts of attached clients, sessions, turns, and background tasks. `term2 daemon stop` asks for a graceful shutdown so active work can finish; `term2 daemon stop --force` stops immediately.
+
+Rejoin a live or saved session with:
+
+```bash
+term2 --resume <session-id>
+term2 --resume last
+```
+
+`term2 --resume ls` and `/resume` list live daemon sessions first, marked as running or waiting for input. An `--in-process` session lives in its terminal: leaving stops it.
+
 ## Roll Over Context
 
 Rollover starts a fresh context window in the same chat without changing the active model. Ask the agent to roll over and carry forward a short brief of the work so far. For an in-place model change in the terminal, use [`/model`](/term2/reference/slash-commands/#model-model-name).

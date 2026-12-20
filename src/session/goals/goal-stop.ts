@@ -194,7 +194,10 @@ export function createDirectGoalStopPolicy(deps: {
       return {
         action: 'stop',
         terminalCause: 'completion_verification_blocked',
-        notice: `Completion verification blocked: ${reason}. The durable goal remains active.`,
+        notice:
+          `Completion verification blocked: ${reason}. The durable goal remains active. ` +
+          'Recover with /goal set <outcome> to start a new goal, or /goal abandon. ' +
+          'From a script, resume with --goal <outcome>.',
       };
     };
     if (decision.action === 'stop')

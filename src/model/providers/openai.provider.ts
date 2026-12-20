@@ -77,7 +77,7 @@ registerProvider(
       // Only OpenAI's own endpoint needs a key; with OPENAI_BASE_URL set, a local proxy may take none.
       if (!apiKey && !process.env.OPENAI_BASE_URL?.trim())
         throw new Error(
-          'OpenAI API key is not configured (set OPENAI_API_KEY, or agent.openai.apiKey in settings.json)',
+          'OpenAI API key is not configured (set OPENAI_API_KEY, or agent.openai.apiKey in settings.json). Other options: term2 --codex-login, term2 --grok-login, OPENROUTER_API_KEY, or term2 --model to pick a configured provider.',
         );
       const configuredRetries = retryAttempts ?? settingsService.get('agent.retryAttempts') ?? 2;
       const openAIClient = new OpenAI({

@@ -98,7 +98,11 @@ export interface RemoteDirectHost extends DirectHost {
     readonly workspaceId?: string;
     readonly sessionId?: string;
   }): Promise<Record<string, unknown>>;
-  loginMcp(serverId: string, workspaceId?: string): Promise<Record<string, unknown>>;
+  loginMcp(
+    serverId: string,
+    workspaceId?: string,
+    options?: { readonly handoffUrl?: boolean },
+  ): Promise<Record<string, unknown>>;
   listSessionFiles(sessionId: string): Promise<Record<string, unknown>>;
 }
 
@@ -428,9 +432,13 @@ export function createRemoteDirectHost(rpc: UnixRpcClient, options: RemoteDirect
       ensureOpen();
       return await rpc.request('mcp.status', input ? { ...input } : {});
     },
-    async loginMcp(serverId, workspaceId) {
+    async loginMcp(serverId, workspaceId, options) {
       ensureOpen();
-      return await rpc.request('mcp.login', { serverId, ...(workspaceId ? { workspaceId } : {}) });
+      return await rpc.request('mcp.login', {
+        serverId,
+        ...(workspaceId ? { workspaceId } : {}),
+        ...(options?.handoffUrl ? { handoffUrl: true } : {}),
+      });
     },
     async listSessionFiles(sessionId) {
       ensureOpen();

@@ -67,7 +67,7 @@ export type DaemonControlPort = {
   ): Promise<Record<string, unknown>>;
   mcpLogin?(
     principal: Principal,
-    input: { readonly serverId: string; readonly workspaceId?: string },
+    input: { readonly serverId: string; readonly workspaceId?: string; readonly handoffUrl?: boolean },
   ): Promise<Record<string, unknown>>;
   files?(principal: Principal, scope: WorkspaceScope): Promise<Record<string, unknown>>;
 };

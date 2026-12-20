@@ -192,10 +192,10 @@ export function createDaemonWorkspaceDiscovery(deps: {
         scope.workspaceId || scope.sessionId ? await discoveryRoot(principal, scope) : mcp.singleActiveRoot();
       return await mcp.status(root);
     },
-    async mcpLogin(principal, { serverId, workspaceId }) {
+    async mcpLogin(principal, { serverId, workspaceId, handoffUrl }) {
       requireLocalCaller(principal);
       const root = workspaceId ? await resolveWorkspaceRoot(workspaceId) : mcp.singleActiveRoot();
-      return await mcp.login(root, serverId);
+      return await mcp.login(root, serverId, handoffUrl ? { handoffUrl: true } : {});
     },
     async files(principal, scope) {
       const root = await discoveryRoot(principal, scope);

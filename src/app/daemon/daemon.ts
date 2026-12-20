@@ -378,6 +378,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     const v11Port = {
       ...baseV11Port,
       ...activeDaemonAcp.guardV11(baseV11Port),
+      mcpLoginV11: discovery.mcpLogin,
       async serveStart(...args: Parameters<typeof activeServeLeases.startLease>) {
         requireLocalCaller(args[0]);
         await sessionIndex.ensureSeeded();

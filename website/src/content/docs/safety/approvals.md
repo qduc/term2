@@ -50,6 +50,16 @@ What unattended does not defend:
 - **Network hosts.** The reviewer may approve a network destination. Content the agent read could steer it into sending workspace files, a `.env` included, to an approved host. The sandbox's credential denials cover paths under your home directory, not files in the workspace.
 - **An agent working against its reviewer** is not something unattended tries to stop.
 
+## Independent Completion Verification
+
+`agent.completionVerification` is on by default. It runs when a durable goal is active (`--goal` or `/goal set`) and the agent calls `goal_check` with `status: "achieved"`. A separate verifier then inspects the actual workspace and changes before the goal can close. The working model's self-report is not enough. `verifier.model` can name a different model on the same provider; empty uses the session model.
+
+Verification is local-workspace only. If the check fails, the goal stays active and the agent is asked to repair and check again, within the repair budget. If verification is blocked, the turn ends with a notice that starts `Completion verification blocked:` and states that the durable goal remains active.
+
+A blocked verification task does not retry on the same goal. Recover by starting a new goal with `/goal set <outcome>`, or drop the blocked goal with `/goal abandon`. From a script, resume the session with `--goal <outcome>`. `/goal achieved` marks the current goal achieved without running this check.
+
+Disable verification with `agent.completionVerification` set to `false` if you need the older self-check path. The change applies at the next completion boundary.
+
 ## Run budgets
 
 Run budgets were removed: there are no `agent.runBudget.*` settings, and term2 does not warn or pause a run based on cost, tokens, active time, or turn count.

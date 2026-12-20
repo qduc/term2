@@ -172,7 +172,7 @@ See the Discord bridge guide for tested setup and compatibility limits.
 
 /** Public help for the shipped executable. Compatibility profile flags stay parseable but hidden. */
 export const helpText = (): string => `
-  A terminal-based AI assistant that can help you get things done on your computer
+  Terminal coding agent for long, unattended runs
 
   Everyday usage
     $ term2

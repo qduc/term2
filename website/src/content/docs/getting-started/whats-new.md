@@ -5,13 +5,34 @@ description: Published release highlights and changes available only on main.
 
 ## Preview: Term2 Connect
 
-[Open a web chat from your phone](/term2/remote/connect/) using `term2 --server`. Confirm your computer once, then sign in to the same account to follow progress, review approvals and send prompts. You can also run the server at login on Linux or macOS. This feature isn't in 2.7.0; check `term2 --help` for `--server`.
+[Open a web chat from your phone](/term2/remote/connect/) using `term2 --server`. Confirm your computer once, then sign in to the same account to follow progress, review approvals and send prompts. You can also run the server at login on Linux or macOS. This preview shipped in 2.8.0; check `term2 --help` for `--server`.
 
-Also new since 2.7.0: [pair browsers on a trusted LAN](/term2/remote/web-gateway/) or [transfer saved API-key providers](/term2/providers/authentication/#move-saved-providers-to-another-computer) between computers with an encrypted string. Fixes cover Vietnamese input in the terminal prompt and OAuth account actions in web settings.
+Also in 2.8.0: [pair browsers on a trusted LAN](/term2/remote/web-gateway/) or [transfer saved API-key providers](/term2/providers/authentication/#move-saved-providers-to-another-computer) between computers with an encrypted string. Fixes cover Vietnamese input in the terminal prompt and OAuth account actions in web settings.
 
 ## Published releases
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
+
+## 2.9.0 - December 20, 2026
+
+- Default `agent.retryAttempts` is `6` (about 30 seconds of retries with backoff), up from `2`. Dropped, cut-off, and malformed model streams can recover; billing and quota errors stay terminal.
+- `always` approval can bypass permission gates, and the web UI shows the Docker approval prompt variant.
+- An unusable shell sandbox is detected once per process and reported up front.
+- `max_tokens` tool-call stops can recover, and `match_all` is optional on `search_replace`.
+- The Bare prompt includes a shallow project tree and steers the model to batch independent tool calls.
+- Dead web session streams reconnect after 45 seconds without bytes.
+- The Connect composer again keeps per-chat model and effort selection.
+
+See the [2.9.0 changelog](https://github.com/qduc/term2/blob/v2.9.0/CHANGELOG.md) for details.
+
+## 2.8.0 - December 16, 2026
+
+- [Term2 Connect](/term2/remote/connect/) preview: run `term2 --server`, opt in to remote access, and scan the account QR code to open web chats on your phone. `term2 --server install` can keep a registered computer available after the terminal closes.
+- Pair a browser on a trusted local network with `term2-web --lan`.
+- Move saved API-key providers between computers with password-encrypted export and import. OAuth sign-ins and model preferences stay on the original computer.
+- Fixes: web provider OAuth account IDs, and Vietnamese input method replacements in the terminal prompt.
+
+See the [2.8.0 changelog](https://github.com/qduc/term2/blob/v2.8.0/CHANGELOG.md) for details.
 
 ## 2.7.0 - December 15, 2026
 
@@ -286,4 +307,4 @@ This documentation site builds from `main`, so it can describe work ahead of the
 
 The `web-client/` application is separate from this documentation site and connects through the private `term2 serve` gateway. Follow [gateway setup](/term2/remote/web-gateway/) for integration requirements.
 
-For the complete release history, see the [repository changelog](https://github.com/qduc/term2/blob/main/CHANGELOG.md). For changes on main since 2.4.0, see the [tag-to-main comparison](https://github.com/qduc/term2/compare/v2.4.0...main).
+For the complete release history, see the [repository changelog](https://github.com/qduc/term2/blob/main/CHANGELOG.md). For changes on main since 2.9.0, see the [tag-to-main comparison](https://github.com/qduc/term2/compare/v2.9.0...main).

@@ -356,18 +356,20 @@ describe('automatic session rollover', () => {
 });
 
 describe('automatic compaction and rollover in one conversation', () => {
-  // Both fire on the same request: turn 2's second read_file response reports 60,000 input tokens, over the
-  // compaction threshold (40,000) and the rollover milestone (1,000). A custom provider has no catalogued
-  // context window, so the reminder cannot defer compaction (`TurnCompaction.canDefer`); each happens.
-  it(
-    "admits the milestone reminder first, compacts in the same request, and the model's rollover then leaves the summary behind",
+  // Both thresholds fire after the second read. Since core alpha.6 the explicit ceiling also governs
+  // reminder deferral on uncatalogued models. A handoff that fits needs no throwaway summary.
+  it.each([
+    { ceiling: 200_000, defer: true },
+    { ceiling: 55_000, defer: false },
+  ])(
+    'admits the reminder before rollover at a $ceiling input ceiling (defer compaction: $defer)',
     { timeout: 80_000 },
-    async () => {
+    async ({ ceiling, defer }) => {
       const run = await scenario({
         agent: {
           sessionRollover: { enabled: true, milestones: [1000], autoBrief: true },
           contextCompaction: { enabled: true, mode: 'auto', compactThreshold: 0.8, compactThresholdTokens: 40_000 },
-          maxRequestInputTokens: 200_000,
+          maxRequestInputTokens: ceiling,
         },
         files: {
           'one.txt': `ONE_FILE_MARKER_R4\n${'filler filler filler filler\n'.repeat(600)}`,
@@ -387,6 +389,22 @@ describe('automatic compaction and rollover in one conversation', () => {
       // submit-ok: the test counts in-flight provider requests (requestsReach) while the rollover turn is still running
       await writePtyTextAndSubmit(run.child(), 'bravo two');
       await run.requestsReach(5);
+
+      if (defer) {
+        expect(run.seen.slice(0, 5).map((r) => r.kind)).toEqual(['main', 'main', 'main', 'main', 'main']);
+        const crossing = run.seen[3]!;
+        expect(count(crossing.wire, MILESTONE)).toBe(1);
+        for (const marker of ['ONE_FILE_MARKER_R4', 'TWO_FILE_MARKER_R4']) expect(crossing.wire).toContain(marker);
+        const successor = run.seen[4]!;
+        expect(successor.wire).toContain(BRIEF);
+        for (const left of [SUMMARY_MARKER, MILESTONE, 'ONE_FILE_MARKER_R4', 'TWO_FILE_MARKER_R4'])
+          expect(successor.wire).not.toContain(left);
+        const logs = await run.logs();
+        expect(logs).toHaveLength(2);
+        expect(logs.some((log) => hasType(log.facts, 'rollover_requested'))).toBe(true);
+        expect(logs.some((log) => hasType(log.facts, 'compaction_started'))).toBe(false);
+        return;
+      }
 
       // Requests, in order: alpha, bravo's two tool rounds, the summariser, bravo's request after both
       // thresholds were crossed (the model hands off), the successor's first turn.

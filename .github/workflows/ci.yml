@@ -172,6 +172,10 @@ jobs:
         run: |
           node scripts/check-root.mjs
           node scripts/check-no-unit-tests.mjs
+      - name: Run replay checks
+        env:
+          REPLAY_BASE: ${{ github.event.pull_request.base.sha }}
+        run: sh scripts/replay.sh
       - name: Reject unapproved golden changes
         if: github.event_name == 'pull_request'
         env:

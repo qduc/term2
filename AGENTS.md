@@ -1,5 +1,8 @@
 # Project Context
 
+**Design the system so that reality can correct the agent.** Put repeatable
+safeguards in the usual workflow so they run even when the agent forgets.
+
 ## Purpose and architecture
 
 Term2 is a terminal AI assistant built with React (Ink), TypeScript, Node.js,
@@ -7,9 +10,10 @@ and an application-owned agent runtime. It supports interactive conversations,
 non-interactive runs, shell execution, file changes, and approval prompts.
 
 Application code lives under `src/`, one folder per layer; tests live under
-`tests/`, laid out by the same layer names. `docs/architecture/layers.md` gives
-the layer table, the import rules and how a message travels. The important entry
-points are:
+`tests/`, laid out by the same layer names. Start with the
+[architecture map](docs/architecture.md), [source layers](docs/architecture/layers.md),
+and durable [decisions](docs/decisions.md) for the layer table, import rules,
+and how a message travels. The important entry points are:
 
 - `src/app/cli.ts` parses the command line and starts the TUI, a
   headless run, ACP or the server; `pnpm build` emits it to
@@ -96,8 +100,37 @@ Preserve the shared checkout and other agents’ work.
 
 UI components use `useTheme()` for colours and `useSkin()` for layout. Skins live
 under `src/clients/tui/presentation/skins/<name>/`; component colour literals bypass this boundary.
-The web UI (`web-client/`) follows the owner's design intent in the `web-ui-design` skill;
-read it before designing or restyling a web screen.
+For UI work, use [ui-craft](.agents/skills/ui-craft/SKILL.md) alongside
+[ui-judgment](docs/ui-judgment.md) before choosing the layout or data model,
+inspect the actual render, and verify keyboard access and focus return before
+handoff. The web UI (`web-client/`) also follows the owner's design intent in
+the `web-ui-design` skill; read it before designing or restyling a web screen.
+
+## Working practices
+
+- **Before editing:** State what the user should be able to do and what must
+  stay unchanged. Check [docs/architecture.md](docs/architecture.md),
+  [docs/decisions.md](docs/decisions.md), callers, and tests. Resolve reversible
+  details independently; escalate consequential choices with a recommendation
+  and trade-off.
+- **Implement at the right boundary:** Fix the cause at the boundary that owns
+  it and keep adjacent cleanup scoped to what the change makes obsolete. Walk
+  the user's path through success, interruption, failure, and recovery. Preserve
+  saved data, defaults, and preferences unless the change requires migration.
+  Use disposable data for verification writes, keep secrets and private evidence
+  out of version control, and confirm authority before destructive changes,
+  external publication, or deployment.
+- **Verify, harden, and hand off:** Follow
+  [verify-change](.agents/skills/verify-change/SKILL.md) alongside this
+  repository's `verification` and `testing` skills (Term2's evidence-driven
+  testing policy takes precedence where they differ). Never weaken or omit a
+  valid check just to pass; if a guarantee changes, update its rationale and
+  check together. If a confirmed defect is outside scope, report it with the
+  smallest safe reproducer. After a serious miss or repeated correction,
+  [prevent a repeat](docs/hardening.md) and [assess readiness](docs/readiness.md)
+  before reducing review. Review staged, unstaged, and new files before handoff
+  and report the outcome, evidence, gaps, and any compromise with its risk and
+  removal condition.
 
 ## Evidence and institutional knowledge
 

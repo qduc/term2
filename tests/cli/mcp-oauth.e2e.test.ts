@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { createTestChildEnv, spawnTerminal, testCliPath } from '../helpers/terminal-e2e.js';
 import {
   HARNESS_IDLE_ENV,
+  sendLine,
   waitForHarnessComposerValue,
   waitForHarnessIdleGeneration,
 } from '../helpers/harness-waits.js';
@@ -339,6 +340,7 @@ it(
     await session.waitForOutput('Commands', 30_000);
     session.write('mcp');
     await waitForHarnessComposerValue(idlePath, '/mcp', { timeoutMs: 60_000 });
+    // submit-ok: Enter selects the highlighted row of the slash picker, which owns the key while it is open
     session.write('\r');
     await session.waitForOutput('MCP servers (1):', 30_000);
     let status = session.getVisibleOutput();
@@ -357,6 +359,7 @@ it(
     await waitForHarnessComposerValue(idlePath, '/mcp-login ', { timeoutMs: 30_000 });
     session.write('remote');
     await waitForHarnessComposerValue(idlePath, '/mcp-login remote', { timeoutMs: 30_000 });
+    // submit-ok: the login command was assembled through the slash picker and Tab completion, then submitted after an argument
     session.write('\r');
     await session.waitForOutput('MCP authorization:', 30_000);
     const authMatch = /MCP authorization: (http:\/\/\S+)/.exec(stripVTControlCharacters(session.getOutput()));
@@ -377,19 +380,14 @@ it(
     expect(state.pkce).toEqual([true]);
 
     // Status reports ready with the right transport and tool count.
-    session.write('/mcp');
-    await waitForHarnessComposerValue(idlePath, '/mcp', { timeoutMs: 30_000 });
-    session.write('\r');
+    await sendLine(session, idlePath, '/mcp');
     await session.waitForOutput('[ready]', 30_000);
     status = session.getVisibleOutput();
     expect(status).toContain('1 tool');
     expect(status).toContain('(user streamable-http)');
-    await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
 
     // A real turn calls the authenticated MCP tool.
-    session.write('Use the OAuth MCP tool with word oauth-human.');
-    await waitForHarnessComposerValue(idlePath, 'Use the OAuth MCP tool with word oauth-human.', { timeoutMs: 60_000 });
-    session.write('\r');
+    await sendLine(session, idlePath, 'Use the OAuth MCP tool with word oauth-human.');
     await session.waitForOutput('OAuth MCP call complete.', 60_000);
     expect(providerBodies.length).toBeGreaterThanOrEqual(2);
     expect(providerBodies[0]).toContain('remote__secret_ping');

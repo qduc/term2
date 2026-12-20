@@ -4,9 +4,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Node.js >=24](https://img.shields.io/badge/node-%3E%3D24-339933.svg?style=flat-square)](https://nodejs.org)
 
-**An open-source coding agent for your terminal, your browser and your editor. Bring your own model.**
+**An open-source terminal coding agent for long runs you don't sit through.** Give it a goal, leave it running, and come back to checked work: the goal survives a resume, an independent check decides when it is done, and memory carries across sessions.
 
-term2 reads your codebase, edits files and runs commands. You pick the model: sign in with ChatGPT, use an API key, or point it at a local server. Shell commands run in a sandbox and ask before they run, unless you hand approval to an AI reviewer.
+Set a goal with `--goal` and term2 keeps working toward it across resumes and context rollovers. Before a goal counts as done, an independent check compares the actual changes with the outcome you asked for. In `unattended` mode an AI reviewer approves commands, anything it won't approve is refused instead of waiting for you, and changed files are snapshotted first so they can be restored. You pick the model: ChatGPT sign-in, an API key, or a local server.
+
+[Homepage](https://term2.dev/) · [Documentation](https://qduc.github.io/term2/)
 
 **In the terminal**, with smart approval on: a support ticket says an invoice is a cent too high. term2 reads the code, finds the rounding bug, fixes it, adds a regression test and runs the suite. Nobody approves anything.
 
@@ -18,14 +20,18 @@ term2 reads your codebase, edits files and runs commands. You pick the model: si
 
 Both runs use the same small invoicing API as a stand-in project, on a ChatGPT login.
 
-[Documentation](https://qduc.github.io/term2/) · [First run](https://qduc.github.io/term2/getting-started/first-run/) · [Web interface](https://qduc.github.io/term2/remote/web-gateway/) · [Safety](https://qduc.github.io/term2/safety/approvals/) · [Changelog](CHANGELOG.md)
+[Homepage](https://term2.dev/) · [Documentation](https://qduc.github.io/term2/) · [First run](https://qduc.github.io/term2/getting-started/first-run/) · [Web interface](https://qduc.github.io/term2/remote/web-gateway/) · [Safety](https://qduc.github.io/term2/safety/approvals/) · [Changelog](CHANGELOG.md)
 
 ## Why term2
 
+- **Goals that outlast the session.** `--goal` or `/goal set` stores an outcome and optional criteria. The goal persists across resume and rollover, and the agent has to report progress on it before a turn can end.
+- **An independent check on "done".** Goal completion is verified against the actual changes before it is marked achieved (on by default, `agent.completionVerification`). Headless runs with a goal stop cleanly once that check passes.
+- **Memory across sessions.** Persistent project memory is on by default and shared across a repo's worktrees.
+- **Runs that survive a bad network.** 2.9.0 retries dropped and cut-off model streams (6 retries by default, up from 2) and keeps only the retried answer.
+- **Leave it running.** `/detach` or closing the terminal leaves the session working in the background daemon, and prints how to rejoin.
 - **One session, three ways in.** Use the terminal UI, a local browser interface (`term2-web`), or an editor that speaks ACP, such as Zed or JetBrains Air. They share a background daemon, so a session started in the terminal also shows up in the browser, where you can read it and follow a running turn live. To continue or approve it, use the terminal.
 - **Your model, your account.** Log in with ChatGPT/Codex or Grok, use an OpenAI or OpenRouter key, or add Anthropic, Gemini or a local endpoint (Ollama, llama.cpp). Switch with `/model`.
-- **Sandboxed shell, explicit approvals.** Commands run in an OS sandbox that fails closed. By default you approve each one. You can switch to an AI reviewer (`auto`) or to `unattended`, which refuses anything the reviewer cannot approve and snapshots your workspace first. The reviewer is a model, not a security boundary.
-- **Subagents and long tasks.** Explorer, worker and reviewer subagents, background tasks you can follow or stop, and goals that survive resume. Subagents can optionally run on [Claude Code or Antigravity](https://qduc.github.io/term2/modes/subagents/#run-subagents-on-claude-code-or-antigravity-optional).
+- **Subagents and background tasks.** Explorer, worker and reviewer subagents, and background tasks you can follow or stop. Subagents can optionally run on [Claude Code or Antigravity](https://qduc.github.io/term2/modes/subagents/#run-subagents-on-claude-code-or-antigravity-optional).
 - **Sessions you can return to.** Resume or fork a saved conversation, run it headless from a script, or work on a remote project over SSH (experimental).
 
 ## Quick start
@@ -110,9 +116,9 @@ On supported platforms, sessions default to a per-user background daemon that st
 
 ## Safety defaults
 
-Interactive sessions start with shell approval `off` (ask every time) and the shell sandbox enabled. Both are settings, so check what your session is using. The sandbox covers shell commands only; it does not cover providers, external MCP servers or every tool.
+Interactive sessions start with shell approval `off` (ask every time) and the shell sandbox enabled. Commands run in an OS sandbox that fails closed. Both are settings, so check what your session is using. The sandbox covers shell commands only; it does not cover providers, external MCP servers or every tool.
 
-The four approval modes are `off`, `auto`, `unattended` and `always`. With the sandbox off or unavailable, or over SSH, the AI reviewer is the only layer between an approved command and your machine. Read [approvals](https://qduc.github.io/term2/safety/approvals/) and [sandbox boundaries](https://qduc.github.io/term2/safety/sandbox/) before relaxing them.
+The four approval modes are `off`, `auto`, `unattended` and `always`. You can switch to an AI reviewer (`auto`) or to `unattended`, which refuses anything the reviewer cannot approve and snapshots your workspace first. The reviewer is a model, not a security boundary. With the sandbox off or unavailable, or over SSH, the AI reviewer is the only layer between an approved command and your machine. Read [approvals](https://qduc.github.io/term2/safety/approvals/) and [sandbox boundaries](https://qduc.github.io/term2/safety/sandbox/) before relaxing them.
 
 ## Status
 

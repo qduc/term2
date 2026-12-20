@@ -65,6 +65,7 @@ function sse(frames: object[]): string {
 async function converse(options: {
   /** Input tokens the provider reports on bravo's second round. */
   usage: number;
+  secondReadReasoning?: string;
   settings?: Record<string, unknown>;
   env?: NodeJS.ProcessEnv;
   /** Run charlie in a third launch, resuming the log. */
@@ -107,6 +108,7 @@ async function converse(options: {
         frames(
           {
             role: 'assistant',
+            ...(file === 'two.txt' ? { reasoning_content: options.secondReadReasoning } : {}),
             tool_calls: [
               {
                 index: 0,
@@ -256,6 +258,25 @@ const conflictingSettings = {
 };
 
 describe('automatic context compaction', () => {
+  it.each([30_000, 60_000])(
+    'counts replayed chat reasoning once at a %i token trigger',
+    { timeout: 60_000 },
+    async (threshold) => {
+      // 35k estimated tokens once, 70k if the readable twin is counted alongside the wire payload.
+      const reasoning = 'think '.repeat(23_333);
+      const run = await converse({
+        usage: 400,
+        secondReadReasoning: reasoning,
+        settings: { agent: { contextCompaction: { compactThresholdTokens: threshold } } },
+      });
+      if (threshold === 30_000) {
+        expect(run.summaries).toHaveLength(1);
+        expect(factsOfType(run, 'compaction_completed')).toHaveLength(1);
+      } else expectUncompacted(run);
+      expect(JSON.stringify(bravoThird(run).messages).split(reasoning)).toHaveLength(2);
+    },
+  );
+
   // `auto` is the default mode. For a provider without a native compaction endpoint it resolves to local
   // summarisation, so both spellings are the same strategy; the rows pin that.
   it.each(['auto', 'local'] as const)(

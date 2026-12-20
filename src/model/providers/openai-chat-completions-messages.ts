@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { Item } from '../index.js';
+import { historyToInput } from '../provider-items.js';
 import { acceptsProviderOpaqueTag } from './provider-opaque-compatibility.js';
 import type { StreamedModelTurnRequest } from '../streamed-model-turn.js';
 
@@ -24,6 +26,32 @@ const REASONING_WIRE_FIELDS = ['reasoning_content', 'reasoning', 'reasoning_deta
 
 const isOwnOpaqueTag = (tag: unknown, providerId: string): boolean =>
   typeof tag === 'string' && acceptsProviderOpaqueTag(tag, providerId);
+
+/** Chat turns before the call-id stamp carried just the native reasoning fields, not a typed Responses item. */
+function isChatPayload(item: Item): item is Extract<Item, { type: 'provider_opaque' }> {
+  return (
+    item.type === 'provider_opaque' &&
+    (Array.isArray(item.item[OPAQUE_TURN_TOOL_CALL_IDS_KEY]) ||
+      (item.item.type === undefined && REASONING_WIRE_FIELDS.some((field) => item.item[field] != null)))
+  );
+}
+
+/** Use replay itself for chat continuity. A foreign payload alone does not identify the destination
+ * protocol: keep the readable item in the fallback estimate, but not its non-replayable native twin. */
+export function projectHistoryForEstimate(
+  history: readonly Item[],
+  provider: string,
+  fallback: (items: readonly Item[]) => unknown[],
+): unknown[] {
+  let foreign = false;
+  for (const item of history) {
+    if (!isChatPayload(item)) continue;
+    if (isOwnOpaqueTag(item.provider, provider))
+      return openAICompatibleMessages(historyToInput(history, provider), provider);
+    foreign = true;
+  }
+  return fallback(foreign ? history.filter((item) => !isChatPayload(item)) : history);
+}
 
 const opaqueMarkerOf = (item: any): { provider: unknown } | undefined =>
   item.providerOpaque ?? (item.type === 'provider_opaque' ? { provider: item.provider } : undefined);

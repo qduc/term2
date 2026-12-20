@@ -137,9 +137,9 @@ function withLengthStopRecovery<AppCtx>(deps: TurnDeps<AppCtx>): TurnDeps<AppCtx
   };
 }
 
-function withAccounting<AppCtx>(deps: TurnDeps<AppCtx>): TurnDeps<AppCtx> {
+function withAccounting<AppCtx>(deps: TurnDeps<AppCtx>, provider: string): TurnDeps<AppCtx> {
   return {
-    ...withTerm2Host(deps),
+    ...withTerm2Host(deps, provider),
     budget: accountingOnly,
     accounting: deps.accounting ?? {
       getPrice: getModelPricing,
@@ -149,10 +149,10 @@ function withAccounting<AppCtx>(deps: TurnDeps<AppCtx>): TurnDeps<AppCtx> {
   };
 }
 export function startTurn<AppCtx = unknown>(spec: TurnSpec, deps: TurnDeps<AppCtx>) {
-  return coreStartTurn(spec, withLengthStopRecovery(withAccounting(deps)));
+  return coreStartTurn(spec, withLengthStopRecovery(withAccounting(deps, spec.model.provider)));
 }
 export function startCompaction<AppCtx = unknown>(spec: TurnSpec, deps: TurnDeps<AppCtx>) {
-  return coreStartCompaction(spec, withAccounting(deps));
+  return coreStartCompaction(spec, withAccounting(deps, spec.model.provider));
 }
 export function startNestedTurn<AppCtx = unknown>(
   request: NestedRunRequest,
@@ -162,6 +162,6 @@ export function startNestedTurn<AppCtx = unknown>(
     throw new Error('Invalid child authority: root-only tool');
   return coreStartNestedTurn(request, {
     ...options,
-    deps: withLengthStopRecovery(withAccounting(options.deps)),
+    deps: withLengthStopRecovery(withAccounting(options.deps, request.model.provider)),
   });
 }

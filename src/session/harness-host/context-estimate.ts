@@ -1,10 +1,9 @@
 /**
- * Term2's context estimate: ceil(bytes / 4) of the JSON of { instructions, tools, history } in the request
- * shapes Term2's earlier runtime sent. Users read these numbers ("Context compacted locally (A → B estimated
- * tokens)") and they drive the compaction triggers and hot-tail cut, so Term2 keeps counting in those shapes
- * rather than the harness default. Only the estimate uses them; nothing is sent in this form.
+ * Estimate ceil(bytes / 4) of { instructions, tools, history }. Use the chat serializer for chat continuity
+ * so readable reasoning and its wire payload count once. Keep the legacy estimate for other histories.
  */
 import type { ContextEstimator, Item, ToolSpec } from '@qduc/agent-core';
+import { projectHistoryForEstimate } from '../../model/providers/openai-chat-completions-messages.js';
 
 /** Legacy stores the time a person typed each message; its estimate counts that ISO stamp's bytes. */
 const HUMAN_INPUT_AT = new Date(0).toISOString();
@@ -98,14 +97,17 @@ function legacyEstimateBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value) ?? '');
 }
 
-export const term2ContextEstimator: ContextEstimator = {
-  requestTokens: (request) =>
-    Math.ceil(
-      legacyEstimateBytes({
-        instructions: request.instructions ?? '',
-        tools: legacyTools(request.tools),
-        history: legacyEstimateHistory(request.input),
-      }) / 4,
-    ),
-  historyTokens: (history) => Math.ceil(legacyEstimateBytes(legacyEstimateHistory(history)) / 4),
-};
+export function term2ContextEstimator(provider: string): ContextEstimator {
+  const project = (history: readonly Item[]) => projectHistoryForEstimate(history, provider, legacyEstimateHistory);
+  return {
+    requestTokens: (request) =>
+      Math.ceil(
+        legacyEstimateBytes({
+          instructions: request.instructions ?? '',
+          tools: legacyTools(request.tools),
+          history: project(request.input),
+        }) / 4,
+      ),
+    historyTokens: (history) => Math.ceil(legacyEstimateBytes(project(history)) / 4),
+  };
+}

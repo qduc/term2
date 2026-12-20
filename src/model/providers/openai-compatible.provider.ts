@@ -284,6 +284,7 @@ export function createOpenAICompatibleProviderDefinition(config: CustomProviderC
       return raw.map((item: any) => mapModelListItem(resolved.type, item)).filter(Boolean) as Array<{
         id: string;
         name?: string;
+        contextWindow?: number;
       }>;
     },
     // apiKey is optional and may be stored in settings.json for local servers.

@@ -6,6 +6,7 @@ import type { FetchMiddleware } from './fetch/compose.js';
 import { addCacheControlToLastTwoMessages } from './anthropic-chat-caching.js';
 import type { CostTrailerCapture } from './openai-compatible-response-normalizer.js';
 import { NULL_SESSION_CONTEXT_SERVICE } from '../traffic-context.js';
+import { reportedContextWindow } from './openai-compatible-models.js';
 import type { StreamedModelTurn, StreamedModelTurnRequest } from '../streamed-model-turn.js';
 
 async function createOpenRouterModel(deps: ProviderDeps, model: string): Promise<StreamedModelTurn | null> {
@@ -155,7 +156,7 @@ const openRouterPreprocessingMiddleware: FetchMiddleware = async (ctx, next) => 
 async function fetchOpenRouterModels(
   deps: ProviderDeps,
   fetchImpl: ProviderFetch = fetch,
-): Promise<Array<{ id: string; name?: string }>> {
+): Promise<Array<{ id: string; name?: string; contextWindow?: number }>> {
   const { settingsService } = deps;
 
   const baseUrl = settingsService.get('agent.openrouter.baseUrl') || 'https://openrouter.ai/api/v1';
@@ -191,9 +192,10 @@ async function fetchOpenRouterModels(
     .map((item: any) => {
       const id = item?.id || item?.model || '';
       const name = item?.name || item?.display_name || item?.description;
-      return id ? { id, name } : null;
+      const contextWindow = reportedContextWindow(item);
+      return id ? { id, name, ...(contextWindow !== undefined ? { contextWindow } : {}) } : null;
     })
-    .filter(Boolean) as Array<{ id: string; name?: string }>;
+    .filter(Boolean) as Array<{ id: string; name?: string; contextWindow?: number }>;
 }
 
 // Register OpenRouter provider

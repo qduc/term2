@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { registerProvider } from './registry.js';
+import { reportedContextWindow } from './openai-compatible-models.js';
 import { CACHE_SAFE_EFFORT_LEVELS, endpointInScope, supportsConfigurationUpdate } from '../effort-updates.js';
 import type { ProviderDeps, ProviderFetch } from './registry.js';
 import { createProviderFetch } from './fetch/composer.js';
@@ -181,7 +182,7 @@ function addCodexResponsesLiteHeader(url: unknown, init?: RequestInit): RequestI
 async function fetchCodexModels(
   deps: ProviderDeps,
   fetchImpl: ProviderFetch = fetch,
-): Promise<Array<{ id: string; name?: string; default_reasoning_level?: string }>> {
+): Promise<Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number }>> {
   const tokenManager = new CodexTokenManager({ fetchImpl });
   const accessToken = await tokenManager.getOrRefreshAccessToken(deps.signal);
 
@@ -214,9 +215,17 @@ async function fetchCodexModels(
           const id = item?.slug || item?.model || '';
           const name = item?.name || item?.display_name || item?.description;
           const default_reasoning_level = item?.default_reasoning_level;
-          return id ? { id, name, default_reasoning_level } : null;
+          const contextWindow = reportedContextWindow(item);
+          return id
+            ? { id, name, default_reasoning_level, ...(contextWindow !== undefined ? { contextWindow } : {}) }
+            : null;
         })
-        .filter(Boolean) as Array<{ id: string; name?: string; default_reasoning_level?: string }>;
+        .filter(Boolean) as Array<{
+        id: string;
+        name?: string;
+        default_reasoning_level?: string;
+        contextWindow?: number;
+      }>;
     }
     return [];
   }
@@ -226,9 +235,17 @@ async function fetchCodexModels(
       const id = item?.slug || item?.model || '';
       const name = item?.name || item?.display_name || item?.description;
       const default_reasoning_level = item?.default_reasoning_level;
-      return id ? { id, name, default_reasoning_level } : null;
+      const contextWindow = reportedContextWindow(item);
+      return id
+        ? { id, name, default_reasoning_level, ...(contextWindow !== undefined ? { contextWindow } : {}) }
+        : null;
     })
-    .filter(Boolean) as Array<{ id: string; name?: string; default_reasoning_level?: string }>;
+    .filter(Boolean) as Array<{
+    id: string;
+    name?: string;
+    default_reasoning_level?: string;
+    contextWindow?: number;
+  }>;
 }
 
 const CODEX_CAPABILITIES = {

@@ -43,11 +43,15 @@ export interface ProviderDefinition {
   /** Application-owned one-turn model factory. */
   createStreamedModel?: (model: string, deps: ProviderDeps) => StreamedModelTurn | Promise<StreamedModelTurn>;
 
-  /** Function to fetch available models for this provider */
+  /**
+   * Function to fetch available models for this provider. `contextWindow`
+   * is the window the provider's own listing reports for the model, when it
+   * reports one; model-service prefers it over the vendored catalog.
+   */
   fetchModels: (
     deps: ProviderDeps,
     fetchImpl?: ProviderFetch,
-  ) => Promise<Array<{ id: string; name?: string; default_reasoning_level?: string }>>;
+  ) => Promise<Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number }>>;
 
   /** Fresh provider-owned defaults merged into application model settings. */
   defaultModelSettings?: () => Record<string, unknown>;

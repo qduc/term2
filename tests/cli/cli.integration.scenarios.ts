@@ -677,7 +677,7 @@ export function registerCliScenarios(group: 'startup' | 'goals' | 'headless' | '
           }
         }
         const saved = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-        expect(saved.version).toBe(3);
+        expect(saved.version).toBe(4);
         expect(saved.models.map((model: { id: string }) => model.id).sort()).toEqual(
           advertised.map(({ id }) => id).sort(),
         );

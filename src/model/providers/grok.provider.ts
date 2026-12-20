@@ -5,6 +5,7 @@ import path from 'node:path';
 import envPaths from 'env-paths';
 import { execFile } from 'node:child_process';
 import { registerProvider } from './registry.js';
+import { reportedContextWindow } from './openai-compatible-models.js';
 import type { ProviderDeps, ProviderFetch } from './registry.js';
 import { createProviderFetch } from './fetch/composer.js';
 import type { FetchMiddleware } from './fetch/compose.js';
@@ -229,7 +230,7 @@ export function buildGrokFetch(deps: ProviderDeps, tokenManager: GrokTokenManage
 async function fetchGrokModels(
   deps: ProviderDeps,
   fetchImpl: ProviderFetch = fetch,
-): Promise<Array<{ id: string; name?: string; default_reasoning_level?: string }>> {
+): Promise<Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number }>> {
   const tokenManager = new GrokTokenManager({ fetchImpl, sessionAccountStore: deps.sessionAccountStore });
   const accessToken = await tokenManager.getOrRefreshAccessToken(deps.signal);
 
@@ -250,15 +251,17 @@ async function fetchGrokModels(
   return raw
     .map((item: any) => {
       const id = item?.id || item?.model || '';
+      const contextWindow = reportedContextWindow(item);
       return id
         ? {
             id,
             name: item?.name || item?.display_name,
             default_reasoning_level: item?.reasoning_effort,
+            ...(contextWindow !== undefined ? { contextWindow } : {}),
           }
         : null;
     })
-    .filter(Boolean) as Array<{ id: string; name?: string; default_reasoning_level?: string }>;
+    .filter(Boolean) as Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number }>;
 }
 
 function createGrokStreamedModel(model: string, deps: ProviderDeps): StreamedModelTurn {

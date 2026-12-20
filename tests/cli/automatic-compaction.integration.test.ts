@@ -11,12 +11,8 @@ import { createTestChildEnv } from '../helpers/terminal-e2e.js';
 /**
  * Automatic context compaction through the built CLI, against a loopback chat-completions provider.
  *
- * Nobody types /compact here. The engine decides at each request boundary: it compares the larger of its own
- * estimate of the request and the input tokens the provider reported for the last completed request IN THE SAME
- * TURN (the figure is not carried across turns) with the soft trigger. `agent.contextCompaction.
- * compactThresholdTokens` is the soft trigger on a model with no catalogued window, which is every custom
- * openai-compatible provider; 1,000 is the schema minimum, but a bare request already estimates about 5,500
- * tokens, so the thresholds below sit well above the estimate and only the reported usage can cross them.
+ * Nobody types /compact here. The soft trigger uses the last completed main request's input usage,
+ * even across resume, and falls back to the estimate without usage. Hard admission remains independent.
  *
  * Every scenario runs the same conversation, each prompt in its own CLI launch joined by --resume:
  *   alpha   one text reply.
@@ -65,7 +61,10 @@ function sse(frames: object[]): string {
 async function converse(options: {
   /** Input tokens the provider reports on bravo's second round. */
   usage: number;
+  firstReadReasoning?: string;
   secondReadReasoning?: string;
+  bravoFinalUsage?: number;
+  overflow?: 'once' | 'always';
   settings?: Record<string, unknown>;
   env?: NodeJS.ProcessEnv;
   /** Run charlie in a third launch, resuming the log. */
@@ -108,7 +107,7 @@ async function converse(options: {
         frames(
           {
             role: 'assistant',
-            ...(file === 'two.txt' ? { reasoning_content: options.secondReadReasoning } : {}),
+            reasoning_content: file === 'two.txt' ? options.secondReadReasoning : options.firstReadReasoning,
             tool_calls: [
               {
                 index: 0,
@@ -122,7 +121,7 @@ async function converse(options: {
           inputTokens,
         );
       let response: object[];
-      if (raw.includes(SUMMARY_REQUEST)) {
+      if (raw.includes(SUMMARY_REQUEST) || raw.includes('# Historical transcript chunk')) {
         requests.push({ kind: 'summary', body });
         response = reply(SUMMARY_MARKER, 300);
       } else {
@@ -130,11 +129,22 @@ async function converse(options: {
         const prompt = Object.values(PROMPTS).find((p) => humanTexts(body).at(-1)?.includes(p));
         const seen = (rounds.get(prompt ?? '') ?? 0) + 1;
         rounds.set(prompt ?? '', seen);
+        if (
+          prompt === PROMPTS.bravo &&
+          options.overflow &&
+          (seen === 3 || (seen > 3 && options.overflow === 'always'))
+        ) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({ error: { code: 'context_length_exceeded', message: 'Maximum context length exceeded' } }),
+          );
+          return;
+        }
         if (prompt === PROMPTS.alpha) response = reply(ALPHA_REPLY, 400);
         else if (prompt === PROMPTS.charlie) response = reply(CHARLIE_REPLY, 400);
         else if (seen === 1) response = read('one.txt', 400);
         else if (seen === 2) response = read('two.txt', options.usage);
-        else response = reply(BRAVO_REPLY, 400);
+        else response = reply(BRAVO_REPLY, options.bravoFinalUsage ?? 400);
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(sse(response));
@@ -206,7 +216,8 @@ async function converse(options: {
   const id = logName[0]!.replace(/\.jsonl$/, '');
   const beforeBravo = mark();
   const second = await launch(['--resume', id, PROMPTS.bravo]);
-  expect(second.status, second.stderr).toBe(0);
+  if (options.overflow === 'always') expect(second.status).not.toBe(0);
+  else expect(second.status, second.stderr).toBe(0);
   const bravoRequests = requests.slice(beforeBravo);
   const beforeCharlie = mark();
   const third = options.resume ? await launch(['--resume', id, PROMPTS.charlie]) : undefined;
@@ -258,22 +269,73 @@ const conflictingSettings = {
 };
 
 describe('automatic context compaction', () => {
-  it.each([30_000, 60_000])(
-    'counts replayed chat reasoning once at a %i token trigger',
+  it(
+    'uses the last completed main usage on resume, not the smaller history estimate',
     { timeout: 60_000 },
-    async (threshold) => {
+    async () => {
+      const run = await converse({
+        usage: 400,
+        bravoFinalUsage: 61_000,
+        resume: true,
+        settings: { agent: { contextCompaction: { compactThresholdTokens: 60_000 } } },
+      });
+      expect(run.bravoRequests.map((r) => r.kind)).toEqual(['main', 'main', 'main']);
+      expect(run.charlieRequests.map((r) => r.kind)).toEqual(['summary', 'main']);
+      expect(factsOfType(run, 'compaction_started')).toMatchObject([{ lastCompletedInputTokens: 61_000 }]);
+    },
+  );
+
+  it('repairs unmeasured growth past the hard ceiling despite low usage', { timeout: 60_000 }, async () => {
+    const run = await converse({
+      usage: 400,
+      firstReadReasoning: 'a'.repeat(40_000),
+      secondReadReasoning: 'b'.repeat(120_000),
+      settings: { agent: { maxRequestInputTokens: 42_000 } },
+    });
+    const started = factsOfType(run, 'compaction_started');
+    expect(started).toMatchObject([{ lastCompletedInputTokens: 400 }]);
+    expect(started[0]!.before.renderedInputTokens).toBeGreaterThan(42_000);
+    expect(factsOfType(run, 'compaction_completed')).toHaveLength(1);
+    expect(JSON.stringify(bravoThird(run).messages)).toContain(SUMMARY_MARKER);
+  });
+
+  it.each([
+    { usage: 400, threshold: 30_000, compact: false },
+    { usage: 0, threshold: 30_000, compact: true },
+    { usage: 0, threshold: 60_000, compact: false },
+  ])(
+    'uses reported input ($usage), falling back to one reasoning copy at $threshold tokens',
+    { timeout: 60_000 },
+    async ({ usage, threshold, compact }) => {
       // 35k estimated tokens once, 70k if the readable twin is counted alongside the wire payload.
       const reasoning = 'think '.repeat(23_333);
       const run = await converse({
-        usage: 400,
+        usage,
+        resume: true,
         secondReadReasoning: reasoning,
         settings: { agent: { contextCompaction: { compactThresholdTokens: threshold } } },
       });
-      if (threshold === 30_000) {
+      if (compact) {
         expect(run.summaries).toHaveLength(1);
         expect(factsOfType(run, 'compaction_completed')).toHaveLength(1);
       } else expectUncompacted(run);
       expect(JSON.stringify(bravoThird(run).messages).split(reasoning)).toHaveLength(2);
+    },
+  );
+
+  it.each(['once', 'always'] as const)(
+    'repairs a provider overflow only once (%s)',
+    { timeout: 60_000 },
+    async (overflow) => {
+      const run = await converse({ usage: 400, overflow });
+      expect(run.summaries).toHaveLength(1);
+      expect(JSON.stringify(run.summaries[0]!.body)).toContain('# Historical transcript chunk');
+      const main = run.bravoRequests.filter((r) => r.kind === 'main');
+      expect(main).toHaveLength(4);
+      expect(JSON.stringify(main[3]!.body)).toContain(SUMMARY_MARKER);
+      expect(factsOfType(run, 'tool_finished')).toHaveLength(2);
+      if (overflow === 'once') expect(run.second.stdout).toContain(BRAVO_REPLY);
+      else expect(run.second.stderr).toMatch(/context/i);
     },
   );
 

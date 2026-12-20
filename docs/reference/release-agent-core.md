@@ -10,6 +10,21 @@ After the prerelease is available from npm, update Term2's manifest and lockfile
 together and verify the affected journeys through Term2. Term2's publishing
 workflow publishes only `@qduc/term2`.
 
+## Temporary measured-compaction backport (0.3.0-alpha.5)
+
+The pnpm patch on alpha.5 carries the compiled changes from `agent-runtime`
+`dcd5b2d` (`fix/measured-compaction`). Term2 derives `compactionState.lastInput`
+from completed main requests in the session log. Core uses that measurement for
+routine compaction on the same provider and model, not the larger of measured
+and estimated input. Tool output caps apply per call, not per round, so the
+hard admission check still covers the full prepared request. An overflow repair
+must reserve each summary dispatch separately from the main retry; otherwise
+the provider boundary refuses the summary before it reaches the network.
+
+When pinning a release containing these changes, remove the alpha.5 patch and
+its `patchedDependencies` entry, regenerate the lockfile and rerun
+`tests/cli/automatic-compaction.integration.test.ts` against the built CLI.
+
 ## Withdrawable progress-only attempts (0.3.0-alpha.5)
 
 Until `0.3.0-alpha.5` ([agent-runtime #23](https://github.com/qduc/agent-runtime/pull/23)),

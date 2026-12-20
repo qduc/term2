@@ -146,11 +146,7 @@ export type ReplayedConversation = {
   readonly history: readonly import('../model/index.js').Item[];
   readonly nextTurn: number;
   readonly queue: DirectQueueState;
-  readonly compactionState?: {
-    readonly rearmAtEstimatedTokens?: number;
-    readonly rearmAtRenderedTokens?: number;
-    readonly checkpointReceipts?: readonly string[];
-  };
+  readonly compactionState?: import('../engine/types.js').TurnCompactionState;
   /** Ordered missing tool results, interaction closures, then interrupted terminal. Empty after materialization. */
   readonly recoveryFacts: readonly Fact[];
 };

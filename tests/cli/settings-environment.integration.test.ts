@@ -29,6 +29,8 @@ import {
 //   OpenRouter base URL, referrer, title   which loopback server gets the model request, and the headers it carries
 //   log level, disable logging             whether the run writes a log file, and whether it holds debug entries
 //   log file operations                    whether create_file writes its "File operation started" debug entry
+//   keep awake                             whether the run starts the OS sleep-lock helper, a stub on PATH
+//                                          (systemd-inhibit on Linux, caffeinate on macOS; not run on Windows)
 //
 // Every entry of SETTING_ENV_VARIABLES is in exactly one of three places, and the last test fails for an entry that
 // is in none: the table (ROWS), a test elsewhere that names the variable (ASSERTED_ELSEWHERE), or the entries no
@@ -123,6 +125,35 @@ async function loggedRun(options: { settings: Record<string, unknown>; env: Reco
   }
 }
 
+/** One headless run with a stub sleep-lock helper first on PATH; whether the helper was started. */
+async function keepAwakeRun(options: { settings: Value; env: Value }): Promise<boolean> {
+  const world = createWorld('term2-env-keep-awake');
+  const provider = await startLoopbackProvider({ turns: [{ text: 'hello' }] });
+  try {
+    const bin = path.join(world.root, 'bin');
+    fs.mkdirSync(bin);
+    const marker = path.join(world.root, 'helper-started');
+    const stub = path.join(bin, process.platform === 'darwin' ? 'caffeinate' : 'systemd-inhibit');
+    // Like the real helpers it holds the lock until its stdin closes.
+    fs.writeFileSync(stub, `#!/bin/sh\necho started >> '${marker}'\nexec cat\n`, { mode: 0o755 });
+    writeWorldSettings(world, provider.baseUrl, {
+      sandbox: { enabled: false },
+      ...(options.settings === undefined ? {} : { app: { keepAwake: options.settings } }),
+    });
+    const env = { ...world.env, PATH: `${bin}${path.delimiter}${world.env.PATH ?? process.env.PATH ?? ''}` };
+    const result = await runCli(
+      { ...world, env: { ...env, ...set('TERM2_KEEP_AWAKE', options.env) } },
+      integrationCliPath(),
+      ['--profile', 'bare', 'Say hello'],
+    );
+    expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+    return fs.existsSync(marker);
+  } finally {
+    await provider.close();
+    removeWorld(world);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The table: [value in settings.json, value of the variable, what the run shows]
 
@@ -197,6 +228,18 @@ const ROWS: readonly Row[] = [
       ).wroteFileOperationEntry,
     cases: [
       [true, undefined, true],
+      [false, undefined, false],
+      [true, 'false', false],
+      [false, 'true', true],
+    ],
+  },
+  {
+    key: 'app.keepAwake',
+    variable: 'TERM2_KEEP_AWAKE',
+    // Whether the run started the sleep-lock helper.
+    observe: (settings, env) => keepAwakeRun({ settings, env }),
+    cases: [
+      [undefined, undefined, true],
       [false, undefined, false],
       [true, 'false', false],
       [false, 'true', true],

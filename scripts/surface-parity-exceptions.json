@@ -49,6 +49,10 @@
       "status": "by-design",
       "reason": "Web uses a single browser-local notification toggle rather than per-event terminal notification flags; revisit if granular browser notification toggles are added."
     },
+    "app.keepAwake": {
+      "status": "by-design",
+      "reason": "Sleep inhibition is process-level host behaviour for whichever machine runs term2 (including serve); a browser setting would not change what the browser's own machine does, so it is configured in the terminal settings or config file."
+    },
     "hooks.includeToolArguments": {
       "status": "by-design",
       "reason": "Public shell hooks are intentionally terminal-only (appWiring.hooks), so hook settings are withheld from WEB_SETTINGS and web-client."

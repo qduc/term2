@@ -115,6 +115,7 @@ const SETTINGS_SOURCE_KEYS = {
     notifications: 'app.notifications',
     notificationsOnApproval: 'app.notificationsOnApproval',
     notificationsOnComplete: 'app.notificationsOnComplete',
+    keepAwake: 'app.keepAwake',
     searchViaShell: 'app.searchViaShell',
   },
   tools: {

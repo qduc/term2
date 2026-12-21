@@ -408,7 +408,7 @@ test('retrying a failed turn clears its error once the retry succeeds', async ({
   const retry = turn.getByRole('button', { name: 'Retry', exact: true });
   await retry.press('Enter');
   await app.model.held('retry');
-  const waiting = page.getByText('Waiting for response…', { exact: true });
+  const waiting = conversation(page).getByText('Working…', { exact: true });
   try {
     await expect(waiting).toBeVisible();
     await expect(page.getByText(reply, { exact: true })).toHaveCount(0);
@@ -1132,6 +1132,7 @@ test('an exchange stays at the top as its reply outgrows the reserved space', as
       (el) => el.getBoundingClientRect().top - el.closest('.overflow-y-auto')!.getBoundingClientRect().top,
     );
   await expect(longTurn).toContainText('long');
+  await expect(conversation(page).getByText('Working…', { exact: true })).toBeVisible();
   // The article's entrance translates it by up to 6px without scrolling the viewport.
   await longTurn.evaluate(async (el) => {
     await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));

@@ -356,6 +356,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     // feeds and status
     const drainBoundary = drainBoundaryOf(view, sessionId);
     // Like the TUI's working line: while a turn runs there is always one status, so the line never blinks out.
+    const working = 'Working…';
     const liveStatus = interactionPending
       ? 'Waiting for your approval'
       : lastTurn?.transientStatus
@@ -367,11 +368,11 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
               const lastItem = lastTurn.items?.[lastTurn.items.length - 1];
               if (lastItem?.kind === 'reasoning' && lastItem.streaming) return 'Thinking…';
               if (lastItem?.kind === 'text' && lastItem.text) return 'Writing…';
-              if (lastItem?.kind === 'tool') return 'Working…';
-              return lastTurn.text ? 'Writing…' : lastTurn.reasoning ? 'Thinking…' : 'Working…';
+              if (lastItem?.kind === 'tool') return working;
+              return lastTurn.text ? 'Writing…' : lastTurn.reasoning ? 'Thinking…' : working;
             })()
           : view.status === 'running' && view.session?.activeTurnId
-            ? 'Waiting for response…'
+            ? working
             : null;
     const hasRunningSubagent =
       view.session?.tasks.some((task) => task.kind === 'subagent' && task.status === 'running') ?? false;

@@ -309,10 +309,17 @@ it('refuses a conflicting daemon launch before a provider request and preserves 
   }
   expect.soft(provider!.requests()).toHaveLength(1);
 
+  const differentTemp = await cli(
+    { ...env, TMPDIR: path.join(w.root, 'other-tmp'), TEMP: undefined, TMP: undefined },
+    args,
+  );
+  expect(differentTemp.status, differentTemp.stderr).toBe(0);
+  expect(differentTemp.stdout).toContain('DONE');
+
   const last = await cli(env, args);
   expect(last.status, last.stderr).toBe(0);
   expect(last.stdout).toContain('DONE');
-  expect(provider!.requests()).toHaveLength(2);
+  expect(provider!.requests()).toHaveLength(3);
 }, 30_000);
 
 it('uses the daemon PATH for shell tools regardless of a later client’s PATH', async () => {

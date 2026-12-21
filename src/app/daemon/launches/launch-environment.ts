@@ -187,6 +187,10 @@ const NOT_COMPARED = new Set([
   'LANG',
   'LC_ALL',
   'TERM',
+  // Ambient temp roots vary between wrappers (e.g. systemd/web setting TMPDIR=/tmp vs an unset shell).
+  'TMPDIR',
+  'TEMP',
+  'TMP',
   'TERM2_DAEMON_MODE',
   'TERM2_IN_PROCESS',
   'TERM2_DAEMON_SOCKET', // Already selected and ownership-checked by the client.

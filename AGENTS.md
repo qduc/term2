@@ -3,6 +3,32 @@
 **Design the system so that reality can correct the agent.** Put repeatable
 safeguards in the usual workflow so they run even when the agent forgets.
 
+## Working practices
+
+- **Before editing:** State what the user should be able to do and what must
+  stay unchanged. Check [docs/architecture.md](docs/architecture.md),
+  [docs/decisions.md](docs/decisions.md), callers, and tests. Resolve reversible
+  details independently; escalate consequential choices with a recommendation
+  and trade-off.
+- **Implement at the right boundary:** Fix the cause at the boundary that owns
+  it and keep adjacent cleanup scoped to what the change makes obsolete. Walk
+  the user's path through success, interruption, failure, and recovery. Preserve
+  saved data, defaults, and preferences unless the change requires migration.
+  Use disposable data for verification writes, keep secrets and private evidence
+  out of version control, and confirm authority before destructive changes,
+  external publication, or deployment.
+- **Verify, harden, and hand off:** Follow
+  [verify-change](.agents/skills/verify-change/SKILL.md) alongside this
+  repository's `verification` and `testing` skills (Term2's evidence-driven
+  testing policy takes precedence where they differ). Never weaken or omit a
+  valid check just to pass; if a guarantee changes, update its rationale and
+  check together. If a confirmed defect is outside scope, report it with the
+  smallest safe reproducer. After a serious miss or repeated correction,
+  [prevent a repeat](docs/hardening.md) and [assess readiness](docs/readiness.md)
+  before reducing review. Review staged, unstaged, and new files before handoff
+  and report the outcome, evidence, gaps, and any compromise with its risk and
+  removal condition.
+
 ## Purpose and architecture
 
 Term2 is a terminal AI assistant built with React (Ink), TypeScript, Node.js,
@@ -105,32 +131,6 @@ For UI work, use [ui-craft](.agents/skills/ui-craft/SKILL.md) alongside
 inspect the actual render, and verify keyboard access and focus return before
 handoff. The web UI (`web-client/`) also follows the owner's design intent in
 the `web-ui-design` skill; read it before designing or restyling a web screen.
-
-## Working practices
-
-- **Before editing:** State what the user should be able to do and what must
-  stay unchanged. Check [docs/architecture.md](docs/architecture.md),
-  [docs/decisions.md](docs/decisions.md), callers, and tests. Resolve reversible
-  details independently; escalate consequential choices with a recommendation
-  and trade-off.
-- **Implement at the right boundary:** Fix the cause at the boundary that owns
-  it and keep adjacent cleanup scoped to what the change makes obsolete. Walk
-  the user's path through success, interruption, failure, and recovery. Preserve
-  saved data, defaults, and preferences unless the change requires migration.
-  Use disposable data for verification writes, keep secrets and private evidence
-  out of version control, and confirm authority before destructive changes,
-  external publication, or deployment.
-- **Verify, harden, and hand off:** Follow
-  [verify-change](.agents/skills/verify-change/SKILL.md) alongside this
-  repository's `verification` and `testing` skills (Term2's evidence-driven
-  testing policy takes precedence where they differ). Never weaken or omit a
-  valid check just to pass; if a guarantee changes, update its rationale and
-  check together. If a confirmed defect is outside scope, report it with the
-  smallest safe reproducer. After a serious miss or repeated correction,
-  [prevent a repeat](docs/hardening.md) and [assess readiness](docs/readiness.md)
-  before reducing review. Review staged, unstaged, and new files before handoff
-  and report the outcome, evidence, gaps, and any compromise with its risk and
-  removal condition.
 
 ## Evidence and institutional knowledge
 

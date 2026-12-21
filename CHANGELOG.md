@@ -1,3 +1,16 @@
+## [2.11.0] - 2026-12-21
+
+### Features
+
+- Size models from the provider's reported context window ahead of the vendored catalog: model listings across Codex, Grok, OpenRouter, the OpenAI catalog, and OpenAI-compatible custom gateways now extract reported context window fields while keeping output caps separate. Precedence is now your `contextWindows` declaration, then the provider-reported window, then the vendored catalog, then the 500k assumption. The model-list disk cache bumps to v4 so cached entries refetch with reported windows.
+
+### Fixes
+
+- Avoid premature context compaction by estimating chat context from replayed chat messages (counting readable reasoning and its wire payload once instead of twice), sharing opaque lane selection so Codex excludes legacy chat payloads, carrying completed input usage across resume, and pinning `@qduc/agent-core` `0.3.0-alpha.6`.
+- Ignore `TMPDIR`, `TEMP`, and `TMP` differences in the local daemon launch environment check.
+- Show the normal working indicator in the web UI while waiting for a retry response.
+- In the web chat shell, open model picker tooltips clear of the favorite star column, default a fresh open's folder to the most recently used chat's saved folder (waiting for the chat list before locking the landing draft), and window the sidebar Recent chat list to 10 rows with lazy scroll reveal and pagination.
+
 ## [2.10.0] - 2026-12-20
 
 ### Features

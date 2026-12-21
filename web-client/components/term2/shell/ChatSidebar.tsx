@@ -100,7 +100,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
           onSavedFolderChanged={localControlEnabled ? (change) => void ops.savedFolderChanged(change) : undefined}
           allowWrite={allowWrite}
           nextCursor={chats.nextCursor}
-          onNextPage={() => void shell.data.loadMoreChats()}
+          onNextPage={() => shell.data.loadMoreChats()}
           reveal={sidebarReveal}
         />
         )}

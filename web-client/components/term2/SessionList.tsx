@@ -10,6 +10,10 @@ import { SavedFolderMenu, type SavedFolderChange } from './SavedFolderMenu';
 const COLLAPSED_KEY = 'term2:sidebar:collapsedFolders';
 const SEEN_KEY = 'term2:sidebar:seenSequence';
 const VIEWS = ['Recent', 'Folders'] as const;
+/** Chat rows the Recent list draws at a time; scrolling near its bottom shows the next batch. */
+const PAGE = 10;
+/** Distance from the list bottom (px) at which scrolling loads more. */
+const LOAD_MARGIN_PX = 64;
 
 /**
  * Blue breathing = working, amber = waiting for approval, green = finished since you last looked. Everything else
@@ -162,7 +166,8 @@ export function SessionList({
   workspaceMetadata?: Record<string, { displayName: string; fullPath?: string }>;
   firstMessages?: Record<string, string>;
   nextCursor?: string | null;
-  onNextPage?: () => void;
+  /** Loads the next server page. Scroll-driven loading awaits it so it does not fetch twice. */
+  onNextPage?: () => void | Promise<void>;
   /** A request to show a folder: switch to Folders, expand it and scroll it into view. A new `seq` repeats it. */
   reveal?: { workspaceId: string; seq: number } | null;
 }) {
@@ -298,6 +303,31 @@ export function SessionList({
     setScrollTo(null);
   }, [scrollTo, view]);
 
+  // The Recent list draws one page of chats at a time. Scrolling near its bottom shows the next
+  // page of what is loaded; once the loaded list is exhausted it fetches the next server page.
+  // The Folders and search views draw everything loaded, so they only fetch at their bottom.
+  const [visibleCount, setVisibleCount] = useState(PAGE);
+  const loadingMoreRef = useRef(false);
+  const loadOlder = () => {
+    if (!onNextPage || !nextCursor || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    Promise.resolve(onNextPage())
+      .catch(() => undefined)
+      .finally(() => {
+        loadingMoreRef.current = false;
+      });
+  };
+  const handleListScroll = (el: HTMLDivElement) => {
+    if (el.scrollTop + el.clientHeight < el.scrollHeight - LOAD_MARGIN_PX) return;
+    // Only the Recent window hides loaded chats; the Folders and search views draw them all, so
+    // their bottom means "fetch the next server page", not "show more of the loaded list".
+    if (!needle && view === 'Recent' && visibleCount < entries.length) {
+      setVisibleCount((count) => Math.min(count + PAGE, entries.length));
+    } else {
+      loadOlder();
+    }
+  };
+
   const needle = query.trim().toLowerCase();
   const matches = needle
     ? entries.filter(
@@ -415,7 +445,11 @@ export function SessionList({
         </div>
       )}
 
-      <div key={needle ? 'search' : view} className="min-h-0 flex-1 overflow-y-auto px-1 scrollbar-thin">
+      <div
+        key={needle ? 'search' : view}
+        className="min-h-0 flex-1 overflow-y-auto px-1 scrollbar-thin"
+        onScroll={(event) => handleListScroll(event.currentTarget)}
+      >
         {needle ? (
           <>
             <h2 className="px-2.5 pb-1 text-meta font-medium text-muted-foreground">Results</h2>
@@ -441,7 +475,7 @@ export function SessionList({
               <p className="px-2.5 py-1 text-ui text-muted-foreground">No chats yet.</p>
             ) : (
               <ul className="space-y-px">
-                {entries.map((entry) => (
+                {entries.slice(0, visibleCount).map((entry) => (
                   <ChatRow
                     key={entry.session.id}
                     entry={entry}

@@ -59,6 +59,8 @@ const PRIVATE_ROUTES: readonly [AssertionPurpose, string, string][] = [
   ['session_file_read', 'POST', '/sessions/SESSION/file'],
   ['session_image', 'GET', '/sessions/SESSION/images/0123456789abcdef0123456789abcdef'],
   ['session_quota', 'GET', '/sessions/SESSION/quota'],
+  ['session_history', 'GET', '/sessions/SESSION/history'],
+  ['session_branch', 'GET', '/sessions/SESSION/branches/task-1'],
   ['session_goal', 'POST', '/sessions/SESSION/goal'],
   ['protocol_hello', 'GET', '/hello'],
   ['daemon_status', 'GET', '/daemon/status'],

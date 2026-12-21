@@ -455,7 +455,9 @@ function directWireV2Frame(
 
 /**
  * Strip bulky rolled-over transcripts, subagent branch transcripts, submission records, and settled task bodies
- * from the initial SSE snapshot. Active tasks retain full fields; settled shell tasks keep their display tail.
+ * from the initial SSE snapshot. Active tasks retain full fields; settled shell tasks keep their display tail;
+ * settled tasks referenced by completion notices keep their full result so reload matches live rendering.
+ * Other settled tasks keep only result.kind so status labels stay intact without sending megabytes of outputs.
  * The browser fetches deferred history and branch transcripts on demand via GET .../history and GET .../branches/:taskId.
  */
 const SHELL_TAIL_LIMIT = 4_000;
@@ -463,13 +465,28 @@ function deferSnapshotHistory(snapshot: WireSnapshot): WireSnapshot {
   const previousSegments = snapshot.previousSegments;
   const branches = snapshot.branches;
   const { previousSegments: _prev, branches: _branches, submissions: _submissions, ...rest } = snapshot;
+  const noticedTaskIds = new Set<string>();
+  for (const notice of snapshot.notifications?.notices ?? []) {
+    if (notice.kind === 'completion') {
+      for (const taskId of notice.taskIds) noticedTaskIds.add(taskId);
+    }
+  }
   const tasks = snapshot.tasks.map((task) => {
     if (activeTaskStatus(task.status)) return task;
-    const { result: _result, text, ...taskRest } = task;
-    if (task.kind === 'shell' && typeof text === 'string' && text.length > 0) {
-      return { ...taskRest, text: text.length > SHELL_TAIL_LIMIT ? text.slice(-SHELL_TAIL_LIMIT) : text };
-    }
-    return taskRest;
+    const { result, text, ...taskRest } = task;
+    const keptResult =
+      result && noticedTaskIds.has(task.id) ? result : result ? ({ kind: result.kind } as typeof result) : undefined;
+    const keptText =
+      task.kind === 'shell' && typeof text === 'string' && text.length > 0
+        ? text.length > SHELL_TAIL_LIMIT
+          ? text.slice(-SHELL_TAIL_LIMIT)
+          : text
+        : undefined;
+    return {
+      ...taskRest,
+      ...(keptResult !== undefined ? { result: keptResult } : {}),
+      ...(keptText !== undefined ? { text: keptText } : {}),
+    };
   });
   return {
     ...rest,

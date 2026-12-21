@@ -396,7 +396,7 @@ test('retrying a failed turn clears its error once the retry succeeds', async ({
   const providerMessage = 'scripted provider failure 5821';
   const reply = 'the retry answered';
   const app = await launch({
-    scripts: { [prompt]: [{ error: { status: 400, message: providerMessage } }, { text: reply }] },
+    scripts: { [prompt]: [{ error: { status: 400, message: providerMessage } }, { text: reply, holdBefore: 'retry' }] },
   });
 
   await openDraftChat(page, app);
@@ -405,8 +405,19 @@ test('retrying a failed turn clears its error once the retry succeeds', async ({
   await expect(turn).toContainText(providerMessage);
   await expectNoRunningTurn(page);
 
-  await turn.getByRole('button', { name: 'Retry', exact: true }).click();
+  const retry = turn.getByRole('button', { name: 'Retry', exact: true });
+  await retry.press('Enter');
+  await app.model.held('retry');
+  const waiting = page.getByText('Waiting for response…', { exact: true });
+  try {
+    await expect(waiting).toBeVisible();
+    await expect(page.getByText(reply, { exact: true })).toHaveCount(0);
+    await expect.poll(() => elapsedSeconds(page)).toBeGreaterThan(0);
+  } finally {
+    app.model.release('retry');
+  }
   await expect(turns(page).last()).toContainText(reply);
+  await expect(waiting).toHaveCount(0);
   await expectNoRunningTurn(page);
   expect(app.model.turn(prompt)).toHaveLength(2);
 

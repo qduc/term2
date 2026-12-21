@@ -50,7 +50,7 @@ To connect directly to Anthropic, Gemini, or a local server such as Ollama or ll
 
 - **Environment variables**: When configured, custom provider adapters also load credentials from `ANTHROPIC_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY`.
 - **OpenRouter alternative**: You can also use Anthropic Claude and Google Gemini models immediately without custom provider configuration via the built-in `openrouter` provider (`-p openrouter`).
-- **Context windows**: When the built-in catalogue cannot size a model on a custom endpoint, term2 assumes 500,000 tokens for automatic compaction. Declare the real size per model with `"contextWindows": {"<model>": <tokens>}` in the provider's entry; a declared value takes precedence over the catalogue.
+- **Context windows**: Automatic compaction sizes each model from, in order: your `"contextWindows": {"<model>": <tokens>}` declaration in the provider's entry, the context window reported by the provider's model listing, the built-in catalogue, and finally a 500,000-token assumption.
 - **Loopback endpoints**: Local endpoints (`127.0.0.1`, `localhost`, `::1`) do not require API keys. Remote endpoints can specify an optional `apiKey`.
 
 

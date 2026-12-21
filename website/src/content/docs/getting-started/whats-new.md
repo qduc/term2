@@ -13,6 +13,24 @@ Also in 2.8.0: [pair browsers on a trusted LAN](/term2/remote/web-gateway/) or [
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.11.0 - December 21, 2026
+
+- Models are sized from the provider's reported context window ahead of the vendored catalogue across Codex, Grok, OpenRouter, the OpenAI catalogue, and OpenAI-compatible custom gateways. Precedence is now your `contextWindows` declaration, then the provider-reported window, then the built-in catalogue, then the 500,000-token assumption; the model-list cache bumps to v4 so cached entries refetch. See [Custom Configured Providers](/term2/providers/#custom-configured-providers-anthropic-gemini-local-models).
+- Chat context estimation now uses replayed chat messages (counting readable reasoning and its wire payload once) and carries completed input usage across resume, avoiding premature context compaction. Codex excludes legacy chat payloads via shared opaque lane selection.
+- Local daemon launch checks ignore `TMPDIR`, `TEMP`, and `TMP` differences.
+- The web UI shows the normal working indicator while waiting for a retry response, opens model picker tooltips clear of the favorite star column, defaults a fresh open's folder to the most recently used chat's saved folder, and windows the sidebar Recent chat list to 10 rows with lazy scroll reveal and pagination.
+
+See the [2.11.0 changelog](https://github.com/qduc/term2/blob/v2.11.0/CHANGELOG.md) for details.
+
+## 2.10.0 - December 20, 2026
+
+- Mermaid diagrams in agent replies render directly in the web UI with a source toggle, copy button, and light/dark theming matching the app. Mermaid loads lazily only when a diagram is present, and invalid fences keep their source with a parse-error note.
+- Term2 keeps the computer awake while a turn or background task is active (`caffeinate` on macOS, `systemd-inhibit` on Linux, PowerShell on Windows), controlled by `app.keepAwake` (default on, `TERM2_KEEP_AWAKE`). Waiting for user input does not hold the sleep lock.
+- Stale conversation and queue edits from another attached UI are rejected instead of overwriting newer shared state.
+- `/mcp` and `/mcp-login` are restored in the terminal slash-command menu, and daemon sessions complete the MCP OAuth sign-in URL handoff while preserving server status fields.
+
+See the [2.10.0 changelog](https://github.com/qduc/term2/blob/v2.10.0/CHANGELOG.md) for details.
+
 ## 2.9.0 - December 20, 2026
 
 - Default `agent.retryAttempts` is `6` (about 30 seconds of retries with backoff), up from `2`. Dropped, cut-off, and malformed model streams can recover; billing and quota errors stay terminal.

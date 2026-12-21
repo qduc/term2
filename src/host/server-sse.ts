@@ -2,11 +2,13 @@
  * supplied direct connection supports Session captureFrom; null cursors have no ID. The gateway's
  * historical agent-wire envelope still needs enrichment; x-term2-event-format is explicit.
  */
+import { createGzip, constants as zlibConstants } from 'node:zlib';
 import type { DirectConnection, DirectReplayConnection } from './in-process-direct-types.js';
 import type { WireEventBatch } from './in-process-direct-queue.js';
 import type { ServerInteraction, ServerInteractions } from './server-interactions.js';
 import { snapshotEvent } from '../protocol/state.js';
 import type { WireBudgetRequest, WireEvent, WireInteraction, WireSnapshot } from '../protocol/wire.js';
+import { activeTaskStatus } from '../session/activity.js';
 import { agentWireV2Events, type AgentWireV2Envelope } from './server-wire-v2.js';
 import type { ServerResult } from './server-contracts.js';
 import { sessionResyncPayload } from './daemon/session-resync.js';
@@ -166,16 +168,32 @@ function eventStream<U>(
         let bufferedSize = 0;
         let contained: ((unit: U) => boolean) | undefined;
         let observedSeq = replay?.fromSeq ?? 0;
-        const close = () => {
+        const acceptEncoding = request.headers['accept-encoding'];
+        const useGzip =
+          typeof acceptEncoding === 'string' && acceptEncoding.toLowerCase().includes('gzip') && !response.headersSent;
+        const gzip = useGzip ? createGzip({ level: 1, flush: zlibConstants.Z_SYNC_FLUSH }) : null;
+        if (gzip) {
+          response.setHeader('content-encoding', 'gzip');
+          response.setHeader('vary', 'accept-encoding');
+          gzip.pipe(response);
+        }
+        const sink = gzip ?? response;
+        const sinkWrite = (chunk: string): boolean => {
+          if (closed || response.destroyed || response.writableEnded) return false;
+          return sink.write(chunk);
+        };
+        const close = (destroyGzip = true) => {
           if (closed) return;
           closed = true;
           if (heartbeat) clearInterval(heartbeat);
           response.off('close', close);
           request.off('aborted', disconnect);
+          if (destroyGzip) gzip?.destroy();
           connection.close();
           releaseClose();
         };
         const disconnect = () => {
+          gzip?.destroy();
           response.destroy();
           close();
         };
@@ -188,7 +206,7 @@ function eventStream<U>(
         // A comment establishes the downstream BFF/browser stream immediately.
         // Headers alone can remain buffered by an HTTP streaming proxy until
         // the first body byte; v2 has no initial snapshot event to provide it.
-        if (!response.write(': connected\n\n')) {
+        if (!sinkWrite(': connected\n\n')) {
           disconnect();
           return;
         }
@@ -200,13 +218,13 @@ function eventStream<U>(
           const eventLine = frame.event ? `event: ${frame.event}\n` : '';
           const idLine = (resumable || encoding.acceptedIds) && frame.id !== null ? `id: ${frame.id}\n` : '';
           if (frame.id !== null) observedSeq = frame.id;
-          return response.write(`${eventLine}${idLine}data: ${JSON.stringify(frame.data)}\n\n`);
+          return sinkWrite(`${eventLine}${idLine}data: ${JSON.stringify(frame.data)}\n\n`);
         };
         const waitForDrain = (timeoutMs = DRAIN_TIMEOUT_MS) =>
           new Promise<void>((resolve) => {
             const done = () => {
               clearTimeout(timer);
-              response.off('drain', done);
+              sink.off('drain', done);
               response.off('close', done);
               resolve();
             };
@@ -214,7 +232,7 @@ function eventStream<U>(
               disconnect();
               done();
             }, Math.max(0, timeoutMs));
-            response.once('drain', done);
+            sink.once('drain', done);
             response.once('close', done);
             if (response.destroyed) done();
           });
@@ -254,7 +272,7 @@ function eventStream<U>(
           if (encoding.format !== DIRECT_WIRE_V2) return disconnect();
           // Control frame, not a new checkpoint. End flushes it after the accepted prefix.
           const data = sessionResyncPayload(connection, observedSeq, 'observation_failed');
-          response.write(`event: session.resync_required\ndata: ${JSON.stringify(data)}\n\n`);
+          sinkWrite(`event: session.resync_required\ndata: ${JSON.stringify(data)}\n\n`);
         };
         try {
           if (encoding.snapshot && !replay) {
@@ -273,15 +291,20 @@ function eventStream<U>(
           // No await at the empty-buffer/live-cut boundary.
           live = true;
           heartbeat = setInterval(() => {
-            if (!closed && !response.write(`: heartbeat ${new Date().toISOString()}\n\n`)) void waitForDrain();
+            if (!closed && !sinkWrite(`: heartbeat ${new Date().toISOString()}\n\n`)) void waitForDrain();
           }, SERVER_EVENT_HEARTBEAT_INTERVAL_MS);
           heartbeat.unref?.();
           if ((await Promise.race([pump, whenClosed])) === 'failed') observationFailed();
         } catch {
           observationFailed();
         } finally {
-          close();
-          if (!response.destroyed && !response.writableEnded) response.end();
+          if (gzip && !closed && !gzip.destroyed && !gzip.writableEnded) {
+            gzip.end();
+            close(false);
+          } else {
+            close();
+            if (!gzip && !response.destroyed && !response.writableEnded) response.end();
+          }
         }
       },
     },
@@ -431,16 +454,26 @@ function directWireV2Frame(
 }
 
 /**
- * Strip bulky rolled-over transcripts and subagent branch transcripts from the initial SSE snapshot.
- * The browser fetches them on demand via GET .../history and GET .../branches/:taskId.
+ * Strip bulky rolled-over transcripts, subagent branch transcripts, submission records, and settled task bodies
+ * from the initial SSE snapshot. Active tasks retain full fields; settled shell tasks keep their display tail.
+ * The browser fetches deferred history and branch transcripts on demand via GET .../history and GET .../branches/:taskId.
  */
+const SHELL_TAIL_LIMIT = 4_000;
 function deferSnapshotHistory(snapshot: WireSnapshot): WireSnapshot {
   const previousSegments = snapshot.previousSegments;
   const branches = snapshot.branches;
-  if (!previousSegments?.length && !branches?.length) return snapshot;
-  const { previousSegments: _prev, branches: _branches, ...rest } = snapshot;
+  const { previousSegments: _prev, branches: _branches, submissions: _submissions, ...rest } = snapshot;
+  const tasks = snapshot.tasks.map((task) => {
+    if (activeTaskStatus(task.status)) return task;
+    const { result: _result, text, ...taskRest } = task;
+    if (task.kind === 'shell' && typeof text === 'string' && text.length > 0) {
+      return { ...taskRest, text: text.length > SHELL_TAIL_LIMIT ? text.slice(-SHELL_TAIL_LIMIT) : text };
+    }
+    return taskRest;
+  });
   return {
     ...rest,
+    tasks,
     ...(previousSegments?.length ? { deferredPreviousSegmentCount: previousSegments.length } : {}),
     ...(branches?.length ? { deferredBranchTaskIds: branches.map((branch) => branch.taskId) } : {}),
   };

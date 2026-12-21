@@ -730,6 +730,8 @@ export class Term2GatewayClient {
     const options = this.#requestOptions({ method: 'GET', rpcPath, query, assertion, correlationId });
     if (purpose === 'session_list_events') {
       options.headers['x-term2-client-api-version'] = '1.0';
+    } else if (purpose === 'events_connect') {
+      options.headers['accept-encoding'] = 'gzip';
     }
     return this.#send(options, null, { correlationId, stream: true, signal });
   }

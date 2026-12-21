@@ -113,10 +113,32 @@ const sameItems = <T>(a: readonly T[], b: readonly T[]): boolean =>
 export function withRootShares(previous: WireSnapshot, next: WireSnapshot): WireSnapshot {
   const branches = next.branches;
   if (!branches?.length) return next;
-  const interactionsChanged =
-    next.pendingInteractions !== previous.pendingInteractions || branches !== previous.branches;
-  const costsChanged = next.requestCosts !== previous.requestCosts || branches !== previous.branches;
-  if (!interactionsChanged && !costsChanged) return next;
+  const previousBranches = previous.branches;
+  const prevLen = previousBranches?.length ?? 0;
+  const interactionsChanged = next.pendingInteractions !== previous.pendingInteractions;
+  const costsChanged = next.requestCosts !== previous.requestCosts;
+  // An existing branch keeps its own taskId, turnId, and copied root shares across reduceBranch().
+  // Only recompute all branches when a root list changed; if only a new branch was appended, fill just the tail.
+  if (!interactionsChanged && !costsChanged) {
+    if (branches.length <= prevLen) return next;
+    const added = new Set<string>();
+    if (previousBranches) for (const b of previousBranches) added.add(b.branchId);
+    const interactionsByOwner = groupBy(next.pendingInteractions, (request) =>
+      request.taskId !== undefined ? `${request.taskId}\0${request.turnId}` : undefined,
+    );
+    const costsByTurn = groupBy(next.requestCosts ?? [], (cost) => cost.turnId);
+    let changed = false;
+    const shared = branches.map((branch) => {
+      if (added.has(branch.branchId)) return branch;
+      const pendingInteractions = interactionsByOwner.get(`${branch.taskId}\0${branch.turnId}`) ?? EMPTY;
+      const requestCosts = costsByTurn.get(branch.turnId) ?? EMPTY;
+      if (sameItems(pendingInteractions, branch.pendingInteractions) && sameItems(requestCosts, branch.requestCosts))
+        return branch;
+      changed = true;
+      return { ...branch, pendingInteractions, requestCosts };
+    });
+    return changed ? { ...next, branches: shared } : next;
+  }
   const interactionsByOwner = interactionsChanged
     ? groupBy(next.pendingInteractions, (request) =>
         request.taskId !== undefined ? `${request.taskId}\0${request.turnId}` : undefined,

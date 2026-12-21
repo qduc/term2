@@ -54,7 +54,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
       throw new LocalValidationError(`Upstream did not negotiate ${format}`);
     }
     const replayHeaders: Record<string, string> = {};
-    for (const key of ['x-term2-event-format', 'x-term2-event-mode', 'x-term2-replay', 'x-term2-replay-from', 'x-term2-replay-to']) {
+    for (const key of [
+      'x-term2-event-format',
+      'x-term2-event-mode',
+      'x-term2-replay',
+      'x-term2-replay-from',
+      'x-term2-replay-to',
+      'content-encoding',
+      'vary',
+    ]) {
       if (typeof upstream.headers[key] === 'string') replayHeaders[key] = upstream.headers[key];
     }
     attachAbortCleanup(request.signal, () => {

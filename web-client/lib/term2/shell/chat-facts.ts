@@ -217,6 +217,11 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     }
     return ids;
   });
+  // The folder of the most recent chat whose folder is still saved; `chats` arrives newest-first.
+  const lastUsedWorkspaceOf = memo(
+    (chats: readonly SessionListItem[], folders: readonly WorkspaceAlias[]): string | null =>
+      chats.find((chat) => folders.some((folder) => folder.workspaceId === chat.workspaceId))?.workspaceId ?? null,
+  );
   const drainBoundaryOf = memo((view: Term2SessionView, sessionId: string | null) => {
     if (!sessionId || view.sessionId !== sessionId || !readyForBackgroundDrain(view)) return null;
     const pending = undeliveredBackgroundNoticeIds(view);
@@ -236,12 +241,14 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const draftWorkspaceId = shell.draft?.workspaceId ?? null;
     const draftConfig = shell.draft?.config ?? NO_DRAFT_CONFIG;
     const isDraft = !sessionId && draftWorkspaceId !== null;
-    // The folder in use: an open chat's own folder; otherwise the user's choice, else the first saved one.
+    // The folder in use: an open chat's own folder; otherwise the user's choice, else the folder of
+    // the most recent chat, else the first saved one.
     const openChatFolder = sessionId ? inputs.chats.find((item) => item.id === sessionId)?.workspaceId ?? null : null;
     const hostWorkspaceId = inputs.folders.find((item) => item.kind === 'host')?.workspaceId ?? null;
+    const lastUsedWorkspaceId = lastUsedWorkspaceOf(inputs.chats, inputs.folders);
     const selectedWorkspaceId = sessionId
       ? openChatFolder ?? shell.chosenFolder
-      : shell.chosenFolder ?? inputs.folders.find((item) => item.kind !== 'host')?.workspaceId ?? null;
+      : shell.chosenFolder ?? lastUsedWorkspaceId ?? inputs.folders.find((item) => item.kind !== 'host')?.workspaceId ?? null;
     const selectedWorkspaceKind =
       inputs.folders.find((item) => item.workspaceId === selectedWorkspaceId)?.kind ?? 'directory';
     const selectedWorkspaceInfo = workspaceInfo(selectedWorkspaceId, inputs.folderDetails, inputs.folders);

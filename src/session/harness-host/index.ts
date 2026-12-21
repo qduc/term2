@@ -103,7 +103,7 @@ function isProviderCheckpoint(item: ProviderOpaqueItem): boolean {
 }
 
 /** Fill Term2's seams without overriding any a caller set explicitly. */
-export function withTerm2Host<AppCtx>(deps: TurnDeps<AppCtx>): TurnDeps<AppCtx> {
+export function withTerm2Host<AppCtx>(deps: TurnDeps<AppCtx>, provider: string): TurnDeps<AppCtx> {
   return {
     ...deps,
     text: { ...term2TurnText, ...deps.text },
@@ -111,7 +111,7 @@ export function withTerm2Host<AppCtx>(deps: TurnDeps<AppCtx>): TurnDeps<AppCtx> 
     ...(deps.compaction
       ? {
           compaction: {
-            estimator: term2ContextEstimator,
+            estimator: term2ContextEstimator(provider),
             prompts: term2CompactionPrompts,
             isHostMessage,
             receiptArguments,

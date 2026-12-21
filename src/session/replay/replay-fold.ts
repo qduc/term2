@@ -70,6 +70,9 @@ export function createReplayFold(): ReplayFold {
   const startedTurns = new Set<TurnId>();
   let lastRootTurnId: TurnId | undefined;
   let compactionState: ReplayedConversation['compactionState'];
+  let configuration: Extract<Fact, { type: 'turn_started' }>['requestConfiguration'];
+  let pendingUsage: Extract<Fact, { type: 'usage' }> | undefined;
+  let summarizing = false;
   const compactions = new Map<string, ReplayedCompaction>();
   const humanSlots = new Map<string, Slot>();
   const personalSnapshots = new Map<string, Extract<DirectMemoryFact, { type: 'memory_personal_snapshot' }>>();
@@ -205,6 +208,9 @@ export function createReplayFold(): ReplayFold {
         sessionId = fact.id;
         break;
       case 'turn_started': {
+        configuration = fact.requestConfiguration;
+        pendingUsage = undefined;
+        summarizing = false;
         if (active !== null) {
           throw new Error(`replay: turn ${fact.turnId} started while turn ${active.turnId} has no turn_ended`);
         }
@@ -322,15 +328,19 @@ export function createReplayFold(): ReplayFold {
         break;
       case 'usage':
         requireActive(fact.turnId, fact.type);
+        pendingUsage = fact;
         break;
       case 'compaction_started':
         requireActive(fact.turnId, fact.type);
+        summarizing = true;
         if (compactions.has(fact.compactionId)) throw new Error('replay: duplicate compaction start');
         compactions.set(fact.compactionId, { start: fact });
         break;
       case 'compaction_completed':
       case 'compaction_failed': {
         requireActive(fact.turnId, fact.type);
+        summarizing = false;
+        pendingUsage = undefined;
         const attempt = requireCompaction(fact.compactionId, fact.turnId);
         if (fact.type === 'compaction_completed' && !attempt.replacement)
           throw new Error('replay: compaction completed without its accepted history replacement');
@@ -375,6 +385,19 @@ export function createReplayFold(): ReplayFold {
         const turn = requireActive(fact.turnId, fact.type);
         if (turn.responses.has(fact.modelStep)) throw new Error('replay: duplicate model response receipt');
         turn.responses.add(fact.modelStep);
+        // A failed stream, a child, or an auxiliary summary cannot measure the root history.
+        // Rotation and history replacement already discard this state with the old prefix.
+        if (!summarizing) {
+          const tokens = pendingUsage?.modelStep === fact.modelStep ? pendingUsage.usage.inputTokens : undefined;
+          const { lastInput: _previous, ...checkpoint } = compactionState ?? {};
+          compactionState =
+            configuration && tokens !== undefined && tokens > 0
+              ? { ...checkpoint, lastInput: { provider: configuration.provider, model: configuration.model, tokens } }
+              : Object.keys(checkpoint).length
+              ? checkpoint
+              : undefined;
+        }
+        pendingUsage = undefined;
         break;
       }
       case 'turn_ended': {

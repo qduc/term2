@@ -1,15 +1,15 @@
 /** Native compaction can replace portable history; unlike reasoning, it cannot be silently dropped. */
 import type { Item } from './index.js';
 import {
-  OPENAI_RESPONSES_OPAQUE_TAG,
   isForeignProviderOpaque,
+  providerOpaqueLane,
   providerOpaqueSourceOf,
   providerOpaqueTagOf,
 } from './providers/provider-opaque-compatibility.js';
 
 /** The same lane/source policy as the legacy input planner, without changing accepted history. */
 export function foreignCompactionRefusal(history: readonly Item[], targetProvider: string): string | undefined {
-  const lane = targetProvider === 'codex' ? OPENAI_RESPONSES_OPAQUE_TAG : targetProvider;
+  const lane = providerOpaqueLane(targetProvider);
   for (const item of history) {
     const candidate = item.type === 'provider_input' ? item.input : item;
     const native = candidate.type === 'provider_opaque' ? candidate.item : candidate;

@@ -58,11 +58,7 @@ export type ReplayedConversation = NativeReplayedConversation & {
   readonly externalSessions: readonly Omit<Extract<Fact, { type: 'branch_external_session' }>, 'type'>[];
   /** Root attempts only; never accounting, transcript, or recovery instructions. */
   readonly compactions: readonly ReplayedCompaction[];
-  readonly compactionState?: {
-    readonly rearmAtEstimatedTokens?: number;
-    readonly rearmAtRenderedTokens?: number;
-    readonly checkpointReceipts?: readonly string[];
-  };
+  readonly compactionState?: import('../engine/types.js').TurnCompactionState;
 };
 
 /**

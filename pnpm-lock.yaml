@@ -246,8 +246,8 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       '@qduc/agent-core':
-        specifier: 0.3.0-alpha.5
-        version: 0.3.0-alpha.5
+        specifier: 0.3.0-alpha.6
+        version: 0.3.0-alpha.6
       '@qduc/agent-wire':
         specifier: 0.2.4
         version: 0.2.4
@@ -1461,8 +1461,8 @@ packages:
   '@pondwader/socks5-server@1.0.10':
     resolution: {integrity: sha512-bQY06wzzR8D2+vVCUoBsr5QS2U6UgPUQRmErNwtsuI6vLcyRKkafjkr3KxbtGFf9aBBIV2mcvlsKD1UYaIV+sg==}
 
-  '@qduc/agent-core@0.3.0-alpha.5':
-    resolution: {integrity: sha512-w7veSqGjgnHXqEDuddp8u62hvW1jkcNApy786C4zcim8MumsC6HyNn4AT2wL0fJj3gyxWAMy3oBM0seOQHvQzw==}
+  '@qduc/agent-core@0.3.0-alpha.6':
+    resolution: {integrity: sha512-Khr/hyQcUU+tF2Io0uDjNWQvm51qA494BldeF0ffQyfxfqv65W8OnRtpy1oCX6kCo339uqC4kRpRlVGZoaVSMQ==}
     engines: {node: '>=24'}
 
   '@qduc/agent-wire@0.2.4':
@@ -6493,7 +6493,7 @@ snapshots:
 
   '@pondwader/socks5-server@1.0.10': {}
 
-  '@qduc/agent-core@0.3.0-alpha.5': {}
+  '@qduc/agent-core@0.3.0-alpha.6': {}
 
   '@qduc/agent-wire@0.2.4': {}
 

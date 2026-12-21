@@ -168,7 +168,7 @@ function eventStream<U>(
         let bufferedSize = 0;
         let contained: ((unit: U) => boolean) | undefined;
         let observedSeq = replay?.fromSeq ?? 0;
-        const acceptEncoding = request.headers['accept-encoding'];
+        const acceptEncoding = request.headers?.['accept-encoding'];
         const useGzip =
           typeof acceptEncoding === 'string' && acceptEncoding.toLowerCase().includes('gzip') && !response.headersSent;
         const gzip = useGzip ? createGzip({ level: 1, flush: zlibConstants.Z_SYNC_FLUSH }) : null;

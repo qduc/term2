@@ -35,7 +35,7 @@ export function LiveStatusLine() {
   const liveStatus = useChatFacts((f) => f.liveStatus);
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
   const interactionPending = useChatFacts((f) => f.interactionPending);
-  const runningTurnId = useChatFacts((f) => f.runningTurnId);
+  const runningTurnId = useSessionView((v) => v.session?.activeTurnId);
   const runningTurnStartedAt = useChatFacts((f) => f.runningTurnStartedAt);
   const sessionId = useChatFacts((f) => f.sessionId);
   const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));

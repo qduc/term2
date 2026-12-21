@@ -278,8 +278,8 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const canAbort = view.status === 'running' || view.status === 'connected';
     const activeStreamingTurn = view.turns.find((turn) => turn.status === 'streaming' || turn.status === 'pending');
     const hasStreamingTurn = Boolean(activeStreamingTurn);
-    const runningTurnStartedAt =
-      activeStreamingTurn && view.session?.activeTurnStartedAt ? view.session.activeTurnStartedAt : null;
+    // A retry reuses the previous user message. Its clock starts before it has a transcript row.
+    const runningTurnStartedAt = view.session?.activeTurnStartedAt ?? null;
     const lastTurn = view.turns[view.turns.length - 1];
     const firstMessageVisible = Boolean(
       shell.firstSend && sessionId && view.sessionId === sessionId &&
@@ -356,6 +356,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     // feeds and status
     const drainBoundary = drainBoundaryOf(view, sessionId);
     // Like the TUI's working line: while a turn runs there is always one status, so the line never blinks out.
+    const working = 'Working…';
     const liveStatus = interactionPending
       ? 'Waiting for your approval'
       : lastTurn?.transientStatus
@@ -367,10 +368,12 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
               const lastItem = lastTurn.items?.[lastTurn.items.length - 1];
               if (lastItem?.kind === 'reasoning' && lastItem.streaming) return 'Thinking…';
               if (lastItem?.kind === 'text' && lastItem.text) return 'Writing…';
-              if (lastItem?.kind === 'tool') return 'Working…';
-              return lastTurn.text ? 'Writing…' : lastTurn.reasoning ? 'Thinking…' : 'Working…';
+              if (lastItem?.kind === 'tool') return working;
+              return lastTurn.text ? 'Writing…' : lastTurn.reasoning ? 'Thinking…' : working;
             })()
-          : null;
+          : view.status === 'running' && view.session?.activeTurnId
+            ? working
+            : null;
     const hasRunningSubagent =
       view.session?.tasks.some((task) => task.kind === 'subagent' && task.status === 'running') ?? false;
     const hasLiveAnimation = hasStreamingTurn || Boolean(liveStatus) || view.status === 'running' || hasRunningSubagent;

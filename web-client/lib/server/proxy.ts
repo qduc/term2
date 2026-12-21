@@ -40,6 +40,8 @@ export const rpc = {
   file: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/file`,
   image: (sessionId: string, ref: string) => `/private/agent/v1/sessions/${sessionId}/images/${ref}`,
   quota: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/quota`,
+  history: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/history`,
+  branch: (sessionId: string, taskId: string) => `/private/agent/v1/sessions/${sessionId}/branches/${taskId}`,
   goal: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/goal`,
   interactions: (sessionId: string, interactionId: string) =>
     `/private/agent/v1/sessions/${sessionId}/interactions/${interactionId}`,

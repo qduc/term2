@@ -36,6 +36,7 @@ export function TasksPanelRegion() {
           shown={shown}
           allowedActions={allowedActions}
           onControlTask={shell.session.controlTask}
+          onLoadBranch={shell.session.loadBranch}
           onClose={close}
           onGoToQuestion={() =>
             document

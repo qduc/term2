@@ -102,6 +102,7 @@ export function directWireV2EventStream(
   interactions: ServerInteractions,
   compactTaskText = false,
   imageRefs = false,
+  deferHistory = false,
 ): ServerResult | null {
   const batches = connection.batches;
   const cut = 'cut' in connection ? connection.cut : undefined;
@@ -114,7 +115,11 @@ export function directWireV2EventStream(
     open() {
       if (!cut) return { first: [] };
       const { snapshot, ordinal } = cut();
-      return { first: [{ ...snapshotBatch(snapshot), ordinal }], contained: (batch) => batch.ordinal <= ordinal };
+      const openingSnapshot = deferHistory ? deferSnapshotHistory(snapshot) : snapshot;
+      return {
+        first: [{ ...snapshotBatch(openingSnapshot), ordinal }],
+        contained: (batch) => batch.ordinal <= ordinal,
+      };
     },
     // An empty accepted frame still costs a frame; count it as one.
     size: (batch) => Math.max(1, batch.events.length),
@@ -422,6 +427,22 @@ function directWireV2Frame(
     occurredAt: batch.occurredAt,
     events: batch.events,
     ...(Object.keys(opened).length ? { interactions: opened } : {}),
+  };
+}
+
+/**
+ * Strip bulky rolled-over transcripts and subagent branch transcripts from the initial SSE snapshot.
+ * The browser fetches them on demand via GET .../history and GET .../branches/:taskId.
+ */
+function deferSnapshotHistory(snapshot: WireSnapshot): WireSnapshot {
+  const previousSegments = snapshot.previousSegments;
+  const branches = snapshot.branches;
+  if (!previousSegments?.length && !branches?.length) return snapshot;
+  const { previousSegments: _prev, branches: _branches, ...rest } = snapshot;
+  return {
+    ...rest,
+    ...(previousSegments?.length ? { deferredPreviousSegmentCount: previousSegments.length } : {}),
+    ...(branches?.length ? { deferredBranchTaskIds: branches.map((branch) => branch.taskId) } : {}),
   };
 }
 

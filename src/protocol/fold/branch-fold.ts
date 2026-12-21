@@ -98,9 +98,11 @@ export function reduceBranch(root: WireSnapshot, event: SubagentEvent, reduce: R
     terminal: child.terminal,
     notices: child.notices,
   };
+  const nextBranches = index < 0 ? [...branches, next] : branches.slice();
+  if (index >= 0) nextBranches[index] = next;
   return {
     ...root,
-    branches: index < 0 ? [...branches, next] : branches.map((entry, at) => (at === index ? next : entry)),
+    branches: nextBranches,
   };
 }
 
@@ -111,22 +113,40 @@ const sameItems = <T>(a: readonly T[], b: readonly T[]): boolean =>
 export function withRootShares(previous: WireSnapshot, next: WireSnapshot): WireSnapshot {
   const branches = next.branches;
   if (!branches?.length) return next;
-  if (
-    next.pendingInteractions === previous.pendingInteractions &&
-    next.requestCosts === previous.requestCosts &&
-    branches === previous.branches
-  )
-    return next;
+  const interactionsChanged =
+    next.pendingInteractions !== previous.pendingInteractions || branches !== previous.branches;
+  const costsChanged = next.requestCosts !== previous.requestCosts || branches !== previous.branches;
+  if (!interactionsChanged && !costsChanged) return next;
+  const interactionsByOwner = interactionsChanged
+    ? groupBy(next.pendingInteractions, (request) =>
+        request.taskId !== undefined ? `${request.taskId}\0${request.turnId}` : undefined,
+      )
+    : undefined;
+  const costsByTurn = costsChanged ? groupBy(next.requestCosts ?? [], (cost) => cost.turnId) : undefined;
   let changed = false;
   const shared = branches.map((branch) => {
-    const pendingInteractions = next.pendingInteractions.filter(
-      (request) => request.taskId === branch.taskId && request.turnId === branch.turnId,
-    );
-    const requestCosts = (next.requestCosts ?? []).filter((cost) => cost.turnId === branch.turnId);
+    const pendingInteractions = interactionsByOwner
+      ? interactionsByOwner.get(`${branch.taskId}\0${branch.turnId}`) ?? EMPTY
+      : branch.pendingInteractions;
+    const requestCosts = costsByTurn ? costsByTurn.get(branch.turnId) ?? EMPTY : branch.requestCosts;
     if (sameItems(pendingInteractions, branch.pendingInteractions) && sameItems(requestCosts, branch.requestCosts))
       return branch;
     changed = true;
     return { ...branch, pendingInteractions, requestCosts };
   });
   return changed ? { ...next, branches: shared } : next;
+}
+
+const EMPTY: readonly never[] = [];
+
+function groupBy<T>(items: readonly T[], keyOf: (item: T) => string | null | undefined): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key === null || key === undefined) continue;
+    const group = map.get(key);
+    if (group) group.push(item);
+    else map.set(key, [item]);
+  }
+  return map;
 }

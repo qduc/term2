@@ -196,6 +196,12 @@ export class OpenSession {
     return this.#store?.frames ?? null;
   }
 
+  /** Load deferred rolled-over transcript segments when the user expands earlier context. */
+  loadHistory = (): Promise<void> => this.#store?.loadHistory() ?? Promise.resolve();
+
+  /** Load a deferred subagent branch transcript when the user opens a task's activity. */
+  loadBranch = (taskId: string): Promise<void> => this.#store?.loadBranch(taskId) ?? Promise.resolve();
+
   clearSubmitError(): void {
     this.feedback.set((current) => (current.submitError ? { ...current, submitError: null } : current));
   }

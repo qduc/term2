@@ -724,6 +724,8 @@ WireSnapshot.readonly codexQuota?: WireCodexQuota | undefined
 WireSnapshot.readonly commands?: ReadonlyArray<WireCommandReceipt> | undefined
 WireSnapshot.readonly configuration: WireConfiguration
 WireSnapshot.readonly cost: { readonly totalUsd: number; readonly currency: "USD"; } | null
+WireSnapshot.readonly deferredBranchTaskIds?: ReadonlyArray<string> | undefined
+WireSnapshot.readonly deferredPreviousSegmentCount?: number | undefined
 WireSnapshot.readonly goal: WireGoal | null
 WireSnapshot.readonly goalGeneration?: number | undefined
 WireSnapshot.readonly goalProposal?: WireGoal | null | undefined

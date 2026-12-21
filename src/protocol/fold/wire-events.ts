@@ -58,8 +58,12 @@ export type WireSnapshot = {
   readonly tools: readonly WireTool[];
   /** Transcripts of earlier physical logs of this logical session, oldest first; each rollover appends one. */
   readonly previousSegments?: readonly WirePreviousSegment[];
+  /** Present when the stream opened with `history=deferred` and `previousSegments` was omitted from the initial snapshot. */
+  readonly deferredPreviousSegmentCount?: number;
   /** Accepted branch read models at this outer seq; absent means unsupported, not empty history. */
   readonly branches?: readonly WireBranchSnapshot[];
+  /** Present when the stream opened with `history=deferred` and `branches` was omitted from the initial snapshot. */
+  readonly deferredBranchTaskIds?: readonly string[];
   /** Results without accepted call metadata are retained, never assigned an invented tool name. */
   readonly unmatchedToolResults?: readonly WireToolResult[];
   readonly pendingInteractions: readonly WireInteraction[];

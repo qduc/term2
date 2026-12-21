@@ -350,6 +350,12 @@ export async function handleSessionRoute(
     }
     case 'session_quota':
       return { status: 200, body: subscriptionQuotaView(connection.snapshot) };
+    case 'session_history':
+      return { status: 200, body: { previousSegments: connection.snapshot.previousSegments ?? [] } };
+    case 'session_branch': {
+      const branch = (connection.snapshot.branches ?? []).find((entry) => entry.taskId === route.taskId) ?? null;
+      return { status: 200, body: { branch } };
+    }
     case 'session_goal': {
       if (!dependencies.presentation?.setGoal) return unavailable('session goal');
       const action = validate.parseGoalBody(body);

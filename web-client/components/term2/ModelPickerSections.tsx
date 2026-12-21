@@ -332,7 +332,9 @@ export const ModelOptionRow = memo(function ModelOptionRow({
             {isCurrent && <Check className="h-3.5 w-3.5 shrink-0" />}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="right" align="start" sideOffset={10} className="w-64 text-meta">
+        {/* sideOffset clears the favorite star (4px gap + 24px star + 4px row padding) so the
+            tooltip opens at the row's right edge and never covers or blocks the star. */}
+        <TooltipContent side="right" align="start" sideOffset={32} className="w-64 text-meta">
           <ModelDetails model={model} providerLabel={providerLabel} />
         </TooltipContent>
       </Tooltip>

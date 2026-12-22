@@ -3,7 +3,6 @@ import {
   conversation,
   expectNoRunningTurn,
   expectSameTranscriptAfterReload,
-  hold,
   openDraftChat,
   send,
   test,

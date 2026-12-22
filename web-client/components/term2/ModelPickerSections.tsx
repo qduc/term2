@@ -181,6 +181,27 @@ export function ProviderTabBar({
     return () => observer.disconnect();
   }, [tabs, updateFade]);
 
+  // Vertical mouse wheel should scroll this horizontal strip instead of doing nothing.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      const delta = event.deltaX !== 0 ? event.deltaX : event.deltaY;
+      if (!delta || el.scrollWidth <= el.clientWidth) return;
+      event.preventDefault();
+      el.scrollLeft += delta;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Keep the selected tab in view when it is off-screen (e.g. defaulting to Favorites or keyboard navigation).
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.querySelector<HTMLButtonElement>(`[data-tab="${CSS.escape(activeTab)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTab]);
+
   return (
     <div className="relative border-b">
       <div

@@ -111,6 +111,16 @@ the Claude background file grew to about 104 s with a 32 s weight. Splitting its
 scenarios across files lets the existing workers share that load.
 `web-browser` runs the Playwright inventory across three duration-balanced runners
 (`scripts/run-web-browser-lane.mjs --shard=i/3 --workers=3`), with three workers each.
+Its weights in `scripts/ci-test-durations.json` are each file's summed per-test seconds (worker-seconds), not
+its wall-clock span: flows run fullyParallel, so a file's tests spread across the runner's workers and the span
+understates its cost. Span weights (editable-assistant-instructions 46 s span vs ~91 worker-seconds) made shard 1
+~25% heavier than shard 3 and pushed it over the budget on cold-cache runs (runs 50844480910, 50843297109).
+Refresh with the median over recent green runs of each file's `✓ … (N s)` list lines; the lane warns when a flow
+file is missing from the map. The budget gate (`scripts/check-ci-runtime.mjs`) also excludes the lane's cache
+restore/save and Chromium install steps, as it always claimed to: an 8 s cache restore and a mirror-dependent
+browser download are runner jitter, not our code. A cold web build (~18 s, duplicated on each of the three
+runners because they start together) is still counted; building once in a job of its own would remove it
+from each lane at the price of an artifact hop.
 Each runner emits the CLI, builds or restores the exact packaged web UI, and installs
 headless Chromium independently. Quality builds the shared fold, generates Next.js
 route types and typechecks the web client separately.

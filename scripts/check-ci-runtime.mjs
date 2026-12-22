@@ -13,7 +13,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUDGET_FILE = path.join(repo, 'scripts/ci-budget.json');
 const IGNORED_JOBS = new Set(['changes', 'port']);
 const EXTERNAL_STEP =
-  /^(Set up job|Complete job|Post |Run actions\/checkout@|Run \.\/\.github\/actions\/setup-tests|Restore Next\.js build cache|Restore npm cache|Upload the CLI build|Download the CLI build|Reject unapproved )/;
+  /^(Set up job|Complete job|Post |Run actions\/checkout@|Run \.\/\.github\/actions\/setup-tests|Restore Next\.js build cache|Restore npm cache|Upload the CLI build|Download the CLI build|Reject unapproved |Restore the exact packaged web build|Save the packaged web build|Restore headless Chromium|Install headless Chromium)/;
 
 export function isCodeStep(step) {
   if (!step || step.conclusion === 'skipped' || !step.started_at || !step.completed_at) return false;

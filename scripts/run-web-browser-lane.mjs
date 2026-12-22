@@ -5,8 +5,13 @@
 //
 // Playwright's built-in --shard splits alphabetically by test count, which packed the heaviest
 // suites (images, settings, editable-assistant-instructions) onto shard 1 (~320s vs ~218s).
-// This runner partitions *.flow.ts files by measured CI duration (scripts/ci-test-durations.json,
+// This runner partitions *.flow.ts files by measured CI cost (scripts/ci-test-durations.json,
 // "web-browser") and passes them heaviest-first so long flows start immediately instead of trailing.
+// The weight is the file's summed per-test seconds, not its wall-clock span: flows run fullyParallel, so
+// a file's tests spread over the runner's workers and the span understates what the file costs the runner
+// (editable-assistant-instructions spans ~46 s but costs ~91 worker-seconds). Weighting by span left shard 1
+// about 25% heavier than shard 3 and pushed it over the lane's code-time budget on cold-cache runs.
+// Refresh: median over recent green runs of the sum of each file's `✓ ... (N s)` lines in the list reporter.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +57,15 @@ if (allFiles.length === 0) throw new Error(`No *.flow.ts files found under ${FLO
 
 const durationMap = JSON.parse(readFileSync(new URL('./ci-test-durations.json', import.meta.url), 'utf8'));
 const tierDurations = durationMap['web-browser'] ?? {};
+// A file the map does not know takes the median weight, which hides the very imbalance this lane exists to
+// avoid. Say so (a warning, never a failure) so the map is refreshed when a flow file is added.
+const unweighed = allFiles.filter((file) => !Number.isFinite(tierDurations[file]));
+if (unweighed.length > 0) {
+  console.warn(
+    `warning: ${unweighed.join(', ')} not in scripts/ci-test-durations.json "web-browser"; ` +
+      'shards are balanced on the median weight until it is added',
+  );
+}
 const { files: shardFiles, seconds } = partitionFiles(allFiles, shard, tierDurations);
 
 // Run the heaviest files first so multi-second flows (e.g. images.flow.ts) don't sit at the tail.

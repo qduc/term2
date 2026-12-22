@@ -117,6 +117,7 @@ export async function prepareDirectConfiguration(
         : options.capabilities),
       memoryEnabled,
       nativeToolSlots: surface.runtime.nativeToolSlots,
+      promptRefresh: surface.runtime.promptRefresh,
       modelRollover: options.surfaceOptions.sessionBrowser === true && surface.runtime.nativeToolSlots.sessions,
     };
     // Remove prior model-bound verification rather than silently retaining it when disabled/remote.

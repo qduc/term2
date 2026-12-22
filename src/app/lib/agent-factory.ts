@@ -158,6 +158,7 @@ export interface AgentFactoryDeps {
 }
 
 export interface AgentBuildResult {
+  promptRefresh?: import('../../session/prompts/prompt-refresh.js').PromptRefresh;
   agent: ApplicationAgent;
   selection: ModelSelection;
 }
@@ -437,6 +438,7 @@ export function buildAgent(
     name,
     instructions,
     resolveInstructionsForRequest,
+    promptRefresh,
     resolvePersonalContext,
     resolveRequestSnapshot,
     memoryContextEnabled,
@@ -552,5 +554,5 @@ export function buildAgent(
     };
   }
 
-  return { agent, selection: resolvedSelection };
+  return { agent, selection: resolvedSelection, promptRefresh };
 }

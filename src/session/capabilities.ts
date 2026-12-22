@@ -37,6 +37,7 @@ export type DirectContextPort = {
   ): ReturnType<import('./background/background-check-ins.js').DirectBackgroundCheckIns['configure']>;
 };
 export type DirectContextCapabilities = {
+  readonly promptRefresh?: import('./prompts/prompt-refresh.js').PromptRefresh;
   readonly memory?: DirectMemoryCapability;
   /** Effective group switch can hide native memory without replacing its session lifetime. */
   readonly memoryEnabled?: boolean;
@@ -164,7 +165,8 @@ export function bindDirectCapabilities(options: {
     // Goal tools go last. goal_check first appears mid-session, when a goal is first set; appending it
     // leaves every earlier tool definition byte-identical, so the provider's cached tool prefix survives.
     ordered.push(...bound.filter((tool) => GOAL_TOOLS.has(tool.spec.name)).map((tool) => tool.spec));
-    return { request: { ...request, instructions, tools: ordered }, tools };
+    const input = capabilities.promptRefresh?.project(request.input) ?? request.input;
+    return { request: { ...request, input, instructions, tools: ordered }, tools };
   };
 
   return {
@@ -238,8 +240,16 @@ export function bindDirectCapabilities(options: {
         : undefined;
     },
     accepted(line: FactLine) {
-      if (!capabilities.hooks) return;
       const fact = line.fact;
+      const refresh = capabilities.assistantInstructions?.kind === 'custom' ? undefined : capabilities.promptRefresh;
+      if (fact.type === 'turn_started' && startsDirectHumanWindow(fact) && fact.input[0])
+        refresh?.admit(fact.input[0].id);
+      if (fact.type === 'history_replaced' && refresh) {
+        // Editing an older turn and retrying a tool can both cut off a later refresh.
+        if (fact.editedMessageId) refresh.admit(fact.editedMessageId);
+        refresh.rebase(fact.history, fact.reason === 'compaction' || !!fact.editedMessageId);
+      }
+      if (!capabilities.hooks) return;
       const metadata: DirectHookAcceptedMetadata =
         fact.type === 'interaction_closed'
           ? {

@@ -21,6 +21,7 @@ import { directPreviewConfiguration } from './preview.js';
 import { planDirectTiming } from './time-gap.js';
 import { effortFallbackNotice } from './effort-timeline.js';
 import { isEffortUpdateItem } from '../model/effort-updates.js';
+import { isPromptUpdate } from './prompts/prompt-refresh.js';
 import { resolveApprovalDecision, REVIEW_STOPPED, type ApprovalReviews } from './approval/approval-arbiter.js';
 import type { ApprovalReviewResult } from '../shared/contracts/approval-review.js';
 import { UnattendedRefusals, withUnattendedReport } from './approval/unattended-refusals.js';
@@ -534,7 +535,7 @@ export function factFor(
       // Effort markers are derived per turn (effort-timeline.ts) and never become durable history.
       return {
         ...event,
-        history: event.history.filter((item) => !isEffortUpdateItem(item)),
+        history: event.history.filter((item) => !isEffortUpdateItem(item) && !isPromptUpdate(item)),
         turnId,
         ...(event.reason === 'compaction' ? { retainTranscript: true as const } : {}),
       };

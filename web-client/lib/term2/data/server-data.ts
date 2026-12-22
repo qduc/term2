@@ -7,7 +7,7 @@
  * not here: it stays in the shell machine under the tag rule. No React here.
  */
 import { SettingsConflictError, Term2ApiError, term2Client } from '../../api/term2';
-import { createStore, type Store } from '../store';
+import { createStore, type ReadableStore, type Store } from '../store';
 import { compareChats } from '../chat-order';
 import type {
   ModelSummary,
@@ -97,6 +97,14 @@ export interface ServerData {
   ensureFiles(scope: FileScope): void;
   readSessionFile(sessionId: string, filePath: string, signal?: AbortSignal): Promise<SessionFileContent>;
   loadMoreChats(): Promise<void>;
+  /**
+   * Per-folder session-list cursors, by workspaceId: a missing key means that folder's older pages were
+   * never asked for, `null` means the folder is fully loaded, and a string is the server cursor for its
+   * next older page. The chats themselves live in `chats`, merged in.
+   */
+  readonly folderCursors: ReadableStore<Readonly<Record<string, string | null>>>;
+  /** Loads the next older server page of one folder's chats into `chats`. */
+  loadMoreChatsForWorkspace(workspaceId: string): Promise<void>;
   applySnapshot(sessions: readonly SessionListItem[], nextCursor: string | null): void;
   upsertSession(session: SessionListItem): void;
   removeSession(sessionId: string): void;
@@ -186,6 +194,8 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
       return { sessions: page.sessions, nextCursor: page.nextCursor };
     },
   });
+  const folderCursors = createStore<Readonly<Record<string, string | null>>>({});
+  const folderLoads = new Map<string, Promise<void>>();
   const folderDetails = createStore<Readonly<Record<string, FolderDetail>>>({});
   const rewindTargets = createResource<RewindTargetSummary[]>({
     initial: [],
@@ -233,6 +243,60 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
     else await providersChanged();
   };
 
+  /**
+   * Loads the next older page of one folder's chats. The global list (stream snapshot, then global pages)
+   * knows no per-folder cursor, so the first ask for a folder primes one: it requests exactly the newest
+   * chats of that folder that are already loaded, which positions the server-issued scoped cursor right
+   * after them. Following pages are that folder's own, fetched until one adds a new chat (priming past
+   * 100 loaded chats, or ordering shifts, can return already-loaded chats first) or the folder ends.
+   */
+  async function loadMoreChatsForWorkspace(workspaceId: string): Promise<void> {
+    const inFlight = folderLoads.get(workspaceId);
+    if (inFlight) return inFlight;
+    const run = (async () => {
+      const mergePage = (incoming: readonly SessionListItem[]): number => {
+        const known = new Set(chats.get().data.sessions.map((session) => session.id));
+        const fresh = incoming.filter((session) => !known.has(session.id));
+        if (fresh.length > 0) {
+          chats.update((current) => ({
+            sessions: sortCanonical([
+              ...current.sessions,
+              ...fresh.filter((session) => !current.sessions.some((existing) => existing.id === session.id)),
+            ]),
+            nextCursor: current.nextCursor,
+          }));
+        }
+        return fresh.length;
+      };
+      const storeCursor = (cursor: string | null) =>
+        folderCursors.set((prev) => ({ ...prev, [workspaceId]: cursor }));
+
+      let cursor = folderCursors.get()[workspaceId];
+      if (cursor === null) return;
+      if (cursor === undefined) {
+        const loaded = chats.get().data.sessions.filter((session) => session.workspaceId === workspaceId).length;
+        const prime = await client.listSessions(loaded === 0 ? 20 : Math.min(100, loaded), null, workspaceId);
+        mergePage(prime.sessions);
+        cursor = prime.nextCursor;
+        storeCursor(cursor);
+        if (!cursor || loaded === 0) return;
+      }
+      while (cursor) {
+        const page = await client.listSessions(20, cursor, workspaceId);
+        const added = mergePage(page.sessions);
+        cursor = page.nextCursor;
+        storeCursor(cursor);
+        if (added > 0 || !cursor) return;
+      }
+    })();
+    folderLoads.set(workspaceId, run);
+    try {
+      await run;
+    } finally {
+      if (folderLoads.get(workspaceId) === run) folderLoads.delete(workspaceId);
+    }
+  }
+
   return {
     settings,
     models,
@@ -261,8 +325,13 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
         nextCursor: page.nextCursor,
       }));
     },
+    folderCursors,
+    loadMoreChatsForWorkspace,
     applySnapshot(sessions, nextCursor) {
       chats.replace({ sessions: sortCanonical(sessions), nextCursor });
+      // The snapshot replaces what is loaded, so per-folder cursors primed against the old list no
+      // longer describe it; the next ask for a folder primes a fresh one.
+      folderCursors.set((prev) => (Object.keys(prev).length > 0 ? {} : prev));
     },
     upsertSession(session) {
       chats.update((current) => ({

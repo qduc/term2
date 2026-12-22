@@ -16,7 +16,7 @@ export const runtime = 'nodejs';
 
 export async function GET(request: Request) {
   try {
-    const page = parsePage(request);
+    const page = parsePage(request, { workspaceId: true });
     return await forward(term2GatewayClient, {
       purpose: 'session_list',
       method: 'GET',

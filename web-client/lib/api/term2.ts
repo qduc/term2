@@ -591,8 +591,10 @@ function validateInteractionRequest(
   };
 }
 
-const query = (limit: number, cursor?: string | null) =>
-  `?limit=${encodeURIComponent(String(limit))}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+const query = (limit: number, cursor?: string | null, workspaceId?: string | null) =>
+  `?limit=${encodeURIComponent(String(limit))}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${
+    workspaceId ? `&workspaceId=${encodeURIComponent(id(workspaceId))}` : ''
+  }`;
 
 export const term2Client = {
   validateCandidate(absolutePath: string, signal?: AbortSignal) {
@@ -760,8 +762,8 @@ export const term2Client = {
       signal,
     );
   },
-  listSessions(limit = 20, cursor?: string | null, signal?: AbortSignal) {
-    return getJson(`/agent/sessions${query(limit, cursor)}`, validateSessionPage, signal);
+  listSessions(limit = 20, cursor?: string | null, workspaceId?: string | null, signal?: AbortSignal) {
+    return getJson(`/agent/sessions${query(limit, cursor, workspaceId)}`, validateSessionPage, signal);
   },
   previewAssistantInstructions(
     workspaceId: string,

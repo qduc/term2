@@ -160,7 +160,7 @@ requires the same transcript.
 
 - CI runs three workers per shard across four duration-balanced shards (`scripts/run-web-browser-lane.mjs --shard=i/4 --workers=3`,
   weights in `scripts/ci-test-durations.json` under `"web-browser"`). A local profile of shard 1 of 3 on four cores (2026-12-23) found them ~94% busy at three workers and no wall-time gain at five or eight (CPU-bound, not yet confirmed on a hosted runner); also,
-  but at four (2026-11-27, `fc45b4f`) the concise tool-row flow in `transcript.flow.ts` failed 1 in 68 runs:
+  but at four (2026-11-27, `fc45b4f`) the concise tool-row flow (then in `transcript.flow.ts`, now `transcript-view.flow.ts`) failed 1 in 68 runs:
   under load the settled "Read b.txt" label and the reply's first chunk landed in one render, so its
   MutationObserver never saw the label. It failed the same way at three workers on CI (Step 14f). The answer
   step now waits on a `holdBefore` gate (`launch.ts`), so the label is drawn before any of the answer arrives;

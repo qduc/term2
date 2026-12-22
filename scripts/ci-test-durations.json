@@ -260,6 +260,7 @@
     "tests/web-client/browser/shell-hazards.flow.ts": 120.0,
     "tests/web-client/browser/sidebar.flow.ts": 31.4,
     "tests/web-client/browser/skills.flow.ts": 8.3,
-    "tests/web-client/browser/transcript.flow.ts": 208.4
+    "tests/web-client/browser/transcript.flow.ts": 119.4,
+    "tests/web-client/browser/transcript-view.flow.ts": 89
   }
 }

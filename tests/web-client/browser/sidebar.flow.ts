@@ -116,6 +116,48 @@ test('Recent, Folders and search each show an open chat only once', async ({ pag
   await expect(review).toHaveAttribute('aria-current', 'page');
 });
 
+test('Folders caps each folder at a page and loads older chats under that folder only', async ({ page, launch }) => {
+  const titles = Array.from({ length: 12 }, (_, index) => `Folder chat ${index + 1}`);
+  const scripts: Record<string, [{ text: string }]> = {};
+  for (const [index, title] of titles.entries()) scripts[title] = [{ text: `Reply ${index + 1}.` }];
+  scripts['Other folder chat 1'] = [{ text: 'Other reply 1.' }];
+  scripts['Other folder chat 2'] = [{ text: 'Other reply 2.' }];
+  const app = await launch({ folders: ['second-folder'], scripts });
+  const list = page.getByRole('region', { name: 'Chats and folders' });
+
+  await openDraftChat(page, app);
+  for (const [index, title] of titles.entries()) {
+    await send(page, title);
+    await expect(page.getByText(`Reply ${index + 1}.`, { exact: true })).toBeVisible();
+    if (index < titles.length - 1) {
+      await list.getByRole('button', { name: 'New chat in flow-workspace' }).click();
+    }
+  }
+  await list.getByRole('button', { name: 'Add a folder' }).click();
+  await addFolderFromDialog(page, 'second-folder');
+  await expect(page.getByRole('heading', { level: 1, name: 'New chat', exact: true })).toBeVisible();
+  await send(page, 'Other folder chat 1');
+  await expect(page.getByText('Other reply 1.', { exact: true })).toBeVisible();
+  await list.getByRole('button', { name: 'New chat in second-folder' }).click();
+  await send(page, 'Other folder chat 2');
+  await expect(page.getByText('Other reply 2.', { exact: true })).toBeVisible();
+
+  await list.getByRole('button', { name: 'Folders', exact: true }).click();
+  const row = (title: string) => list.getByRole('button', { name: new RegExp(`^${title},`) });
+  const olderButtons = list.getByRole('button', { name: /^Load older chats/ });
+  await expect(row('Folder chat 12')).toHaveCount(1);
+  await expect(row('Folder chat 1')).toHaveCount(0);
+  await expect(row('Other folder chat 1')).toHaveCount(1);
+  await expect(olderButtons).toHaveCount(1);
+  await expect(list.getByRole('button', { name: 'Load older chats in flow-workspace' })).toBeVisible();
+  await expect(list.getByRole('button', { name: 'Load older chats in second-folder' })).toHaveCount(0);
+
+  await list.getByRole('button', { name: 'Load older chats in flow-workspace' }).click();
+  await expect(row('Folder chat 1')).toHaveCount(1);
+  await expect(row('Folder chat 2')).toHaveCount(1);
+  await expect(olderButtons).toHaveCount(0);
+});
+
 /** The open chat's heading, its sidebar row and the canonical session list all show `title`. */
 async function expectChatTitle(page: Page, origin: string, title: string): Promise<void> {
   const sidebar = page.locator('aside[aria-label="Chat history and folders"]');

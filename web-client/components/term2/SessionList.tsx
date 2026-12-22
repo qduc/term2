@@ -10,7 +10,7 @@ import { SavedFolderMenu, type SavedFolderChange } from './SavedFolderMenu';
 const COLLAPSED_KEY = 'term2:sidebar:collapsedFolders';
 const SEEN_KEY = 'term2:sidebar:seenSequence';
 const VIEWS = ['Recent', 'Folders'] as const;
-/** Chat rows the Recent list draws at a time; scrolling near its bottom shows the next batch. */
+/** Chat rows a list draws at a time: the whole Recent list, and each folder in the Folders view. */
 const PAGE = 10;
 /** Distance from the list bottom (px) at which scrolling loads more. */
 const LOAD_MARGIN_PX = 64;
@@ -147,6 +147,8 @@ export function SessionList({
   firstMessages,
   nextCursor = null,
   onNextPage,
+  folderCursors,
+  onLoadOlderFolder,
   reveal = null,
 }: {
   sessions: SessionListItem[];
@@ -168,6 +170,12 @@ export function SessionList({
   nextCursor?: string | null;
   /** Loads the next server page. Scroll-driven loading awaits it so it does not fetch twice. */
   onNextPage?: () => void | Promise<void>;
+  /**
+   * Per-folder server cursors for older chats: a missing key means that folder was never asked, `null`
+   * means it is fully loaded. Paired with `onLoadOlderFolder`, which loads a folder's next older page.
+   */
+  folderCursors?: Readonly<Record<string, string | null>>;
+  onLoadOlderFolder?: (workspaceId: string) => void | Promise<void>;
   /** A request to show a folder: switch to Folders, expand it and scroll it into view. A new `seq` repeats it. */
   reveal?: { workspaceId: string; seq: number } | null;
 }) {
@@ -303,10 +311,14 @@ export function SessionList({
     setScrollTo(null);
   }, [scrollTo, view]);
 
-  // The Recent list draws one page of chats at a time. Scrolling near its bottom shows the next
-  // page of what is loaded; once the loaded list is exhausted it fetches the next server page.
-  // The Folders and search views draw everything loaded, so they only fetch at their bottom.
+  // Each view windows what is already loaded, then reaches the server its own way:
+  // Recent draws one page at a time and scrolling past its loaded chats fetches the next server page;
+  // Folders caps each folder at a page and its "Load older chats" button (below that folder) reveals the
+  // next loaded batch, or fetches that folder's next server page once the loaded ones run out;
+  // search draws everything loaded and scrolling to its bottom fetches the next server page.
   const [visibleCount, setVisibleCount] = useState(PAGE);
+  const [folderVisible, setFolderVisible] = useState<Readonly<Record<string, number>>>({});
+  const [loadingFolder, setLoadingFolder] = useState<string | null>(null);
   const loadingMoreRef = useRef(false);
   const loadOlder = () => {
     if (!onNextPage || !nextCursor || loadingMoreRef.current) return;
@@ -317,12 +329,28 @@ export function SessionList({
         loadingMoreRef.current = false;
       });
   };
+  const loadOlderInFolder = (workspaceId: string, hasHiddenLoaded: boolean) => {
+    const revealNext = () =>
+      setFolderVisible((prev) => ({ ...prev, [workspaceId]: (prev[workspaceId] ?? PAGE) + PAGE }));
+    if (hasHiddenLoaded) {
+      revealNext();
+      return;
+    }
+    if (loadingFolder) return;
+    setLoadingFolder(workspaceId);
+    Promise.resolve(onLoadOlderFolder ? onLoadOlderFolder(workspaceId) : onNextPage?.())
+      .then(revealNext)
+      .catch(() => undefined)
+      .finally(() => setLoadingFolder(null));
+  };
   const handleListScroll = (el: HTMLDivElement) => {
     if (el.scrollTop + el.clientHeight < el.scrollHeight - LOAD_MARGIN_PX) return;
-    // Only the Recent window hides loaded chats; the Folders and search views draw them all, so
-    // their bottom means "fetch the next server page", not "show more of the loaded list".
     if (!needle && view === 'Recent' && visibleCount < entries.length) {
       setVisibleCount((count) => Math.min(count + PAGE, entries.length));
+    } else if (!needle && view === 'Folders') {
+      // The bottom of the Folders list is below every folder, so it loads nothing: each folder's own
+      // "Load older chats" button loads that folder's older chats.
+      return;
     } else {
       loadOlder();
     }
@@ -499,6 +527,21 @@ export function SessionList({
                 const current = folder.workspaceId === selectedWorkspaceId;
                 const defaultCollapsed = startsCollapsed(folder);
                 const open = defaultCollapsed ? collapsed.has(folder.workspaceId) : !collapsed.has(folder.workspaceId);
+                // A folder draws a page of chats at a time. The open chat always stays within the drawn
+                // page, even before its button is used. The older-chats button appears below the folder
+                // only when it has more than a page: loaded chats still hidden, or more on the server
+                // (its cursor is known to continue, or was never asked while the global list continues).
+                const selectedIndex = folder.chats.findIndex((entry) => entry.session.id === selected);
+                const visible = Math.max(folderVisible[folder.workspaceId] ?? PAGE, selectedIndex + 1);
+                const hasHiddenLoaded = folder.chats.length > visible;
+                const folderCursor = folderCursors?.[folder.workspaceId];
+                const mayHaveServerMore =
+                  folderCursor === undefined
+                    ? Boolean(onLoadOlderFolder && nextCursor)
+                    : folderCursor !== null;
+                const showOlder =
+                  folder.chats.length > 0 &&
+                  (hasHiddenLoaded || (folder.chats.length > PAGE && mayHaveServerMore));
                 const WorkspaceIcon =
                   folder.saved?.kind === 'host'
                     ? Monitor
@@ -559,22 +602,35 @@ export function SessionList({
                       )}
                     </div>
                     {open && (
-                      <ul className="space-y-px">
-                        {folder.chats.length === 0 ? (
-                          <li className="py-1 pl-8 text-meta text-muted-foreground">No chats yet</li>
-                        ) : (
-                          folder.chats.map((entry) => (
-                            <ChatRow
-                              key={entry.session.id}
-                              entry={entry}
-                              active={selected === entry.session.id}
-                              meta="time"
-                              indent
-                              onSelect={onSelect}
-                            />
-                          ))
+                      <>
+                        <ul className="space-y-px">
+                          {folder.chats.length === 0 ? (
+                            <li className="py-1 pl-8 text-meta text-muted-foreground">No chats yet</li>
+                          ) : (
+                            folder.chats.slice(0, visible).map((entry) => (
+                              <ChatRow
+                                key={entry.session.id}
+                                entry={entry}
+                                active={selected === entry.session.id}
+                                meta="time"
+                                indent
+                                onSelect={onSelect}
+                              />
+                            ))
+                          )}
+                        </ul>
+                        {showOlder && (
+                          <button
+                            type="button"
+                            aria-label={`Load older chats in ${folder.name}`}
+                            disabled={loadingFolder !== null}
+                            className="mt-0.5 w-full rounded-control py-1.5 pl-8 pr-2 text-left text-meta text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-60"
+                            onClick={() => loadOlderInFolder(folder.workspaceId, hasHiddenLoaded)}
+                          >
+                            Load older chats
+                          </button>
                         )}
-                      </ul>
+                      </>
                     )}
                   </li>
                 );
@@ -582,7 +638,8 @@ export function SessionList({
             </ul>
           </>
         )}
-        {!needle && onNextPage && nextCursor && (
+        {/* Recent's next server page. Folders loads older chats per folder (above); search loads on scroll. */}
+        {!needle && view === 'Recent' && onNextPage && nextCursor && (
           <button
             type="button"
             className="mt-2 w-full rounded-control px-2.5 py-1.5 text-left text-meta text-muted-foreground hover:bg-accent hover:text-foreground"

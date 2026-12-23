@@ -1,3 +1,9 @@
+## [2.12.1] - 2026-12-23
+
+### Bug Fixes
+
+- Load provider model catalogs concurrently and give the web model-list request more than the per-provider fetch timeout, so one unreachable provider no longer makes every provider show "Can't load models" in Settings.
+
 ## [2.12.0] - 2026-12-23
 
 ### Features

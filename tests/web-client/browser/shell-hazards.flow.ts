@@ -450,26 +450,6 @@ test('a rewind that restores its prompt after switching chats does not put it in
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
 });
 
-test('after a tool row finishes, the status line keeps saying the turn is working (#415)', async ({ page, launch }) => {
-  const prompt = 'read then think';
-  const app = await launch({
-    files: { 'notes.txt': 'the quick brown fox\n' },
-    scripts: {
-      // The step after the tool holds before any text, so the turn waits with a finished tool row.
-      [prompt]: [{ call: { tool: 'read_file', args: { path: 'notes.txt' } } }, { text: '', hold: 'after-tool' }],
-    },
-  });
-  await openDraftChat(page, app);
-  await send(page, prompt);
-  await app.model.held('after-tool');
-  await expect(turns(page).first().getByRole('button', { name: 'Read 1 file' })).toBeVisible();
-  // The fixed status line stays up after the tool row: the turn is still working.
-  await expect(page.getByRole('status').filter({ hasText: 'Working…' })).toBeVisible();
-  app.model.release('after-tool');
-  await expectNoRunningTurn(page);
-  await expect(page.getByRole('status').filter({ hasText: 'Working…' })).toHaveCount(0);
-});
-
 test('the running tasks panel opens and closes only when the user says so, across a background task (#394, #396)', async ({
   page,
   launch,

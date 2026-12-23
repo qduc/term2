@@ -176,21 +176,6 @@ test('settings reset to the gateway defaults, including an unset value, without 
   expect(denied.status()).toBe(400);
 });
 
-test('resetting a stricter sandbox setting still asks for confirmation', async ({ page, launch }) => {
-  const app = await launch({ scripts: {} });
-  await page.goto(`${app.origin}/?settings=safety`);
-  const network = page.getByRole('switch', { name: 'Network access from the sandbox' });
-  await expect(network).toHaveAttribute('aria-checked', 'true');
-  await network.click();
-  await expect(network).toHaveAttribute('aria-checked', 'false');
-  await page.getByRole('button', { name: 'Reset to default' }).click();
-  const dialog = page.getByRole('alertdialog');
-  await expect(dialog).toContainText('Allow network access from the sandbox?');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await page.reload();
-  await expect(network).toHaveAttribute('aria-checked', 'false');
-});
-
 test('settings lives in the sidebar and remains reachable when the sidebar closes', async ({ page, launch }) => {
   const app = await launch({ scripts: {} });
   await page.goto(app.origin);

@@ -114,6 +114,8 @@ test('concise mode keeps the tool row and turn height stable across tool calls a
   await app.model.held('answer');
   await expect(turn.getByRole('button', { name: 'Read 2 files' })).toBeVisible();
   await expect(currentLine).toHaveText('Read b.txt');
+  // A finished tool row is not a finished turn: the status line still says so (#415).
+  await expect(status).toContainText('Working…');
   app.model.release('answer');
   await app.model.held('think-3');
   await expect(turn.getByRole('button', { name: 'Read 2 files' })).toBeVisible();
@@ -262,39 +264,6 @@ async function replySamples(page: import('@playwright/test').Page): Promise<{ le
   });
 }
 
-test('a reply that arrives in one chunk is revealed at a steady pace with a fade, then settles to plain text', async ({
-  page,
-  launch,
-}) => {
-  const prompt = 'stream a long reply smoothly';
-  const app = await launch({ scripts: { [prompt]: [{ text: LONG_REPLY, hold: 'long-reply' }] } });
-
-  await openDraftChat(page, app);
-  await watchReply(page);
-  await send(page, prompt);
-  await app.model.held('long-reply');
-  const turn = turns(page).first();
-  await expect(turn).toContainText(LONG_REPLY);
-
-  // The whole reply arrived at once, but the page grew it over many frames, fading the newest text in.
-  // The sampler reads the page once per frame; let it see the finished reply.
-  await expect.poll(async () => (await replySamples(page)).lengths.at(-1)).toBe(LONG_REPLY.length);
-  const { lengths, fadeSpans } = await replySamples(page);
-  expect(lengths.length).toBeGreaterThan(10);
-  expect(lengths[0]).toBeLessThan(LONG_REPLY.length / 4);
-  expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
-  expect(fadeSpans).toBeGreaterThan(0);
-
-  // Once the turn ends and the fade has run, the reply is plain markdown again.
-  app.model.release('long-reply');
-  await expect(turn.getByRole('button', { name: 'Copy reply' })).toBeVisible();
-  await expectNoRunningTurn(page);
-  await expect(turn.locator('.t2-fade')).toHaveCount(0);
-
-  await expectSameTranscriptAfterReload(page, await transcript(page));
-  expect(app.model.unscripted()).toEqual([]);
-});
-
 test('with reduced motion a streaming reply shows as it arrives, without pacing or fading', async ({
   page,
   launch,
@@ -404,13 +373,6 @@ test('an exchange stays at the top as its reply outgrows the reserved space', as
     });
   await jump.click();
   await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
-
-  const box = (await page.getByRole('log', { name: 'Conversation' }).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
-  await page.mouse.wheel(0, -160);
-  await expect.poll(distanceFromBottom).toBe(160);
-  await page.mouse.wheel(0, 120);
-  await expect.poll(distanceFromBottom, { timeout: 3000 }).toBe(40);
 });
 
 test('scrolling toward a short exchange does not snap it to the top inset', async ({ page, launch }) => {

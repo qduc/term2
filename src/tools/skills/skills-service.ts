@@ -32,6 +32,17 @@ const ALWAYS_IGNORE = ['.git', 'node_modules', 'dist', 'build', '.next', '.turbo
 
 export class SkillsService {
   private skills = new Map<string, SkillInfo>();
+  private scanFailed = false;
+
+  /** Keep lookup and the rendered catalog on the same complete scan. */
+  refreshCatalog(options: Parameters<SkillsService['getSkillCatalog']>[0]): string | undefined {
+    const next = new SkillsService(this.logger, this.projectRoot);
+    next.discoverSkills();
+    if (next.scanFailed) return undefined;
+    const catalog = next.getSkillCatalog(options);
+    this.skills = next.skills;
+    return catalog;
+  }
   private activatedSkills = new Set<string>();
 
   constructor(private readonly logger: ILoggingService, private readonly projectRoot?: string) {}
@@ -66,12 +77,13 @@ export class SkillsService {
   }
 
   private scanScope(scopePath: string, isProjectLevel: boolean): void {
-    if (!fs.existsSync(scopePath)) return;
     try {
       const stat = fs.statSync(scopePath);
       if (!stat.isDirectory()) return;
       this.scanDirectoryForSkills(scopePath, scopePath, 1, 5, isProjectLevel);
     } catch (e: any) {
+      if (e.code === 'ENOENT') return;
+      this.scanFailed = true;
       this.logger.error(`Error scanning scope ${scopePath}: ${e.message}`);
     }
   }
@@ -89,6 +101,7 @@ export class SkillsService {
     try {
       entries = fs.readdirSync(currentPath, { withFileTypes: true });
     } catch (e: any) {
+      this.scanFailed = true;
       this.logger.debug(`Failed to read directory ${currentPath}: ${e.message}`);
       return;
     }
@@ -125,6 +138,7 @@ export class SkillsService {
           }
         }
       } catch (e: any) {
+        this.scanFailed = true;
         this.logger.error(`Failed to parse skill at ${skillMdPath}: ${e.message}`);
       }
       return; // Stop recursing once SKILL.md is found in this directory

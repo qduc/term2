@@ -7,6 +7,7 @@ import { createConversation, openConversation } from '../../../src/session/conve
 import type { Conversation, Turn } from '../../../src/session/types.js';
 import { createLog, openLog, readFacts } from '../../../src/session/log.js';
 import { replay } from '../../../src/session/replay.js';
+import { createPromptRefresh } from '../../../src/session/prompts/prompt-refresh.js';
 
 const modelRef = { provider: 'openai', model: 'fixture' };
 const settings = { model: modelRef, instructions: 'Keep accepted context.', tools: [] };
@@ -39,7 +40,7 @@ const original: Item[] = [
   },
 ];
 
-function fixture() {
+function fixture(refresh?: ReturnType<typeof createPromptRefresh>) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'term2-summary-boundary-'));
   roots.push(root);
   const requests: ModelRequest[] = [];
@@ -62,6 +63,7 @@ function fixture() {
     },
   };
   const deps = {
+    context: () => ({ promptRefresh: refresh }),
     models: { resolve: () => model, list: () => [modelRef] },
     compaction: {
       contextWindow: 100_000,
@@ -146,6 +148,49 @@ it.each<Item>([
   await drain(reopened.run({ ...settings, input: [user('followup')] }));
   expect(f.requests.at(-1)!.input.slice(0, 2)).toEqual([checkpoint, tail]);
   expect(f.requests.at(-1)!.input.some((item) => item.id === original[0]!.id)).toBe(false);
+});
+
+it('retains updated context when editing a turn before the refresh', async () => {
+  let rules = 'old';
+  const f = fixture(createPromptRefresh([{ name: 'Project rules', initial: rules, read: () => rules }]));
+  await drain(f.conversation.run({ ...settings, input: [user('first')] }));
+  rules = 'new-project-rule';
+  await drain(f.conversation.run({ ...settings, input: [user('second')] }));
+  const targetId = f.conversation.rewindTargets()[0]!.id;
+  const result = await f.conversation.command(
+    { commandId: 'edit', operation: { kind: 'edit_retry', targetId, content: [{ type: 'text', text: 'edited' }] } },
+    settings,
+    async () => {},
+  );
+  await drain(result.started!.turn);
+  f.conversation.queue({ kind: 'settled', turnId: result.started!.turnId, outcome: 'completed' });
+  expect(JSON.stringify(f.requests.at(-1)!.input)).toContain('edited');
+  expect(JSON.stringify(f.requests.at(-1)!.input)).toContain('new-project-rule');
+  expect(JSON.stringify(f.requests.at(-1)!.input)).not.toContain('second');
+  await drain(f.conversation.run({ ...settings, input: [user('third')] }));
+  expect(JSON.stringify(f.requests.at(-1)!.input).match(/new-project-rule/g)).toHaveLength(1);
+});
+
+it('keeps the latest accepted context through compaction without duplicating or logging overlays', async () => {
+  let date = '2026-12-22';
+  const f = fixture(createPromptRefresh([{ name: 'Current date', initial: date, read: () => date }]));
+  await drain(f.conversation.run({ ...settings, input: [user('initial')] }));
+  date = '2026-12-23';
+  await drain(f.conversation.run({ ...settings, input: [user('tomorrow')] }));
+  date = '2026-12-24';
+  await drain(f.conversation.run({ ...settings, input: [user('later')] }));
+  const result = await f.conversation.command(
+    { commandId: 'refresh-compact', operation: { kind: 'compact' } },
+    settings,
+    async () => {},
+  );
+  expect(result.result).toMatchObject({ kind: 'finished', receipt: { outcome: { kind: 'compacted' } } });
+  expect(JSON.stringify(f.requests.at(-1)!.input).match(/2026-12-24/g)).toHaveLength(1);
+  await drain(f.conversation.run({ ...settings, input: [user('after')] }));
+  const after = JSON.stringify(f.requests.at(-1)!.input);
+  expect(after.match(/2026-12-24/g)).toHaveLength(1);
+  expect(after).not.toContain('2026-12-23');
+  expect(JSON.stringify(readFacts(f.log.path))).not.toContain('[Automatic context update]');
 });
 
 it('keeps chunk summaries tool-free after session preparation and restores normal tools afterward', async () => {

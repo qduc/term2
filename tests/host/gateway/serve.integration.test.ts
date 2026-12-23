@@ -1377,6 +1377,7 @@ async function startContextHarness(memoryEnabled = true) {
     expect(request.messages).toContainEqual({ role: 'user', content: [{ type: 'text', text }] });
     return {
       model: String(request.model),
+      messages: request.messages as unknown[],
       system: String(request.messages.find((m: any) => m.role === 'system' || m.role === 'developer')?.content ?? ''),
       tools: (request.tools ?? []).map((tool: any) => tool.function.name as string),
     };
@@ -1397,6 +1398,50 @@ async function startContextHarness(memoryEnabled = true) {
 }
 
 describe('web chat context selection (child process)', () => {
+  it('appends changed local context without rewriting earlier messages or repeating updates', async () => {
+    const h = await startContextHarness(false);
+    const first = await h.chat({ kind: 'inherited' });
+    const disabled = await h.chat({ kind: 'composed', blocks: { projectInstructions: false } });
+    const global = path.join(h.home, '.agents', 'AGENTS.md');
+    fs.writeFileSync(global, 'GLOBAL_RULE_NEW');
+    fs.writeFileSync(h.rules, 'PROJECT_RULE_NEW');
+    const skill = path.join(h.home, '.agents', 'skills', 'probe-skill', 'SKILL.md');
+    fs.writeFileSync(skill, '---\nname: probe-skill\ndescription: NEW_DESCRIPTION\n---\nbody');
+    const changed = await h.say(first.id);
+    expect(changed.messages.slice(0, first.messages.length)).toEqual(first.messages);
+    expect(changed.tools).toEqual(first.tools);
+    const update = JSON.stringify(changed.messages.at(-2));
+    for (const marker of ['GLOBAL_RULE_NEW', 'PROJECT_RULE_NEW', 'NEW_DESCRIPTION']) expect(update).toContain(marker);
+    const excluded = await h.say(disabled.id);
+    expect(JSON.stringify(excluded.messages)).not.toMatch(/GLOBAL_RULE_NEW|PROJECT_RULE_NEW/);
+    fs.writeFileSync(h.rules, 'PROJECT_RULE_NEW\n');
+    const unchanged = await h.say(first.id);
+    expect(unchanged.messages.slice(0, changed.messages.length)).toEqual(changed.messages);
+    expect(JSON.stringify(unchanged.messages).match(/PROJECT_RULE_NEW/g)).toHaveLength(1);
+    fs.unlinkSync(h.rules);
+    fs.mkdirSync(h.rules);
+    const unreadable = await h.say(first.id);
+    expect(JSON.stringify(unreadable.messages)).not.toContain('AGENTS.md contents removed');
+    fs.rmdirSync(h.rules);
+    fs.unlinkSync(skill);
+    const removed = await h.say(first.id);
+    expect(JSON.stringify(removed.messages.at(-2))).toContain('AGENTS.md contents removed');
+    expect(JSON.stringify(removed.messages.at(-2))).toContain('Available skills removed');
+    const activation = await h.chat(
+      { kind: 'inherited' },
+      { toolToggles: { 'tools.shell.enabled': false, 'tools.fileRead.enabled': false } },
+    );
+    expect(activation.tools).toContain('activate_skill');
+    fs.writeFileSync(skill, '---\nname: probe-skill\ndescription: FIRST_SKILL\n---\nbody');
+    const installed = await h.say(activation.id);
+    expect(installed.tools).toEqual(activation.tools);
+    expect(JSON.stringify(installed.messages.at(-2))).toContain('FIRST_SKILL');
+    await h.restart();
+    const reopened = await h.say(first.id);
+    expect(reopened.system).toContain('GLOBAL_RULE_NEW');
+    expect(JSON.stringify(reopened.messages)).not.toContain('PROJECT_RULE_NEW');
+  }, 180_000);
+
   it('restores initial tool choices on a cold first send and lets setup edit individual switches', async () => {
     const h = await startContextHarness();
     const initialToolToggles = {

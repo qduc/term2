@@ -82,6 +82,7 @@ export type AgentSurface = {
   readonly providerOptions?: Readonly<Record<string, unknown>>;
   readonly notice: string | null;
   readonly runtime: {
+    readonly promptRefresh?: import('../session/prompts/prompt-refresh.js').PromptRefresh;
     /** Source-owned assembly slots for Session leaves and session capabilities. */
     readonly nativeToolSlots: {
       readonly beforeMemory: readonly string[];

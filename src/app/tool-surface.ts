@@ -205,7 +205,7 @@ export function createToolSurface(selection: ProfileSelection, options: ToolSurf
     configureTaskCheckIn: delegation.configureTaskCheckIn,
     setTaskCheckInPolicy: delegation.setTaskCheckInPolicy,
   };
-  const { agent } = buildAgent(
+  const { agent, promptRefresh } = buildAgent(
     { selection: modelSelection, reasoningEffort: settings.get('agent.reasoningEffort') },
     deps,
   );
@@ -303,6 +303,7 @@ export function createToolSurface(selection: ProfileSelection, options: ToolSurf
     ...(providerOptions !== undefined ? { providerOptions } : {}),
     notice: null,
     runtime: {
+      promptRefresh,
       nativeToolSlots,
       tools: registry,
       resolveNestedAuthority: delegation.resolveNestedAuthority,

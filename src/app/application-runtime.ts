@@ -339,6 +339,7 @@ export function createDirectRuntimes(
                 assistantInstructions,
                 memory: previewMemory,
                 nativeToolSlots: published.runtime.nativeToolSlots,
+                promptRefresh: published.runtime.promptRefresh,
               },
             }).previewRequest({
               model: context.model,
@@ -525,6 +526,7 @@ export function createDirectRuntimes(
           // Only a client with a person behind it can answer these.
           unattended: !interactive,
           nativeToolSlots: surface.runtime.nativeToolSlots,
+          promptRefresh: surface.runtime.promptRefresh,
           modelRollover: rolloverAvailable,
           ...(statusLineEnabled(assistantInstructions)
             ? {

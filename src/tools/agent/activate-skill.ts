@@ -19,21 +19,12 @@ const ACTIVATE_SKILL_DESCRIPTION =
 
 const ALWAYS_IGNORE = ['.git', 'node_modules', 'dist', 'build', '.next', '.turbo', 'coverage', '.cache', '.DS_Store'];
 
+// The catalog changes between turns; validate against live visibility at execution.
+const activateSkillSchema = z.object({ name: z.string().describe('The name of the skill to activate.') });
+
 export const createActivateSkillToolDefinition = (
   skillsService: SkillsService,
 ): ScriptedToolDefinition<typeof activateSkillSchema> => {
-  const availableSkills = skillsService.getAvailableSkillsForModel();
-  const skillNames = availableSkills.map((s) => s.name);
-
-  const nameSchema =
-    skillNames.length > 0
-      ? z.enum(skillNames as [string, ...string[]]).describe('The name of the skill to activate.')
-      : z.string().describe('The name of the skill to activate.');
-
-  const activateSkillSchema = z.object({
-    name: nameSchema,
-  });
-
   return {
     name: 'activate_skill',
     description: ACTIVATE_SKILL_DESCRIPTION,
@@ -45,7 +36,8 @@ export const createActivateSkillToolDefinition = (
     needsApproval: () => false, // Safe operation
     execute: async (params) => {
       const { name } = params;
-      const skill = skillsService.activateSkill(name);
+      const skill =
+        skillsService.getAvailableSkillsForModel().some((s) => s.name === name) && skillsService.activateSkill(name);
       if (!skill) {
         return `Error: Skill '${name}' not found.`;
       }

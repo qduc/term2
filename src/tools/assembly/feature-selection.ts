@@ -39,7 +39,7 @@ export function createWebToolDefinitions(
   return search ? ([search, fetch] as const) : ([fetch] as const);
 }
 
-export function createSelectedActivateSkillTool(skillsService: SkillsService) {
-  if (skillsService.getAvailableSkillsForModel().length === 0) return undefined;
+export function createSelectedActivateSkillTool(skillsService: SkillsService, options?: { liveCatalog: boolean }) {
+  if (!options?.liveCatalog && skillsService.getAvailableSkillsForModel().length === 0) return undefined;
   return createActivateSkillToolDefinition(skillsService);
 }

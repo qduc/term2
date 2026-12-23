@@ -32,6 +32,15 @@ shared/config modules; it does not import delegation or app.
 `SessionStartedFact.assistantInstructions` is the immutable per-session choice.
 Older facts without the field mean `inherited`.
 
+`prompts/prompt-refresh.ts` compares enabled local AGENTS.md files, the live
+skills catalog and UTC date at accepted human turns. Changed sources appear
+as user-role context just before that input, not as human transcript or
+authorization. Earlier messages and tool schemas stay fixed. Compaction and
+rewind consolidate changes against the live baseline; a fresh surface (including
+cold resume) reads current files instead of replaying old updates. Literal
+custom prompts, SSH instruction overrides and the startup tree stay static.
+Activation-only sessions keep a stable activation tool even when starting empty.
+
 - `{ kind: 'composed', text?, blocks?, features?, statusLine?, presetName? }`:
   `text` replaces only Bare's intro and style rules (absent keeps the default);
   Term2 builds the rest each time it builds the tool surface. `blocks` can omit

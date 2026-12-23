@@ -33,6 +33,11 @@ export interface Resource<T> extends ReadableStore<ResourceState<T>> {
   loadOrFail(key?: string | null): Promise<T>;
   /** Fetches without the loading flag. Rejects on failure so the caller can word the error. */
   refresh(key?: string | null): Promise<T>;
+  /** Refreshes with a caller-supplied request while retaining the same key and latest-response rule. */
+  refreshWith(
+    fetcher: (key: string | null) => Promise<T>,
+    key?: string | null,
+  ): Promise<T>;
   /** `load(key)` unless this key is loaded or loading. */
   ensure(key?: string | null): void;
   /** Installs data the caller already has; marks it loaded. A request in flight may still answer over it. */
@@ -83,10 +88,14 @@ export function createResource<T>(options: {
     return true;
   };
 
-  const run = async (key: string | null, flag: 'loading' | 'refreshing'): Promise<T> => {
+  const run = async (
+    key: string | null,
+    flag: 'loading' | 'refreshing',
+    fresh?: (key: string | null) => Promise<T>,
+  ): Promise<T> => {
     const request = begin(key, flag);
     try {
-      const fetch = flag === 'refreshing' ? options.fetchFresh ?? options.fetch : options.fetch;
+      const fetch = flag === 'refreshing' ? fresh ?? options.fetchFresh ?? options.fetch : options.fetch;
       const data = await fetch(key);
       settle(request, { data, loaded: true });
       return data;
@@ -110,6 +119,7 @@ export function createResource<T>(options: {
     },
     loadOrFail: (key = null) => run(key, 'loading'),
     refresh: (key = null) => run(key, 'refreshing'),
+    refreshWith: (fetcher, key = null) => run(key, 'refreshing', fetcher),
     ensure(key = null) {
       const state = store.get();
       if (state.key === key && (state.loaded || state.loading)) return;

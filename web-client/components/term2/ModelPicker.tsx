@@ -39,7 +39,7 @@ export interface ModelPickerProps {
   onSelectModel: (provider: string, model: string) => void;
   onSelectEffort: (effort: NonNullable<SessionConfigUpdate['reasoningEffort']>) => void;
   onToggleFavorite?: (favoriteKey: string) => void;
-  onRefreshModels: () => void;
+  onRefreshModels: (provider?: string) => void;
   onOpenSettings?: () => void;
   /** The shown model or effort is staged and not yet applied to the chat. */
   pending?: boolean;
@@ -225,7 +225,7 @@ function ModelPickerPanel({
   onSelectModel: (provider: string, model: string) => void;
   onSelectEffort: (effort: NonNullable<SessionConfigUpdate['reasoningEffort']>) => void;
   onToggleFavorite?: (favoriteKey: string) => void;
-  onRefreshModels: () => void;
+  onRefreshModels: (provider?: string) => void;
   onOpenSettings?: () => void;
   onClose: () => void;
 }) {
@@ -433,20 +433,39 @@ function ModelPickerPanel({
             setActiveKey(null);
             setScrollRequest((prev) => ({ tick: prev.tick + 1, mode: 'nearest' }));
           }}
-          placeholder="Search models or type provider/model…"
-          aria-label="Filter models"
+          placeholder="Search models"
+          aria-label="Filter models by provider or model"
           className="min-w-0 flex-1 bg-transparent text-meta outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
         />
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
-          onClick={onRefreshModels}
-          disabled={loadingModels}
-          title="Refresh model list"
-          aria-label="Refresh model list"
+          size="sm"
+          onClick={() => {
+            if (!loadingModels && config.providerId) onRefreshModels(config.providerId);
+          }}
+          aria-disabled={loadingModels || !config.providerId}
+          className={loadingModels || !config.providerId ? 'opacity-50' : undefined}
+          title="Refresh current provider"
+          aria-label="Refresh current provider"
         >
-          <RefreshCw className={loadingModels ? 'animate-spin' : ''} />
+          <RefreshCw aria-hidden className={loadingModels ? 'animate-spin' : ''} />
+          <span>Current</span>
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            if (!loadingModels) onRefreshModels();
+          }}
+          aria-disabled={loadingModels}
+          className={loadingModels ? 'opacity-50' : undefined}
+          title="Refresh all providers"
+          aria-label="Refresh all providers"
+        >
+          <RefreshCw aria-hidden className={loadingModels ? 'animate-spin' : ''} />
+          <span>All</span>
         </Button>
       </div>
       <ProviderTabBar tabs={tabItems} activeTab={effectiveTab} onSelectTab={selectTab} />

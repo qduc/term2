@@ -621,8 +621,14 @@ export const term2Client = {
       signal,
     );
   },
-  listModels(options?: { refresh?: boolean; signal?: AbortSignal }) {
-    return getJson(options?.refresh ? '/term2/models?refresh=1' : '/term2/models', validateModels, options?.signal);
+  listModels(options?: { refresh?: boolean; provider?: string; signal?: AbortSignal }) {
+    const query = [
+      options?.refresh ? 'refresh=1' : '',
+      options?.provider === undefined ? '' : `provider=${encodeURIComponent(options.provider)}`,
+    ]
+      .filter(Boolean)
+      .join('&');
+    return getJson(`/term2/models${query ? `?${query}` : ''}`, validateModels, options?.signal);
   },
   readSettings(signal?: AbortSignal) {
     return getJson('/term2/settings?includeDefaults=1', validateSettings, signal);

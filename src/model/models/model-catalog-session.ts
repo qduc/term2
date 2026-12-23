@@ -1,4 +1,10 @@
-import { clearModelCache, fetchModels, type ModelInfo, type FetchModelsDeps } from '../model-service.js';
+import {
+  clearModelCache,
+  fetchModels,
+  peekCachedModels,
+  type ModelInfo,
+  type FetchModelsDeps,
+} from '../model-service.js';
 import { getProviderIds } from '../providers/index.js';
 import type { ILoggingService, ISettingsService } from '../../shared/service-interfaces.js';
 import { getAvailableProviderIds, isProviderDisabled } from '../provider-credentials.js';
@@ -25,6 +31,7 @@ export class ModelCatalogSession {
   readonly #failedProviders = new Set<string>();
   readonly #requestIds = new Map<string, number>();
   readonly #reloads = new Map<string, Promise<CatalogLoad>>();
+  readonly #peekCached: (provider: string) => ModelInfo[] | undefined;
   #generation = 0;
 
   constructor(deps: FetchModelsDeps & { fetcher?: ModelFetcher }) {
@@ -37,6 +44,18 @@ export class ModelCatalogSession {
           deps.discovery!.cache.delete(provider);
         }
       : (provider) => clearModelCache(provider, { cacheDir: deps.cacheDir });
+    this.#peekCached = (provider) => {
+      const cached = this.#modelsByProvider.get(provider);
+      if (cached) return cached;
+      return peekCachedModels(provider, {
+        cacheDir: deps.cacheDir,
+        now: deps.now,
+        ttlMs: deps.ttlMs,
+        memory: deps.discovery?.cache,
+        lastKnownGood: true,
+        allowDisk: deps.discovery === undefined,
+      });
+    };
   }
 
   getCached(provider: string): ModelInfo[] | undefined {
@@ -44,7 +63,8 @@ export class ModelCatalogSession {
   }
 
   /** An explicit reload bypasses cache hits without discarding the last-known-good catalog. */
-  async load(provider: string, refresh = false): Promise<CatalogLoad> {
+  async load(provider: string, refresh = false, cacheOnly = false): Promise<CatalogLoad> {
+    if (cacheOnly) return { kind: 'cached', models: this.#peekCached(provider) ?? [] };
     const reloading = this.#reloads.get(provider);
     if (reloading) return reloading;
     const cached = this.#modelsByProvider.get(provider);

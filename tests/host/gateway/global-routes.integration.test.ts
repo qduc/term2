@@ -4,12 +4,15 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { DirectGlobalConfiguration } from '../../../src/app/host-config/settings-backends.js';
 import { DirectWorkspaceAuthority } from '../../../src/app/host-config/workspace-authority.js';
 import { createDirectServerHost, createServerAuthentication } from '../../../src/host/server.js';
 import { createGatewayAssertion } from '../../../src/host/server-assertion.js';
 import { MemoryReplayLedger } from '../../../src/host/server-replay-ledger.js';
 import type { AssertionPurpose, ServerConfiguration, SettingsProjection } from '../../../src/host/server-contracts.js';
 import type { DirectHost } from '../../../src/host/in-process-direct-types.js';
+import { ModelCatalogSession } from '../../../src/model/models/model-catalog-session.js';
+import { createMockSettingsService } from '../../helpers/settings-service.mock.js';
 
 it('routes workspace and local-owner configuration operations through their authorities over authenticated HTTP', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'server-global-'));
@@ -27,6 +30,8 @@ it('routes workspace and local-owner configuration operations through their auth
     stateDirectory: directory,
   });
   const calls: unknown[] = [];
+  const modelCalls: { refresh?: boolean; provider?: string }[] = [];
+  const fetchCalls: { provider: string; refresh?: boolean }[] = [];
   const projection: SettingsProjection = {
     schemaVersion: 1,
     revision: 'revision-1',
@@ -75,6 +80,30 @@ it('routes workspace and local-owner configuration operations through their auth
       return { ok: true };
     },
   };
+  const catalog = new ModelCatalogSession({
+    settingsService: createMockSettingsService(),
+    loggingService: { warn: () => {} } as never,
+    cacheDir: directory,
+    fetcher: async (provider, refresh) => {
+      fetchCalls.push({ provider, refresh });
+      if (provider === 'other') throw new Error('other provider unavailable');
+      return [{ id: 'model-1', provider }];
+    },
+  });
+  catalog.begin();
+  await catalog.load('fixture');
+  fetchCalls.length = 0;
+  const modelConfiguration = new DirectGlobalConfiguration(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {
+      providerIds: () => ['fixture', 'other'],
+      load: (provider, refresh, cacheOnly) => catalog.load(provider, refresh, cacheOnly),
+    },
+    false,
+  );
   const host = new Proxy(
     {},
     {
@@ -89,7 +118,10 @@ it('routes workspace and local-owner configuration operations through their auth
       workspaces,
       configuration,
       localOwnerUserId: 'owner',
-      models: () => [{ provider: 'fixture', id: 'model-1' }],
+      models: (refresh, provider) => {
+        modelCalls.push({ refresh, provider });
+        return modelConfiguration.listModels(refresh, provider);
+      },
     },
     {
       transport: { socketPath },
@@ -221,6 +253,25 @@ it('routes workspace and local-owner configuration operations through their auth
       status: 200,
       body: { models: [{ provider: 'fixture', id: 'model-1' }] },
     });
+    expect(await rpc('model_list', 'GET', '/models?refresh=1')).toEqual({
+      status: 200,
+      body: { models: [{ provider: 'fixture', id: 'model-1' }] },
+    });
+    const scopedFetchStart = fetchCalls.length;
+    expect(await rpc('model_list', 'GET', '/models?refresh=1&provider=fixture')).toEqual({
+      status: 200,
+      body: { models: [{ provider: 'fixture', id: 'model-1' }] },
+    });
+    expect(fetchCalls.slice(scopedFetchStart)).toEqual([{ provider: 'fixture', refresh: true }]);
+    expect(await rpc('model_list', 'GET', '/models?refresh=1&provider=')).toEqual({
+      status: 400,
+      body: { error: { code: 'validation_error', message: 'request is invalid' } },
+    });
+    expect(modelCalls).toEqual([
+      { refresh: false, provider: undefined },
+      { refresh: true, provider: undefined },
+      { refresh: true, provider: 'fixture' },
+    ]);
     expect(calls).toEqual([
       ['write', 'revision-1', changed],
       ['credential_write', 'openrouter', 'fixture-secret'],

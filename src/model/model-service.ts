@@ -166,24 +166,47 @@ function readDiskCache(
  * cross-provider exact-match collision detection after a fast, single-
  * provider resolution (see `resolveModelFlag`); deliberately not a
  * substitute for `fetchModels`, which is the only thing allowed to touch
- * the network or write the cache.
+ * the network or write the cache. The optional memory map selects a
+ * registry-owned discovery cache.
  */
 export function peekCachedModels(
   provider: string,
-  opts?: { cacheDir?: string; now?: () => number; ttlMs?: number },
+  opts?: {
+    cacheDir?: string;
+    now?: () => number;
+    ttlMs?: number;
+    memory?: ScopedModelDiscovery['cache'];
+    /** Opt into the seven-day last-known-good window for an expired entry. */
+    lastKnownGood?: boolean;
+    /** Discovery-owned memory caches must not fall through to legacy disk. */
+    allowDisk?: boolean;
+  },
 ): ModelInfo[] | undefined {
   const now = opts?.now ?? testClock ?? Date.now;
   const ttlMs = opts?.ttlMs ?? MODEL_CACHE_TTL_MS;
 
-  const memCached = cache.get(provider);
+  const memory = opts?.memory ?? cache;
+  const memCached = memory.get(provider);
   if (memCached) {
     const age = now() - memCached.timestamp;
-    if (age >= 0 && age < ttlMs && memCached.models.length > 0) {
+    if (
+      memCached.models.length > 0 &&
+      age >= 0 &&
+      (age < ttlMs || (opts?.lastKnownGood === true && age < MODEL_CACHE_STALE_GRACE_MS))
+    ) {
       return memCached.models;
     }
   }
 
-  const diskCached = readDiskCache(provider, opts?.cacheDir, opts?.now, ttlMs);
+  const diskCached =
+    opts?.allowDisk === false
+      ? null
+      : readDiskCache(
+          provider,
+          opts?.cacheDir,
+          opts?.now,
+          opts?.lastKnownGood === true ? MODEL_CACHE_STALE_GRACE_MS : ttlMs,
+        );
   return diskCached ?? undefined;
 }
 

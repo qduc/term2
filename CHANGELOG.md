@@ -1,3 +1,16 @@
+## [2.12.0] - 2026-12-23
+
+### Features
+
+- Refresh local prompt context in a running session: edits to the project and global `AGENTS.md` files, changes to the skills catalog and a new UTC date reach the model with your next message as a context update, without rewriting earlier messages. Literal custom prompts, SSH instruction overrides and the startup project tree stay as they were at session start.
+- Refresh the model catalog from the web model picker for the current provider only or for all providers. The server model listing accepts an optional `provider` with `refresh=1`.
+- Open the web model picker on Favorites when favorites exist, and scroll its provider tab strip with the mouse wheel.
+- Page chats per folder in the web sidebar's Folders tab: each folder shows 10 chats with its own "Load older chats" button.
+
+### Performance
+
+- Load web chats with less data: rolled-over history and subagent branch transcripts are fetched when needed, event streams are gzip-compressed, and transcript replay does less work.
+
 ## [2.11.0] - 2026-12-21
 
 ### Features

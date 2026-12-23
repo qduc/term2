@@ -71,6 +71,47 @@ it('leaves ordinary loads unscoped when provider is supplied without refresh', a
   expect(calls).toEqual(['a', 'b']);
 });
 
+it('loads provider catalogs concurrently without reordering the result', async () => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const bothStarted = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const catalog = new ModelCatalogSession({
+    settingsService: createMockSettingsService(),
+    loggingService: { warn: () => {} } as never,
+    fetcher: async (provider) => {
+      calls.push(provider);
+      if (calls.length === 2) release();
+      await Promise.race([
+        bothStarted,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`${provider} waited for the previous provider`)), 1000),
+        ),
+      ]);
+      return [{ id: `${provider}-model`, provider }];
+    },
+  });
+  catalog.begin();
+  const result = await configuration(catalog).listModels();
+  expect(calls).toEqual(['a', 'b']);
+  expect(result.map((model) => `${model.provider}:${model.id}`)).toEqual(['a:a-model', 'b:b-model']);
+});
+
+it('keeps the other provider catalogs when one load fails', async () => {
+  const catalog = new ModelCatalogSession({
+    settingsService: createMockSettingsService(),
+    loggingService: { warn: () => {} } as never,
+    fetcher: async (provider) => {
+      if (provider === 'a') throw new Error('catalog down');
+      return [{ id: `${provider}-model`, provider }];
+    },
+  });
+  catalog.begin();
+  const result = await configuration(catalog).listModels();
+  expect(result.map((model) => `${model.provider}:${model.id}`)).toEqual(['b:b-model']);
+});
+
 it('does not read legacy disk entries for discovery-owned cache-only loads', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'refresh-scope-discovery-'));
   try {

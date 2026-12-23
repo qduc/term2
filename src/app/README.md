@@ -66,7 +66,7 @@ rows also carry only non-secret custom-provider display metadata (`type`, a
 display-safe `baseUrl`, and `hasBaseUrl`); provider writes accept the v1.1
 `keepApiKey`/`keepBaseUrl` retention flags so a client edit can change the form
 without resending stored secrets.
-`DirectGlobalConfiguration.listModels(refresh, providerId)` refreshes every provider when `providerId` is omitted, or only the named provider when it is supplied. During a provider-scoped load, other providers are read only from their last-known memory/disk caches and are never fetched; a cold cache contributes no models. Ordinary loads and all-provider refreshes retain their existing behavior.
+`DirectGlobalConfiguration.listModels(refresh, providerId)` refreshes every provider when `providerId` is omitted, or only the named provider when it is supplied. During a provider-scoped load, other providers are read only from their last-known memory/disk caches and are never fetched; a cold cache contributes no models. Ordinary loads and all-provider refreshes retain their existing behavior. Provider catalogs load concurrently, so the request waits at most one provider's fetch timeout; the web model-list route allows longer than that bound before reporting a gateway timeout.
 
 `launchServe` also asks this owner for the default model of a new session: the
 launch selection is a stale copy once the browser changes global settings, so a

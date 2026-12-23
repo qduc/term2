@@ -1,6 +1,6 @@
 {
   "name": "@qduc/term2",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "description": "Terminal coding agent for long, unattended runs: durable goals, an independent completion check, memory across sessions, and recovery from dropped connections.",
   "license": "MIT",
   "author": "qduc",

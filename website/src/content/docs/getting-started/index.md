@@ -24,6 +24,8 @@ and its private gateway together. To use a web chat from your phone, [set up Ter
 
 term2 reads `AGENTS.md` from the session's working directory and `~/.agents/AGENTS.md` as global instructions. It does not read `CLAUDE.md` or parent directories. It also looks for skills in `.term2/skills`, `.agents/skills`, and `.claude/skills` in project and user scope. A skill is a directory containing a `SKILL.md` file.
 
+Changes to those `AGENTS.md` files and to the skills catalog are picked up with your next message, without restarting the session. SSH sessions that override project instructions keep the text they started with.
+
 ## Release or main?
 
 This site tracks `main`. Check `term2 --version` for your installation and `npm view @qduc/term2 version` for the latest published release. See [what's new](/term2/getting-started/whats-new/) before relying on newer features.

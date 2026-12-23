@@ -83,7 +83,9 @@ The gateway stays in the foreground and prints the pairing code to stderr. Confi
 
 The browser loads a session snapshot and reconnects from the last sequence it applied. Stored event sequences can have gaps. Live observations have no cursor. Reload restores recorded history without restarting the turn or undoing tool effects.
 
-In the browser model picker, use the Up and Down arrow keys to move through models and Enter to select the highlighted one. Provider tabs filter the list to one provider, and the search box filters by name, matching the terminal picker's ranking.
+In the browser model picker, use the Up and Down arrow keys to move through models and Enter to select the highlighted one. Provider tabs filter the list to one provider, and the search box filters by name, matching the terminal picker's ranking. The picker opens on **Favorites** when you have any among the listed models. **Current** refreshes the model list of the selected provider only; **All** refreshes every provider.
+
+In the sidebar's Folders tab, each folder lists 10 chats at a time; use **Load older chats** under a folder to see more. In a chat whose context has rolled over, **Show earlier context** fetches the earlier transcript when you open it.
 
 In an open chat, type `/goal <your goal>` and press Enter to set or replace its goal without sending a message to the model. Use the goal panel to mark it achieved, abandon it, or clear it.
 

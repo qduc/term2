@@ -84,6 +84,10 @@ configuration instead. The direct `launchServe` composition supplies no static
 grants. An embedded authority without `stateDirectory` has only in-memory
 dynamic grants; restarting clears those, not any static inputs.
 
+## Model catalog refresh scope
+
+`GET /private/agent/v1/models` accepts `refresh=1` for a fresh catalog and optional `provider=<id>` to refresh only that provider. The selected provider is refreshed; every other provider is read only from its last-known memory/disk cache and is never fetched. A cold non-target cache contributes no models. Ordinary catalog loads and `refresh=1` without `provider` retain their existing behavior. An empty provider value is rejected as an invalid request. The browser's `GET /term2/models` forwards the same scope through its BFF route.
+
 ## Assistant-instruction preview and session selection
 
 `POST /private/agent/v1/workspaces/:workspaceId/assistant-instructions/preview`

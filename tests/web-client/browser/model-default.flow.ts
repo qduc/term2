@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addFolderFromDialog, expectNoRunningTurn, openDraftChat, send, test, turns } from './flow-helpers.js';
+import { addFolderFromDialog, expectNoRunningTurn, hold, openDraftChat, send, test, turns } from './flow-helpers.js';
 import { startModelDouble, type WebApp } from './launch.js';
 
 /** The chip's title is the exact selection; its visible text may be a model nickname. */
@@ -57,7 +57,7 @@ test('refreshing the web picker fetches the provider catalog again', async ({ pa
     expect.arrayContaining([expect.objectContaining({ id: 'mock-new:free' })]),
   );
 
-  const refresh = page.getByRole('button', { name: 'Refresh model list' });
+  const refresh = page.getByRole('button', { name: 'Refresh all providers' });
   await refresh.click();
   await expect(page.getByRole('option', { name: /mock-new:free/ })).toBeVisible();
 
@@ -73,6 +73,80 @@ test('refreshing the web picker fetches the provider catalog again', async ({ pa
   expect(app.model.catalogFailures()).toBeGreaterThan(failuresBefore);
   await expect(refresh).toBeEnabled();
   await expect(page.getByRole('option', { name: /mock-new:free/ })).toBeVisible();
+});
+
+test('refreshing the current provider is scoped and the all-provider action remains available', async ({
+  page,
+  launch,
+}) => {
+  const app = await launch({ scripts: {} });
+  await openDraftChat(page, app);
+  await chip(page).click();
+  await expect(page.getByRole('option', { name: /mock-beta/ })).toBeVisible();
+
+  const current = page.getByRole('button', { name: 'Refresh current provider' });
+  const all = page.getByRole('button', { name: 'Refresh all providers' });
+  await expect(current).toBeVisible();
+  await expect(all).toBeVisible();
+
+  app.model.setCatalog(['mock-alpha', 'mock-beta', 'mock-current:free']);
+  const currentRefresh = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === '/api/term2/models' &&
+      url.searchParams.get('refresh') === '1' &&
+      url.searchParams.get('provider') === 'mockprov'
+    );
+  });
+  const currentPending = await hold(page, (url) => {
+    return (
+      url.pathname === '/api/term2/models' &&
+      url.searchParams.get('refresh') === '1' &&
+      url.searchParams.get('provider') === 'mockprov'
+    );
+  });
+  try {
+    await current.focus();
+    await page.keyboard.press('Enter');
+    await currentPending.arrived;
+    await expect(current).toHaveAttribute('aria-disabled', 'true');
+    await expect(current).toBeFocused();
+  } finally {
+    currentPending.release();
+  }
+  expect((await currentRefresh).ok()).toBe(true);
+  await expect(page.getByRole('option', { name: /mock-current:free/ })).toBeVisible();
+  await expect(current).toBeFocused();
+  await expect(all).toBeEnabled();
+
+  app.model.setCatalog(['mock-alpha', 'mock-beta', 'mock-all:free']);
+  const allRefresh = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === '/api/term2/models' &&
+      url.searchParams.get('refresh') === '1' &&
+      !url.searchParams.has('provider')
+    );
+  });
+  const allPending = await hold(page, (url) => {
+    return (
+      url.pathname === '/api/term2/models' &&
+      url.searchParams.get('refresh') === '1' &&
+      !url.searchParams.has('provider')
+    );
+  });
+  try {
+    await all.focus();
+    await page.keyboard.press('Enter');
+    await allPending.arrived;
+    await expect(all).toHaveAttribute('aria-disabled', 'true');
+    await expect(all).toBeFocused();
+  } finally {
+    allPending.release();
+  }
+  expect((await allRefresh).ok()).toBe(true);
+  await expect(page.getByRole('option', { name: /mock-all:free/ })).toBeVisible();
+  await expect(all).toBeFocused();
 });
 
 test('opening Settings while the picker refreshes does not replace fresh models with cached ones', async ({
@@ -96,7 +170,7 @@ test('opening Settings while the picker refreshes does not replace fresh models 
   app.model.setCatalog(['mock-alpha', 'mock-beta', 'mock-new:free']);
   try {
     const requested = page.waitForRequest(refreshUrl);
-    await page.getByRole('button', { name: 'Refresh model list' }).click();
+    await page.getByRole('button', { name: 'Refresh all providers' }).click();
     await requested;
     await page.keyboard.press('Escape');
     const settingsRead = page.waitForResponse((response) => response.url().includes('/api/term2/settings?'));
@@ -122,7 +196,7 @@ test('a pending refresh cannot cache models from a replaced provider endpoint', 
   app.model.setCatalog(['mock-alpha', 'mock-beta', 'mock-old-endpoint'], hold);
   try {
     const refresh = page.waitForResponse((response) => response.url().includes('/api/term2/models?refresh=1'));
-    await page.getByRole('button', { name: 'Refresh model list' }).click();
+    await page.getByRole('button', { name: 'Refresh all providers' }).click();
     await app.model.held(hold);
 
     const edit = await page.request.post(`${app.origin}/api/term2/providers`, {

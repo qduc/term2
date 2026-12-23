@@ -98,9 +98,9 @@ export const ComposerToolbar = memo(function ComposerToolbar({
     [ops],
   );
   const handleToggleFavorite = useCallback((key: string) => void ops.toggleFavorite(key), [ops]);
-  const handleRefreshModels = useCallback(() => {
+  const handleRefreshModels = useCallback((provider?: string) => {
     // The resource already exposes any failure to the picker.
-    void shell.data.models.refresh().catch(() => undefined);
+    void shell.data.models.refresh(provider).catch(() => undefined);
   }, [shell.data.models]);
   const handleOpenSettings = useCallback(() => openSettings(), []);
 

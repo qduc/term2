@@ -79,10 +79,20 @@ export class ServerGlobalRoutes {
         return workspaces?.changeAccess
           ? { status: 200, body: await workspaces.changeAccess(principal, route.workspaceId!, body.access) }
           : missing('workspace administration');
-      case 'model_list':
+      case 'model_list': {
+        const refresh = url.searchParams.get('refresh') === '1';
+        const provider = url.searchParams.get('provider');
+        if (provider === '') return publicError(400, 'validation_error', 'request is invalid');
+        const scopedProvider = refresh ? provider ?? undefined : undefined;
         return this.dependencies.models
-          ? { status: 200, body: { models: await this.dependencies.models(url.searchParams.get('refresh') === '1') } }
+          ? {
+              status: 200,
+              body: {
+                models: await this.dependencies.models(refresh, scopedProvider),
+              },
+            }
           : publicError(503, 'model_catalog_unavailable', 'model catalog unavailable', true);
+      }
       case 'settings_read':
         return config?.read
           ? { status: 200, body: await config.read(url.searchParams.get('includeDefaults') === '1') }

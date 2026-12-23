@@ -78,9 +78,14 @@ export const isSettingsConflict = (error: unknown) => error instanceof SettingsC
 /** The HTTP status of a failed request, when the server answered. */
 export const errorStatus = (error: unknown): number | null => (error instanceof Term2ApiError ? error.status : null);
 
+export type ModelCatalogResource = Omit<Resource<ModelSummary[]>, 'refresh'> & {
+  /** Refresh all providers, or only the named provider. */
+  refresh(provider?: string): Promise<ModelSummary[]>;
+};
+
 export interface ServerData {
   readonly settings: Resource<SettingsProjection | null>;
-  readonly models: Resource<ModelSummary[]>;
+  readonly models: ModelCatalogResource;
   readonly skills: Resource<SkillSummary[]>;
   readonly sshHosts: Resource<SshHostAlias[]>;
   readonly files: Resource<WorkspaceFileEntry[]>;
@@ -153,17 +158,26 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
   const catalog = createResource<ModelSummary[]>({
     initial: NO_MODELS,
     fetch: async () => (await client.listModels()).models,
-    fetchFresh: async () => (await client.listModels({ refresh: true })).models,
   });
   let modelRefresh: Promise<ModelSummary[]> | undefined;
+  const refreshCatalog = (provider?: string) =>
+    (modelRefresh ??= catalog.refreshWith(
+      async () =>
+        (
+          await client.listModels({
+            refresh: true,
+            ...(provider === undefined ? {} : { provider }),
+          })
+        ).models,
+    ).finally(() => (modelRefresh = undefined)));
   // With model control off there is no model catalog to ask for.
-  const models: Resource<ModelSummary[]> = options.modelControlEnabled
+  const models: ModelCatalogResource = options.modelControlEnabled
     ? {
         ...catalog,
         // Settings can mount before the refresh reaches the gateway. Don't let
         // that ordinary read supersede an explicit refresh already in progress.
         load: (key) => (modelRefresh ? modelRefresh.catch(() => null) : catalog.load(key)),
-        refresh: (key) => (modelRefresh ??= catalog.refresh(key).finally(() => (modelRefresh = undefined))),
+        refresh: (provider) => refreshCatalog(provider),
       }
     : { ...catalog, load: async () => null, refresh: async () => NO_MODELS, ensure: () => undefined };
   const skills = createResource<SkillSummary[]>({

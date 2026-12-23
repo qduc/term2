@@ -130,6 +130,8 @@ export class Term2SessionStore {
   #controller: AbortController | null = null;
   #flushFrame: number | null = null;
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
+  #historyLoading: Promise<void> | null = null;
+  #branchesLoading = new Map<string, Promise<void>>();
   /** With diagnostics on, the last frames received (for the diagnostics panel only; nothing reads state from it). */
   readonly frames: unknown[] | null;
 
@@ -180,6 +182,66 @@ export class Term2SessionStore {
     for (const [requestId, known] of this.#interactions)
       if (known.interaction.interactionId === interactionId) this.#interactions.set(requestId, entry);
     this.#publish(true);
+  }
+  /** Fetch deferred rolled-over transcript segments once when the user expands "Show earlier context". */
+  loadHistory(): Promise<void> {
+    const snap = this.#snapshot;
+    if (!snap || !snap.deferredPreviousSegmentCount) return Promise.resolve();
+    if (this.#historyLoading) return this.#historyLoading;
+    const promise = term2Client
+      .getSessionHistory(this.sessionId)
+      .then((data) => {
+        const current = this.#snapshot;
+        if (!current) return;
+        resolveImageRefs(data.previousSegments, this.sessionId);
+        const { deferredPreviousSegmentCount: _deferred, ...rest } = current;
+        this.#snapshot = {
+          ...rest,
+          previousSegments: data.previousSegments as WireSnapshot['previousSegments'],
+        };
+        this.#publish(true);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.#historyLoading === promise) this.#historyLoading = null;
+      });
+    this.#historyLoading = promise;
+    return promise;
+  }
+  /** Fetch one deferred subagent branch transcript when the user opens that task. */
+  loadBranch(taskId: string): Promise<void> {
+    const snap = this.#snapshot;
+    if (!snap || !snap.deferredBranchTaskIds?.includes(taskId)) return Promise.resolve();
+    const existing = this.#branchesLoading.get(taskId);
+    if (existing) return existing;
+    const promise = term2Client
+      .getSessionBranch(this.sessionId, taskId)
+      .then((data) => {
+        const current = this.#snapshot;
+        if (!current) return;
+        const remaining = (current.deferredBranchTaskIds ?? []).filter((id) => id !== taskId);
+        const { deferredBranchTaskIds: _deferred, ...rest } = current;
+        const branches = [...(current.branches ?? [])];
+        if (data.branch && typeof data.branch === 'object') {
+          resolveImageRefs(data.branch, this.sessionId);
+          const nextBranch = data.branch as NonNullable<WireSnapshot['branches']>[number];
+          const at = branches.findIndex((entry) => entry.taskId === taskId);
+          if (at >= 0) branches[at] = nextBranch;
+          else branches.push(nextBranch);
+        }
+        this.#snapshot = {
+          ...rest,
+          branches,
+          ...(remaining.length ? { deferredBranchTaskIds: remaining } : {}),
+        };
+        this.#publish(true);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.#branchesLoading.get(taskId) === promise) this.#branchesLoading.delete(taskId);
+      });
+    this.#branchesLoading.set(taskId, promise);
+    return promise;
   }
 
   #present(): Term2SessionView {

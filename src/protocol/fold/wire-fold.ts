@@ -31,6 +31,22 @@ export type WireFoldOptions = {
   readonly formatToolLabel?: (toolName: string, input: unknown) => string;
 };
 
+function updateTask(
+  tasks: WireSnapshot['tasks'],
+  id: string | null | undefined,
+  update: (task: WireSnapshot['tasks'][number]) => WireSnapshot['tasks'][number],
+): WireSnapshot['tasks'] {
+  if (!id) return tasks;
+  const index = tasks.findIndex((task) => task.id === id);
+  if (index < 0) return tasks;
+  const current = tasks[index]!;
+  const updated = update(current);
+  if (updated === current) return tasks;
+  const next = tasks.slice();
+  next[index] = updated;
+  return next;
+}
+
 function replaceTool(tools: WireSnapshot['tools'], next: WireSnapshot['tools'][number]): WireSnapshot['tools'] {
   const index = tools.findIndex((tool) => tool.executionId === next.executionId);
   return index < 0 ? [...tools, next] : tools.map((tool, at) => (at === index ? next : tool));
@@ -181,9 +197,10 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
           ...state.pendingInteractions.filter((item) => item.requestId !== event.payload.interaction.requestId),
           event.payload.interaction,
         ],
-        tasks: state.tasks.map((task) =>
-          task.id === event.payload.interaction.taskId ? { ...task, status: 'awaiting_interaction' } : task,
-        ),
+        tasks: updateTask(state.tasks, event.payload.interaction.taskId, (task) => ({
+          ...task,
+          status: 'awaiting_interaction',
+        })),
         ...(!event.payload.interaction.taskId && state.activeTurnId === event.payload.interaction.turnId
           ? { status: 'awaiting_interaction' as const }
           : {}),
@@ -196,8 +213,8 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
       return {
         ...withoutReview(state, event.payload.requestId),
         pendingInteractions,
-        tasks: state.tasks.map((task) =>
-          task.id === event.payload.taskId && task.status !== 'cancelling'
+        tasks: updateTask(state.tasks, event.payload.taskId, (task) =>
+          task.status !== 'cancelling'
             ? {
                 ...task,
                 status: pendingInteractions.some((item) => item.taskId === task.id)
@@ -424,17 +441,13 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
     case 'task_progress':
       return {
         ...state,
-        tasks: state.tasks.map((task) =>
-          task.id === event.payload.taskId
-            ? {
-                ...task,
-                lastActivityAt: event.payload.at,
-                ...(event.payload.observation ? { lastObservation: event.payload.observation } : {}),
-                progress: appendTaskProgress(task.progress, event.payload.chunk),
-                ...(event.payload.kind === 'text' ? { text: (task.text ?? '') + event.payload.chunk } : {}),
-              }
-            : task,
-        ),
+        tasks: updateTask(state.tasks, event.payload.taskId, (task) => ({
+          ...task,
+          lastActivityAt: event.payload.at,
+          ...(event.payload.observation ? { lastObservation: event.payload.observation } : {}),
+          progress: appendTaskProgress(task.progress, event.payload.chunk),
+          ...(event.payload.kind === 'text' ? { text: (task.text ?? '') + event.payload.chunk } : {}),
+        })),
       };
     case 'cost':
       return { ...state, cost: event.payload };

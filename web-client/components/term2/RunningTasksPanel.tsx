@@ -204,6 +204,7 @@ export function RunningTasksPanel({
   shown,
   allowedActions,
   onControlTask,
+  onLoadBranch,
   onClose,
   onGoToQuestion,
 }: {
@@ -211,6 +212,7 @@ export function RunningTasksPanel({
   shown: RunningTask[];
   allowedActions?: readonly ('cancel' | 'background' | 'check_in' | 'foreground')[];
   onControlTask: (action: TaskControlAction) => Promise<boolean>;
+  onLoadBranch?: (taskId: string) => Promise<void>;
   onClose: () => void;
   onGoToQuestion: () => void;
 }) {
@@ -218,6 +220,7 @@ export function RunningTasksPanel({
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
   const [openActivity, setOpenActivity] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const deferredBranchIds = new Set(view.session?.deferredBranchTaskIds ?? []);
   const runningCount = shown.filter((entry) => entry.live).length;
   const actions = new Set(allowedActions ?? ['cancel', 'background']);
   const canBackground = actions.has('background');
@@ -408,12 +411,16 @@ export function RunningTasksPanel({
                   </div>
                 );
               })()}
-              {steps > 0 && (
+              {(steps > 0 || deferredBranchIds.has(id)) && (
                 <div className="mt-2">
                   <button
                     type="button"
                     aria-expanded={openActivity === id}
-                    onClick={() => setOpenActivity(openActivity === id ? null : id)}
+                    onClick={() => {
+                      const next = openActivity === id ? null : id;
+                      setOpenActivity(next);
+                      if (next && deferredBranchIds.has(id)) void onLoadBranch?.(id);
+                    }}
                     className="flex items-center gap-1 text-meta text-muted-foreground hover:text-foreground"
                   >
                     <ChevronRight className={cn('size-3 transition-transform', openActivity === id && 'rotate-90')} />
@@ -421,9 +428,13 @@ export function RunningTasksPanel({
                   </button>
                   {openActivity === id && (
                     <div className="mt-2 space-y-2 border-l-2 pl-2.5">
-                      {branchTurns.map((turn) => (
-                        <TurnTimeline key={turn.turnId} turn={turn} displayMode="concise" />
-                      ))}
+                      {deferredBranchIds.has(id) ? (
+                        <p className="text-meta text-muted-foreground">Loading activity…</p>
+                      ) : (
+                        branchTurns.map((turn) => (
+                          <TurnTimeline key={turn.turnId} turn={turn} displayMode="concise" />
+                        ))
+                      )}
                     </div>
                   )}
                 </div>

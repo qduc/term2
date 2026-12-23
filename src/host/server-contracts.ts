@@ -48,6 +48,8 @@ export const ASSERTION_PURPOSES = [
   'session_file_read',
   'session_image',
   'session_quota',
+  'session_history',
+  'session_branch',
   'session_goal',
   'protocol_hello',
   'daemon_status',

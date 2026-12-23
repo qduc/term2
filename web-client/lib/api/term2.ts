@@ -1056,7 +1056,7 @@ export const term2Client = {
     try {
       const cursor = after !== null && after > 0 ? String(after) : null;
       return await httpClient.get<Response>(
-        `/agent/sessions/${encodeURIComponent(id(sessionId))}/events?format=direct-wire-v2&taskText=delta&images=ref${cursor ? `&after=${cursor}` : ''}`,
+        `/agent/sessions/${encodeURIComponent(id(sessionId))}/events?format=direct-wire-v2&taskText=delta&images=ref&history=deferred${cursor ? `&after=${cursor}` : ''}`,
         {
           signal,
           skipAuth: true,
@@ -1068,6 +1068,22 @@ export const term2Client = {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
       throw apiError(error);
     }
+  },
+  /** Fetch deferred rolled-over transcript segments when the user expands "Show earlier context". */
+  async getSessionHistory(sessionId: string, signal?: AbortSignal): Promise<{ previousSegments: readonly unknown[] }> {
+    const response = await httpClient.get<{ previousSegments: readonly unknown[] }>(
+      `/agent/sessions/${encodeURIComponent(id(sessionId))}/history`,
+      { signal, skipAuth: true },
+    );
+    return response.data;
+  },
+  /** Fetch one deferred subagent branch transcript when the user opens that task. */
+  async getSessionBranch(sessionId: string, taskId: string, signal?: AbortSignal): Promise<{ branch: unknown | null }> {
+    const response = await httpClient.get<{ branch: unknown | null }>(
+      `/agent/sessions/${encodeURIComponent(id(sessionId))}/branches/${encodeURIComponent(id(taskId))}`,
+      { signal, skipAuth: true },
+    );
+    return response.data;
   },
   /** Live session-list stream (snapshot + incremental upsert/remove) for the sidebar. */
   async openSessionListEvents(

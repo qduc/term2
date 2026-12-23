@@ -257,7 +257,10 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       : selectedWorkspaceId
       ? `workspace:${selectedWorkspaceId}`
       : null;
-    const firstMessages = firstMessagesOf(sessionId, view.turns, view.session?.previousSegments);
+    const earlierDeferred = (view.session?.deferredPreviousSegmentCount ?? 0) > 0;
+    const firstMessages = earlierDeferred
+      ? {}
+      : firstMessagesOf(sessionId, view.turns, view.session?.previousSegments);
     const sessionTitle = sessionId
       ? (() => {
           const listed = inputs.chats.find((item) => item.id === sessionId)?.title;

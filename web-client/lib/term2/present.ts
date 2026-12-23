@@ -65,6 +65,10 @@ export interface Term2SessionFacts {
   rolledOver: boolean;
   /** Turns of the logs before each rollover, oldest log first; empty until a rollover. */
   previousSegments: readonly (readonly Term2TurnView[])[];
+  /** Number of rolled-over segments deferred from the initial snapshot and not yet fetched. */
+  deferredPreviousSegmentCount: number;
+  /** Task ids whose subagent branch transcripts were deferred from the initial snapshot. */
+  deferredBranchTaskIds: readonly string[];
   /** Approvals currently being evaluated by the AI safety reviewer (live only). */
   reviewingApprovals: NonNullable<WireSnapshot['reviewingApprovals']>;
   /** Pending run-budget pause requests. */
@@ -487,14 +491,32 @@ function transcriptTurns(root: WireSnapshot, key: object, branch: Transcript): r
   return turns;
 }
 
+function lazyProperty<T extends object, K extends keyof T>(target: T, key: K, compute: () => T[K]): void {
+  let computed = false;
+  let value: T[K];
+  Object.defineProperty(target, key, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      if (!computed) {
+        value = compute();
+        computed = true;
+      }
+      return value;
+    },
+  });
+}
+
 /** The slices of the snapshot the panels read; components never read the snapshot itself. */
 function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string | undefined) => boolean): Term2SessionFacts {
   const branchesByTask = new Map<string, Branch>();
   for (const branch of snapshot.branches ?? []) branchesByTask.set(branch.taskId, branch);
-  return {
+  const facts: Term2SessionFacts = {
     tasks: snapshot.tasks.map((task) => {
       const branch = branchesByTask.get(task.id) ?? null;
-      return { ...task, branch, branchTurns: branch ? branchTurns(snapshot, branch) : [] };
+      const entry = { ...task, branch, branchTurns: [] as readonly Term2TurnView[] };
+      if (branch) lazyProperty(entry, 'branchTurns', () => branchTurns(snapshot, branch));
+      return entry;
     }),
     admissions: snapshot.admissions,
     queue: snapshot.queue,
@@ -529,10 +551,16 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     lastError: snapshot.lastError,
     unorderedTranscript: false,
     rolledOver: snapshot.backingSessionId !== snapshot.sessionId,
-    previousSegments: previousSegmentTurns(snapshot),
+    previousSegments: [],
+    deferredPreviousSegmentCount: snapshot.deferredPreviousSegmentCount ?? 0,
+    deferredBranchTaskIds: snapshot.deferredBranchTaskIds ?? [],
     reviewingApprovals: snapshot.reviewingApprovals ?? [],
     pendingBudgets: snapshot.pendingBudgets ?? [],
   };
+  if (snapshot.previousSegments?.length) {
+    lazyProperty(facts, 'previousSegments', () => previousSegmentTurns(snapshot));
+  }
+  return facts;
 }
 
 /**

@@ -27,6 +27,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
     if (taskText !== null && (format !== 'direct-wire-v2' || taskText !== 'delta')) throw new LocalValidationError('Invalid task text mode');
     const images = url.searchParams.get('images');
     if (images !== null && (format !== 'direct-wire-v2' || images !== 'ref')) throw new LocalValidationError('Invalid image mode');
+    const history = url.searchParams.get('history');
+    if (history !== null && (format !== 'direct-wire-v2' || history !== 'deferred')) throw new LocalValidationError('Invalid history mode');
     const headerFormat = request.headers.get('x-term2-event-format');
     if (headerFormat !== null && headerFormat !== format) throw new LocalValidationError('Conflicting event format');
     const queryCursor = url.searchParams.get('after');
@@ -35,7 +37,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
     let after = queryCursor ?? headerCursor;
     after = validateEventCursor(after);
     if (after !== null && (!Number.isSafeInteger(Number(after)) || Number(after) <= 0)) throw new LocalValidationError('Invalid accepted cursor');
-    const query = `?format=${format}${after ? `&after=${after}` : ''}${taskText === 'delta' ? '&taskText=delta' : ''}${images === 'ref' ? '&images=ref' : ''}`;
+    const query = `?format=${format}${after ? `&after=${after}` : ''}${taskText === 'delta' ? '&taskText=delta' : ''}${images === 'ref' ? '&images=ref' : ''}${history === 'deferred' ? '&history=deferred' : ''}`;
 
     const upstreamPromise = term2GatewayClient.stream({
       userId: LOCAL_OWNER_USER_ID,
@@ -52,7 +54,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
       throw new LocalValidationError(`Upstream did not negotiate ${format}`);
     }
     const replayHeaders: Record<string, string> = {};
-    for (const key of ['x-term2-event-format', 'x-term2-event-mode', 'x-term2-replay', 'x-term2-replay-from', 'x-term2-replay-to']) {
+    for (const key of [
+      'x-term2-event-format',
+      'x-term2-event-mode',
+      'x-term2-replay',
+      'x-term2-replay-from',
+      'x-term2-replay-to',
+      'content-encoding',
+      'vary',
+    ]) {
       if (typeof upstream.headers[key] === 'string') replayHeaders[key] = upstream.headers[key];
     }
     attachAbortCleanup(request.signal, () => {

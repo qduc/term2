@@ -9,6 +9,7 @@ export type PrivateRoute = {
   workspaceId?: string;
   interactionId?: string;
   imageRef?: string;
+  taskId?: string;
 };
 function decodeOAuthAccountId(encoded: string): string | null {
   try {
@@ -74,7 +75,7 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
   if (method === 'GET' && pathname === '/private/agent/v1/sessions') return { purpose: 'session_list' };
   if (method === 'GET' && pathname === '/private/agent/v1/sessions/events') return { purpose: 'session_list_events' };
   const match = pathname.match(
-    /^\/private\/agent\/v1\/sessions\/([A-Za-z0-9_-]{1,256})(?:\/(messages|abort|events|config|commands|rewind-targets|rewind|edit-retry|queue|tasks|files|file|quota|goal|interactions\/([A-Za-z0-9_:-]{1,256})|images\/([0-9a-f]{32})))?$/,
+    /^\/private\/agent\/v1\/sessions\/([A-Za-z0-9_-]{1,256})(?:\/(messages|abort|events|config|commands|rewind-targets|rewind|edit-retry|queue|tasks|files|file|quota|history|goal|interactions\/([A-Za-z0-9_:-]{1,256})|images\/([0-9a-f]{32})|branches\/([A-Za-z0-9_-]{1,256})))?$/,
   );
   if (!match) return null;
   const sessionId = match[1]!;
@@ -94,6 +95,9 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
   if (method === 'GET' && match[2]?.startsWith('images/'))
     return { purpose: 'session_image', sessionId, imageRef: match[4] };
   if (method === 'GET' && match[2] === 'quota') return { purpose: 'session_quota', sessionId };
+  if (method === 'GET' && match[2] === 'history') return { purpose: 'session_history', sessionId };
+  if (method === 'GET' && match[2]?.startsWith('branches/'))
+    return { purpose: 'session_branch', sessionId, taskId: match[5] };
   if (method === 'POST' && match[2] === 'goal') return { purpose: 'session_goal', sessionId };
   if (method === 'POST' && match[2]?.startsWith('interactions/'))
     return { purpose: 'interaction_resolve', sessionId, interactionId: match[3] };

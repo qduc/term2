@@ -33,7 +33,10 @@ function OpenedTranscript(position: TranscriptPosition) {
   const turns = useSessionView((v) => v.turns);
   const tailCompletions = useSessionView((v) => v.session?.tailCompletionNotices);
   const rolledOver = useSessionView((v) => v.session?.rolledOver === true);
-  const previousSegments = useSessionView((v) => v.session?.previousSegments);
+  const deferredPreviousSegmentCount = useSessionView((v) => v.session?.deferredPreviousSegmentCount ?? 0);
+  const previousSegments = useSessionView((v) =>
+    (v.session?.deferredPreviousSegmentCount ?? 0) > 0 ? undefined : v.session?.previousSegments,
+  );
   // undefined: no snapshot yet; null: show everything. Capture the boundary only on the first snapshot.
   const [boundary, setBoundary] = useState<string | null | undefined>();
   if (hasSnapshot && boundary === undefined) setBoundary(turns.at(-RECENT_TURNS_ON_OPEN)?.turnId ?? null);
@@ -57,11 +60,15 @@ function OpenedTranscript(position: TranscriptPosition) {
   );
   return (
     <>
-      {rolledOver && previousSegments?.some((segment) => segment.length > 0) && (
+      {rolledOver && (deferredPreviousSegmentCount > 0 || previousSegments?.some((segment) => segment.length > 0)) && (
         <button
           type="button"
           aria-expanded={showEarlier}
-          onClick={() => setShowEarlier((open) => !open)}
+          onClick={() => {
+            const next = !showEarlier;
+            setShowEarlier(next);
+            if (next && deferredPreviousSegmentCount > 0) void shell.session.loadHistory();
+          }}
           className="-ml-2 flex min-h-7 w-fit items-center gap-2 rounded-control px-2 py-1 text-ui text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <History aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />

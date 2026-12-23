@@ -285,38 +285,49 @@ export class DirectGlobalConfiguration {
     if (refresh && providerId !== undefined && !ids.includes(providerId)) {
       throw new DirectHostConfigError('validation_error', 'config');
     }
-    const models: ModelCatalogEntry[] = [];
-    const seen = new Set<string>();
-    let failed = 0;
-    for (const provider of ids) {
-      if (seen.has(provider)) continue;
-      seen.add(provider);
-      try {
-        const loaded = await this.models.load(
-          provider,
-          refresh && (!providerScoped || providerId === provider),
-          providerScoped && providerId !== provider,
-        );
-        if (!loaded || !Array.isArray(loaded.models)) continue;
-        for (const model of loaded.models) {
-          if (!model || typeof model.id !== 'string' || model.id.length === 0) continue;
-          models.push({
+    // Providers are independent endpoints; loading them together bounds the request by the
+    // slowest catalog instead of the sum of every provider's timeout.
+    const results = await Promise.all(
+      [...new Set(ids)].map(async (provider) => {
+        try {
+          return {
             provider,
-            id: model.id,
-            ...(typeof model.name === 'string' ? { name: model.name } : {}),
-            ...(typeof model.default_reasoning_level === 'string'
-              ? { default_reasoning_level: model.default_reasoning_level }
-              : {}),
-            ...(typeof model.contextWindow === 'number' && Number.isFinite(model.contextWindow)
-              ? { contextWindow: model.contextWindow }
-              : {}),
-            ...catalogDetails(provider, model.id),
-          });
+            loaded: await this.models.load(
+              provider,
+              refresh && (!providerScoped || providerId === provider),
+              providerScoped && providerId !== provider,
+            ),
+          };
+        } catch {
+          return { provider, failed: true as const };
         }
-      } catch {
+      }),
+    );
+    const models: ModelCatalogEntry[] = [];
+    let failed = 0;
+    for (const result of results) {
+      if ('failed' in result) {
         // Omit the provider's error text; it can contain request material.
         // Count the failure so an empty list is not reported as a successful catalog.
         failed += 1;
+        continue;
+      }
+      const { provider, loaded } = result;
+      if (!loaded || !Array.isArray(loaded.models)) continue;
+      for (const model of loaded.models) {
+        if (!model || typeof model.id !== 'string' || model.id.length === 0) continue;
+        models.push({
+          provider,
+          id: model.id,
+          ...(typeof model.name === 'string' ? { name: model.name } : {}),
+          ...(typeof model.default_reasoning_level === 'string'
+            ? { default_reasoning_level: model.default_reasoning_level }
+            : {}),
+          ...(typeof model.contextWindow === 'number' && Number.isFinite(model.contextWindow)
+            ? { contextWindow: model.contextWindow }
+            : {}),
+          ...catalogDetails(provider, model.id),
+        });
       }
     }
     if (models.length === 0 && failed > 0) {

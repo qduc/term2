@@ -15,6 +15,9 @@ export async function GET(request: Request) {
       method: 'GET',
       rpcPath: rpc.models,
       query: `${buildQuery(page)}${refresh ? '&refresh=1' : ''}${scope}`,
+      // Each uncached provider catalog has a 30s host timeout, now loaded concurrently;
+      // keep the BFF transport timeout above that bounded model-list request.
+      timeoutMs: 45_000,
     });
   } catch (error) {
     return errorResponse(error);

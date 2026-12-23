@@ -369,14 +369,14 @@ async function listSessions(
   input: ServerRequest,
   principal: Principal,
 ): Promise<ServerResult> {
+  const workspaceId = input.url.searchParams.get('workspaceId') ?? undefined;
+  if (workspaceId !== undefined && !validate.isOpaqueId(workspaceId)) {
+    return publicError(400, 'validation_error', 'workspace filter is invalid');
+  }
   if (dependencies.sessionIndex) {
     const requestedLimit = validate.parseQueryLimit(input.url.searchParams.get('limit')) ?? 20;
     const limit = Math.max(1, Math.min(100, requestedLimit));
     const cursor = input.url.searchParams.get('cursor') ?? undefined;
-    const workspaceId = input.url.searchParams.get('workspaceId') ?? undefined;
-    if (workspaceId !== undefined && !validate.isOpaqueId(workspaceId)) {
-      return publicError(400, 'validation_error', 'workspace filter is invalid');
-    }
     const page = await dependencies.sessionIndex.list(principal, {
       limit,
       ...(cursor ? { cursor } : {}),
@@ -425,11 +425,14 @@ async function listSessions(
   items.sort((a, b) =>
     a.updatedAt > b.updatedAt ? -1 : a.updatedAt < b.updatedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );
+  // The fallback has no index (and no cursor scope): the workspace filter applies to the gathered
+  // items here, so a per-folder page is that folder's chats in the same order, not the global top.
+  const scoped = workspaceId ? items.filter((item) => item.workspaceId === workspaceId) : items;
   const remaining = after
-    ? items.filter(
+    ? scoped.filter(
         (item) => item.updatedAt < after.updatedAt || (item.updatedAt === after.updatedAt && item.id > after.id),
       )
-    : items;
+    : scoped;
   const sessions = remaining.slice(0, limit);
   const last = sessions[sessions.length - 1];
   const nextCursor =

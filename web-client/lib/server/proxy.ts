@@ -95,18 +95,30 @@ export function validatePageCursor(value: string | null): string | null {
   return value;
 }
 
-export function parsePage(request: Request): { limit: number; cursor: string | null } {
+export function parsePage(
+  request: Request,
+  options?: { workspaceId?: boolean },
+): { limit: number; cursor: string | null; workspaceId?: string | null } {
   const url = new URL(request.url);
   const limitRaw = url.searchParams.get('limit');
   const limit = limitRaw === null ? 50 : Number.parseInt(limitRaw, 10);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
     throw new LocalValidationError('Invalid page size');
   }
-  return { limit, cursor: validatePageCursor(url.searchParams.get('cursor')) };
+  const workspaceRaw = options?.workspaceId ? url.searchParams.get('workspaceId') : null;
+  return {
+    limit,
+    cursor: validatePageCursor(url.searchParams.get('cursor')),
+    ...(options?.workspaceId
+      ? { workspaceId: workspaceRaw === null ? null : validateOpaqueId(workspaceRaw, 'workspace ID') }
+      : {}),
+  };
 }
 
-export function buildQuery(page: { limit: number; cursor: string | null }): string {
-  return page.cursor ? `?limit=${page.limit}&cursor=${page.cursor}` : `?limit=${page.limit}`;
+export function buildQuery(page: { limit: number; cursor: string | null; workspaceId?: string | null }): string {
+  return `?limit=${page.limit}${page.cursor ? `&cursor=${page.cursor}` : ''}${
+    page.workspaceId ? `&workspaceId=${page.workspaceId}` : ''
+  }`;
 }
 
 export async function readJsonBody(request: Request): Promise<Record<string, unknown>> {

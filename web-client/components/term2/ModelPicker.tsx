@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, Loader2, RefreshCw, Search, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -72,7 +72,32 @@ export const ModelPicker = memo(function ModelPicker({
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState<PickerTab>('all');
+  const [tab, setTabState] = useState<PickerTab>('all');
+  const tabTouchedRef = useRef(false);
+  const defaultAppliedRef = useRef(false);
+
+  // Default to Favorites once, when favorites exist, unless the user has already picked a tab.
+  const favoriteCount = useMemo(() => {
+    const raw = settings?.settings.safeDefaults['agent.favoriteModels']?.value;
+    const favorites = new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []);
+    let count = 0;
+    for (const model of models) {
+      if (favorites.has(`${model.provider}/${model.id}`) || favorites.has(model.id)) count += 1;
+    }
+    return count;
+  }, [models, settings]);
+
+  useEffect(() => {
+    if (favoriteCount > 0 && !tabTouchedRef.current && !defaultAppliedRef.current) {
+      defaultAppliedRef.current = true;
+      setTabState('favorites');
+    }
+  }, [favoriteCount]);
+
+  const handleTabChange = useCallback((nextTab: PickerTab) => {
+    tabTouchedRef.current = true;
+    setTabState(nextTab);
+  }, []);
 
   const providerLabels = useMemo(() => {
     const map = new Map<string, string>();
@@ -145,7 +170,7 @@ export const ModelPicker = memo(function ModelPicker({
             note={note}
             warning={warning}
             onQueryChange={setQuery}
-            onTabChange={setTab}
+            onTabChange={handleTabChange}
             onSelectModel={onSelectModel}
             onSelectEffort={onSelectEffort}
             onToggleFavorite={onToggleFavorite}

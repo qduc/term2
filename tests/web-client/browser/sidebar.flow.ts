@@ -116,6 +116,48 @@ test('Recent, Folders and search each show an open chat only once', async ({ pag
   await expect(review).toHaveAttribute('aria-current', 'page');
 });
 
+test('Folders caps each folder at a page and loads older chats under that folder only', async ({ page, launch }) => {
+  const titles = Array.from({ length: 12 }, (_, index) => `Folder chat ${index + 1}`);
+  const scripts: Record<string, [{ text: string }]> = {};
+  for (const [index, title] of titles.entries()) scripts[title] = [{ text: `Reply ${index + 1}.` }];
+  scripts['Other folder chat 1'] = [{ text: 'Other reply 1.' }];
+  scripts['Other folder chat 2'] = [{ text: 'Other reply 2.' }];
+  const app = await launch({ folders: ['second-folder'], scripts });
+  const list = page.getByRole('region', { name: 'Chats and folders' });
+
+  await openDraftChat(page, app);
+  for (const [index, title] of titles.entries()) {
+    await send(page, title);
+    await expect(page.getByText(`Reply ${index + 1}.`, { exact: true })).toBeVisible();
+    if (index < titles.length - 1) {
+      await list.getByRole('button', { name: 'New chat in flow-workspace' }).click();
+    }
+  }
+  await list.getByRole('button', { name: 'Add a folder' }).click();
+  await addFolderFromDialog(page, 'second-folder');
+  await expect(page.getByRole('heading', { level: 1, name: 'New chat', exact: true })).toBeVisible();
+  await send(page, 'Other folder chat 1');
+  await expect(page.getByText('Other reply 1.', { exact: true })).toBeVisible();
+  await list.getByRole('button', { name: 'New chat in second-folder' }).click();
+  await send(page, 'Other folder chat 2');
+  await expect(page.getByText('Other reply 2.', { exact: true })).toBeVisible();
+
+  await list.getByRole('button', { name: 'Folders', exact: true }).click();
+  const row = (title: string) => list.getByRole('button', { name: new RegExp(`^${title},`) });
+  const olderButtons = list.getByRole('button', { name: /^Load older chats/ });
+  await expect(row('Folder chat 12')).toHaveCount(1);
+  await expect(row('Folder chat 1')).toHaveCount(0);
+  await expect(row('Other folder chat 1')).toHaveCount(1);
+  await expect(olderButtons).toHaveCount(1);
+  await expect(list.getByRole('button', { name: 'Load older chats in flow-workspace' })).toBeVisible();
+  await expect(list.getByRole('button', { name: 'Load older chats in second-folder' })).toHaveCount(0);
+
+  await list.getByRole('button', { name: 'Load older chats in flow-workspace' }).click();
+  await expect(row('Folder chat 1')).toHaveCount(1);
+  await expect(row('Folder chat 2')).toHaveCount(1);
+  await expect(olderButtons).toHaveCount(0);
+});
+
 /** The open chat's heading, its sidebar row and the canonical session list all show `title`. */
 async function expectChatTitle(page: Page, origin: string, title: string): Promise<void> {
   const sidebar = page.locator('aside[aria-label="Chat history and folders"]');
@@ -218,31 +260,6 @@ test('a chat keeps its title through a context rollover', async ({ page, launch 
   expect(app.model.unscripted()).toEqual([]);
 });
 
-/** The sidebar's running dot is read from the chat list, which must follow the session's live status. */
-test('sidebar marks the running thread', async ({ page, launch }) => {
-  const prompt = 'hold while the sidebar is checked';
-  const reply = 'the held reply';
-  const app = await launch({ scripts: { [prompt]: [{ text: reply, hold: 'sidebar-hold' }] } });
-  const runningDot = page.locator('aside[aria-label="Chat history and folders"] [title="Running"]');
-
-  await openDraftChat(page, app);
-  await send(page, prompt);
-  await app.model.held('sidebar-hold');
-  await expect(page.getByRole('button', { name: 'Stop agent turn' })).toBeVisible();
-
-  const response = await page.request.get(`${app.origin}/api/agent/sessions?limit=20`);
-  expect(response.ok()).toBe(true);
-  const sessions = (await response.json()) as { sessions: { status: string }[] };
-  expect(sessions.sessions.map((session) => session.status)).toContain('running');
-
-  // Only one copy of the chat is visible, so it has one running dot.
-  await expect(runningDot).toHaveCount(1);
-
-  app.model.release('sidebar-hold');
-  await expectNoRunningTurn(page);
-  await expect.poll(() => runningDot.count()).toBe(0);
-});
-
 test('sidebar pushes live status changes for a chat running in the background', async ({ page, launch }) => {
   const prompt = 'background chat status push';
   const reply = 'finished while another view is open';
@@ -252,7 +269,8 @@ test('sidebar pushes live status changes for a chat running in the background', 
   await openDraftChat(page, app);
   await send(page, prompt);
   await app.model.held('bg-sidebar-hold');
-  await expect.poll(() => runningDot.count()).toBeGreaterThan(0);
+  // Only one copy of the chat is visible, so it has one running dot.
+  await expect(runningDot).toHaveCount(1);
 
   // Leave the running chat for a new draft so it is no longer the open chat.
   await page

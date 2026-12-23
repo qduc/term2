@@ -22,6 +22,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
   const startingChat = useChatFacts((f) => f.startingChat);
   const firstMessages = useChatFacts((f) => f.firstMessages, shallowEqual);
   const chats = useStoreSelector(shell.data.chats, (s) => s.data);
+  const folderCursors = useStoreSelector(shell.data.folderCursors, (s) => s);
   const loadingSessions = useStoreSelector(shell.data.chats, (s) => s.loading && !s.loaded);
   const folders = useStoreSelector(shell.data.folders, (s) => s.data);
   const loadingWorkspaces = useStoreSelector(shell.data.folders, (s) => s.loading && !s.loaded);
@@ -101,6 +102,8 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
           allowWrite={allowWrite}
           nextCursor={chats.nextCursor}
           onNextPage={() => shell.data.loadMoreChats()}
+          folderCursors={folderCursors}
+          onLoadOlderFolder={(workspaceId) => shell.data.loadMoreChatsForWorkspace(workspaceId)}
           reveal={sidebarReveal}
         />
         )}

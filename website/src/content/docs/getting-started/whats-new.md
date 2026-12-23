@@ -13,6 +13,15 @@ Also in 2.8.0: [pair browsers on a trusted LAN](/term2/remote/web-gateway/) or [
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.12.0 - December 23, 2026
+
+- Edits to `AGENTS.md` (project and global), changes to the skills catalog and a new UTC date reach a running session with your next message, without rewriting earlier messages. See [Project instructions and skills](/term2/getting-started/#project-instructions-and-skills).
+- The web model picker refreshes the current provider or all providers, opens on Favorites when you have some, and scrolls its provider tabs with the mouse wheel.
+- The web sidebar's Folders tab pages chats per folder with its own **Load older chats** button.
+- Web chats open with less data: earlier rolled-over context and subagent transcripts load on demand, and event streams are gzip-compressed.
+
+See the [2.12.0 changelog](https://github.com/qduc/term2/blob/v2.12.0/CHANGELOG.md) for details.
+
 ## 2.11.0 - December 21, 2026
 
 - Models are sized from the provider's reported context window ahead of the vendored catalogue across Codex, Grok, OpenRouter, the OpenAI catalogue, and OpenAI-compatible custom gateways. Precedence is now your `contextWindows` declaration, then the provider-reported window, then the built-in catalogue, then the 500,000-token assumption; the model-list cache bumps to v4 so cached entries refetch. See [Custom Configured Providers](/term2/providers/#custom-configured-providers-anthropic-gemini-local-models).

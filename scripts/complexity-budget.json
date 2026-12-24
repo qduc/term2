@@ -4,7 +4,7 @@
   "maxFolderFiles": 15,
   "folderCeilings": {
     "src/app": {
-      "files": 41,
+      "files": 38,
       "reason": "Direct CLI application composition root, command dispatch, and setup workflows; to be decomposed into domain submodules in Phase 3. One more file (77) for the web OAuth sign-in redirect-paste workflow added in #595; it belongs with the other login workflows and goes when they are grouped."
     },
     "src/clients/control": {
@@ -12,7 +12,7 @@
       "reason": "Control socket client protocol handlers, event bridges, and IPC framing for external orchestration."
     },
     "src/clients/tui": {
-      "files": 52,
+      "files": 48,
       "reason": "Terminal UI root components, hooks, layout, and session rendering; to be partitioned into submodules as the TUI matures."
     },
     "src/clients/tui/menus": {

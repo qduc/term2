@@ -246,11 +246,11 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       '@qduc/agent-core':
-        specifier: 0.3.0-alpha.6
-        version: 0.3.0-alpha.6
+        specifier: 0.4.0-alpha.0
+        version: 0.4.0-alpha.0
       '@qduc/agent-wire':
-        specifier: 0.2.4
-        version: 0.2.4
+        specifier: 0.2.5
+        version: 0.2.5
       '@qduc/web-fetch':
         specifier: ^0.1.4
         version: 0.1.4
@@ -434,8 +434,8 @@ importers:
   web-client:
     dependencies:
       '@qduc/agent-wire':
-        specifier: 0.2.4
-        version: 0.2.4
+        specifier: 0.2.5
+        version: 0.2.5
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1461,12 +1461,12 @@ packages:
   '@pondwader/socks5-server@1.0.10':
     resolution: {integrity: sha512-bQY06wzzR8D2+vVCUoBsr5QS2U6UgPUQRmErNwtsuI6vLcyRKkafjkr3KxbtGFf9aBBIV2mcvlsKD1UYaIV+sg==}
 
-  '@qduc/agent-core@0.3.0-alpha.6':
-    resolution: {integrity: sha512-Khr/hyQcUU+tF2Io0uDjNWQvm51qA494BldeF0ffQyfxfqv65W8OnRtpy1oCX6kCo339uqC4kRpRlVGZoaVSMQ==}
+  '@qduc/agent-core@0.4.0-alpha.0':
+    resolution: {integrity: sha512-cgm6Iix/d6k7i2IP1lpLAx0F/VxXvPobqcuhB151yRLEfoFjqdB1yws4LSh7TIroX/ZzZseNnw1K2DkRjEL1Kw==}
     engines: {node: '>=24'}
 
-  '@qduc/agent-wire@0.2.4':
-    resolution: {integrity: sha512-Dz5hFBt+MeXnrdsmlxAR2EgPjAqUnfv5NKL2kh5ywa4a2GTVpPpbbW+/gUoMzz4vkfNMa/yCCCvhVVgeSbM/vw==}
+  '@qduc/agent-wire@0.2.5':
+    resolution: {integrity: sha512-9oRa1YIPNZfPs7CBWyfFWmZimTu9dWMMmYZNwLpeAx0eHVTbRVWKQC/OU3M1CxQflK4/bmkV9izlYHjcQj5J1A==}
     engines: {node: '>=20'}
 
   '@qduc/web-fetch@0.1.4':
@@ -6493,9 +6493,9 @@ snapshots:
 
   '@pondwader/socks5-server@1.0.10': {}
 
-  '@qduc/agent-core@0.3.0-alpha.6': {}
+  '@qduc/agent-core@0.4.0-alpha.0': {}
 
-  '@qduc/agent-wire@0.2.4': {}
+  '@qduc/agent-wire@0.2.5': {}
 
   '@qduc/web-fetch@0.1.4':
     dependencies:

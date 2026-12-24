@@ -58,6 +58,18 @@ function cleanNode(node: JsonSchemaNode): JsonSchemaNode {
 /**
  * The JSON Schema a model sees for a tool whose parameters Term2 defines in Zod.
  *
+ * `io` selects which side of the schema the model-facing form describes. The
+ * model only ever *produces* arguments, so the default is `'input'`: a field
+ * with a default (e.g. `z.boolean().optional().default(false)`) is not
+ * required, exactly as the local Zod parse treats it. Providers that validate
+ * generated arguments against this schema (rather than trusting the model)
+ * reject a call that omits a field the schema lists as required, so marking
+ * defaulted fields required breaks otherwise-valid calls. `'output'` exists
+ * for schemas already transformed by `toOpenAIStrictToolSchema`, where OpenAI
+ * strict mode requires every property to be listed in `required` (the
+ * optional fields became nullable-with-null-default, so output mode lists
+ * them all); only those callers pass it.
+ *
  * It is `z.toJSONSchema(schema)` minus the fields that carry no information for
  * a model or for a provider that validates arguments, which would otherwise be
  * repeated in every request:
@@ -72,7 +84,10 @@ function cleanNode(node: JsonSchemaNode): JsonSchemaNode {
  * dialect that changes what other keywords mean, so those go out unchanged.
  * Local parsing, validation and approval keep using the Zod schema itself.
  */
-export function modelToolJsonSchema(schema: ZodTypeAny): Record<string, unknown> {
-  const { $schema: _dialect, ...root } = z.toJSONSchema(schema) as JsonSchemaNode;
+export function modelToolJsonSchema(
+  schema: ZodTypeAny,
+  options: { io?: 'input' | 'output' } = {},
+): Record<string, unknown> {
+  const { $schema: _dialect, ...root } = z.toJSONSchema(schema, { io: options.io ?? 'input' }) as JsonSchemaNode;
   return cleanNode(root);
 }

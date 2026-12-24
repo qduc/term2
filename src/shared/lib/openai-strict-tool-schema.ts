@@ -1,4 +1,5 @@
 import { z, type ZodTypeAny } from 'zod';
+import { modelToolJsonSchema } from './model-tool-json-schema.js';
 
 const isZodOptional = (schema: z.ZodTypeAny): schema is z.ZodOptional<any> => schema instanceof z.ZodOptional;
 
@@ -53,3 +54,12 @@ export const toOpenAIStrictToolSchema = <T extends ZodTypeAny>(schema: T): ZodTy
 
   return result;
 };
+
+/**
+ * The JSON Schema a strict provider receives for a tool: the strict transform
+ * above, rendered in output mode so `required` lists every property (strict
+ * mode rejects schemas that omit any), with the model-facing cleanups of
+ * `modelToolJsonSchema` applied.
+ */
+export const toOpenAIStrictToolJsonSchema = (schema: ZodTypeAny): Record<string, unknown> =>
+  modelToolJsonSchema(toOpenAIStrictToolSchema(schema), { io: 'output' });

@@ -23,7 +23,7 @@ import { isPathInScopeSafe, isHostInScope } from '../../session/agent-runtime/sc
 import { getActiveWorkspaceRoot } from '../../tools/workspace/active-workspace-root.js';
 import { getProvider } from '../../model/providers/index.js';
 import { wrapToolInvoke, wrapNeedsApproval } from '../../tools/tool-invoke.js';
-import { toOpenAIStrictToolSchema } from '../../shared/lib/openai-strict-tool-schema.js';
+import { toOpenAIStrictToolJsonSchema } from '../../shared/lib/openai-strict-tool-schema.js';
 import { shouldUseStrictToolSchema, shouldPreferPatchEditingModel } from '../../model/tool-selection-policy.js';
 import { createReadFileToolDefinition } from '../../tools/file/read-file.js';
 import { createHintReadAccess } from '../../tools/file/read-access.js';
@@ -1386,7 +1386,7 @@ export class SubagentToolFactory {
         canonicalParameters,
         parameters:
           useStrictSchema && isZodToolParameterSchema(definition.parameters)
-            ? toOpenAIStrictToolSchema(definition.parameters)
+            ? toOpenAIStrictToolJsonSchema(definition.parameters)
             : definition.parameters,
         // Presentation may omit unavailable options. It must never replace the
         // schema that normalizes, validates, or authorizes execution.

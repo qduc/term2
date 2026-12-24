@@ -27,27 +27,27 @@
           "tools": [
             {
               "name": "shell",
-              "schema": "c7b8c9f3a26f43c4"
+              "schema": "2c5af1b02e76457d"
             },
             {
               "name": "read_file",
-              "schema": "0e0df08b50e8b1ed"
+              "schema": "d309d89406eaaf7a"
             },
             {
               "name": "create_file",
-              "schema": "06daab07f79695a9"
+              "schema": "29670dcb1fc534d6"
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "9a7809b8365bf077"
             },
             {
               "name": "run_subagent",
-              "schema": "96c0c4a4f760b97e"
+              "schema": "4c674e854ab56603"
             },
             {
               "name": "run_code",
-              "schema": "7c9e5c890fdc241b"
+              "schema": "28dada2f48f2050b"
             }
           ],
           "other": {
@@ -93,27 +93,27 @@
           "tools": [
             {
               "name": "shell",
-              "schema": "c7b8c9f3a26f43c4"
+              "schema": "2c5af1b02e76457d"
             },
             {
               "name": "read_file",
-              "schema": "0e0df08b50e8b1ed"
+              "schema": "d309d89406eaaf7a"
             },
             {
               "name": "create_file",
-              "schema": "06daab07f79695a9"
+              "schema": "29670dcb1fc534d6"
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "9a7809b8365bf077"
             },
             {
               "name": "run_subagent",
-              "schema": "96c0c4a4f760b97e"
+              "schema": "4c674e854ab56603"
             },
             {
               "name": "run_code",
-              "schema": "7c9e5c890fdc241b"
+              "schema": "28dada2f48f2050b"
             }
           ],
           "other": {

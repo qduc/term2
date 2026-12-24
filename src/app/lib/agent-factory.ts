@@ -15,8 +15,7 @@ import { ExecutionContext } from '../../tools/execution-context.js';
 import { boundModelToolOutput, trimToolOutput } from '../../shared/utils/output/trim-tool-output.js';
 import { isScriptedToolCall } from '../../shared/utils/output/bound-tool-result.js';
 import { SkillsService } from '../../tools/skills/skills-service.js';
-import { toOpenAIStrictToolSchema } from '../../shared/lib/openai-strict-tool-schema.js';
-import { modelToolJsonSchema } from '../../shared/lib/model-tool-json-schema.js';
+import { toOpenAIStrictToolJsonSchema } from '../../shared/lib/openai-strict-tool-schema.js';
 import {
   shouldUseNativePatchTool as shouldUseNativePatchToolPolicy,
   shouldUseStrictToolSchema,
@@ -240,7 +239,7 @@ export function buildAgentTools({
             ? // Strict-schema path: `parameters` is replaced at runtime by its JSON
               // schema form (the run loop's schema guard handles that). This is
               // an honest JSON-schema substitution, not an erased Zod schema.
-              modelToolJsonSchema(toOpenAIStrictToolSchema(providerParameters))
+              toOpenAIStrictToolJsonSchema(providerParameters)
             : definition.parameters,
         needsApproval: wrapNeedsApproval(
           {

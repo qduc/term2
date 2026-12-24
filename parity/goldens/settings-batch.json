@@ -27,15 +27,15 @@
           "tools": [
             {
               "name": "read_file",
-              "schema": "0e0df08b50e8b1ed"
+              "schema": "d309d89406eaaf7a"
             },
             {
               "name": "grep",
-              "schema": "30d8543e40cb4bf6"
+              "schema": "143b3c0c45dcba62"
             },
             {
               "name": "glob",
-              "schema": "88a3b1f2c9b86f7f"
+              "schema": "9685d6189bd0803f"
             }
           ],
           "other": {

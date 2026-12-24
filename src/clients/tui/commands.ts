@@ -300,9 +300,9 @@ export async function directSlashCommand(
       // Legacy's manual-compaction and compact-command wording, word for word.
       const outcome = result.kind === 'finished' || result.kind === 'rejected' ? result.receipt?.outcome : undefined;
       if (outcome?.kind === 'compacted')
-        return `Context compacted locally (${outcome.tokensBefore ?? '?'} → ${
-          outcome.tokensAfter ?? '?'
-        } estimated tokens).`;
+        return outcome.tokensBefore === undefined
+          ? 'Context compacted locally.'
+          : `Context compacted locally (was ${outcome.tokensBefore} tokens; the next response reports the new size).`;
       if (result.kind === 'rejected' || result.kind === 'error') {
         const message = outcome?.kind === 'rejected' ? outcome.message : result.message.replace(/^[a-z_]+: /, '');
         // Legacy manual-compaction.ts's texts.

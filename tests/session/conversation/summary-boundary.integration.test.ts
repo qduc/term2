@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import type { Item, ItemId, Model, ModelRequest, ToolCallId } from '../../../src/model/index.js';
+import { ModelFailure } from '../../../src/model/failure.js';
 import { createConversation, openConversation } from '../../../src/session/conversation.js';
 import type { Conversation, Turn } from '../../../src/session/types.js';
 import { createLog, openLog, readFacts } from '../../../src/session/log.js';
@@ -45,6 +46,7 @@ function fixture(refresh?: ReturnType<typeof createPromptRefresh>) {
   roots.push(root);
   const requests: ModelRequest[] = [];
   let failSummary = false;
+  let refusePrefix = false;
   const model: Model = {
     ref: modelRef,
     contextWindow: 100_000,
@@ -55,6 +57,8 @@ function fixture(refresh?: ReturnType<typeof createPromptRefresh>) {
       const summary =
         input.includes('[Host context-compaction request]') || input.includes('# Historical transcript chunk');
       if (summary && failSummary) throw new Error('Fixture summary failed');
+      if (refusePrefix && input.includes('[Host context-compaction request]'))
+        throw new ModelFailure({ kind: 'context_overflow', message: 'Fixture prefix too large', retryable: false });
       yield {
         type: 'text_delta',
         delta: summary ? 'A short checkpoint.' : requests.length === 1 ? 'accepted context '.repeat(1000) : 'Done.',
@@ -67,7 +71,6 @@ function fixture(refresh?: ReturnType<typeof createPromptRefresh>) {
     models: { resolve: () => model, list: () => [modelRef] },
     compaction: {
       contextWindow: 100_000,
-      maxRequestInputTokens: undefined as number | undefined,
       settings: { enabled: false, mode: 'local' as const, compactThreshold: 0.8, compactThresholdTokens: null },
     },
   };
@@ -90,7 +93,7 @@ function fixture(refresh?: ReturnType<typeof createPromptRefresh>) {
     log,
     failSummary: () => (failSummary = true),
     allowSummary: () => (failSummary = false),
-    limitSummary: (limit: number) => (deps.compaction.maxRequestInputTokens = limit),
+    refusePrefix: () => (refusePrefix = true),
     async reopen() {
       await conversation.close();
       const reopened = openConversation({ ...deps, log: openLog(log.path), facts: readFacts(log.path) });
@@ -200,7 +203,7 @@ it('keeps chunk summaries tool-free after session preparation and restores norma
     tools: [{ name: 'fixture_tool', description: 'schema padding '.repeat(1500), inputSchema: { type: 'object' } }],
   };
   for (const id of ['first', 'second', 'third']) await drain(f.conversation.run({ ...request, input: [user(id)] }));
-  f.limitSummary(8000);
+  f.refusePrefix();
   const result = await f.conversation.command(
     { commandId: 'chunked-compaction', operation: { kind: 'compact' } },
     request,

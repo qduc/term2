@@ -46,3 +46,12 @@ Record choices that would be expensive to rediscover or easy to reverse by accid
 - **Check protecting it**: `node scripts/check-layers.mjs`.
 - **Contract**: [Source layers](architecture/layers.md#layers).
 - **Revisit when**: Layer boundaries are redesigned.
+
+## 2026-12: Token counts come only from provider responses
+
+- **Constraint**: A bytes/4 estimate decided whether a request was sent. It counted image base64 as text, called a request of about 102k tokens 222k, and refused it with more than half of the window free.
+- **Alternative considered**: Correct the estimate with a fixed allowance per image. The owner rejected it: every content type and tokenizer needs its own correction, and each miss blocks work.
+- **Consequence for users and contributors**: Term2 never refuses a request for its predicted size. Reported usage schedules compaction, and a provider's overflow refusal forces one compaction and a resend. A configured `agent.maxRequestInputTokens` takes effect after the provider reports passing it. Recognizing overflow errors (`src/model/failure.ts`) is now what recovers an oversized request.
+- **Check protecting it**: `tests/cli/automatic-compaction.integration.test.ts`.
+- **Contract**: [Model request input admission](../src/engine/INTEGRATION.md#model-request-input-admission) and [Release agent-core](reference/release-agent-core.md).
+- **Revisit when**: A provider charges for refused requests, or refuses them in a way that cannot be recognized.

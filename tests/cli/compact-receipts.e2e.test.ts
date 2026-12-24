@@ -147,8 +147,8 @@ it(
     for (let i = 0; i < 100 && !releaseSummary; i++) await new Promise((resolve) => setTimeout(resolve, 25));
     expect(releaseSummary).toBeDefined();
     releaseSummary!();
-    await session.waitForOutput('estimated tokens).', 30_000);
-    expect(session.getVisibleOutput()).toMatch(/Context compacted locally \(\d+ → \d+ estimated tokens\)\./);
+    await session.waitForOutput('Context compacted locally', 30_000);
+    expect(session.getVisibleOutput()).toMatch(/Context compacted locally/);
     await waitForHarnessComposerValue(idlePath, '', { timeoutMs: 30_000 });
     const beforeLater = session.getVisibleOutput().length;
     await sendLine(session, idlePath, 'after compaction');

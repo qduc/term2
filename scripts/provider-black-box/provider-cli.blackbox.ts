@@ -163,38 +163,6 @@ describe('assembled provider CLI black-box', () => {
       await workspace.cleanup();
     }
   });
-  it('rejects excessive input before the shipped CLI makes any provider request', async () => {
-    server = await startFakeProviderHttpServer({ scenario: 'success', protocol: 'chat-completions' });
-    const result = await runIsolatedCli({
-      cwd: process.cwd(),
-      args: ['x'.repeat(100000), '--provider', 'fixture-provider', '--model', 'fixture'],
-      deadlineMs: 15000,
-      prepare: async (_root, paths) => {
-        await mkdir(paths.logDir, { recursive: true });
-        await writeFile(
-          join(paths.logDir, 'settings.json'),
-          JSON.stringify({
-            agent: { modelSelection: { model: 'fixture', provider: 'fixture-provider' }, maxRequestInputTokens: 1000 },
-            app: { liteMode: true },
-            providers: [
-              {
-                id: 'fixture-provider',
-                name: 'fixture-provider',
-                type: 'openai-compatible',
-                baseUrl: server?.baseUrl,
-                apiKey: 'fixture-key',
-              },
-            ],
-          }),
-        );
-      },
-    });
-    expect(result.timedOut).toBe(false);
-    expect(result.exitCode).not.toBe(0);
-    expect(`${result.stdout}\n${result.stderr}`).toContain('configured ceiling');
-    expect(server.requests).toHaveLength(0);
-  });
-
   it('applies the supervised output profile on the actual wire while allowing useful work', async () => {
     server = await startFakeProviderHttpServer({ scenario: 'success', protocol: 'chat-completions' });
     const result = await runIsolatedCli({

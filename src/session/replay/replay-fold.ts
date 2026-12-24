@@ -370,12 +370,6 @@ export function createReplayFold(): ReplayFold {
         compactionState =
           fact.reason === 'compaction'
             ? {
-                ...(fact.rearmAtEstimatedTokens === undefined
-                  ? {}
-                  : { rearmAtEstimatedTokens: fact.rearmAtEstimatedTokens }),
-                ...(fact.rearmAtRenderedTokens === undefined
-                  ? {}
-                  : { rearmAtRenderedTokens: fact.rearmAtRenderedTokens }),
                 ...(fact.checkpointReceipts === undefined ? {} : { checkpointReceipts: fact.checkpointReceipts }),
               }
             : undefined;

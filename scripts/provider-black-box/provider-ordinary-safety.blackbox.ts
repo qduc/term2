@@ -77,42 +77,28 @@ it('admits input beyond the old universal ceiling when known capacity permits', 
   expect(server!.requests[0]!.body).toMatchObject({ max_tokens: 32000 });
 });
 
-it('pauses before dispatch on a known small model with fresh defaults', async () => {
+it('lets the provider decide whether a long request fits a small known model', async () => {
   const lease = await setup('success');
   const result = await lease.runCli({
     cwd: process.cwd(),
     args: ['x'.repeat(40000), '--provider', 'fixture-provider', '--model', 'gpt-4', '--json'],
     deadlineMs: 15000,
   });
-  expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(2);
-  expect(result.stdout).toContain('context_paused');
-  expect(result.stdout).toContain(await resumeLocator(lease));
-  expect(server!.requests).toHaveLength(0);
+  expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+  expect(server!.requests).toHaveLength(1);
 });
 
-it.each([undefined, 'warn'] as const)(
-  'enforces an explicit smaller input ceiling with escalation=%s and retains a locator',
-  async (escalation) => {
-    const lease = await setup('success', {
-      maxRequestInputTokens: 96000,
-      ...(escalation ? { runBudget: { escalation } } : {}),
-    });
-    const result = await lease.runCli({
-      cwd: process.cwd(),
-      args: [...Array(5).fill('x'.repeat(100000)), '--provider', 'fixture-provider', '--model', 'fixture', '--json'],
-      deadlineMs: 15000,
-    });
-    expect(result.timedOut).toBe(false);
-    expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(2);
-    expect(result.stdout).toContain('context_paused');
-    expect(result.stdout).toContain('request_input_limit');
-    expect(result.stdout).toContain(await resumeLocator(lease));
-    expect(server!.requests).toHaveLength(0);
-    const logs = (await readdir(lease.paths.conversationsDir)).filter((name) => name.endsWith('.jsonl'));
-    expect(logs).toHaveLength(1);
-    expect(await readFile(join(lease.paths.conversationsDir, logs[0]!), 'utf8')).toContain('x'.repeat(1000));
-  },
-);
+it('does not judge an explicit input ceiling by the size of the request', async () => {
+  // The fixture reports a handful of input tokens for a prompt of 500 kB.
+  const lease = await setup('success', { maxRequestInputTokens: 96000 });
+  const result = await lease.runCli({
+    cwd: process.cwd(),
+    args: [...Array(5).fill('x'.repeat(100000)), '--provider', 'fixture-provider', '--model', 'fixture', '--json'],
+    deadlineMs: 15000,
+  });
+  expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+  expect(server!.requests).toHaveLength(1);
+});
 
 it('retains unknown-model work after structured provider overflow without retrying', async () => {
   const lease = await setup('context-overflow', { retryAttempts: 2 });

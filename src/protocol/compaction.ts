@@ -1,9 +1,8 @@
-/** Accepted compaction lifecycle projection. Estimates and request evidence are
+/** Accepted compaction lifecycle projection. Request evidence is
  * public audit data, never a second accounting or a synthesized outcome. */
 import type { DirectCompactionFact } from '../session/facts.js';
 import type {
   WireCompactionCompleted,
-  WireCompactionEstimate,
   WireCompactionFailed,
   WireCompactionFailure,
   WireCompactionRequest,
@@ -13,15 +12,6 @@ import type {
 type Started = Extract<DirectCompactionFact, { readonly type: 'compaction_started' }>;
 type Completed = Extract<DirectCompactionFact, { readonly type: 'compaction_completed' }>;
 type Failed = Extract<DirectCompactionFact, { readonly type: 'compaction_failed' }>;
-
-function estimate(value: Started['before']): WireCompactionEstimate {
-  return {
-    renderedInputTokens: value.renderedInputTokens,
-    outputReserveTokens: value.outputReserveTokens,
-    safetyReserveTokens: value.safetyReserveTokens,
-    hardFitTokens: value.hardFitTokens,
-  };
-}
 
 function request(value: Completed['requests'][number]): WireCompactionRequest {
   return {
@@ -68,7 +58,6 @@ export function publicCompactionStarted(fact: Started): WireCompactionStarted {
     compactionId: fact.compactionId,
     trigger: fact.trigger,
     model: { provider: fact.model.provider, model: fact.model.model },
-    before: estimate(fact.before),
     ...(fact.strategy !== undefined ? { strategy: fact.strategy } : {}),
     ...(fact.contextWindow !== undefined ? { contextWindow: fact.contextWindow } : {}),
     ...(fact.maxRequestInputTokens !== undefined ? { maxRequestInputTokens: fact.maxRequestInputTokens } : {}),
@@ -80,7 +69,6 @@ export function publicCompactionCompleted(fact: Completed): WireCompactionComple
   return {
     compactionId: fact.compactionId,
     strategy: fact.strategy,
-    after: estimate(fact.after),
     durationMs: fact.durationMs,
     requests: fact.requests.map(request),
   };

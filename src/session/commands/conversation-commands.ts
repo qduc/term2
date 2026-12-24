@@ -301,8 +301,9 @@ export class ConversationCommands {
             return {
               result: finish({
                 kind: 'compacted',
-                tokensBefore: terminal.compaction.tokensBefore,
-                tokensAfter: terminal.compaction.tokensAfter,
+                ...(terminal.compaction.tokensBefore === undefined
+                  ? {}
+                  : { tokensBefore: terminal.compaction.tokensBefore }),
               }),
             };
           return {

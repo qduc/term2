@@ -360,13 +360,6 @@ export type WireConfiguration = {
   readonly reasoning?: Exclude<(typeof WIRE_REASONING_SELECTIONS)[number], 'default'>;
   readonly temperature?: number;
 };
-/** Native context estimates; these are not measured provider usage. */
-export type WireCompactionEstimate = {
-  readonly renderedInputTokens: number;
-  readonly outputReserveTokens: number;
-  readonly safetyReserveTokens: number;
-  readonly hardFitTokens: number;
-};
 /** Physical request evidence for an attempted compaction; not an extra charge. */
 export type WireCompactionRequest = {
   readonly requestId: string;
@@ -396,7 +389,6 @@ export type WireCompactionStarted = {
   readonly compactionId: string;
   readonly trigger: 'manual' | 'automatic';
   readonly model: WireModel;
-  readonly before: WireCompactionEstimate;
   readonly strategy?: 'native' | 'local';
   readonly contextWindow?: number;
   readonly maxRequestInputTokens?: number | null;
@@ -405,7 +397,6 @@ export type WireCompactionStarted = {
 export type WireCompactionCompleted = {
   readonly compactionId: string;
   readonly strategy: 'native' | 'local';
-  readonly after: WireCompactionEstimate;
   readonly durationMs: number;
   readonly requests: readonly WireCompactionRequest[];
 };

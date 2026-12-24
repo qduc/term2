@@ -209,13 +209,14 @@ export function validateCompactionFact(fact: Record<string, unknown>, fail: (fie
   if (fact['type'] === 'compaction_started') {
     exact(
       fact,
-      ['type', 'turnId', 'compactionId', 'trigger', 'model', 'before'],
-      ['strategy', 'contextWindow', 'maxRequestInputTokens', 'lastCompletedInputTokens'],
+      ['type', 'turnId', 'compactionId', 'trigger', 'model'],
+      // Older logs carry `before`/`after` size estimates. Nothing reads them.
+      ['before', 'strategy', 'contextWindow', 'maxRequestInputTokens', 'lastCompletedInputTokens'],
       'payload',
     );
     if (fact['trigger'] !== 'manual' && fact['trigger'] !== 'automatic') fail('trigger');
     model(fact['model'], 'model');
-    estimate(fact['before'], 'before');
+    if ('before' in fact) estimate(fact['before'], 'before');
     if ('strategy' in fact) strategy(fact['strategy']);
     for (const key of ['contextWindow', 'lastCompletedInputTokens']) if (key in fact) number(fact[key], key);
     if ('maxRequestInputTokens' in fact && fact['maxRequestInputTokens'] !== null)
@@ -225,8 +226,8 @@ export function validateCompactionFact(fact: Record<string, unknown>, fail: (fie
   const completed = fact['type'] === 'compaction_completed';
   exact(
     fact,
-    ['type', 'turnId', 'compactionId', 'durationMs', 'requests', ...(completed ? ['strategy', 'after'] : ['failure'])],
-    [],
+    ['type', 'turnId', 'compactionId', 'durationMs', 'requests', completed ? 'strategy' : 'failure'],
+    completed ? ['after'] : [],
     'payload',
   );
   // Monotonic elapsed time can be fractional; the log clock has no role here.
@@ -256,7 +257,7 @@ export function validateCompactionFact(fact: Record<string, unknown>, fail: (fie
   }
   if (completed) {
     strategy(fact['strategy']);
-    estimate(fact['after'], 'after');
+    if ('after' in fact) estimate(fact['after'], 'after');
     return;
   }
   const failure = objectRecord(fact['failure'], fail, 'failure');

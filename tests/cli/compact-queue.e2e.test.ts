@@ -150,7 +150,7 @@ it('queues a message sent during /compact and sends it after the compaction', { 
   expect(rootBodies.some((body) => body.includes(QUEUED))).toBe(false);
 
   releaseSummary!();
-  await session.waitForOutput('estimated tokens).', 30_000);
+  await session.waitForOutput('Context compacted locally', 30_000);
   await session.waitForOutput('NORMAL_REPLY_4', 60_000);
   expect(order).toEqual(['root-1', 'root-2', 'root-3', 'summary', 'root-4']);
   // The queued message ran against the compacted context.

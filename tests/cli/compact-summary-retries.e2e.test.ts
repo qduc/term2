@@ -208,7 +208,7 @@ it(
     const result = await compactWithFailingSummary(['http-503', 'ok'], 1);
     const context = JSON.stringify({ ...result, output: result.output.slice(-1500) });
     expect(result.summaries, context).toBe(2);
-    expect(result.output, context).toMatch(/Context compacted locally \(\d+ → \d+ estimated tokens\)\./);
+    expect(result.output, context).toMatch(/Context compacted locally/);
     expect(result.finished?.outcome?.kind, context).toBe('compacted');
   },
 );

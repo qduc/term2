@@ -84,6 +84,8 @@ function commandNoticeFor(
   const tokens =
     result.tokensBefore !== undefined && result.tokensAfter !== undefined
       ? ` (${result.tokensBefore} → ${result.tokensAfter} tokens)`
+      : result.tokensBefore !== undefined
+      ? ` (was ${result.tokensBefore} tokens)`
       : '';
   return { tone: 'neutral', message: `Context compacted${tokens}.` };
 }

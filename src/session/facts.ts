@@ -62,7 +62,7 @@ export type SubmissionMetadata = {
 export type TurnOutcomeName = 'completed' | 'cancelled' | 'failed' | 'interrupted';
 
 /** Observed engine lifecycle with its real owning turn, using the sole log's seq/at.
- * Estimates/request references are evidence, not additional usage or transcript edits. */
+ * Request references are evidence, not additional usage or transcript edits. */
 export type DirectCompactionFact = TurnCompactionEvent & { readonly turnId: TurnId };
 
 export type DirectTurnFact =
@@ -206,6 +206,7 @@ export type DirectHistoryFact = {
   /** Exact engine attempt whose replacement was accepted; old/other edits may omit it. */
   readonly compactionId?: string;
   readonly history: readonly Item[];
+  /** Size-estimate holds in older logs. Accepted, not used. */
   readonly rearmAtEstimatedTokens?: number;
   readonly rearmAtRenderedTokens?: number;
   readonly checkpointReceipts?: readonly string[];

@@ -64,7 +64,9 @@ term2 --auto-approve "Fix the typo in README.md"
 
 ### 6. Context Limit Pauses After Upgrading
 
-Requests are checked against the model catalog's context window before sending, reserving output space and an estimation margin. `agent.maxRequestInputTokens` can lower the input ceiling, not raise the model's capacity.
+Term2 does not estimate a request's size or refuse it before sending. It uses the token counts the provider reports: they schedule automatic compaction and are what `agent.maxRequestInputTokens` is checked against, if you set that ceiling. If the provider rejects a request as too long, Term2 compacts once and resends it.
+
+Versions before 2.13.0 estimated the size first and could stop with `request_input_limit: Request cannot fit the known model capacity` on a request that would have fit. Upgrade if you see that message, then run `term2 daemon stop` so the next launch uses the new version.
 
 New installations enable local context compaction in auto mode, but upgrades retain saved settings. If your settings contain `agent.contextCompaction.enabled: false`, enable it to opt in. Earlier releases saved `agent.maxOutputTokens: 32000`; that remains an explicit allocation. Lower it for small-window models, or remove the key from `settings.json` to use the adaptive cap (at most a quarter of a known context window and 32,000 tokens).
 

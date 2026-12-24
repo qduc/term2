@@ -27,27 +27,27 @@
           "tools": [
             {
               "name": "shell",
-              "schema": "c7b8c9f3a26f43c4"
+              "schema": "2c5af1b02e76457d"
             },
             {
               "name": "read_file",
-              "schema": "0e0df08b50e8b1ed"
+              "schema": "d309d89406eaaf7a"
             },
             {
               "name": "create_file",
-              "schema": "06daab07f79695a9"
+              "schema": "29670dcb1fc534d6"
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "9a7809b8365bf077"
             },
             {
               "name": "run_subagent",
-              "schema": "96c0c4a4f760b97e"
+              "schema": "4c674e854ab56603"
             },
             {
               "name": "run_code",
-              "schema": "7c9e5c890fdc241b"
+              "schema": "28dada2f48f2050b"
             }
           ],
           "other": {
@@ -93,27 +93,27 @@
           "tools": [
             {
               "name": "shell",
-              "schema": "c7b8c9f3a26f43c4"
+              "schema": "2c5af1b02e76457d"
             },
             {
               "name": "read_file",
-              "schema": "0e0df08b50e8b1ed"
+              "schema": "d309d89406eaaf7a"
             },
             {
               "name": "create_file",
-              "schema": "06daab07f79695a9"
+              "schema": "29670dcb1fc534d6"
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "9a7809b8365bf077"
             },
             {
               "name": "run_subagent",
-              "schema": "96c0c4a4f760b97e"
+              "schema": "4c674e854ab56603"
             },
             {
               "name": "run_code",
-              "schema": "7c9e5c890fdc241b"
+              "schema": "28dada2f48f2050b"
             }
           ],
           "other": {
@@ -144,7 +144,7 @@
           "tools": [
             {
               "name": "ask_orchestrator",
-              "schema": "453fb37e3e9c28e3"
+              "schema": "22cd4a6f90dc753a"
             },
             {
               "name": "memory_list",
@@ -164,35 +164,35 @@
             },
             {
               "name": "read_file",
-              "schema": "47f8d017a5ca6e4c"
+              "schema": "505685230a855910"
             },
             {
               "name": "grep",
-              "schema": "abc131de31ffd39f"
+              "schema": "df736c654e41d123"
             },
             {
               "name": "glob",
-              "schema": "422e61db9a4ede28"
+              "schema": "3c3478812c56b1a9"
             },
             {
               "name": "read_code_outline",
-              "schema": "e8c4f9b8f052e8b9"
+              "schema": "dd49e412a90a78d5"
             },
             {
               "name": "code_context_search",
-              "schema": "38c52a80bcb56074"
+              "schema": "5e4ea8d8115844eb"
             },
             {
               "name": "web_search",
-              "schema": "28a272d6e9161b99"
+              "schema": "c5e8ea32c5405670"
             },
             {
               "name": "web_fetch",
-              "schema": "1c875206984df0e3"
+              "schema": "6ac30d96f27ae0d4"
             },
             {
               "name": "shell",
-              "schema": "ca0d8458c7742998"
+              "schema": "d3f38c38d8974282"
             }
           ],
           "other": {
@@ -256,27 +256,27 @@
           "tools": [
             {
               "name": "shell",
-              "schema": "c7b8c9f3a26f43c4"
+              "schema": "2c5af1b02e76457d"
             },
             {
               "name": "read_file",
-              "schema": "0e0df08b50e8b1ed"
+              "schema": "d309d89406eaaf7a"
             },
             {
               "name": "create_file",
-              "schema": "06daab07f79695a9"
+              "schema": "29670dcb1fc534d6"
             },
             {
               "name": "search_replace",
-              "schema": "bb6bfe463f32a59a"
+              "schema": "9a7809b8365bf077"
             },
             {
               "name": "run_subagent",
-              "schema": "96c0c4a4f760b97e"
+              "schema": "4c674e854ab56603"
             },
             {
               "name": "run_code",
-              "schema": "7c9e5c890fdc241b"
+              "schema": "28dada2f48f2050b"
             }
           ],
           "other": {

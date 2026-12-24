@@ -1,3 +1,17 @@
+## [2.13.0] - 2026-12-24
+
+### Breaking Changes
+
+- `agent.maxStreamOutputChars` and the 100,000-character reply cutoff are removed. A saved value is ignored; `agent.maxOutputTokens` still limits a reply.
+- Compaction events no longer carry estimated before/after token sizes, and send-preview notices no longer carry `estimatedTokens`. This affects only programs that read Term2's events.
+
+### Bug Fixes
+
+- Stop refusing requests because of an estimated size (`request_input_limit: Request cannot fit the known model capacity`). Token counts now come only from provider responses: they schedule compaction and enforce `agent.maxRequestInputTokens` when it is set.
+- Compact once and resend when a provider rejects a request as too long, and recognize that rejection from more providers.
+- Remove the confirmation prompts for large uncached input and input surges, along with the control socket's `needs_confirmation` refusal.
+- Return the typed text and pasted images when a send is refused, and the typed line when a `/skills` request fails.
+
 ## [2.12.1] - 2026-12-23
 
 ### Bug Fixes

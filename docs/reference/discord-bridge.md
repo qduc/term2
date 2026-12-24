@@ -367,8 +367,7 @@ which may label them as human. Inspect or clear old queued bridge work before
 resuming if that attribution matters; upgrading does not rewrite session history.
 Busy-session admission records `queued` internally and runs when admitted. Remote input—human or
 peer—never answers an outstanding question/approval. The bridge refuses it with a local diagnostic;
-resolve or cancel through the terminal, then send a new request if wanted. Existing
-large-input/surge confirmation guards can also refuse bridge input.
+resolve or cancel through the terminal, then send a new request if wanted.
 
 ## Pause, stop and bounded chains
 

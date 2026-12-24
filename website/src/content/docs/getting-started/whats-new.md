@@ -13,6 +13,15 @@ Also in 2.8.0: [pair browsers on a trusted LAN](/term2/remote/web-gateway/) or [
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.13.0 - December 24, 2026
+
+- Term2 no longer refuses a request because it estimated that the request would not fit the model. It uses the token counts providers report, and compacts once and resends when a provider rejects a request as too long. See [Context limit pauses](/term2/troubleshooting/#6-context-limit-pauses-after-upgrading).
+- The confirmation prompts for large uncached input and input surges are gone; Enter always sends.
+- Replies are no longer cut off at 100,000 characters. `agent.maxStreamOutputChars` is removed and a saved value is ignored; `agent.maxOutputTokens` still limits a reply.
+- A refused send returns your text and pasted images to the terminal prompt.
+
+See the [2.13.0 changelog](https://github.com/qduc/term2/blob/v2.13.0/CHANGELOG.md) for details.
+
 ## 2.12.0 - December 23, 2026
 
 - Edits to `AGENTS.md` (project and global), changes to the skills catalog and a new UTC date reach a running session with your next message, without rewriting earlier messages. See [Project instructions and skills](/term2/getting-started/#project-instructions-and-skills).

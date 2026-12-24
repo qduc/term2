@@ -90,9 +90,11 @@ describe('settings.json version', () => {
 
     const migrated = readSettings();
     expect(migrated.version).toBe(CURRENT_VERSION);
-    const { runBudget, ...supportedAgent } = saved.agent;
+    const { runBudget, maxStreamOutputChars, ...supportedAgent } = saved.agent;
     expect(runBudget).toBeDefined();
+    expect(maxStreamOutputChars).toBeDefined();
     expect(migrated.agent).not.toHaveProperty('runBudget');
+    expect(migrated.agent).not.toHaveProperty('maxStreamOutputChars');
     // Includes memory.directory: the snapshot's path is another machine's, and an existing value is kept.
     expectNothingLost({ ...saved, agent: supportedAgent }, migrated);
     expect(migrated.memory.directory).toBe(saved.memory.directory);

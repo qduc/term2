@@ -257,7 +257,7 @@ function conversation(
     const snapshot = planned?.accepted
       ? { history: planned.history!, compactionState: planned.compactionState }
       : liveReplay();
-    const { input: _input, notice: _notice, submission: _submission, previewMode: _previewMode, ...settings } = request;
+    const { input: _input, notice: _notice, submission: _submission, modeLabel: _modeLabel, ...settings } = request;
     if (settings?.model) {
       const refusal = foreignCompactionRefusal(snapshot.history, settings.model.provider);
       if (refusal) throw new Error(refusal);
@@ -402,23 +402,6 @@ function conversation(
         journal,
         environment: environment(),
       }),
-    snapshotInputPreview(request) {
-      if (closed || journal.failure) throw new Error(journal.failure?.message ?? 'Session is closed');
-      if (request?.model) {
-        const refusal = foreignCompactionRefusal(liveReplay().history, request.model.provider);
-        if (refusal) throw new Error(refusal);
-      }
-      return generation.preview(
-        request,
-        facts,
-        capabilities!,
-        !!active ||
-          !!completionHeld ||
-          !!journal.queueState.active ||
-          (!journal.queueState.pause && journal.queueState.pending.length > 0),
-        journal.openedAt,
-      );
-    },
     acceptedHistory: () =>
       replay(facts, { recoverQueue: false, recoverActiveTurn: false, openedAt: journal.openedAt }).history,
     rolloverAtBoundary: (turnId) => directRolloverAtBoundary(facts, turnId),

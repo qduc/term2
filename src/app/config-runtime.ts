@@ -18,7 +18,7 @@ import {
   type DirectAppConfiguration,
   type DirectConfigurationIntent,
 } from './config-settings.js';
-import { readDirectInputPreviewConfiguration } from './input-preview.js';
+import { getProfileLabel } from '../config/profiles/labels.js';
 import { createDirectVerificationOperations } from './verifier.js';
 import { withGenerationGuard } from '../session/agent-runtime/generation-guard.js';
 import type { AgentSurface, ProfileSelection, ToolSurfaceOptions } from './tool-contract.js';
@@ -173,7 +173,7 @@ export async function prepareDirectConfiguration(
         ...request,
         // Initial profile priming is not a reusable request notice. Accepted
         // transitions use the runtime planner/native one-shot field instead.
-        previewMode: readDirectInputPreviewConfiguration(settings, model).mode,
+        modeLabel: getProfileLabel(String(settings.get('app.activeProfileId'))),
       },
       capabilities: {
         ...stable,

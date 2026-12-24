@@ -9,7 +9,6 @@ let generation = 0;
 let lastComposerValue: string | null = null;
 let composerRevision = 0;
 let approvalRevision = 0;
-let confirmationRevision = 0;
 let lastPublishedState = '';
 /** A submission finished and no idle generation has been published since. Module state: survives a session remount. */
 let submissionPending = false;
@@ -143,18 +142,6 @@ function createReviewSettledObserver(): (reviewing: readonly { readonly requestI
 }
 
 /**
- * Opt-in signal for a held-send confirmation that reads its own keys: published after
- * that prompt's input handler is in place. Ink draws the prompt at commit but subscribes
- * `useInput` in a passive effect, so a key sent on sight of the prompt can be dropped.
- */
-export function publishHarnessConfirmationReady(kind: string): void {
-  const path = process.env['TERM2_HARNESS_IDLE_PATH'];
-  if (!path) return;
-  confirmationRevision += 1;
-  writeAtomically(`${path}.confirmation`, `${JSON.stringify({ revision: confirmationRevision, kind })}\n`);
-}
-
-/**
  * Remove the previous process image's acknowledgement files before this one publishes anything. The counters
  * above are module state, so `/restart` (exec in the same PID and PTY) starts them at zero, while the files still
  * hold the old image's revisions until the new one first publishes. A harness reading in that window took a stale
@@ -164,7 +151,7 @@ export function publishHarnessConfirmationReady(kind: string): void {
 export function resetHarnessInputFiles(): void {
   const path = process.env['TERM2_HARNESS_IDLE_PATH'];
   if (!path) return;
-  for (const file of [path, `${path}.composer`, `${path}.approval`, `${path}.approval-review`, `${path}.confirmation`])
+  for (const file of [path, `${path}.composer`, `${path}.approval`, `${path}.approval-review`])
     rmSync(file, { force: true });
 }
 

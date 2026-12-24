@@ -55,3 +55,12 @@ Record choices that would be expensive to rediscover or easy to reverse by accid
 - **Check protecting it**: `tests/cli/automatic-compaction.integration.test.ts`.
 - **Contract**: [Model request input admission](../src/engine/INTEGRATION.md#model-request-input-admission) and [Release agent-core](reference/release-agent-core.md).
 - **Revisit when**: A provider charges for refused requests, or refuses them in a way that cannot be recognized.
+
+## 2026-12: Term2 does not interrupt work on a guess
+
+- **Constraint**: Pre-send confirmation and a reply-length cap stopped legitimate work because of inferred size, inferred cache state, or an assumed runaway.
+- **Alternative considered**: Tune the thresholds. Every threshold still fires on some legitimate input, and each correction added another estimate.
+- **Consequence for users and contributors**: Enter always sends; the control socket never answers `needs_confirmation`; `agent.maxStreamOutputChars` is gone and ignored in old settings files. Work stops only on a measured fact, a limit a person set, or a refusal from a provider or policy. A runaway reply runs to `agent.maxOutputTokens`. The wire `preview` command stays as a fixed "nothing to confirm" answer for older terminal clients.
+- **Check protecting it**: `input-large-paste.blackbox.ts` and the reply-length case in `shell-limits.integration.test.ts`.
+- **Contract**: [Guard ledger](plans/approvals-and-sandbox/guard-ledger.md#guards-removed-because-they-acted-on-a-guess-2026-12-24).
+- **Revisit when**: A provider reports the needed fact directly, such as cache state before a request.

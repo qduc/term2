@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import { MultilineInput, type ImageRef } from 'ink-prompt';
 import type { TuiProps } from './integration.js';
-import type { WireContent, WireEvent, WireSubmission } from '../../protocol/wire.js';
+import type { WireEvent, WireSubmission } from '../../protocol/wire.js';
 import { useTheme } from './presentation/components/theme.js';
 import { useSkin } from './presentation/skins/SkinContext.js';
 import { terminalPreferenceDefaults } from '../../host/terminal-preference-defaults.js';
@@ -24,7 +24,6 @@ import { TranscriptFrame } from './viewport.js';
 import { noteHarnessSubmissionFinished, useHarnessInput, useReviewSettledSignal } from './harness-input.js';
 import { replaceSession } from './replace-session.js';
 import { runBridgeCommand } from './bridge-command.js';
-import { useSendConfirmation } from './send-confirmation.js';
 import { BOUNDARY_ROWS, useNewConversationHeader } from './new-conversation.js';
 import { useMenuStack } from './menus/menu-host.js';
 import { ComposerFooter, ComposerWidth, useComposerFilter, useFooterUsage } from './composer-parts.js';
@@ -37,8 +36,7 @@ import { useShellMode } from './shell-mode.js';
 import { useQueueSelection } from './queue-selection.js';
 import { useInterruptConfirm } from './interrupt-confirm.js';
 import { useGoalClosedNotice } from './goal-closed-notice.js';
-import { useLargeUncachedAdvisory } from './large-uncached-advisory.js';
-import { directSlashCommand, listRewindTargets, previewSendHold, submitText, WireCommandFailure } from './commands.js';
+import { directSlashCommand, listRewindTargets, submitText, WireCommandFailure } from './commands.js';
 import { compactTracker } from './commands.js';
 export function TuiSession({
   connection,
@@ -118,7 +116,6 @@ export function TuiSession({
   const reviewingShown = !panelOpen && !prompt && state.reviewing?.length ? state.reviewing : undefined;
   const foregroundInteraction = shown?.interaction;
   const interactionActive = Boolean(foregroundInteraction || reviewingShown);
-  const confirmation = useSendConfirmation(interactionActive);
   const interactionInput = useRef<InteractionInputHandler | null>(null);
   const approvalInterrupt = useRef<(() => boolean) | null>(null);
   const sessionHeader = useNewConversationHeader(header, newConversation, columns);
@@ -139,7 +136,7 @@ export function TuiSession({
   const { InputFrame, PromptMarker, LiveDivider } = useSkin();
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
-  const composerActive = !panelOpen && !confirmation.pending && !connError && !interactionActive;
+  const composerActive = !panelOpen && !connError && !interactionActive;
   const historyUp = () => {
     const entry = editor.navigate('up', {
       text: editor.value,
@@ -175,7 +172,6 @@ export function TuiSession({
   });
   // Menus, panels, the transcript reader and the queue take Escape before the composer's double Escape.
   const shell = useShellMode(editor.value, replaceInput);
-  const largeUncached = useLargeUncachedAdvisory(connection, editor.value, !shell.active, state, confirmation);
   const { escHintVisible } = useEscapeKey({
     value: editor.value,
     onChange: (value) => replaceInput(value),
@@ -209,7 +205,6 @@ export function TuiSession({
     interrupt,
     approvalInterrupt: foregroundInteraction || reviewingShown ? approvalInterrupt : null,
     connection,
-    confirmation,
     state,
     editor: menuStack.typed,
     cancelInput,
@@ -219,7 +214,6 @@ export function TuiSession({
   useInput((input, key) => {
     if (interactionActive) return void interactionInput.current?.(input, key);
     if (menuStack.open) return;
-    if (confirmation.handleKey(input, key)) return;
     if (taskOpen || budgetOpen) return;
     if (composerActive && !queuePaused.shown && queue.index < 0 && !editing && viewport.handleKey(key)) return;
     if (composerActive && key.escape && queue.index < 0 && !editing && interruptConfirm.press()) return;
@@ -251,7 +245,6 @@ export function TuiSession({
     input: string,
     submittedImages: ImageRef[] = images,
     delivery: WireSubmission['delivery'] = state.activeTurnId ? 'steer' : 'auto',
-    confirmed = false,
     fromMenu = false, // legacy's menus clear the input first, so their commands' failures only report
   ): Promise<void> => {
     const typedInput = input;
@@ -273,20 +266,6 @@ export function TuiSession({
     setNotice(null);
     viewport.setHelp(null);
     viewport.closeReader();
-    // True when the draft was held for confirmation instead of sent.
-    const held = async (text: string, attachments: readonly WireContent[], retry: () => void): Promise<boolean> => {
-      if (confirmed) return false;
-      // Enter cleared the composer (text, images): restore the draft whenever nothing was sent.
-      const keepDraft = () => {
-        replaceInput(input);
-        setImages(submittedImages);
-      };
-      const hold = await previewSendHold(connection, text, attachments).catch((e) => (keepDraft(), Promise.reject(e)));
-      if (hold === null) return false;
-      keepDraft();
-      confirmation.holdSend(hold, retry, footerState.lastUsage);
-      return true;
-    };
     let replaced = false; // /clear attached its replacement: this component is about to unmount
     try {
       if (editing) {
@@ -358,7 +337,6 @@ export function TuiSession({
         }
       } else {
         const parts = wireAttachments(submittedImages, otherParts, originalParts);
-        if (await held(clean, parts, () => void submit(input, submittedImages, delivery, true))) return;
         await submitText(connection, clean, parts, delivery, state.activeTurnId ?? undefined, submission.requestId);
         clearSubmittedParts(submittedImages, otherParts);
       }
@@ -379,7 +357,15 @@ export function TuiSession({
         if (fromMenu) {
           // A menu's command leaves the composer as the menu left it.
         } else if (input.startsWith('/')) editor.accepted(input, true, [], submission.submittedRevision);
-        else await editor.restoreRejected(input);
+        else {
+          await editor.restoreRejected(input);
+          // Images pasted while the send was in flight stay, after the ones it hands back.
+          if (submittedImages.length)
+            setImages((now) => [
+              ...submittedImages,
+              ...now.filter((image) => !submittedImages.some((sent) => sent.id === image.id)),
+            ]);
+        }
         const message = error instanceof Error ? error.message : String(error);
         setNotice(
           input.startsWith('/') || input.startsWith('!')
@@ -396,9 +382,9 @@ export function TuiSession({
       }
     }
   };
-  // Every way out of a submission (sent, run, refused, held, restored) is one finished input for the harness.
+  // Every way out of a submission (sent, run, refused, restored) is one finished input for the harness.
   const submit = (...args: Parameters<typeof runSubmit>) => runSubmit(...args).finally(noteHarnessSubmissionFinished);
-  submitRef.current = (text) => void submit(text, [], undefined, false, true);
+  submitRef.current = (text) => void submit(text, [], undefined, true);
   const submitComposer = (value: string, submittedImages: ImageRef[] = []) => {
     // Capture the submitted value before beginSubmission snapshots the draft revision.
     if (!pending.current) changeInput(value);
@@ -458,9 +444,7 @@ export function TuiSession({
             ))}
           <PendingQueueEdit editingId={editing?.id ?? null} items={queue.items} />
           {menuStack.view}
-          {/* Legacy BottomArea puts a confirmation prompt in the composer's place. */}
-          {confirmation.prompt}
-          {menuStack.owns || rewindHidden || confirmation.prompt || queuePaused.shown ? null : (
+          {menuStack.owns || rewindHidden || queuePaused.shown ? null : (
             <ComposerWidth columns={columns} fullWidth={menuStack.handingBack}>
               {(width) => (
                 <InputFrame>
@@ -519,7 +503,6 @@ export function TuiSession({
           readEarlierHint={viewport.canReadEarlier}
           columns={columns - 4}
           queueSelectable={queue.items.length > 0 && !editor.value && !editing}
-          largeUncached={largeUncached}
         />
       </Box>
     </TranscriptFrame>

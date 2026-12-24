@@ -50,8 +50,7 @@ type FixtureMode =
   | 'native-error'
   | 'incomplete'
   | 'abnormal-close'
-  | 'abnormal-close-retry'
-  | 'runaway-output';
+  | 'abnormal-close-retry';
 
 interface ProviderTransportCase {
   /** The capability-matrix row this case executes (`openai-http`, `codex-websocket`, ...). */
@@ -439,10 +438,6 @@ export function registerResponsesFailureScenarios(): void {
       await runFailureScenario(providerCase, 'incomplete');
     });
 
-    it.each(providerTransportCases)('$provider $transport stops runaway streamed output', async (providerCase) => {
-      await runFailureScenario(providerCase, 'runaway-output');
-    });
-
     eachCase(
       'abnormal-close',
       'rejects an abnormal close without a fabricated completion',
@@ -545,7 +540,6 @@ async function runFailureScenario(
   expect(
     server.served.some((item) => item.request.body.generate !== false && item.terminalType === 'response.completed'),
   ).toBe(false);
-  if (mode === 'runaway-output') expect(normalRequests(server.requests)).toHaveLength(1);
 
   await child.terminate({ timeoutMs: 2_000 });
 }
@@ -661,7 +655,6 @@ async function createWorkspace(
             modelSelection: { model: MODEL, provider: providerCase.provider },
             transport: providerCase.transport,
             retryAttempts,
-            ...(mode === 'runaway-output' ? { maxStreamOutputChars: 32 } : {}),
             openai: { apiKey: 'fixture-key' },
             codex: {
               websocketFirstFrameTimeoutMs: 2_000,
@@ -997,16 +990,6 @@ async function serveResponse(
     const frames = [createdFrame(responseId), { type: 'response.output_text.delta', delta: 'PARTIAL' }];
     await pushFrames(frames, mode !== 'incomplete');
     served.push({ request, closedAbnormally: mode !== 'incomplete' });
-    return;
-  }
-
-  if (mode === 'runaway-output') {
-    const responseId = 'resp-runaway-output';
-    await pushFrames([
-      createdFrame(responseId),
-      ...Array.from({ length: 8 }, () => ({ type: 'response.output_text.delta', delta: 'LOOPLOOP' })),
-    ]);
-    served.push({ request, responseId, closedAbnormally: false });
     return;
   }
 

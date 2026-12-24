@@ -51,8 +51,6 @@ export interface AgentModelSettings {
   reasoning?: { effort?: string; summary?: string };
   maxTokens?: number;
   maxRequestInputTokens?: number | null;
-  /** Hard per-request stream-output budget across text, reasoning, and tool arguments. */
-  maxStreamOutputChars?: number;
   /** Optional total wall-clock ceiling for each provider request; 0 disables it. Opt-in backstop. */
   maxModelRequestDurationMs?: number;
   /** Provider-neutral inactivity window: abort if no streamed delta arrives within this many ms; 0 disables it. */

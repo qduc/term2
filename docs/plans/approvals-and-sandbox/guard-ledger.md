@@ -7,6 +7,28 @@ implementation establishes current behavior. Routine task and test-run accountin
 was retired on 2026-10-31; old ledger references below describe archived evidence,
 not instructions to recreate it.
 
+## Guards removed because they acted on a guess (2026-12-24)
+
+The owner's rule: Term2 may not block, hold or cut work because of something it
+inferred. Measured provider facts, limits a person set, and refusals from a
+provider or policy may. Removed under it:
+
+- `LargeUncachedInputGuard`: held a send when bytes / 4 passed 64,000 and the
+  provider cache looked cold. Both halves were guesses, and images inflated the first.
+- `InputSurgeGuard`: held a send when repeated tool-call IDs suggested replayed
+  history. Some providers reuse call IDs legitimately.
+- The control socket's `needs_confirmation` refusal, which came from those two.
+- The `GenerationGuard` character caps and `agent.maxStreamOutputChars`: failed a
+  turn whose reply passed 100,000 characters, assuming a runaway. Reply length is
+  bounded by `agent.maxOutputTokens`, which the provider counts and enforces.
+
+Entries below about these guards are history. Accepted cost: a genuine runaway
+now runs to the provider's output limit, and a cold-cache send is not announced.
+
+Kept, and why: the 600 s stream-idle window acts on observed silence, and its
+first trip is retried; the unattended refusal limit counts real refusals; and
+`agent.maxRequestInputTokens` is off unless a person sets it.
+
 ## Unattended approval refusal limit (2026-11-20)
 
 Owner: `UnattendedRefusals` in `src/session/approval/unattended-refusals.ts`,
@@ -773,6 +795,8 @@ snapshots and unavailable artifact storage.
 
 ### Idle interactive large-uncached-input confirmation
 
+**Removed 2026-12-24; see the first section.**
+
 Harm prevented: idle Enter silently submitting a large uncached turn because
 the composer's delivery preference was mistaken for evidence of an active turn.
 Scope: interactive `ConversationAdmissionWorkflow.submit`; this does not add
@@ -1330,6 +1354,8 @@ runtime or test behavior.
    confirmation, and caller-supplied-bypass protections.
 
 ### InputSurgeGuard content-bound approval repair
+
+**Removed 2026-12-24; see the first section.**
 
 Disposition: **implemented in `c3c8ef25`.**
 `InputSurgeApproval` is an opaque, one-use capability whose module-private

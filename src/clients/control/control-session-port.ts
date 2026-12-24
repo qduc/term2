@@ -182,20 +182,7 @@ class DirectControlPort implements DirectControlSessionPort {
   ): Promise<ControlMutationReceipt> {
     if (this.#isClosed) return rejected('closed');
     const known = this.#state.submissions?.some((record) => record.clientRequestId === submission.requestId);
-    if (!known) {
-      const preview = await this.#options.connection.send({
-        type: 'preview',
-        text: submission.text,
-        ...(submission.attachments !== undefined ? { attachments: submission.attachments } : {}),
-      });
-      if (!preview.ok) return rejected(preview.code);
-      if (preview.kind !== 'preview') return rejected('invalid_preview_response');
-      if (preview.requiresConfirmation) return rejected('needs_confirmation');
-    }
-    if (this.#isClosed) return rejected('closed');
     // Known IDs still go through real Session fingerprint/write authorization.
-    // Re-previewing a retry would gate its original receipt on edited/current input.
-    // The preview may await Session while another client opens an interaction.
     if (
       !known &&
       callbacks.complete &&

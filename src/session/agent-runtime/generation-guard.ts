@@ -2,65 +2,9 @@ import { AmbiguousModelOutcomeError } from '../../model/failure/retry-errors.js'
 import { ModelFailure } from '../../model/failure.js';
 import type { Model, ModelEvent, ModelRegistry, ModelRequest } from '../../model/index.js';
 import { withApplicationTimeout } from '../../model/providers/fetch/provider-dispatcher.js';
-import type { StreamedModelTurnOutput } from '../../model/streamed-model-turn.js';
 import type { ISettingsService } from '../../shared/service-interfaces.js';
 
-export type GenerationGuardCode =
-  | 'text_characters'
-  | 'reasoning_characters'
-  | 'tool_argument_characters'
-  | 'cumulative_tool_argument_characters'
-  | 'output_characters'
-  | 'tool_argument_runaway'
-  | 'request_deadline'
-  | 'stream_inactivity';
-
-/**
- * A provider-neutral, per-request generation budget. Text and streamed tool
- * arguments fail closed when they exceed their caps: they are the visible or
- * executed payload. Reasoning is a scratch channel — verbose high-effort
- * models produce far more of it than 100k characters without looping — so
- * that cap truncates what we retain and does not abort the request. Reasoning
- * does not consume the aggregate output budget, or one long thought would
- * starve later text and tool calls.
- */
-export interface GenerationGuardOptions {
-  readonly maxOutputCharacters?: number;
-  readonly maxTextCharacters?: number;
-  readonly maxReasoningCharacters?: number;
-  readonly maxToolArgumentCharacters?: number;
-  readonly maxCumulativeToolArgumentCharacters?: number;
-  /** Optional total wall-clock ceiling; 0 disables it. Opt-in backstop only. */
-  readonly requestDeadlineMs?: number;
-  /**
-   * Provider-neutral inactivity window: abort if no streamed delta arrives
-   * within this many ms. Re-arms on every streamed event, so long legitimate
-   * reasoning that keeps emitting survives while a silent stall is cut. 0
-   * disables it.
-   */
-  readonly maxStreamIdleMs?: number;
-  /** Luna-only unfinished tiny-delta tool-call deadline; 0 disables it. */
-  readonly toolArgumentRunawayMs?: number;
-}
-
-const DEFAULT_GENERATION_GUARD_OPTIONS: Readonly<Required<GenerationGuardOptions>> = {
-  maxOutputCharacters: 100_000,
-  maxTextCharacters: 100_000,
-  maxReasoningCharacters: 100_000,
-  maxToolArgumentCharacters: 100_000,
-  maxCumulativeToolArgumentCharacters: 100_000,
-  // A total wall-clock deadline cannot distinguish slow-but-active reasoning
-  // from a stalled provider, so keep it opt-in (off by default). The stream
-  // -idle watchdog below owns inactivity for every provider: it re-arms on
-  // each streamed delta, so long legitimate thinking survives while true
-  // silence is cut. 600s matches the proven Codex inter-frame value and lets a
-  // provider that buffers its whole answer for minutes still deliver it.
-  requestDeadlineMs: 0,
-  maxStreamIdleMs: 600_000,
-  toolArgumentRunawayMs: 60_000,
-};
-
-type ResolvedGenerationGuardOptions = Required<GenerationGuardOptions>;
+export type GenerationGuardCode = 'request_deadline' | 'stream_inactivity';
 
 /** A guard trip means the provider may have accepted work with an uncertain outcome. */
 class GenerationGuardError extends AmbiguousModelOutcomeError {
@@ -73,234 +17,22 @@ class GenerationGuardError extends AmbiguousModelOutcomeError {
   }
 }
 
-export interface GenerationProgress {
-  readonly outputCharacters: number;
-  readonly textCharacters: number;
-  readonly reasoningCharacters: number;
-  readonly toolArgumentCharacters: number;
-}
+/** Matches the settings default. 600s lets a provider that buffers its whole answer for minutes still deliver it. */
+const DEFAULT_STREAM_IDLE_MS = 600_000;
 
-/** Owns containment accounting for exactly one provider request. */
-class GenerationGuard {
-  readonly #options: ResolvedGenerationGuardOptions;
-  #textCharacters = 0;
-  #reasoningCharacters = 0;
-  #observableToolArgumentCharacters = 0;
-  #outputCharacters = 0;
-  #lastToolArgumentProgress = 0;
-  #sawToolArgumentProgress = false;
-
-  constructor(options?: GenerationGuardOptions) {
-    this.#options = resolveGenerationGuardOptions(options);
-  }
-
-  get requestDeadlineMs(): number {
-    return this.#options.requestDeadlineMs;
-  }
-
-  get maxStreamIdleMs(): number {
-    return this.#options.maxStreamIdleMs;
-  }
-
-  get toolArgumentRunawayMs(): number {
-    return this.#options.toolArgumentRunawayMs;
-  }
-
-  get textCharacters(): number {
-    return this.#textCharacters;
-  }
-
-  get reasoningCharacters(): number {
-    return this.#reasoningCharacters;
-  }
-
-  get outputCharacters(): number {
-    return this.#outputCharacters;
-  }
-
-  get toolArgumentCharacters(): number {
-    return this.#observableToolArgumentCharacters;
-  }
-
-  /**
-   * A snapshot of what this request has produced so far. A deadline abort
-   * reports it in the error message because that message is the only part of
-   * the failure that survives the subagent tool-output boundary.
-   */
-  get progress(): GenerationProgress {
-    return {
-      outputCharacters: this.#outputCharacters,
-      textCharacters: this.#textCharacters,
-      reasoningCharacters: this.#reasoningCharacters,
-      toolArgumentCharacters: this.#observableToolArgumentCharacters,
-    };
-  }
-
-  observeText(text: string): void {
-    this.#addText(text.length);
-  }
-
-  /**
-   * Count and retain reasoning up to the configured cap. Returns the prefix
-   * that still fits so callers can stop forwarding the rest; never throws for
-   * length.
-   */
-  observeReasoning(text: string): string {
-    if (!text) return text;
-    const remaining = this.#options.maxReasoningCharacters - this.#reasoningCharacters;
-    if (remaining <= 0) return '';
-    const accepted = text.length > remaining ? text.slice(0, remaining) : text;
-    this.#addReasoning(accepted.length);
-    return accepted;
-  }
-
-  /**
-   * Providers expose only a cumulative count, not raw argument deltas or a
-   * call id. Count observable growth, treating a decreased count as a new
-   * call. Equal counts remain neutral rather than fabricating a new argument.
-   */
-  observeToolArgumentProgress(argumentCharCount: number): void {
-    const reported = Math.max(0, Math.floor(argumentCharCount));
-    this.#assertToolArgumentLength(reported);
-    const growth = reported >= this.#lastToolArgumentProgress ? reported - this.#lastToolArgumentProgress : reported;
-    this.#addObservableToolArguments(growth);
-    this.#lastToolArgumentProgress = reported;
-    this.#sawToolArgumentProgress = true;
-  }
-
-  /** Validate a complete tool-call argument string without retaining its content. */
-  observeToolCall(argumentsText: string): void {
-    this.#assertToolArgumentLength(argumentsText.length);
-    // A non-streaming adapter exposes the only observable cumulative count at
-    // the terminal call. A streamed adapter already reported this call's size.
-    if (!this.#sawToolArgumentProgress) this.#addObservableToolArguments(argumentsText.length);
-    this.#lastToolArgumentProgress = 0;
-    this.#sawToolArgumentProgress = false;
-  }
-
-  /**
-   * Validate terminal-only provider output before it reaches history. Terminal
-   * text/reasoning often repeat streamed content, so add only the unobserved
-   * suffix length.
-   */
-  observeCompletion(output: readonly StreamedModelTurnOutput[]): void {
-    const text = output
-      .filter((item): item is Extract<StreamedModelTurnOutput, { type: 'message' }> => item.type === 'message')
-      .flatMap((item) => item.content)
-      .map((part) => part.text)
-      .join('');
-    if (text.length > this.#textCharacters) {
-      const unseen = text.slice(this.#textCharacters);
-      this.observeText(unseen);
-    } else {
-      this.#assertTextLength(text.length);
-    }
-
-    const reasoning = output
-      .filter((item): item is Extract<StreamedModelTurnOutput, { type: 'reasoning' }> => item.type === 'reasoning')
-      .map((item) => item.text)
-      .join('');
-    if (reasoning.length > this.#reasoningCharacters) {
-      const unseen = reasoning.slice(this.#reasoningCharacters);
-      this.observeReasoning(unseen);
-    } else {
-      this.#assertReasoningLength(reasoning.length);
-    }
-
-    for (const item of output) {
-      if (item.type === 'tool_call') this.#assertToolArgumentLength(item.arguments.length);
-    }
-  }
-
-  #addText(length: number): void {
-    this.#assertTextLength(this.#textCharacters + length);
-    this.#addOutputCharacters(length);
-    this.#textCharacters += length;
-  }
-
-  #addReasoning(length: number): void {
-    this.#assertReasoningLength(this.#reasoningCharacters + length);
-    this.#reasoningCharacters += length;
-  }
-
-  #addObservableToolArguments(length: number): void {
-    const next = this.#observableToolArgumentCharacters + length;
-    if (next > this.#options.maxCumulativeToolArgumentCharacters) {
-      throw new GenerationGuardError(
-        'cumulative_tool_argument_characters',
-        'Model output was stopped because streamed tool arguments exceeded their cumulative limit.',
-      );
-    }
-    this.#addOutputCharacters(length);
-    this.#observableToolArgumentCharacters = next;
-  }
-
-  #addOutputCharacters(length: number): void {
-    if (this.#outputCharacters + length > this.#options.maxOutputCharacters) {
-      throw new GenerationGuardError(
-        'output_characters',
-        'Model output was stopped because it exceeded the per-request output limit.',
-      );
-    }
-    this.#outputCharacters += length;
-  }
-
-  #assertTextLength(length: number): void {
-    if (length > this.#options.maxTextCharacters) {
-      throw new GenerationGuardError('text_characters', 'Model output was stopped because text exceeded its limit.');
-    }
-  }
-
-  #assertReasoningLength(length: number): void {
-    if (length > this.#options.maxReasoningCharacters) {
-      throw new GenerationGuardError(
-        'reasoning_characters',
-        'Model output was stopped because reasoning exceeded its limit.',
-      );
-    }
-  }
-
-  #assertToolArgumentLength(length: number): void {
-    if (length > this.#options.maxToolArgumentCharacters) {
-      // The length and limit travel in the message because a subagent
-      // failure is re-thrown from a tool-output string: the message survives
-      // that boundary and a structured payload does not.
-      throw new GenerationGuardError(
-        'tool_argument_characters',
-        `Model output was stopped because a tool argument payload of ${length} characters exceeded its limit of ${
-          this.#options.maxToolArgumentCharacters
-        } characters (cumulative streamed tool arguments ${this.#observableToolArgumentCharacters} of ${
-          this.#options.maxCumulativeToolArgumentCharacters
-        } characters).`,
-      );
-    }
-  }
+/** Characters one request has streamed so far. Reported when a deadline trips; never compared with a limit. */
+interface GenerationProgress {
+  textCharacters: number;
+  reasoningCharacters: number;
 }
 
 /**
- * The deadline message carries the progress counters because a subagent
+ * The expiry message carries the progress counters because a subagent
  * failure is re-thrown from a tool-output string: the message survives that
  * boundary and a structured payload does not.
  */
-function describeDeadlineExpiry(timeoutMs: number, progress: GenerationProgress | undefined): string {
-  const base = `Model request exceeded its total deadline (${Math.round(timeoutMs / 1000)}s)`;
-  if (!progress) return `${base}.`;
-  return (
-    `${base}; streamed ${progress.outputCharacters} output chars ` +
-    `(text ${progress.textCharacters}, reasoning ${progress.reasoningCharacters}, ` +
-    `tool arguments ${progress.toolArgumentCharacters}).`
-  );
-}
-
-/** The inactivity message mirrors the deadline message so both survive the subagent tool-output boundary. */
-function describeInactivityExpiry(idleMs: number, progress: GenerationProgress | undefined): string {
-  const base = `Model request stalled with no streamed output for its idle window (${Math.round(idleMs / 1000)}s)`;
-  if (!progress) return `${base}.`;
-  return (
-    `${base}; streamed ${progress.outputCharacters} output chars ` +
-    `(text ${progress.textCharacters}, reasoning ${progress.reasoningCharacters}, ` +
-    `tool arguments ${progress.toolArgumentCharacters}).`
-  );
+function describeExpiry(base: string, progress: GenerationProgress): string {
+  return `${base}; streamed (text ${progress.textCharacters}, reasoning ${progress.reasoningCharacters} characters).`;
 }
 
 /**
@@ -342,12 +74,6 @@ class DeadlineGate {
   }
 }
 
-export interface ToolArgumentRunawaySignatureOptions {
-  readonly minDeltaFramesPerSecond: number;
-  readonly maxAverageCharsPerFrame: number;
-  readonly maxInterDeltaMs: number;
-}
-
 /**
  * Races stream reads against two independent limits that both abort the active
  * provider request: an optional total wall-clock ceiling (opt-in) and a
@@ -357,21 +83,28 @@ class GenerationStreamDeadlines {
   readonly #gate = new DeadlineGate();
   readonly #idleMs: number;
   readonly #abort: () => void;
-  readonly #describeProgress?: () => GenerationProgress;
+  readonly #progress: GenerationProgress;
   #totalTimer: ReturnType<typeof setTimeout> | undefined;
   #idleTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     options: { readonly totalMs: number; readonly idleMs: number },
     abortActiveRequest: () => void,
-    describeProgress?: () => GenerationProgress,
+    progress: GenerationProgress,
   ) {
     this.#idleMs = options.idleMs;
     this.#abort = abortActiveRequest;
-    this.#describeProgress = describeProgress;
+    this.#progress = progress;
     if (options.totalMs > 0) {
       this.#totalTimer = setTimeout(
-        () => this.#fail('request_deadline', describeDeadlineExpiry(options.totalMs, this.#describeProgress?.())),
+        () =>
+          this.#fail(
+            'request_deadline',
+            describeExpiry(
+              `Model request exceeded its total deadline (${Math.round(options.totalMs / 1000)}s)`,
+              this.#progress,
+            ),
+          ),
         options.totalMs,
       );
       // A safety deadline must not keep an otherwise finished CLI process alive.
@@ -399,7 +132,14 @@ class GenerationStreamDeadlines {
   #armIdle(): void {
     if (this.#idleMs <= 0) return;
     this.#idleTimer = setTimeout(
-      () => this.#fail('stream_inactivity', describeInactivityExpiry(this.#idleMs, this.#describeProgress?.())),
+      () =>
+        this.#fail(
+          'stream_inactivity',
+          describeExpiry(
+            `Model request stalled with no streamed output for its idle window (${Math.round(this.#idleMs / 1000)}s)`,
+            this.#progress,
+          ),
+        ),
       this.#idleMs,
     );
     this.#idleTimer.unref?.();
@@ -409,22 +149,6 @@ class GenerationStreamDeadlines {
     this.#gate.fail(new GenerationGuardError(code, message));
     this.#abort();
   }
-}
-
-function resolveGenerationGuardOptions(options?: GenerationGuardOptions): ResolvedGenerationGuardOptions {
-  return {
-    maxOutputCharacters: options?.maxOutputCharacters ?? DEFAULT_GENERATION_GUARD_OPTIONS.maxOutputCharacters,
-    maxTextCharacters: options?.maxTextCharacters ?? DEFAULT_GENERATION_GUARD_OPTIONS.maxTextCharacters,
-    maxReasoningCharacters: options?.maxReasoningCharacters ?? DEFAULT_GENERATION_GUARD_OPTIONS.maxReasoningCharacters,
-    maxToolArgumentCharacters:
-      options?.maxToolArgumentCharacters ?? DEFAULT_GENERATION_GUARD_OPTIONS.maxToolArgumentCharacters,
-    maxCumulativeToolArgumentCharacters:
-      options?.maxCumulativeToolArgumentCharacters ??
-      DEFAULT_GENERATION_GUARD_OPTIONS.maxCumulativeToolArgumentCharacters,
-    requestDeadlineMs: options?.requestDeadlineMs ?? DEFAULT_GENERATION_GUARD_OPTIONS.requestDeadlineMs,
-    maxStreamIdleMs: options?.maxStreamIdleMs ?? DEFAULT_GENERATION_GUARD_OPTIONS.maxStreamIdleMs,
-    toolArgumentRunawayMs: options?.toolArgumentRunawayMs ?? DEFAULT_GENERATION_GUARD_OPTIONS.toolArgumentRunawayMs,
-  };
 }
 
 /**
@@ -440,7 +164,7 @@ function resolveGenerationGuardOptions(options?: GenerationGuardOptions): Resolv
  * itself a recovery dispatch, the trip stays terminal. A dead connection is
  * replaced by the first retry; a model or provider that is silent past the
  * window every time would otherwise cost the full window once per configured
- * retry. Size and runaway trips are model behaviour, not transport, and stay terminal.
+ * retry. The opt-in total deadline also stays terminal.
  */
 function asRecoverableStall(error: unknown, request: ModelRequest): unknown {
   if (!(error instanceof GenerationGuardError) || error.code !== 'stream_inactivity') return error;
@@ -453,10 +177,9 @@ function asRecoverableStall(error: unknown, request: ModelRequest): unknown {
 }
 
 /**
- * Per-request generation limits wrapped around every model the application resolves:
- * oversized text ends the turn as a failure, above the provider so the trip is not
- * retried; a stalled stream fails as an interrupted connection the engine may
- * recover (`asRecoverableStall`). Text passes `observeText` before it can be shown.
+ * Stream deadlines wrapped around every model the application resolves. A stalled stream fails as an
+ * interrupted connection the engine may recover (`asRecoverableStall`). How much a model writes is not
+ * limited here: the provider enforces `agent.maxOutputTokens`, in tokens it counts itself.
  */
 export function withGenerationGuard(
   models: ModelRegistry,
@@ -468,29 +191,20 @@ export function withGenerationGuard(
     signal: AbortSignal,
     onDispatched?: () => void,
   ): AsyncIterable<ModelEvent> {
-    const maxCharacters = settings.get('agent.maxStreamOutputChars');
-    const guard = new GenerationGuard({
-      maxOutputCharacters: maxCharacters,
-      maxTextCharacters: maxCharacters,
-      maxReasoningCharacters: maxCharacters,
-      requestDeadlineMs: settings.get('agent.maxModelRequestDurationMs'),
-      maxStreamIdleMs: settings.get('agent.maxModelStreamIdleMs'),
-    });
+    const totalMs = settings.get('agent.maxModelRequestDurationMs') ?? 0;
+    const idleMs = settings.get('agent.maxModelStreamIdleMs') ?? DEFAULT_STREAM_IDLE_MS;
+    const progress: GenerationProgress = { textCharacters: 0, reasoningCharacters: 0 };
     const stop = new AbortController();
-    const deadlines = new GenerationStreamDeadlines(
-      { totalMs: guard.requestDeadlineMs, idleMs: guard.maxStreamIdleMs },
-      () => stop.abort(),
-      () => guard.progress,
-    );
+    const deadlines = new GenerationStreamDeadlines({ totalMs, idleMs }, () => stop.abort(), progress);
     const events = model.stream(request, AbortSignal.any([signal, stop.signal]), onDispatched)[Symbol.asyncIterator]();
-    const hasDeadline = guard.requestDeadlineMs > 0 || guard.maxStreamIdleMs > 0;
+    const hasDeadline = totalMs > 0 || idleMs > 0;
     try {
       for (;;) {
         const next = await deadlines.wait(hasDeadline ? withApplicationTimeout(() => events.next()) : events.next());
         if (next.done) return;
         deadlines.recordActivity();
-        if (next.value.type === 'text_delta') guard.observeText(next.value.delta);
-        if (next.value.type === 'reasoning_delta') guard.observeReasoning(next.value.delta);
+        if (next.value.type === 'text_delta') progress.textCharacters += next.value.delta.length;
+        if (next.value.type === 'reasoning_delta') progress.reasoningCharacters += next.value.delta.length;
         yield next.value;
       }
     } catch (error) {

@@ -41,7 +41,7 @@ import {
   recordDirectConfigSettings,
   type DirectAppConfiguration,
 } from './config-settings.js';
-import { readDirectInputPreviewConfiguration } from './input-preview.js';
+import { getProfileLabel } from '../config/profiles/labels.js';
 import { directMainMemoryEnabled, previewDirectSessionMemory } from './memory.js';
 import { initialDirectContextState, planDirectInstructions } from '../session/context.js';
 import { defaultInstructionText } from '../session/prompts/prompt-constructor.js';
@@ -566,7 +566,7 @@ export function createDirectRuntimes(
               }
             : {}),
           ...(notice ? { notice } : {}),
-          previewMode: readDirectInputPreviewConfiguration(settings, context.model).mode,
+          modeLabel: getProfileLabel(String(settings.get('app.activeProfileId'))),
         },
         profile: identity,
         appVersion: installationVersion,

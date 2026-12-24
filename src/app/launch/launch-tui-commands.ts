@@ -19,7 +19,7 @@ import { copyToClipboard } from '../../shared/utils/clipboard.js';
 import { buildCopySelections } from '../../shared/utils/copy-selections.js';
 import { isControlSocketName } from '../../clients/control/index.js';
 import type { DirectConnection } from '../../host/in-process-direct-types.js';
-import { previewConfirmation, receiptNotice, sendNativeCommand, submitText } from '../../clients/tui/commands.js';
+import { receiptNotice, sendNativeCommand, submitText } from '../../clients/tui/commands.js';
 import { tuiHistoryCut } from '../../clients/tui/state.js';
 import type { BridgeStatus, TuiConnection, TuiIntegration } from '../../clients/tui/integration.js';
 import type { WireCommand, WireSnapshot } from '../../protocol/wire.js';
@@ -291,62 +291,37 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
         draft: { text: `/skills ${skill.name} `, attachments: [] },
       };
     }
+    // Enter already cleared the typed line: when the send fails, hand it back instead of losing it.
+    const unsent = (error: unknown) => ({
+      message: `${
+        error instanceof Error ? error.message : String(error)
+      } Draft kept; check the conversation before retrying.`,
+      draft: { text: input.trim(), attachments: [] },
+    });
     if (backend.serverResolvesSkills) {
-      let held: string | null = null;
       try {
-        const previewRes = await connection.send({
-          type: 'preview',
+        const submitRes = await connection.send({
+          type: 'submit',
+          requestId: randomUUID(),
           text: request,
+          delivery: 'auto',
           skill: skill.name,
+          origin: { kind: 'tui', skill: { name: skill.name, request } },
         } as unknown as WireCommand);
-        if (!previewRes.ok) throw new Error(`${previewRes.code}: ${previewRes.message}`);
-        if (previewRes.kind === 'preview' && previewRes.requiresConfirmation) {
-          held =
-            previewRes.notices.map((notice) => notice.message).join(' ') || 'Confirmation required before sending.';
-        }
+        if (!submitRes.ok) throw new Error(`${submitRes.code}: ${submitRes.message}`);
       } catch (error) {
-        return {
-          message: error instanceof Error ? error.message : String(error),
-          draft: { text: input.trim(), attachments: [] },
-        };
+        return unsent(error);
       }
-      if (held !== null) {
-        return {
-          message: `${held} Not sent; the request is in the input box.`,
-          draft: { text: input.trim(), attachments: [] },
-        };
-      }
-      const submitRes = await connection.send({
-        type: 'submit',
-        requestId: randomUUID(),
-        text: request,
-        delivery: 'auto',
-        skill: skill.name,
-        origin: { kind: 'tui', skill: { name: skill.name, request } },
-      } as unknown as WireCommand);
-      if (!submitRes.ok) throw new Error(`${submitRes.code}: ${submitRes.message}`);
       return {};
     }
     const { name: skillName, description, body = '' } = skill;
     const turn = { text: request, skill: { name: skillName, description, body } };
     const injected = injectSkillIntoTurn(turn).text;
-    // Hand the expanded request back as an ordinary draft; Enter then confirms like any other send.
-    // Enter already cleared the typed line: if the preview itself fails, hand it back instead of losing it.
-    let held: string | null;
     try {
-      held = await previewConfirmation(connection, injected);
+      await submitText(connection, injected, [], 'auto', undefined, undefined, { name: skillName, request });
     } catch (error) {
-      return {
-        message: error instanceof Error ? error.message : String(error),
-        draft: { text: input.trim(), attachments: [] },
-      };
+      return unsent(error);
     }
-    if (held !== null)
-      return {
-        message: `${held} Not sent; the request is in the input box.`,
-        draft: { text: input.trim(), attachments: [] },
-      };
-    await submitText(connection, injected, [], 'auto', undefined, undefined, { name: skillName, request });
     return {};
   };
 

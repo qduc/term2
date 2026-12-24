@@ -27,7 +27,6 @@ const SETTINGS_SOURCE_KEYS = {
     maxTurns: 'agent.maxTurns',
     maxRequestInputTokens: 'agent.maxRequestInputTokens',
     maxOutputTokens: 'agent.maxOutputTokens',
-    maxStreamOutputChars: 'agent.maxStreamOutputChars',
     maxModelRequestDurationMs: 'agent.maxModelRequestDurationMs',
     maxModelStreamIdleMs: 'agent.maxModelStreamIdleMs',
     retryAttempts: 'agent.retryAttempts',

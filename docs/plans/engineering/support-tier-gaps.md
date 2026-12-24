@@ -138,9 +138,8 @@ Ordered by what a miss costs, then by how likely the miss is.
    and an explicit `timeout_ms` on the call wins.
    `tests/cli/shell-background-timeout.e2e.test.ts` covers
    `shell.backgroundTimeout`, which applies only to background jobs, and those
-   exist only in the TUI. `agent.maxStreamOutputChars` turned out to limit the
-   model's streamed text per request, not tool output: text past it fails the
-   turn, the limit is inclusive, and reasoning past it is cut without failing.
+   exist only in the TUI. `agent.maxStreamOutputChars`, which limited the
+   model's streamed text per request, was removed in 2026-12.
    Tool output is cut by `tools.maxOutputChars`, checked in
    `tests/cli/tool-output-limit.integration.test.ts`: `shell` keeps both ends
    and says how much went, `run_code` and `read_file` keep the start, each cut

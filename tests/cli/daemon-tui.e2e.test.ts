@@ -192,11 +192,16 @@ async function submitLine(session: TerminalSession, idlePath: string, text: stri
   session.write('\r');
 }
 
-/** Gate one preview at the real Unix boundary; all frames from the daemon still flow. */
-async function holdPreview(socketPath: string, upstreamPath: string, text: string) {
+/**
+ * Gate the first submit of `text` at the real Unix boundary, to forward it late or refuse it as the daemon would.
+ * All other frames still flow.
+ */
+async function holdSubmit(socketPath: string, upstreamPath: string, text: string) {
   const incoming = new Set<net.Socket>();
-  let expose = (_forward: () => void) => {};
-  const held = new Promise<() => void>((resolve) => {
+  type Held = { readonly forward: () => void; readonly refuse: (message: string) => void };
+  let gated = false;
+  let expose = (_held: Held) => {};
+  const held = new Promise<Held>((resolve) => {
     expose = resolve;
   });
   const server = net.createServer((client) => {
@@ -211,10 +216,26 @@ async function holdPreview(socketPath: string, upstreamPath: string, text: strin
     upstream.pipe(client);
     const lines = createInterface({ input: client, crlfDelay: Infinity });
     lines.on('line', (line) => {
-      const frame = JSON.parse(line) as { params?: { command?: { type: string; text?: string } } };
+      const frame = JSON.parse(line) as { id?: unknown; params?: { command?: { type: string; text?: string } } };
       const forward = () => upstream.write(`${line}\n`);
-      if (frame.params?.command?.type === 'preview' && frame.params.command.text === text) expose(forward);
-      else forward();
+      const command = frame.params?.command;
+      if (gated || command?.type !== 'submit' || !command.text?.includes(text)) {
+        forward();
+        return;
+      }
+      gated = true;
+      expose({
+        forward,
+        refuse: (message) =>
+          client.write(
+            `${JSON.stringify({
+              kind: 'response',
+              id: frame.id,
+              ok: false,
+              error: { code: 'unavailable', message },
+            })}\n`,
+          ),
+      });
     });
   });
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(socketPath, resolve));
@@ -279,6 +300,69 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
     }
   });
 
+  it(
+    'puts the text and pasted image back in the composer when a send is refused',
+    async () => {
+      const provider = await startProvider(['after the refusal']);
+      cleanups.push(() => provider.close());
+      const fixture = createFixture(provider.baseUrl, 't2-refuse');
+      cleanups.push(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+      const bin = path.join(fixture.root, 'bin');
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII=',
+        'base64',
+      );
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'pixel.png'), png);
+      fs.writeFileSync(path.join(bin, 'xclip'), `#!/bin/sh\ncat '${path.join(bin, 'pixel.png')}'\n`, { mode: 0o755 });
+      const env = createTestChildEnv(fixture.env);
+      const peer = await connectRemoteDirectHost({
+        clientKind: 'control',
+        cliEntrypoint: builtCli,
+        conversationsDir: fixture.conversationsDir,
+        stateDir: fixture.stateDir,
+        protocolVersion: '1.1',
+        minSupportedVersion: '1.1',
+        env,
+      });
+      cleanups.push(async () => {
+        await execFileAsync(process.execPath, [builtCli, 'daemon', 'stop', '--socket', fixture.socketPath], {
+          cwd: fixture.daemonCwd,
+          env,
+          timeout: 10_000,
+        }).catch(() => undefined);
+      });
+      cleanups.push(() => peer.host.dispose());
+      const proxyPath = path.join(fixture.runtimeDir, 'p.sock');
+      const proxy = await holdSubmit(proxyPath, fixture.socketPath, 'REFUSED-DRAFT');
+      cleanups.push(() => proxy.close());
+      const tui = spawnTerminal(process.execPath, [builtCli], {
+        cwd: fixture.workspace,
+        env: { ...fixture.env, PATH: `${bin}:${process.env.PATH}`, TERM2_DAEMON_SOCKET: proxyPath },
+      });
+      cleanups.push(() => tui.dispose());
+      const idle = await waitForHarnessIdleGeneration(fixture.idlePath, { timeoutMs: 30_000 });
+      tui.write('REFUSED-DRAFT ');
+      await waitForHarnessComposerValue(fixture.idlePath, 'REFUSED-DRAFT ', { timeoutMs: 30_000 });
+      tui.write('\x16');
+      await tui.waitForOutput('[Pasted Image #1]', 30_000);
+      // submit-ok: the send is refused by the proxy; readiness is awaited below
+      tui.write('\r');
+      const { refuse } = await proxy.held;
+      refuse('refused by the test');
+      await tui.waitForOutput('Draft kept', 30_000);
+      await waitForHarnessIdleGeneration(fixture.idlePath, { after: idle, timeoutMs: 30_000 });
+      expect(provider.requests()).toHaveLength(0);
+      // submit-ok: the reply below proves the restored draft was sent
+      tui.write('\r');
+      await tui.waitForOutput('after the refusal', 30_000);
+      const sent = JSON.stringify(provider.requests()[0]!.messages);
+      expect(sent.match(/REFUSED-DRAFT/g)).toHaveLength(1);
+      expect(sent.split(`data:image/png;base64,${png.toString('base64')}`)).toHaveLength(2);
+    },
+    TIMEOUT_MS,
+  );
+
   it.each(['complete', 'cancel'] as const)(
     'resolves a delayed steer after the target ends by %s across daemon attachments',
     async (ending) => {
@@ -305,7 +389,7 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       });
       cleanups.push(() => peer.host.dispose());
       const proxyPath = path.join(fixture.runtimeDir, 'p.sock');
-      const proxy = await holdPreview(proxyPath, fixture.socketPath, 'late steer');
+      const proxy = await holdSubmit(proxyPath, fixture.socketPath, 'late steer');
       cleanups.push(() => proxy.close());
       const tui = spawnTerminal(process.execPath, [builtCli], {
         cwd: fixture.workspace,
@@ -331,10 +415,10 @@ describe('Built CLI TUI over daemon (Step 14d)', () => {
       const turnId = live.activeTurnId!;
       await tui.waitForOutput('steer', 10_000);
       const send = sendLine(tui, fixture.idlePath, 'late steer');
-      const release = await Promise.race([
+      const { forward: release } = await Promise.race([
         proxy.held,
         send.then(() => {
-          throw new Error('The TUI finished submitting before its preview was held');
+          throw new Error('The TUI finished submitting before its submit was held');
         }),
       ]);
       if (ending === 'complete') provider.release();

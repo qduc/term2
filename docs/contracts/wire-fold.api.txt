@@ -112,7 +112,7 @@ WireCommandResult[kind=command_revision].readonly kind: "command_revision"
 WireCommandResult[kind=command_revision].readonly ok: true
 WireCommandResult[kind=command_revision].readonly revision: string
 WireCommandResult[kind=preview].readonly kind: "preview"
-WireCommandResult[kind=preview].readonly notices: ReadonlyArray<WireNotice & { readonly estimatedTokens?: number | undefined; }>
+WireCommandResult[kind=preview].readonly notices: ReadonlyArray<WireNotice>
 WireCommandResult[kind=preview].readonly ok: true
 WireCommandResult[kind=preview].readonly requiresConfirmation: boolean
 WireCommandResult[kind=rewind_targets].readonly kind: "rewind_targets"
@@ -131,15 +131,10 @@ WireCommandResult[{ readonly ok: false; readonly code: "invalid_command" | "unav
 WireCommandResult[{ readonly ok: false; readonly code: "invalid_command" | "unavailable" | "stale_interaction" | "request_conflict" | "rejected" | "closed" | "not_found" | "forbidden" | "storage_failure" | "too_late" | "internal_error" | "replay_unavailable" | "not_admitting"; readonly message: string; readonly commandId?: string | u...].readonly commandId?: string | undefined
 WireCommandResult[{ readonly ok: false; readonly code: "invalid_command" | "unavailable" | "stale_interaction" | "request_conflict" | "rejected" | "closed" | "not_found" | "forbidden" | "storage_failure" | "too_late" | "internal_error" | "replay_unavailable" | "not_admitting"; readonly message: string; readonly commandId?: string | u...].readonly message: string
 WireCommandResult[{ readonly ok: false; readonly code: "invalid_command" | "unavailable" | "stale_interaction" | "request_conflict" | "rejected" | "closed" | "not_found" | "forbidden" | "storage_failure" | "too_late" | "internal_error" | "replay_unavailable" | "not_admitting"; readonly message: string; readonly commandId?: string | u...].readonly ok: false
-WireCompactionCompleted.readonly after: WireCompactionEstimate
 WireCompactionCompleted.readonly compactionId: string
 WireCompactionCompleted.readonly durationMs: number
 WireCompactionCompleted.readonly requests: ReadonlyArray<WireCompactionRequest>
 WireCompactionCompleted.readonly strategy: "native" | "local"
-WireCompactionEstimate.readonly hardFitTokens: number
-WireCompactionEstimate.readonly outputReserveTokens: number
-WireCompactionEstimate.readonly renderedInputTokens: number
-WireCompactionEstimate.readonly safetyReserveTokens: number
 WireCompactionFailed.readonly compactionId: string
 WireCompactionFailed.readonly durationMs: number
 WireCompactionFailed.readonly failure: WireCompactionFailure
@@ -157,7 +152,6 @@ WireCompactionRequest.readonly modelStep: number
 WireCompactionRequest.readonly outcome: "cancelled" | "completed" | "failed"
 WireCompactionRequest.readonly requestId: string
 WireCompactionRequest.readonly usage?: WireUsage | undefined
-WireCompactionStarted.readonly before: WireCompactionEstimate
 WireCompactionStarted.readonly compactionId: string
 WireCompactionStarted.readonly contextWindow?: number | undefined
 WireCompactionStarted.readonly lastCompletedInputTokens?: number | undefined

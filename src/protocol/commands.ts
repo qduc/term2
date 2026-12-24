@@ -166,14 +166,9 @@ async function dispatch(
         ...(await requireOperation(operations.reset, 'reset').call(operations)),
       };
     case 'preview':
-      return {
-        ok: true,
-        kind: 'preview',
-        ...(await requireOperation(operations.preview, 'preview').call(operations, {
-          text: command.text,
-          ...(command.attachments !== undefined ? { attachments: command.attachments } : {}),
-        })),
-      };
+      // Term2 no longer holds a send for confirmation. A TUI from before that change still asks first, and
+      // may be attached to a newer daemon, so answer that there is nothing to confirm.
+      return { ok: true, kind: 'preview', notices: [], requiresConfirmation: false };
   }
 }
 

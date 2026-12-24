@@ -1,15 +1,5 @@
-import { withNotice } from './notices/input-notice.js';
-import type { PreparedDirectRequest } from '../engine/recovery-continuity.js';
-import type { ModelRequest } from '../model/index.js';
-import type { bindDirectCapabilities } from './capabilities.js';
-import { directPreviewConfiguration, directPreviewOccurrences } from './preview.js';
-import type { Conversation } from './types.js';
-import type { Fact } from './facts.js';
-import { replay } from './replay.js';
-import { effortTimelineForTurn } from './effort-timeline.js';
 import { effortUpdateLevels } from '../model/effort-updates.js';
 import { isDeepStrictEqual } from 'node:util';
-import type { TurnId } from '../engine/index.js';
 /** Accepted configuration generations: validate before durable acceptance, then install once. */
 import { DirectContinuity, type DirectContinuityBinding } from '../engine/recovery-continuity.js';
 import { parseDirectConfigurationFact, type DirectPreparedConfiguration } from './configuration.js';
@@ -198,58 +188,5 @@ export class ConversationGeneration {
       [includeProfile ? this.profileNotice : undefined, requestNotice].filter(Boolean).join('\n\n') || undefined;
     if (consume) this.profileNotice = undefined;
     return notice;
-  }
-  /** A read-only preview never consumes notices, memory or continuity tickets. */
-  preview(
-    request: TurnRequest,
-    facts: readonly Fact[],
-    capabilities: ReturnType<typeof bindDirectCapabilities>,
-    queueActive: boolean,
-    openedAt?: number,
-  ): ReturnType<Conversation['snapshotInputPreview']> {
-    const configuration = directPreviewConfiguration(request);
-    if (!configuration) throw new Error('App has not supplied the effective previewMode');
-    // Preview the accepted live cut, including in-flight Items/deltas, without
-    // synthesizing crash-time tool results, wait closures or root terminals.
-    // An unfinished projection's interrupted status is not a live failure.
-    const history = replay(facts, { recoverQueue: false, recoverActiveTurn: false, openedAt }).history;
-    // This is the same pure admission plan, but its returned context facts are
-    // deliberately NOT accepted. No memory/notice/goal state is consumed.
-    const human = capabilities.humanPlan('preview', request.input);
-    const notice = this.notice(request.notice);
-    const noticed = notice ? withNotice(human.modelInput, notice) : human.modelInput;
-    // As the turn would start: its admission (and effort) recorded after the log's facts.
-    const preview = { type: 'turn_started', turnId: 'preview' as TurnId, input: request.input } as const;
-    const timeline = effortTimelineForTurn(
-      [...facts, { ...preview, requestConfiguration: configuration }],
-      this.runtime.models,
-      request,
-      { modelHistory: history, sentInput: noticed },
-    );
-    const modelInput = timeline.sentInput;
-    const canonical: ModelRequest = {
-      model: request.model,
-      instructions: request.instructions,
-      input: [...timeline.modelHistory, ...modelInput],
-      tools: request.tools,
-      ...(timeline.reasoning !== undefined ? { reasoning: timeline.reasoning } : {}),
-      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
-      ...(request.maxOutputTokens !== undefined ? { maxOutputTokens: request.maxOutputTokens } : {}),
-      ...(request.providerOptions !== undefined ? { providerOptions: request.providerOptions } : {}),
-    };
-    const prepared = capabilities.previewRequest(canonical);
-    let selected: Omit<PreparedDirectRequest, 'ticket'> = { request: prepared, chained: false };
-    if (this.continuity) {
-      // Engine owns this read-only selector. Never call prepare here: even an
-      // unchainable preview must not clear a checkpoint or increment a ticket.
-      selected = this.continuity.state!.preview(prepared, this.continuity.binding, true);
-    }
-    return structuredClone({
-      input: selected.request.input,
-      kind: selected.chained ? 'delta' : 'full_history',
-      configuration,
-      queueActive,
-      toolOccurrences: directPreviewOccurrences(facts, selected.request.input),
-    });
   }
 }

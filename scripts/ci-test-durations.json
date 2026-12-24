@@ -196,7 +196,7 @@
     "scripts/provider-black-box/google-thinking-level.blackbox.ts": 0.3,
     "scripts/provider-black-box/headless-pipe-drain.blackbox.ts": 10.2,
     "scripts/provider-black-box/headless-review-rejection.blackbox.ts": 3.6,
-    "scripts/provider-black-box/input-cache-guard.blackbox.ts": 5.9,
+    "scripts/provider-black-box/input-large-paste.blackbox.ts": 5.9,
     "scripts/provider-black-box/input-notice.blackbox.ts": 2.6,
     "scripts/provider-black-box/input-skill.blackbox.ts": 1.7,
     "scripts/provider-black-box/multi-question.blackbox.ts": 0,

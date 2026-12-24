@@ -224,9 +224,6 @@ export interface DirectSession {
   acceptedSequence(): number;
   /** When the person last spoke (accepted log time), or undefined if they never have. Automatic input does not count. */
   lastHumanMessageAt(): string | undefined;
-  snapshotInputPreview(
-    request: import('./preview.js').DirectPreviewRequest,
-  ): import('./preview.js').DirectPreviewSnapshot;
   /** Accepted provider history at the current cut; read it in the same tick as `capture` to pair with its state. */
   acceptedHistory(): readonly import('../model/index.js').Item[];
   /** Current native mutation revision, not the event position or durable sequence. */

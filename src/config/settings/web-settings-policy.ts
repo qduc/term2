@@ -31,7 +31,6 @@ export const WEB_SETTINGS: Readonly<Record<string, WebSettingRule>> = {
   'agent.temperature': {},
   'agent.maxTurns': {},
   'agent.maxOutputTokens': {},
-  'agent.maxStreamOutputChars': {},
   'agent.maxModelRequestDurationMs': {},
   'agent.retryAttempts': {},
   'agent.maxParallelToolCalls': CONFIRM,

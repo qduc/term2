@@ -104,10 +104,9 @@ const AgentSettingsObjectSchema = z.object({
     .nullable()
     .default(null)
     .describe(
-      'Per-request estimated or last-observed input cost/latency ceiling; retains work on refusal (null uses known model capacity)',
+      'Input-token ceiling per request, checked against the last request the provider measured; retains work on refusal (null means no ceiling)',
     ),
   maxOutputTokens: z.number().int().positive().default(32_000),
-  maxStreamOutputChars: z.number().int().positive().default(100_000),
   // Total wall-clock ceiling per provider request. 0 means "no ceiling": the
   // provider-neutral stream-idle watchdog (maxModelStreamIdleMs) owns stall
   // detection, so this is an opt-in backstop and defaults off. `Generation
@@ -776,7 +775,6 @@ export interface SettingsWithSources {
     maxTurns: SettingWithSource<number>;
     maxRequestInputTokens: SettingWithSource<number | null>;
     maxOutputTokens: SettingWithSource<number>;
-    maxStreamOutputChars: SettingWithSource<number>;
     maxModelRequestDurationMs: SettingWithSource<number>;
     maxModelStreamIdleMs: SettingWithSource<number>;
     retryAttempts: SettingWithSource<number>;
@@ -956,7 +954,6 @@ export const SETTING_KEYS = {
   AGENT_MAX_TURNS: 'agent.maxTurns',
   AGENT_MAX_REQUEST_INPUT_TOKENS: 'agent.maxRequestInputTokens',
   AGENT_MAX_OUTPUT_TOKENS: 'agent.maxOutputTokens',
-  AGENT_MAX_STREAM_OUTPUT_CHARS: 'agent.maxStreamOutputChars',
   AGENT_MAX_MODEL_REQUEST_DURATION_MS: 'agent.maxModelRequestDurationMs',
   AGENT_MAX_MODEL_STREAM_IDLE_MS: 'agent.maxModelStreamIdleMs',
   AGENT_RETRY_ATTEMPTS: 'agent.retryAttempts',
@@ -1100,7 +1097,6 @@ export const RUNTIME_MODIFIABLE_SETTINGS = new Set<string>([
   SETTING_KEYS.AGENT_RETRY_ATTEMPTS,
   SETTING_KEYS.AGENT_MAX_REQUEST_INPUT_TOKENS,
   SETTING_KEYS.AGENT_MAX_OUTPUT_TOKENS,
-  SETTING_KEYS.AGENT_MAX_STREAM_OUTPUT_CHARS,
   SETTING_KEYS.AGENT_MAX_MODEL_REQUEST_DURATION_MS,
   SETTING_KEYS.AGENT_TRANSPORT,
   SETTING_KEYS.AGENT_MAX_PARALLEL_TOOL_CALLS,
@@ -1197,7 +1193,6 @@ export const DEFAULT_SETTINGS: SettingsData = {
     maxTurns: 100,
     maxRequestInputTokens: null,
     maxOutputTokens: 32_000,
-    maxStreamOutputChars: 100_000,
     maxModelRequestDurationMs: 0,
     maxModelStreamIdleMs: 600_000,
     retryAttempts: 6,

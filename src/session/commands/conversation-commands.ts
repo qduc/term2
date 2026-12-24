@@ -9,7 +9,7 @@ import { planDirectCommandFinish, planDirectCommandStart } from './command-recei
 import type { DirectCommandOutcome, DirectCommandResult } from './command-types.js';
 import type { DirectPreparedConfiguration } from '../configuration.js';
 import { captureDirectCommandHistory } from '../history-capture.js';
-import { directPreviewConfiguration } from '../preview.js';
+import { requestConfiguration } from '../request-configuration.js';
 import { directAcceptedRolloverAt, directRolloverAtBoundary } from '../rollover.js';
 import type { Conversation, ConversationDeps, StartedConversationTurn } from '../types.js';
 
@@ -260,7 +260,7 @@ export class ConversationCommands {
             };
           const state = this.journal.liveReplay();
           const turnId = this.admission.newTurnId();
-          const configuration = directPreviewConfiguration(settings);
+          const configuration = requestConfiguration(settings);
           if (
             !this.journal.commit([
               {
@@ -301,8 +301,9 @@ export class ConversationCommands {
             return {
               result: finish({
                 kind: 'compacted',
-                tokensBefore: terminal.compaction.tokensBefore,
-                tokensAfter: terminal.compaction.tokensAfter,
+                ...(terminal.compaction.tokensBefore === undefined
+                  ? {}
+                  : { tokensBefore: terminal.compaction.tokensBefore }),
               }),
             };
           return {
@@ -368,7 +369,7 @@ export class ConversationCommands {
             }),
           };
         const turnId = this.admission.newTurnId();
-        const configuration = directPreviewConfiguration(settings);
+        const configuration = requestConfiguration(settings);
         // A retained input owns its notice, including silent background turns.
         const target = [...plan.fact.history].reverse().find((item) => item.type === 'user_message');
         const noticeOwner =

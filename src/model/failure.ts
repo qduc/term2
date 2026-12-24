@@ -70,7 +70,7 @@ export function toModelFailure(error: unknown, signal?: AbortSignal, scope?: Fai
       ? error.kind
       : status === 429
       ? 'rate_limit'
-      : isProviderContextOverflow(error) || isContextOverflowRefusal(status, message)
+      : isProviderContextOverflow(error) || isContextOverflowRefusal(status, message, isInBandStreamError(error))
       ? 'context_overflow'
       : [400, 404, 413, 422].includes(status ?? 0)
       ? 'invalid_request'
@@ -305,19 +305,26 @@ function isModelError(error: unknown): error is ModelError {
 
 /**
  * Gateways such as LiteLLM answer an oversized prompt with a bare HTTP 400 (`code: "400"`) and say why only in
- * prose, so no structured code names the overflow. Prose counts as evidence only on a request-refusal status, and
+ * prose, so no structured code names the overflow. Prose counts as evidence only on a request-refusal status or an error frame inside a stream, and
  * only for sentences that name the context limit being exceeded; any other 400 stays an invalid request.
  */
 const CONTEXT_OVERFLOW_PROSE: readonly RegExp[] = [
-  /\bexceeds? (?:the |this )?(?:model'?s )?(?:maximum )?context (?:window|length|size|limit)\b/i,
+  /\bexceeds? (?:the |this )?(?:available |(?:model'?s )?(?:maximum )?)context (?:window|length|size|limit)\b/i,
   /\bmaximum context length\b.*\bexceed|\bexceed.*\bmaximum context length\b/i,
   /\bcontext (?:window|length|size) (?:was |is )?exceeded\b/i,
   /\bprompt is too long\b/i,
+  // vLLM, DeepSeek and OpenRouter: "maximum context length is N tokens. However, you requested M".
+  /\bmaximum (?:context|prompt) length is \d+/i,
+  /\btoo large for model with \d+ maximum context length\b/i,
+  /\binput token count\b.*\bexceeds the maximum number of tokens\b/i,
+  /\bexceeded model token limit\b/i,
+  /\bprompt exceeds max(?:imum)? length\b/i,
+  /\binput is too long for requested model\b/i,
 ];
 
-function isContextOverflowRefusal(status: number | undefined, message: string): boolean {
+function isContextOverflowRefusal(status: number | undefined, message: string, inBand: boolean): boolean {
   return (
-    [400, 413, 422].includes(status ?? 0) &&
+    (inBand || [400, 413, 422].includes(status ?? 0)) &&
     message.length < 20000 &&
     CONTEXT_OVERFLOW_PROSE.some((p) => p.test(message))
   );

@@ -1,12 +1,11 @@
 /**
  * Term2 host policy the portable harness takes through `TurnDeps` seams: user-facing wording, the
- * `[Mode Notice]` convention, compaction prompts and estimate, which user messages Session wrote itself,
+ * `[Mode Notice]` convention, compaction prompts, which user messages Session wrote itself,
  * and which provider items are native compaction checkpoints. `harness.ts` applies it to every turn.
  */
 import type { Item, ProviderOpaqueItem, TurnDeps, TurnText } from '@qduc/agent-core';
 import { BACKGROUND_TASK_UPDATE_PREFIX } from '../notices/notifications.js';
 import { term2CompactionPrompts } from './compaction-prompts.js';
-import { term2ContextEstimator } from './context-estimate.js';
 
 const MODE_NOTICE_PREFIX = '[Mode Notice] ';
 const RETRY_HINT = '\n\nType /retry turn to try again, or send a new message to move on.';
@@ -53,20 +52,11 @@ const term2TurnText: TurnText = {
   notice: (text) => `${MODE_NOTICE_PREFIX}${text}`,
   retriesExhausted: (provider, attempts) =>
     `Could not reach ${provider} after ${attemptCount(attempts)}. No model response was received.${RETRY_HINT}`,
-  compactionHardFit: (reason) =>
-    `${
-      reason === 'single_turn_too_large'
-        ? 'The protected recent conversation is too large to fit the configured context window'
-        : 'The compacted conversation is still too large to fit the configured context window'
-    }. Compaction did not reduce the existing context. If you can still run the agent, ask it to roll over the context when session_rollover is available. Otherwise, start a fresh session and include the current session ID plus a short summary of the unfinished request.`,
   compactionNoColdTurn: () =>
     'Local compaction cannot shorten this history yet: it needs an older completed turn or settled tool rounds and preserves all user requests. ' +
     'Continue the current work; keep outputs concise and save durable progress. If session_rollover is available, consider it at a safe idle boundary; live background work survives rollover, so do not wait for it solely to rotate. Do not repeat completed work or manufacture user turns to force compaction.',
-  requestInputLimit: (detail) =>
-    detail.limitSource === 'model_capacity'
-      ? `Request cannot fit the known model capacity (input budget ${detail.inputBudget}, output reserve ${detail.outputReserve}, estimation reserve ${detail.estimationReserve}, capacity ${detail.capacity}). Work is retained. Compact, choose a larger-capacity model, or lower an explicit output allocation before resuming.`
-      : `Request input exceeds configured ceiling (${detail.estimated} > ${detail.limit} tokens). Work is retained. Compact, start a fresh context with a concise brief, or explicitly raise agent.maxRequestInputTokens before resuming.`,
-  compactionThresholdRequired: () => 'Set agent.contextCompaction.compactThresholdTokens for an uncatalogued model',
+  requestInputLimit: ({ measured, limit }) =>
+    `The last request used ${measured} input tokens, over the configured ceiling of ${limit}. Work is retained. Compact, start a fresh context with a concise brief, or explicitly raise agent.maxRequestInputTokens before resuming.`,
 };
 
 /**
@@ -103,7 +93,7 @@ function isProviderCheckpoint(item: ProviderOpaqueItem): boolean {
 }
 
 /** Fill Term2's seams without overriding any a caller set explicitly. */
-export function withTerm2Host<AppCtx>(deps: TurnDeps<AppCtx>, provider: string): TurnDeps<AppCtx> {
+export function withTerm2Host<AppCtx>(deps: TurnDeps<AppCtx>): TurnDeps<AppCtx> {
   return {
     ...deps,
     text: { ...term2TurnText, ...deps.text },
@@ -111,7 +101,6 @@ export function withTerm2Host<AppCtx>(deps: TurnDeps<AppCtx>, provider: string):
     ...(deps.compaction
       ? {
           compaction: {
-            estimator: term2ContextEstimator(provider),
             prompts: term2CompactionPrompts,
             isHostMessage,
             receiptArguments,

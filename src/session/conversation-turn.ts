@@ -17,7 +17,7 @@ import type { Turn, TurnRequest, AnswerResult, AnswerProvenance, ConversationDep
 import type { bindDirectCapabilities } from './capabilities.js';
 import { ConversationJournal, modelError } from './conversation-journal.js';
 import { isDirectHumanOrigin } from './origin.js';
-import { directPreviewConfiguration } from './preview.js';
+import { requestConfiguration } from './request-configuration.js';
 import { planDirectTiming } from './time-gap.js';
 import { effortFallbackNotice } from './effort-timeline.js';
 import { isEffortUpdateItem } from '../model/effort-updates.js';
@@ -65,7 +65,7 @@ export function admitConversationTurn(
         input: request.input,
         ...(requestNotice ? { requestNotice } : {}),
         ...(persistentNotice ? { persistentNotice } : {}),
-        ...(directPreviewConfiguration(request) ? { requestConfiguration: directPreviewConfiguration(request) } : {}),
+        ...(requestConfiguration(request) ? { requestConfiguration: requestConfiguration(request) } : {}),
         ...(request.submission ? { submission: request.submission } : {}),
       },
     ])

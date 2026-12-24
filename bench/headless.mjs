@@ -946,7 +946,7 @@ row('R15', 'stalled stream: retried once, a second stall ends the turn as failed
   }
 });
 
-row('R16', 'output cap: text over the limit is neither shown nor logged, turn fails', async () => {
+row('R16', 'no reply-length cap: a removed maxStreamOutputChars still in settings.json cuts nothing', async () => {
   const s = await scenario(
     () => ({
       actions: [
@@ -960,12 +960,11 @@ row('R16', 'output cap: text over the limit is neither shown nor logged, turn fa
   );
   try {
     const r = await runCli(s, ['say hello']);
-    assert.equal(r.code, 1, r.stderr);
-    assert.equal(r.stdout, 'kept ');
-    assert.equal(r.stderr, 'error Model output was stopped because text exceeded its limit.\n');
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, 'kept over the limit\n');
     const facts = readFacts(onlyFile(s.convDir));
-    assert.equal(facts.at(-1).outcome, 'failed');
-    assert.equal(deltas(facts), 'kept ');
+    assert.equal(facts.at(-1).outcome, 'completed');
+    assert.equal(deltas(facts), 'kept over the limit');
   } finally {
     await s.close();
   }

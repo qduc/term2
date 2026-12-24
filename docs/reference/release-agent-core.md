@@ -10,6 +10,15 @@ After the prerelease is available from npm, update Term2's manifest and lockfile
 together and verify the affected journeys through Term2. Term2's publishing
 workflow publishes only `@qduc/term2`.
 
+## No context estimate (0.4.0-alpha.0)
+
+Core no longer exports or uses a context estimator; see the
+[decision](../decisions.md). Overflow repair no longer spends the three-attempt network
+recovery budget, because a refused oversized request is an answer, not an outage. A
+summary the provider refuses is split in half until it fits, so one long turn can be
+summarized. The `before`/`after` estimates left the compaction events, which needs
+`@qduc/agent-wire` 0.2.5. Older Term2 versions cannot read a log containing the new events.
+
 ## Measured compaction (0.3.0-alpha.6)
 
 With [agent-runtime #24](https://github.com/qduc/agent-runtime/pull/24),

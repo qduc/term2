@@ -15,9 +15,6 @@
  * stays suppressed while that prompt is shown.
  */
 export type InputOwner =
-  | { kind: 'mode-switch-confirm' }
-  | { kind: 'input-surge' }
-  | { kind: 'large-uncached' }
   | { kind: 'approval' }
   | { kind: 'queue-paused' }
   | { kind: 'background-tasks' }
@@ -26,9 +23,6 @@ export type InputOwner =
   | { kind: 'input' };
 
 export type InputOwnerState = {
-  pendingModeSwitch?: unknown | null;
-  pendingSurgeTurn: unknown | null;
-  pendingLargeUncachedTurn: unknown | null;
   waitingForApproval: boolean;
   waitingForRejectionReason: boolean;
   waitingForAskUserAnswer: boolean;

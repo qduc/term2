@@ -46,3 +46,21 @@ Record choices that would be expensive to rediscover or easy to reverse by accid
 - **Check protecting it**: `node scripts/check-layers.mjs`.
 - **Contract**: [Source layers](architecture/layers.md#layers).
 - **Revisit when**: Layer boundaries are redesigned.
+
+## 2026-12: Token counts come only from provider responses
+
+- **Constraint**: A bytes/4 estimate decided whether a request was sent. It counted image base64 as text, called a request of about 102k tokens 222k, and refused it with more than half of the window free.
+- **Alternative considered**: Correct the estimate with a fixed allowance per image. The owner rejected it: every content type and tokenizer needs its own correction, and each miss blocks work.
+- **Consequence for users and contributors**: Term2 never refuses a request for its predicted size. Reported usage schedules compaction, and a provider's overflow refusal forces one compaction and a resend. A configured `agent.maxRequestInputTokens` takes effect after the provider reports passing it. Recognizing overflow errors (`src/model/failure.ts`) is now what recovers an oversized request.
+- **Check protecting it**: `tests/cli/automatic-compaction.integration.test.ts`.
+- **Contract**: [Model request input admission](../src/engine/INTEGRATION.md#model-request-input-admission) and [Release agent-core](reference/release-agent-core.md).
+- **Revisit when**: A provider charges for refused requests, or refuses them in a way that cannot be recognized.
+
+## 2026-12: Term2 does not interrupt work on a guess
+
+- **Constraint**: Pre-send confirmation and a reply-length cap stopped legitimate work because of inferred size, inferred cache state, or an assumed runaway.
+- **Alternative considered**: Tune the thresholds. Every threshold still fires on some legitimate input, and each correction added another estimate.
+- **Consequence for users and contributors**: Enter always sends; the control socket never answers `needs_confirmation`; `agent.maxStreamOutputChars` is gone and ignored in old settings files. Work stops only on a measured fact, a limit a person set, or a refusal from a provider or policy. A runaway reply runs to `agent.maxOutputTokens`. The wire `preview` command stays as a fixed "nothing to confirm" answer for older terminal clients.
+- **Check protecting it**: `input-large-paste.blackbox.ts` and the reply-length case in `shell-limits.integration.test.ts`.
+- **Contract**: [Guard ledger](plans/approvals-and-sandbox/guard-ledger.md#guards-removed-because-they-acted-on-a-guess-2026-12-24).
+- **Revisit when**: A provider reports the needed fact directly, such as cache state before a request.

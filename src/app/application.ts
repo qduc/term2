@@ -37,7 +37,6 @@ import {
 import { LOCAL_PRINCIPAL, type DirectAuthority, type DirectAuthorityFactory } from './application-workspaces.js';
 import type { DirectCommandConfiguration } from '../session/commands/command-types.js';
 import type { DirectApprovalMode, DirectConfigurationIntent, DirectToolToggles } from './config-settings.js';
-import { createDirectInputPreview } from './input-preview.js';
 import { countAssistantContextTokens } from '../model/assistant-context-tokens.js';
 import { createDirectMcpRefresh } from './application-mcp.js';
 import type { DirectMcp } from './mcp/mcp.js';
@@ -578,7 +577,6 @@ function applicationCapabilities(
 ): DirectCommandCapabilities {
   return {
     // Guards are rebuilt from the Session's own snapshot on every call.
-    preview: createDirectInputPreview({ snapshot: (request) => session.snapshotInputPreview(request) }).preview,
     async reset() {
       const state = stateOf(session);
       if (state.activeTurnId !== null) throw new DirectProtocolError('rejected', 'Stop the running turn first.');

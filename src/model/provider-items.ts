@@ -44,7 +44,7 @@ function withConversationTiming(item: Item, input: StreamedModelTurnInput): read
     : [input];
 }
 
-export function itemToInput(item: Item): StreamedModelTurnInput {
+function itemToInput(item: Item): StreamedModelTurnInput {
   switch (item.type) {
     case 'user_message':
     case 'assistant_message': {

@@ -20,7 +20,7 @@ import {
 
 // The built CLI against a loopback provider that plays the model, for the limits a run puts on itself:
 //   shell.timeout            a foreground shell command is stopped when its deadline passes
-//   agent.maxStreamOutputChars   one model response may not stream more text than this
+// and that Term2 adds no reply-length limit of its own.
 // (shell.backgroundTimeout needs the interactive UI and is checked in shell-background-timeout.e2e.test.ts.)
 //
 // The commands only sleep, print, and write marker files inside the test's own workspace. The sandbox is
@@ -245,85 +245,16 @@ describe('shell.timeout', () => {
   });
 });
 
-describe('agent.maxStreamOutputChars', () => {
-  const TEXT_LIMIT_MESSAGE = 'Model output was stopped because text exceeded its limit.';
-  const text = (length: number, char = 'A') => char.repeat(length);
-
-  it('fails the turn when one response streams more text than the limit, without a retry', async () => {
+describe('reply length', () => {
+  it('delivers a reply longer than the removed 100,000-character cap, with that cap still in settings.json', async () => {
+    const reply = `REPLY_START${'A'.repeat(150_000)}REPLY_END`;
+    // Existing files carry the old default because settings.json was written as a full dump.
     const result = await run({
-      turns: [{ text: text(300) }],
-      settings: { agent: { maxStreamOutputChars: 100 } },
+      turns: [{ text: reply }],
+      settings: { agent: { maxStreamOutputChars: 100_000 } },
     });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain(TEXT_LIMIT_MESSAGE);
-    // Nothing of the oversized response is presented as the answer, and the model is not asked again.
-    expect(result.stdout).not.toContain('AAAA');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(reply);
     expect(result.requests).toHaveLength(1);
-  });
-
-  it('is read from settings: the same 300-character response passes whole under a larger limit', async () => {
-    const result = await run({
-      turns: [{ text: text(300) }],
-      settings: { agent: { maxStreamOutputChars: 1000 } },
-    });
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain(text(300));
-    expect(result.stderr).not.toContain(TEXT_LIMIT_MESSAGE);
-  });
-
-  it.each([
-    { length: 200, passes: true },
-    { length: 201, passes: false },
-  ])(
-    'treats the limit as inclusive: $length characters against a limit of 200 passes = $passes',
-    async ({ length, passes }) => {
-      const result = await run({
-        turns: [{ text: text(length) }],
-        settings: { agent: { maxStreamOutputChars: 200 } },
-      });
-      if (passes) {
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).toContain(text(length));
-      } else {
-        expect(result.status).toBe(1);
-        expect(result.stderr).toContain(TEXT_LIMIT_MESSAGE);
-      }
-    },
-  );
-
-  it('counts the whole response, not each streamed frame', async () => {
-    const result = await run({
-      turns: [{ deltas: [text(60, 'B'), text(60, 'C'), text(60, 'D')] }],
-      settings: { agent: { maxStreamOutputChars: 100 } },
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain(TEXT_LIMIT_MESSAGE);
-  });
-
-  it('counts each model request on its own, not the whole run', async () => {
-    const result = await run({
-      turns: [
-        { text: text(60, 'B'), call: { tool: 'shell', args: { command: 'echo hi', description: 'Say hi' } } },
-        { text: text(60, 'C') },
-      ],
-      settings: {
-        sandbox: { enabled: false },
-        shell: { autoApproveMode: 'always' },
-        agent: { maxStreamOutputChars: 100 },
-      },
-    });
-    // 120 characters were streamed across the run; no single response passed 100.
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.requests).toHaveLength(2);
-    expect(result.stdout).toContain(text(60, 'C'));
-  });
-
-  it('does not fail the turn when reasoning, not text, passes the limit', async () => {
-    const result = await run({
-      turns: [{ reasoning: text(300, 'R'), text: 'short answer' }],
-      settings: { agent: { maxStreamOutputChars: 100 } },
-    });
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('short answer');
   });
 });

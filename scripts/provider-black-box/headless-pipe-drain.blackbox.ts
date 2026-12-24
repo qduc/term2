@@ -24,7 +24,6 @@ function prepareProject(port: number) {
       JSON.stringify({
         agent: {
           retryAttempts: 0,
-          maxStreamOutputChars: 1_000_000,
           modelSelection: { model: 'mock-alpha', provider: 'mockprov' },
         },
         providers: [

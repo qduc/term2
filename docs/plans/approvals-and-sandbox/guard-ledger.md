@@ -7,6 +7,28 @@ implementation establishes current behavior. Routine task and test-run accountin
 was retired on 2026-10-31; old ledger references below describe archived evidence,
 not instructions to recreate it.
 
+## Guards removed because they acted on a guess (2026-12-24)
+
+The owner's rule: Term2 may not block, hold or cut work because of something it
+inferred. Measured provider facts, limits a person set, and refusals from a
+provider or policy may. Removed under it:
+
+- `LargeUncachedInputGuard`: held a send when bytes / 4 passed 64,000 and the
+  provider cache looked cold. Both halves were guesses, and images inflated the first.
+- `InputSurgeGuard`: held a send when repeated tool-call IDs suggested replayed
+  history. Some providers reuse call IDs legitimately.
+- The control socket's `needs_confirmation` refusal, which came from those two.
+- The `GenerationGuard` character caps and `agent.maxStreamOutputChars`: failed a
+  turn whose reply passed 100,000 characters, assuming a runaway. Reply length is
+  bounded by `agent.maxOutputTokens`, which the provider counts and enforces.
+
+Entries below about these guards are history. Accepted cost: a genuine runaway
+now runs to the provider's output limit, and a cold-cache send is not announced.
+
+Kept, and why: the 600 s stream-idle window acts on observed silence, and its
+first trip is retried; the unattended refusal limit counts real refusals; and
+`agent.maxRequestInputTokens` is off unless a person sets it.
+
 ## Unattended approval refusal limit (2026-11-20)
 
 Owner: `UnattendedRefusals` in `src/session/approval/unattended-refusals.ts`,
@@ -543,7 +565,7 @@ Contract and operational adoption: [supervised worker workflow](../../../tools/s
 | --- | --- | --- |
 | `tools/supervised-term2/supervisor.mjs`; context admission | Fixed 32,768 UTF-8 handoff bytes; bounded read and rejection before spawn, never truncation. Atomic task lock rejects replacement even when stale. | Original artifacts retained; compact explicit handoff. Verify group exit and reconcile effects before stale-lock recovery. Revert launcher and its task-local adapter together. |
 | Supervisor + `worker-owner.mjs`; owned lifecycle containment | Owned process group; TERM then five-second grace then KILL, release only after proven exit. Child checks Linux PID start identity every 250ms, including zombie state. | Retain lock on unproven exit/owner SIGKILL; no automatic replay. Signals never target unrelated groups. Linux-only; escaped/remote processes excluded. |
-| `ApplicationRunLoop`; configured request admission | `agent.maxRequestInputTokens`: null normally; supervised env 80,000. CLI > env > persisted > defaults; runtime values override startup. Check rendered estimate and latest usage after preparation/compaction. | Typed pre-dispatch rejection retains work, emits no fake cost, and refuses session retry. Explicit compact/handoff/ceiling increase. No security/authority changes. Revert request-limit wiring independently. |
+| `ApplicationRunLoop`; configured request admission (since 2026-12 compares provider-reported usage only, no rendered estimate and no capacity refusal; see `src/engine/INTEGRATION.md`) | `agent.maxRequestInputTokens`: null normally; supervised env 80,000. CLI > env > persisted > defaults; runtime values override startup. Check rendered estimate and latest usage after preparation/compaction. | Typed pre-dispatch rejection retains work, emits no fake cost, and refuses session retry. Explicit compact/handoff/ceiling increase. No security/authority changes. Revert request-limit wiring independently. |
 | `SettingsService`; deadline provenance preservation | An explicit persisted 300,000ms deadline is preserved, as are zero and other customized values. Missing values still use zero default. | No origin guessing or restoration of already-rewritten values. Revert separately from request admission. |
 
 Supervised profile uses local compaction at 60k and an 8,192 output default; ordinary
@@ -772,6 +794,8 @@ category tests also exercise later errors, mutation non-replay, immutable
 snapshots and unavailable artifact storage.
 
 ### Idle interactive large-uncached-input confirmation
+
+**Removed 2026-12-24; see the first section.**
 
 Harm prevented: idle Enter silently submitting a large uncached turn because
 the composer's delivery preference was mistaken for evidence of an active turn.
@@ -1330,6 +1354,8 @@ runtime or test behavior.
    confirmation, and caller-supplied-bypass protections.
 
 ### InputSurgeGuard content-bound approval repair
+
+**Removed 2026-12-24; see the first section.**
 
 Disposition: **implemented in `c3c8ef25`.**
 `InputSurgeApproval` is an opaque, one-use capability whose module-private

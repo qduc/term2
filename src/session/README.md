@@ -10,7 +10,7 @@ queue admission, task/branch IDs, approvals, cancellation and completion deliver
 stay Session-owned. `harness.ts` composes Term2 pricing and root-only child tool
 policy above the portable package, and applies `harness-host/` to every turn:
 the host seams through which Term2 keeps its own notice wording and
-`[Mode Notice]` prefix, compaction prompts, legacy-shape context estimate,
+`[Mode Notice]` prefix, compaction prompts,
 background-delivery predicate and OpenAI compaction checkpoint. The package
 itself ships neutral defaults for each. `tool-context.ts` binds workspace/settings
 and task capabilities to a physical execution.

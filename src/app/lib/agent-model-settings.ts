@@ -44,7 +44,6 @@ export function buildModelSettings({
     retry: { maxRetries: deps.settings.get('agent.retryAttempts') ?? 2 },
   };
   const maxOutputTokens = deps.settings.get('agent.maxOutputTokens');
-  const maxStreamOutputChars = deps.settings.get('agent.maxStreamOutputChars');
   const maxModelRequestDurationMs = deps.settings.get('agent.maxModelRequestDurationMs');
   const maxModelStreamIdleMs = deps.settings.get('agent.maxModelStreamIdleMs');
   if (typeof maxOutputTokens === 'number') {
@@ -54,7 +53,6 @@ export function buildModelSettings({
       deps.settings.getSource?.('agent.maxOutputTokens') === 'default',
     );
   }
-  if (typeof maxStreamOutputChars === 'number') modelSettings.maxStreamOutputChars = maxStreamOutputChars;
   if (typeof maxModelRequestDurationMs === 'number') {
     modelSettings.maxModelRequestDurationMs = maxModelRequestDurationMs;
   }

@@ -62,7 +62,7 @@ export type SubmissionMetadata = {
 export type TurnOutcomeName = 'completed' | 'cancelled' | 'failed' | 'interrupted';
 
 /** Observed engine lifecycle with its real owning turn, using the sole log's seq/at.
- * Estimates/request references are evidence, not additional usage or transcript edits. */
+ * Request references are evidence, not additional usage or transcript edits. */
 export type DirectCompactionFact = TurnCompactionEvent & { readonly turnId: TurnId };
 
 export type DirectTurnFact =
@@ -88,7 +88,7 @@ export type DirectTurnFact =
       readonly display?: false;
       /** Actual command-owned auxiliary invocation, not a human or background-notice admission. */
       readonly maintenance?: { readonly kind: 'compaction'; readonly commandId: string };
-      readonly requestConfiguration?: import('./preview.js').DirectPreviewConfiguration;
+      readonly requestConfiguration?: import('./request-configuration.js').RequestConfiguration;
       /** Resolved request-only notice for retry; input remains the user's raw content. */
       readonly requestNotice?: string;
       /** Notice retained in provider history while the submitted payload remains unchanged. */
@@ -206,6 +206,7 @@ export type DirectHistoryFact = {
   /** Exact engine attempt whose replacement was accepted; old/other edits may omit it. */
   readonly compactionId?: string;
   readonly history: readonly Item[];
+  /** Size-estimate holds in older logs. Accepted, not used. */
   readonly rearmAtEstimatedTokens?: number;
   readonly rearmAtRenderedTokens?: number;
   readonly checkpointReceipts?: readonly string[];

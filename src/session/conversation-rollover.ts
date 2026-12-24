@@ -11,7 +11,7 @@ import type { ConversationJournal } from './conversation-journal.js';
 import type { ConversationGeneration, PreparedConversationGeneration } from './conversation-generation.js';
 import { parseDirectSessionRotation } from './session-rotation.js';
 import { submitDirectQueue } from './queue.js';
-import { directPreviewConfiguration } from './preview.js';
+import { requestConfiguration } from './request-configuration.js';
 import { planDirectCommandFinish } from './commands/command-receipts.js';
 
 export async function runConversationRollover(
@@ -136,9 +136,9 @@ export async function runConversationRollover(
         turnId,
         input,
         submission,
-        ...(directPreviewConfiguration(prepared.nextRequest)
+        ...(requestConfiguration(prepared.nextRequest)
           ? {
-              requestConfiguration: directPreviewConfiguration(prepared.nextRequest),
+              requestConfiguration: requestConfiguration(prepared.nextRequest),
             }
           : {}),
       });

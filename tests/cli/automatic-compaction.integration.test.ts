@@ -12,7 +12,8 @@ import { createTestChildEnv } from '../helpers/terminal-e2e.js';
  * Automatic context compaction through the built CLI, against a loopback chat-completions provider.
  *
  * Nobody types /compact here. The soft trigger uses the last completed main request's input usage,
- * even across resume, and falls back to the estimate without usage. Hard admission remains independent.
+ * even across resume. Nothing estimates request size: without usage the request is sent, and a provider that
+ * refuses it as too large forces a compaction.
  *
  * Every scenario runs the same conversation, each prompt in its own CLI launch joined by --resume:
  *   alpha   one text reply.
@@ -65,10 +66,13 @@ async function converse(options: {
   secondReadReasoning?: string;
   bravoFinalUsage?: number;
   overflow?: 'once' | 'always';
+  /** The provider refuses summary requests with a longer body, in vLLM's words and with no error code. */
+  summaryBodyLimit?: number;
   settings?: Record<string, unknown>;
   env?: NodeJS.ProcessEnv;
   /** Run charlie in a third launch, resuming the log. */
   resume?: boolean;
+  resumeStatus?: number;
 }) {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-auto-compact-')));
   const home = path.join(root, 'home');
@@ -123,6 +127,15 @@ async function converse(options: {
       let response: object[];
       if (raw.includes(SUMMARY_REQUEST) || raw.includes('# Historical transcript chunk')) {
         requests.push({ kind: 'summary', body });
+        if (raw.length > (options.summaryBodyLimit ?? Infinity)) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: { message: "This model's maximum context length is 8192 tokens. However, you requested 9000." },
+            }),
+          );
+          return;
+        }
         response = reply(SUMMARY_MARKER, 300);
       } else {
         requests.push({ kind: 'main', body });
@@ -221,7 +234,7 @@ async function converse(options: {
   const bravoRequests = requests.slice(beforeBravo);
   const beforeCharlie = mark();
   const third = options.resume ? await launch(['--resume', id, PROMPTS.charlie]) : undefined;
-  if (third) expect(third.status, third.stderr).toBe(0);
+  if (third) expect(third.status, third.stderr).toBe(options.resumeStatus ?? 0);
   expect(logs()).toEqual(logName);
 
   const facts: Fact[] = fs
@@ -269,59 +282,77 @@ const conflictingSettings = {
 };
 
 describe('automatic context compaction', () => {
-  it(
-    'uses the last completed main usage on resume, not the smaller history estimate',
-    { timeout: 60_000 },
-    async () => {
-      const run = await converse({
-        usage: 400,
-        bravoFinalUsage: 61_000,
-        resume: true,
-        settings: { agent: { contextCompaction: { compactThresholdTokens: 60_000 } } },
-      });
-      expect(run.bravoRequests.map((r) => r.kind)).toEqual(['main', 'main', 'main']);
-      expect(run.charlieRequests.map((r) => r.kind)).toEqual(['summary', 'main']);
-      expect(factsOfType(run, 'compaction_started')).toMatchObject([{ lastCompletedInputTokens: 61_000 }]);
-    },
-  );
-
-  it('repairs unmeasured growth past the hard ceiling despite low usage', { timeout: 60_000 }, async () => {
+  it('uses the last completed main usage on resume', { timeout: 60_000 }, async () => {
     const run = await converse({
       usage: 400,
-      firstReadReasoning: 'a'.repeat(40_000),
-      secondReadReasoning: 'b'.repeat(120_000),
-      settings: { agent: { maxRequestInputTokens: 42_000 } },
+      bravoFinalUsage: 61_000,
+      resume: true,
+      settings: { agent: { contextCompaction: { compactThresholdTokens: 60_000 } } },
     });
-    const started = factsOfType(run, 'compaction_started');
-    expect(started).toMatchObject([{ lastCompletedInputTokens: 400 }]);
-    expect(started[0]!.before.renderedInputTokens).toBeGreaterThan(42_000);
-    expect(factsOfType(run, 'compaction_completed')).toHaveLength(1);
-    expect(JSON.stringify(bravoThird(run).messages)).toContain(SUMMARY_MARKER);
+    expect(run.bravoRequests.map((r) => r.kind)).toEqual(['main', 'main', 'main']);
+    expect(run.charlieRequests.map((r) => r.kind)).toEqual(['summary', 'main']);
+    expect(factsOfType(run, 'compaction_started')).toMatchObject([{ lastCompletedInputTokens: 61_000 }]);
   });
 
-  it.each([
-    { usage: 400, threshold: 30_000, compact: false },
-    { usage: 0, threshold: 30_000, compact: true },
-    { usage: 0, threshold: 60_000, compact: false },
-  ])(
-    'uses reported input ($usage), falling back to one reasoning copy at $threshold tokens',
+  it(
+    'neither refuses nor compacts a request that is long in bytes but cheap to the provider',
     { timeout: 60_000 },
-    async ({ usage, threshold, compact }) => {
-      // 35k estimated tokens once, 70k if the readable twin is counted alongside the wire payload.
-      const reasoning = 'think '.repeat(23_333);
+    async () => {
+      // Bytes / 4 would call this 40k tokens, over the ceiling. The provider says 400.
       const run = await converse({
-        usage,
-        resume: true,
-        secondReadReasoning: reasoning,
-        settings: { agent: { contextCompaction: { compactThresholdTokens: threshold } } },
+        usage: 400,
+        firstReadReasoning: 'a'.repeat(40_000),
+        secondReadReasoning: 'b'.repeat(120_000),
+        settings: { agent: { maxRequestInputTokens: 30_000 } },
       });
-      if (compact) {
-        expect(run.summaries).toHaveLength(1);
-        expect(factsOfType(run, 'compaction_completed')).toHaveLength(1);
-      } else expectUncompacted(run);
-      expect(JSON.stringify(bravoThird(run).messages).split(reasoning)).toHaveLength(2);
+      expectUncompacted(run);
     },
   );
+
+  it('refuses once provider-reported input passes the configured ceiling', { timeout: 60_000 }, async () => {
+    const run = await converse({
+      usage: 400,
+      bravoFinalUsage: 50_000,
+      resume: true,
+      resumeStatus: 2,
+      settings: { agent: { maxRequestInputTokens: 42_000, contextCompaction: { enabled: false } } },
+    });
+    expect(run.charlieRequests).toHaveLength(0);
+    expect(run.third!.stderr).toContain(
+      'The last request used 50000 input tokens, over the configured ceiling of 42000',
+    );
+    expect(run.third!.stderr).toContain('--resume');
+  });
+
+  it('does not compact when the provider reports no usage', { timeout: 60_000 }, async () => {
+    const run = await converse({
+      usage: 0,
+      secondReadReasoning: 'think '.repeat(23_333),
+      settings: { agent: { contextCompaction: { compactThresholdTokens: 30_000 } } },
+    });
+    expectUncompacted(run);
+  });
+
+  it('splits one long turn until the provider accepts each summary request', { timeout: 60_000 }, async () => {
+    const reasoning = Array.from({ length: 6_000 }, (_, i) => `"step ${i}"`).join('\n');
+    const run = await converse({
+      usage: 400,
+      overflow: 'once',
+      firstReadReasoning: reasoning,
+      summaryBodyLimit: 60_000,
+    });
+    const sent = run.summaries.map((r) => JSON.stringify(r.body));
+    const accepted = sent.filter((body) => body.length <= 60_000);
+    expect(accepted.length).toBeGreaterThan(2);
+    expect(accepted.length).toBeLessThan(sent.length);
+    // Every step reached an accepted summary request, and each one after the first carries the running summary.
+    const joined = accepted.join('');
+    for (const step of [0, 1_500, 2_999, 4_500, 5_999]) expect(joined).toContain(`step ${step}`);
+    expect(accepted.slice(1).every((body) => body.includes(SUMMARY_MARKER))).toBe(true);
+    expect(factsOfType(run, 'compaction_completed')).toHaveLength(1);
+    expect(factsOfType(run, 'tool_finished')).toHaveLength(2);
+    expect(run.second.stdout).toContain(BRAVO_REPLY);
+  });
 
   it.each(['once', 'always'] as const)(
     'repairs a provider overflow only once (%s)',
@@ -391,8 +422,6 @@ describe('automatic context compaction', () => {
       // The log records what happened, once, as an automatic compaction by the local strategy.
       const started = factsOfType(run, 'compaction_started');
       expect(started).toMatchObject([{ trigger: 'automatic', strategy: 'local', lastCompletedInputTokens: 60_000 }]);
-      // The local estimate was under the threshold, so it was the provider's figure that crossed it.
-      expect(started[0].before.renderedInputTokens).toBeLessThan(40_000);
       expect(factsOfType(run, 'compaction_completed')).toMatchObject([{ strategy: 'local' }]);
       const replacements = compactionReplacements(run);
       expect(replacements).toHaveLength(1);

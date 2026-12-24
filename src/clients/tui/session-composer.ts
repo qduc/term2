@@ -9,7 +9,6 @@ import { primaryDraft, restoreAttachments, wireAttachments } from './draft.js';
 import {
   cancelForegroundWithSteers,
   sendNativeCommand,
-  previewConfirmation,
   noteQueueEditApplied,
   queueAction,
   receiptNotice,
@@ -239,7 +238,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     setOtherParts(otherParts);
     setOriginalParts(originalParts);
   };
-  /** One keyed rewind, including preview and optional explicit resend. */
+  /** One keyed rewind, including optional explicit resend. */
   const rewindDraft = async (
     connection: TuiConnection,
     targetId: string,
@@ -259,8 +258,6 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     if (disposition === 'edit') return null; // legacy restores the turn without a notice
     const submittedRevision = editor.revision();
     const submittedAttachments = attachmentSnapshot.current;
-    const message = await previewConfirmation(connection, draft.text, draft.attachments);
-    if (message !== null) return `${message} Draft restored, not sent; press Enter to review and confirm.`;
     await submitText(connection, draft.text, draft.attachments, 'auto');
     if (editor.current() === draft.text && editor.revision() === submittedRevision) editor.change('');
     clearSubmittedParts(submittedAttachments.images, submittedAttachments.otherParts);

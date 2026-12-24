@@ -49,7 +49,7 @@ export function prepareConversationNotice(
   const rawHistory = planned?.history ?? snapshotHistory;
   // Legacy keeps a notice on the message it decorated in every later request. History stays raw; the turn's
   // recorded notice is applied again each time a request is built.
-  const recorded = recordedNotices(journal.facts, journal.openedAt, request.previewMode);
+  const recorded = recordedNotices(journal.facts, journal.openedAt, request.modeLabel);
   let modelHistory: readonly Item[] = rawHistory.map((item) => {
     const text = item.type === 'user_message' ? recorded.get(item.id) : undefined;
     return text ? withNotice([item], text)[0]! : item;

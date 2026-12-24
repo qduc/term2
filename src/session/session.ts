@@ -1,8 +1,6 @@
 /** Live host facade over one direct Conversation. Only that Conversation writes facts. */
 import { randomUUID } from 'node:crypto';
-import { directPreviewLifecycle } from './preview.js';
 import { codexQuotaEvent } from '../model/provider-quota.js';
-import type { Item, ItemId } from '../model/index.js';
 import type { TurnId } from '../engine/index.js';
 import type { ModelError, ModelRef } from '../model/index.js';
 import type { Workspace } from '../tools/index.js';
@@ -112,7 +110,6 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
       else factsByTurn.set(key, [fact]);
     }
   }
-  const resumedAtSeq = seq;
   // Reuse replay's queue projection for the accepted reopen prefix so read-only attach
   // agrees with ConversationJournal.recover() without refolding on every snapshot.
   const reopenedQueue =
@@ -381,15 +378,6 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
   };
   return {
     id: options.id,
-    snapshotInputPreview(request) {
-      if (closing || fault) throw new Error(fault?.message ?? 'Session is closed');
-      const content = [{ type: 'text' as const, text: request.text }, ...(request.attachments ?? [])];
-      const invalid = validateSubmission({ clientRequestId: 'preview', content });
-      if (invalid) throw new Error(invalid);
-      const draft: Item = { type: 'user_message', id: randomUUID() as ItemId, content };
-      const planned = conversation.snapshotInputPreview({ ...requestSettings(), input: [draft] });
-      return structuredClone({ ...planned, ...directPreviewLifecycle(durable, resumedAtSeq) });
-    },
     acceptedHistory: () => conversation.acceptedHistory(),
     configureTaskCheckIn: (target, policy) => conversation.configureTaskCheckIn(target, policy),
     enableBackgroundNotificationDelivery() {

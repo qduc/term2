@@ -37,7 +37,7 @@ export type TurnRequest = Omit<TurnSpec, 'turnId' | 'history' | 'newItems'> & {
   readonly input: TurnSpec['newItems'];
   readonly notice?: string;
   /** Actual source profile mode label, supplied by app from resolved profile metadata. */
-  readonly previewMode?: string;
+  readonly modeLabel?: string;
   /** Optional durable facade correlation; committed atomically with turn_started. */
   readonly submission?: SubmissionMetadata;
 };
@@ -87,8 +87,6 @@ export type Conversation = {
     provenance?: AnswerProvenance,
   ): AnswerResult;
   readonly tasks: DirectBackgroundTasks;
-  /** Pure planned provider input; never accepts draft/context or advances continuity. */
-  snapshotInputPreview(request: TurnRequest): import('./preview.js').DirectPlannedInput;
   /** Accepted provider history as of now, without inventing crash-time repairs. */
   acceptedHistory(): readonly import('../model/index.js').Item[];
   abort(

@@ -357,7 +357,9 @@ function reducePayload(state: WireSnapshot, event: WireEvent, options: WireFoldO
       return {
         ...withTurnUsage(state, event),
         lastUsage: event.payload.usage,
-        lastSpeed: event.payload.speed,
+        // Only a completion carries a measured speed; a usage report without one (mid-stream
+        // or usage-only) must not erase the last request's settled rate.
+        lastSpeed: event.payload.speed ?? state.lastSpeed,
         usage: {
           inputTokens: state.usage.inputTokens + event.payload.usage.inputTokens,
           outputTokens: state.usage.outputTokens + event.payload.usage.outputTokens,

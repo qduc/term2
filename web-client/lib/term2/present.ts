@@ -45,6 +45,8 @@ export interface Term2SessionFacts {
   requestCosts: NonNullable<WireSnapshot['requestCosts']>;
   usage: WireSnapshot['usage'];
   lastUsage: NonNullable<WireSnapshot['lastUsage']> | null;
+  /** Measured decode speed of the last completed request; null until one reports it. */
+  lastSpeed: NonNullable<WireSnapshot['lastSpeed']> | null;
   cost: WireSnapshot['cost'];
   activeTurnId: WireSnapshot['activeTurnId'];
   /** Accepted FactLine.at of the active foreground turn's turn_started fact; null when no turn is active or unavailable. */
@@ -527,6 +529,7 @@ function sessionFacts(snapshot: WireSnapshot, isSubscription: (provider: string 
     requestCosts: snapshot.requestCosts ?? [],
     usage: snapshot.usage,
     lastUsage: snapshot.lastUsage ?? null,
+    lastSpeed: snapshot.lastSpeed ?? null,
     cost: snapshot.cost,
     activeTurnId: snapshot.activeTurnId,
     activeTurnStartedAt:

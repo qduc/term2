@@ -1,3 +1,14 @@
+## [2.14.0] - 2026-12-25
+
+### Features
+
+- In the web UI, tool inputs and outputs now render with structured formatters for every tool instead of falling back to raw JSON or plain text: web search and fetch, code outlines and context search, `run_code`, subagent launches, shell jobs, memory and session tools, goal tools, worktrees, skills, rollover, Discord messages, the model list, and check-ins. `apply_patch` inputs split into per-file cards, and `apply_patch`, `search_replace`, and `create_file` outputs show as status cards.
+- The web UI shows token speed like the terminal: a live rate on the status line while a reply streams (resetting at tool boundaries so tool latency does not dilute it), and the last request's settled rate in the usage details.
+
+### Bug Fixes
+
+- Describe tool arguments to models in input mode, so fields with local defaults are no longer listed as required. Providers that validate generated arguments against the schema no longer reject minimal calls that omit defaulted fields, such as a shell call with only `command`. Providers using strict schemas still receive every property as required.
+
 ## [2.13.0] - 2026-12-24
 
 ### Breaking Changes

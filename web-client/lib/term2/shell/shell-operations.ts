@@ -12,6 +12,7 @@ import type { SavedFolderChange } from '../../../components/term2/SavedFolderMen
 import { term2Client } from '../../api/term2';
 import type { BrowserPrefs } from '../browser-prefs';
 import { fileToComposerImage, goalCommandText } from '../composer-text';
+import { isSettingsConflict } from '../data/server-data';
 import type { ServerData } from '../data/server-data';
 import * as navigation from '../navigation';
 import {
@@ -314,7 +315,18 @@ export function createShellOperations(runtime: {
       if (changes.length === 0 || !data.settings.get().data) return;
       try {
         await data.writeSettings(changes);
-      } catch {
+      } catch (reason) {
+        // A conflict means another client changed settings since this page loaded them. The writer has
+        // already installed the server's projection, so one retry uses the current revision. Any other
+        // failure (or a second conflict) still shows the banner.
+        if (isSettingsConflict(reason)) {
+          try {
+            await data.writeSettings(changes);
+            return;
+          } catch {
+            /* fall through to the banner */
+          }
+        }
         setPageError('Could not save this as the default for new chats. It still applies to this chat.');
       }
     },

@@ -5,6 +5,7 @@ import { Archive } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { formatTokensPerSecond } from '../../../src/shared/utils/streaming/streaming-speed-tracker';
 import { summarizeReceiptCosts } from '../../lib/term2/receipt-cost';
 import type {
   ModelSummary,
@@ -81,6 +82,8 @@ export function UsagePopover({
   // The session's own totals and the latest request's input (context fill), not sums of per-reply counts.
   const sessionUsage = view.session?.usage;
   const lastTurnInput = view.session?.lastUsage?.inputTokens ?? 0;
+  // The last completed request's measured decode speed, as the TUI status bar shows it.
+  const lastSpeed = view.session?.lastUsage ? view.session.lastSpeed : null;
   const totalInput = sessionUsage?.inputTokens ?? 0;
   const totalOutput = sessionUsage?.outputTokens ?? 0;
   const totalCached = sessionUsage?.cachedInputTokens ?? 0;
@@ -199,6 +202,14 @@ export function UsagePopover({
             <dd className="text-right font-medium tabular-nums text-foreground">
               {totalOutput.toLocaleString()}
             </dd>
+            {lastSpeed && lastSpeed.tps > 0 && (
+              <>
+                <dt className="text-muted-foreground">Last request speed</dt>
+                <dd className="text-right font-medium tabular-nums text-foreground">
+                  {formatTokensPerSecond(lastSpeed.tps, lastSpeed.approximate)}
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Observed cost</dt>
             <dd className="text-right font-medium tabular-nums text-foreground">
               {knownUsd !== null ? `$${knownUsd.toFixed(4)} USD` : subscription ? 'Included in plan' : 'Unavailable'}

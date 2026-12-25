@@ -680,3 +680,28 @@ test('per-reply token counts and the session total read the same before and afte
   expect(hydrationReads).toEqual([]);
   expect(app.model.unscripted()).toEqual([]);
 });
+
+test('the usage details show the last request\u2019s measured token speed', async ({ page, launch }) => {
+  const prompt = 'answer slowly';
+  const app = await launch({
+    scripts: {
+      // The double streams the first chunk, then waits: the settled rate is measured over the
+      // held interval, so it is a real decode rate rather than an instant burst the guard rejects.
+      [prompt]: [{ text: 'Slow answer.', usage: { input: 100, output: 60 }, hold: 'speed' }],
+    },
+  });
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  await app.model.held('speed');
+  await page.waitForTimeout(1500);
+  app.model.release('speed');
+  await expect(page.getByText('Slow answer.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+
+  const chip = page.getByRole('button', { name: /^Usage and context details:/ });
+  await chip.click();
+  const details = page.getByRole('dialog', { name: 'Usage and context details' });
+  await expect(details.getByText('Last request speed', { exact: true })).toBeVisible();
+  await expect(details.getByText(/\d+\.\d tok\/s/)).toBeVisible();
+  expect(app.model.unscripted()).toEqual([]);
+});

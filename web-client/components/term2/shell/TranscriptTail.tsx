@@ -9,7 +9,9 @@ import { InteractionPanel } from '../InteractionPanel';
 import { UserBubble } from '../MessageActions';
 import { NativeEvidence } from '../NativeEvidence';
 import { SessionConfig } from '../SessionConfig';
+import { formatTokensPerSecond } from '../../../../src/shared/utils/streaming/streaming-speed-tracker';
 import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+import { useLiveStreamingSpeed } from './useLiveStreamingSpeed';
 
 /** A local receipt for Send, not a turn. The stream renders the actual message as soon as it arrives. */
 export function FirstMessagePreview() {
@@ -38,6 +40,7 @@ export function LiveStatusLine() {
   const runningTurnId = useSessionView((v) => v.session?.activeTurnId);
   const runningTurnStartedAt = useChatFacts((f) => f.runningTurnStartedAt);
   const sessionId = useChatFacts((f) => f.sessionId);
+  const liveTps = useLiveStreamingSpeed();
   const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));
   const { dispatch } = useShell();
   if (firstSendPending && confirmationUnknown) return (
@@ -63,6 +66,9 @@ export function LiveStatusLine() {
             className="t2-heartbeat h-2 w-2 shrink-0 rounded-full bg-brand ring-2 ring-ring"
           />
           <span className="t2-shimmer truncate">{status}</span>
+          {liveTps != null && liveTps > 0 && (
+            <span className="shrink-0 tabular-nums text-muted-foreground">{formatTokensPerSecond(liveTps)}</span>
+          )}
           {turnKey && Number.isFinite(startedAtMs) && <TurnElapsed key={turnKey} startedAt={startedAtMs} />}
         </>
       )}

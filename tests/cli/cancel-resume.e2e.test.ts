@@ -168,19 +168,11 @@ it(
     expect(screen.lastIndexOf('SECOND-REPLY'), 'the reply shows after the stopped partial text').toBeGreaterThan(
       screen.lastIndexOf('PARTIAL-ANSWER'),
     );
-    // The reply renders before the turn ends. Ctrl+C while the footer still offers steering
-    // cancels the turn ("Cancellation no op.") instead of arming exit.
-    await session.waitFor(
-      () => {
-        const visible = session!.getVisibleOutput();
-        return (
-          visible.lastIndexOf('/ commands │ @ paths │ ! shell') >
-          Math.max(visible.lastIndexOf('⏎ steer │'), visible.lastIndexOf('SECOND-REPLY'))
-        );
-      },
-      'the idle composer after the second reply',
-      30_000,
-    );
+    // The reply renders before the turn ends, and the idle footer can appear in terminal text while the
+    // interrupt handler still holds the previous render's active turn. Wait for a new harness idle
+    // generation instead: it is published only after a committed render with no active turn, so the
+    // Ctrl+C below is routed to the exit hint rather than consumed as a turn cancellation.
+    idle = await waitForHarnessIdleGeneration(idlePath, { after: idle, timeoutMs: 30_000 });
     // A further Ctrl+C inside the stopping one's window would exit at once instead of showing the hint.
     await waitOutExitWindow(stoppedAt);
     session.write('\x03');

@@ -13,6 +13,14 @@ Also in 2.8.0: [pair browsers on a trusted LAN](/term2/remote/web-gateway/) or [
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.14.0 - December 25, 2026
+
+- In the web UI, every tool's inputs and outputs now render in a structured, readable form instead of raw JSON or plain text where they previously fell back to it: web search and fetch, code outlines and context search, `run_code`, subagent launches, shell jobs, memory and session tools, goal tools, worktrees, skills, rollover, Discord messages, the model list, and check-ins. `apply_patch` inputs split into one card per file, and `apply_patch`, `search_replace`, and `create_file` outputs show as status cards.
+- The web UI shows token speed like the terminal: a live rate on the status line while a reply streams, and the last request's speed in the usage details.
+- Tool arguments are now described to models in input mode, so fields with defaults are not listed as required. Providers that validate generated arguments against the schema no longer reject minimal calls that omit them, such as a shell call with only `command`.
+
+See the [2.14.0 changelog](https://github.com/qduc/term2/blob/v2.14.0/CHANGELOG.md) for details.
+
 ## 2.13.0 - December 24, 2026
 
 - Term2 no longer refuses a request because it estimated that the request would not fit the model. It uses the token counts providers report, and compacts once and resends when a provider rejects a request as too long. See [Context limit pauses](/term2/troubleshooting/#6-context-limit-pauses-after-upgrading).

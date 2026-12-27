@@ -285,6 +285,7 @@ export function createOpenAICompatibleProviderDefinition(config: CustomProviderC
         id: string;
         name?: string;
         contextWindow?: number;
+        imageInput?: boolean;
       }>;
     },
     // apiKey is optional and may be stored in settings.json for local servers.

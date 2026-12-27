@@ -218,7 +218,8 @@ function sse(frames: unknown[]): string {
  * written, so a test can observe the machine at the moment the model would see a tool result.
  */
 export async function startLoopbackProvider(options: {
-  readonly turns: readonly ScriptedTurn[];
+  readonly turns: readonly (ScriptedTurn | { readonly status: number; readonly message: string })[];
+  readonly models?: readonly string[];
   readonly reviewer?: ReviewerVerdict;
   readonly onRequest?: (n: number, request: WireRequest) => void;
 }): Promise<LoopbackProvider> {
@@ -227,7 +228,7 @@ export async function startLoopbackProvider(options: {
   const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-alpha' }] }));
+      res.end(JSON.stringify({ object: 'list', data: (options.models ?? ['mock-alpha']).map((id) => ({ id })) }));
       return;
     }
     let body = '';
@@ -236,9 +237,9 @@ export async function startLoopbackProvider(options: {
     });
     req.on('end', () => {
       const request = JSON.parse(body) as WireRequest;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
       const first = request.messages[0]?.content;
       if (typeof first === 'string' && first.startsWith(REVIEWER_PROMPT_PREFIX)) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
         reviews.push(request);
         const verdict = options.reviewer ?? { approve: false, reasoning: 'no reviewer scripted' };
         const evaluation = {
@@ -257,7 +258,14 @@ export async function startLoopbackProvider(options: {
       requests.push(request);
       const n = requests.length;
       options.onRequest?.(n, request);
-      res.end(sse(frameBody(options.turns[n - 1] ?? { text: 'DONE' }, n)));
+      const turn = options.turns[n - 1] ?? { text: 'DONE' };
+      if ('status' in turn) {
+        res.writeHead(turn.status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: turn.message, type: 'invalid_request_error' } }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(sse(frameBody(turn, n)));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

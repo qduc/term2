@@ -91,6 +91,16 @@ export function contextFactEvent(fact: ProjectedContextFact, state: WireSnapshot
           },
         },
       };
+    case 'images_omitted':
+      return {
+        ...base,
+        type: 'notice',
+        turnId: state.activeTurnId,
+        payload: {
+          kind: fact.type,
+          message: `Continuing without images. ${fact.model} can’t read them. Switch to a vision model for visual inspection.`,
+        },
+      };
     case 'goal_stop_reminded':
       return {
         ...base,

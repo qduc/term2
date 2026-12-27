@@ -39,6 +39,32 @@ Discovery is not authorization to invoke a model. Credential presence is not a
 reachability check or proof of model-specific tool compatibility. Existing user
 provider/model choices and approval rules still apply.
 
+## Image input
+
+Term2 uses advertised input modalities from model listings. A text-only input
+list rules out images. Missing input metadata leaves support unknown, even if a
+model advertises image generation. The runtime reads the cached listing without
+making a separate discovery request.
+
+To override a missing or incorrect claim, edit `agent.imageInputOverrides` in
+`settings.json`. Use exact provider and model IDs, keeping slashes in model IDs.
+
+```json
+{
+  "agent": {
+    "imageInputOverrides": {
+      "local/chat": false,
+      "openrouter/vendor/vision": true
+    }
+  }
+}
+```
+
+Remove an entry to restore discovery. Explicit settings follow the provider ID
+when its URL changes. A server rejection disables further image attempts for
+that endpoint and model in the current process until the override changes or
+the process restarts. Rejections never overwrite saved settings.
+
 ## Catalog transport boundary
 
 Built-in OpenAI discovery follows `OPENAI_BASE_URL`, just like inference; without

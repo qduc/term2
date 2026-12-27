@@ -47,6 +47,7 @@ export type DaemonOAuthAccountProjection = {
 };
 
 export type DaemonTuiProjection = {
+  readonly modelInput?: { readonly provider: string; readonly model: string; readonly imageInput: boolean };
   readonly scope: 'global' | 'session';
   readonly sessionId?: string;
   readonly rebuilt?: boolean;

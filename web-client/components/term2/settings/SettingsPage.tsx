@@ -27,7 +27,7 @@ import { useServerData } from '../shell/ShellContext';
 import { CredentialField } from './CredentialField';
 import { DevicesSection, useLanDevices } from './DevicesSection';
 import { ModelsSummary } from './ModelsSummary';
-import { FavoriteModelsControl, ModelPoolControl, NicknamesControl, RevokeListControl } from './ListSettingControls';
+import { FavoriteModelsControl, ImageInputControl, ModelPoolControl, NicknamesControl, RevokeListControl } from './ListSettingControls';
 import { ProvidersSection } from './ProvidersSection';
 import { NumberField, SettingRow, controlId, type CommitResult, type RowStatus } from './SettingRow';
 import {
@@ -51,7 +51,7 @@ import { isSafetyResetKey, safetyChangeConfirmation } from './safety-change-poli
 type DisplayMode = 'concise' | 'standard';
 
 /** Kinds edited as a list under the description instead of a control on the right. */
-const LIST_KINDS = new Set<SettingItem['kind']>(['model-pool', 'model-tier', 'favorites', 'nicknames', 'revoke-list']);
+const LIST_KINDS = new Set<SettingItem['kind']>(['model-pool', 'model-tier', 'favorites', 'nicknames', 'image-input', 'revoke-list']);
 
 /** A model request limit needs a value when "No limit" is turned off; ten minutes is a safe start. */
 const DEFAULT_REQUEST_LIMIT_MS = 600_000;
@@ -485,33 +485,28 @@ export function SettingsPage({
   const providerLabel = (id: string) =>
     projection?.settings.providers.find((entry) => entry.id === id)?.label ?? id;
 
-  /** Editors for list and map values: model pools, favorites, nicknames, Docker grants. */
+  /** Editors for model settings and Docker grants. */
   const listControl = (item: SettingItem) => {
     if (!LIST_KINDS.has(item.kind)) return undefined;
     const value = stored(item.id);
     const disabled = Boolean(lockedReason(item)) || rowStatus[item.id]?.state === 'saving';
     const save = (next: unknown) => requestServer(item, [{ key: item.id, value: next }]);
+    const modelProps = { value, models, providerLabel, disabled, onChange: save };
     if (item.kind === 'model-pool' || item.kind === 'model-tier')
       return (
         <ModelPoolControl
-          value={value}
+          {...modelProps}
           max={item.max ?? 8}
           empty={item.placeholder ?? 'None.'}
-          models={models}
-          providerLabel={providerLabel}
-          disabled={disabled}
           // Legacy gateways omit defaults. Tier pools were optional there; the mentor pool was not.
           onChange={(next) => save(next.length === 0 &&
             (defaultValue(item.id) === null || (defaultValue(item.id) === undefined && item.kind === 'model-tier'))
             ? null : next)}
         />
       );
-    if (item.kind === 'favorites')
-      return (
-        <FavoriteModelsControl value={value} models={models} providerLabel={providerLabel} disabled={disabled} onChange={save} />
-      );
-    if (item.kind === 'nicknames')
-      return <NicknamesControl value={value} models={models} providerLabel={providerLabel} disabled={disabled} onChange={save} />;
+    if (item.kind === 'favorites') return <FavoriteModelsControl {...modelProps} />;
+    if (item.kind === 'image-input') return <ImageInputControl {...modelProps} />;
+    if (item.kind === 'nicknames') return <NicknamesControl {...modelProps} />;
     return <RevokeListControl value={value} empty={item.placeholder ?? 'None.'} disabled={disabled} onChange={save} />;
   };
 

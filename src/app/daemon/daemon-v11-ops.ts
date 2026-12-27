@@ -17,6 +17,7 @@ import {
 } from '../../host/daemon/daemon-rpc.js';
 import type { GlobalMutationCoordinator } from '../../host/daemon/global-mutations.js';
 import type { SessionIndex } from '../../host/daemon/session-index.js';
+import { resolveImageInput } from '../../model/model-service.js';
 import { ModelCatalogSession } from '../../model/models/model-catalog-session.js';
 import { getFavoriteModelInfos } from '../../model/models/model-favorites.js';
 import { getNicknameEntries } from '../../model/models/model-nicknames.js';
@@ -263,7 +264,12 @@ async function readDaemonTuiSettings(
           grok: deps.app.sessionAccount(sessionId, 'grok'),
         }
       : undefined;
+    const selected = targetSettings.get('agent.modelSelection');
+    const imageInput = sessionId ? resolveImageInput(targetSettings, selected.provider, selected.model) : undefined;
     const payload = {
+      ...(imageInput !== undefined
+        ? { modelInput: { provider: selected.provider, model: selected.model, imageInput } }
+        : {}),
       scope: sessionId ? ('session' as const) : ('global' as const),
       ...(sessionId ? { sessionId, rebuilt, profileId } : {}),
       entries,
@@ -430,6 +436,7 @@ async function listDaemonModelsV11(
       ...(typeof model.default_reasoning_level === 'string'
         ? { default_reasoning_level: model.default_reasoning_level }
         : {}),
+      ...(typeof model.imageInput === 'boolean' ? { imageInput: model.imageInput } : {}),
       ...(typeof model.contextWindow === 'number' && Number.isFinite(model.contextWindow)
         ? { contextWindow: model.contextWindow }
         : {}),

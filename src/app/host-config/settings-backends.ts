@@ -78,7 +78,13 @@ export type DirectOAuthBackend = {
   select(provider: 'codex' | 'grok', accountId: string): boolean;
   remove(provider: 'codex' | 'grok', accountId: string): boolean;
 };
-export type CatalogModel = { id: string; name?: string; default_reasoning_level?: string; contextWindow?: number };
+export type CatalogModel = {
+  id: string;
+  name?: string;
+  default_reasoning_level?: string;
+  contextWindow?: number;
+  imageInput?: boolean;
+};
 export type DirectModelBackend = {
   providerIds(): readonly string[] | Promise<readonly string[]>;
   load(providerId: string, refresh?: boolean, cacheOnly?: boolean): Promise<{ models: readonly CatalogModel[] }>;
@@ -323,6 +329,7 @@ export class DirectGlobalConfiguration {
           ...(typeof model.default_reasoning_level === 'string'
             ? { default_reasoning_level: model.default_reasoning_level }
             : {}),
+          ...(typeof model.imageInput === 'boolean' ? { imageInput: model.imageInput } : {}),
           ...(typeof model.contextWindow === 'number' && Number.isFinite(model.contextWindow)
             ? { contextWindow: model.contextWindow }
             : {}),

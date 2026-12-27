@@ -8,7 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsService } from '../../src/app/settings/settings-service.js';
-import { clearModelMemoryCacheForTest, fetchModels, peekReportedContextWindow } from '../../src/model/model-service.js';
+import { ModelCatalogSession } from '../../src/model/models/model-catalog-session.js';
+import {
+  resolveImageInput,
+  rememberUnsupportedImageInput,
+  clearModelMemoryCacheForTest,
+  fetchModels,
+  peekReportedContextWindow,
+} from '../../src/model/model-service.js';
 import { createProviderRegistry } from '../../src/model/provider.js';
 import { getModelContextWindow } from '../../src/model/providers/model-catalog/catalog.js';
 import { getProvider, unregisterProvider } from '../../src/model/providers/registry.js';
@@ -140,4 +147,36 @@ it('reads a reported window back from the disk cache when the memory cache is co
   expect(peekReportedContextWindow(GATEWAY_ID, 'reported-model')).toBe(64_000);
   const registry = createProviderRegistry({ settings, logger });
   expect(registry.resolve({ provider: GATEWAY_ID, model: 'reported-model' }).catalogContextWindow).toBe(64_000);
+});
+
+it('keeps image input reports, overrides and learned failures distinct across cached endpoints', async () => {
+  listing = [
+    { id: 'org/vision', architecture: { input_modalities: ['image', 'text'] } },
+    { id: 'chat', input_modalities: ['text'] },
+    { id: 'silent', architecture: { output_modalities: ['image'] } },
+  ];
+  const settings = gatewaySettings();
+  const catalog = new ModelCatalogSession({ settingsService: settings, loggingService: logger, cacheDir: tempDir });
+  const inputs = async () => (await catalog.load(GATEWAY_ID)).models.map((row) => row.imageInput);
+  const resolve = (id: string) => resolveImageInput(settings, GATEWAY_ID, id, { allowDisk: false });
+  expect(await inputs()).toEqual([true, false, undefined]);
+  expect(resolve('org/vision')).toBe(true);
+  rememberUnsupportedImageInput(settings, GATEWAY_ID, 'org/vision');
+  expect(await inputs()).toEqual([false, false, undefined]);
+  expect(resolve('org/vision')).toBe(false);
+  settings.setDynamic('agent.imageInputOverrides', {
+    [GATEWAY_ID + '/org/vision']: true,
+    [GATEWAY_ID + '/silent']: false,
+  });
+  expect(await inputs()).toEqual([true, false, false]);
+  expect(resolve('org/vision')).toBe(true);
+  settings.setDynamic('agent.imageInputOverrides', {});
+  expect(await inputs()).toEqual([true, false, undefined]);
+  rememberUnsupportedImageInput(settings, GATEWAY_ID, 'org/vision');
+  origin += '/other';
+  const other = gatewaySettings();
+  expect(resolveImageInput(other, GATEWAY_ID, 'org/vision', { allowDisk: false })).toBeUndefined();
+  listing = [{ id: 'org/vision', input_modalities: ['image'] }];
+  const result = await fetchModels({ settingsService: other, loggingService: logger, cacheDir: tempDir }, GATEWAY_ID);
+  expect(result.map((row) => row.imageInput)).toEqual([true]);
 });

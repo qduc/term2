@@ -151,6 +151,10 @@ const AgentSettingsObjectSchema = z.object({
     .describe(
       'Ordered list of favorited models as "provider/modelId" strings; matched before any provider catalog loads',
     ),
+  imageInputOverrides: z
+    .record(z.string().regex(/^[^/]+\/.+$/), z.boolean())
+    .default({})
+    .describe('Set image input by exact "provider/model" ID. Remove an entry to use provider discovery.'),
   modelNicknames: z
     .record(z.string(), z.string())
     .optional()
@@ -790,6 +794,7 @@ export interface SettingsWithSources {
       autoBrief: SettingWithSource<boolean>;
     };
     favoriteModels: SettingWithSource<string[]>;
+    imageInputOverrides: SettingWithSource<Record<string, boolean>>;
     modelNicknames: SettingWithSource<Record<string, string>>;
     disabledProviders: SettingWithSource<string[]>;
     openrouter: SettingWithSource<any>;
@@ -949,6 +954,7 @@ export const SETTING_KEYS = {
   AGENT_CACHE_PRESERVING_EFFORT: 'agent.cachePreservingEffort',
   AGENT_TEMPERATURE: 'agent.temperature',
   AGENT_FAVORITE_MODELS: 'agent.favoriteModels',
+  AGENT_IMAGE_INPUT_OVERRIDES: 'agent.imageInputOverrides',
   AGENT_MODEL_NICKNAMES: 'agent.modelNicknames',
   AGENT_DISABLED_PROVIDERS: 'agent.disabledProviders',
   AGENT_MAX_TURNS: 'agent.maxTurns',
@@ -1092,6 +1098,7 @@ export const RUNTIME_MODIFIABLE_SETTINGS = new Set<string>([
   SETTING_KEYS.AGENT_CACHE_PRESERVING_EFFORT,
   SETTING_KEYS.AGENT_TEMPERATURE,
   SETTING_KEYS.AGENT_FAVORITE_MODELS,
+  SETTING_KEYS.AGENT_IMAGE_INPUT_OVERRIDES,
   SETTING_KEYS.AGENT_MODEL_NICKNAMES,
   SETTING_KEYS.AGENT_DISABLED_PROVIDERS,
   SETTING_KEYS.AGENT_RETRY_ATTEMPTS,
@@ -1208,6 +1215,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
       autoBrief: true,
     },
     favoriteModels: [],
+    imageInputOverrides: {},
     modelNicknames: {},
     disabledProviders: [],
     openrouter: {

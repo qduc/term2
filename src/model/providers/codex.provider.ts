@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { registerProvider } from './registry.js';
-import { reportedContextWindow } from './openai-compatible-models.js';
+import { reportedContextWindow, reportedImageInput } from './openai-compatible-models.js';
 import { CACHE_SAFE_EFFORT_LEVELS, endpointInScope, supportsConfigurationUpdate } from '../effort-updates.js';
 import type { ProviderDeps, ProviderFetch } from './registry.js';
 import { createProviderFetch } from './fetch/composer.js';
@@ -182,7 +182,9 @@ function addCodexResponsesLiteHeader(url: unknown, init?: RequestInit): RequestI
 async function fetchCodexModels(
   deps: ProviderDeps,
   fetchImpl: ProviderFetch = fetch,
-): Promise<Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number }>> {
+): Promise<
+  Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number; imageInput?: boolean }>
+> {
   const tokenManager = new CodexTokenManager({ fetchImpl });
   const accessToken = await tokenManager.getOrRefreshAccessToken(deps.signal);
 
@@ -196,6 +198,10 @@ async function fetchCodexModels(
     headers['ChatGPT-Account-Id'] = accountId;
   }
 
+  // Discovery always contacts ChatGPT, even when inference is redirected.
+  const sameEndpoint =
+    !process.env.CODEX_BASE_URL ||
+    process.env.CODEX_BASE_URL.replace(/\/+$/, '') === 'https://chatgpt.com/backend-api/codex';
   const clientVersion = await resolveCodexClientVersion({ fetchImpl });
   const response = await fetchImpl(`https://chatgpt.com/backend-api/codex/models?client_version=${clientVersion}`, {
     headers,
@@ -217,7 +223,13 @@ async function fetchCodexModels(
           const default_reasoning_level = item?.default_reasoning_level;
           const contextWindow = reportedContextWindow(item);
           return id
-            ? { id, name, default_reasoning_level, ...(contextWindow !== undefined ? { contextWindow } : {}) }
+            ? {
+                id,
+                name,
+                default_reasoning_level,
+                ...(sameEndpoint ? reportedImageInput(item) : {}),
+                ...(contextWindow !== undefined ? { contextWindow } : {}),
+              }
             : null;
         })
         .filter(Boolean) as Array<{
@@ -225,6 +237,7 @@ async function fetchCodexModels(
         name?: string;
         default_reasoning_level?: string;
         contextWindow?: number;
+        imageInput?: boolean;
       }>;
     }
     return [];
@@ -237,7 +250,13 @@ async function fetchCodexModels(
       const default_reasoning_level = item?.default_reasoning_level;
       const contextWindow = reportedContextWindow(item);
       return id
-        ? { id, name, default_reasoning_level, ...(contextWindow !== undefined ? { contextWindow } : {}) }
+        ? {
+            id,
+            name,
+            default_reasoning_level,
+            ...(sameEndpoint ? reportedImageInput(item) : {}),
+            ...(contextWindow !== undefined ? { contextWindow } : {}),
+          }
         : null;
     })
     .filter(Boolean) as Array<{
@@ -245,6 +264,7 @@ async function fetchCodexModels(
     name?: string;
     default_reasoning_level?: string;
     contextWindow?: number;
+    imageInput?: boolean;
   }>;
 }
 

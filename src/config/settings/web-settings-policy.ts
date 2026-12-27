@@ -81,6 +81,7 @@ export const WEB_SETTINGS: Readonly<Record<string, WebSettingRule>> = {
   'agent.backgroundCheckIn.enabled': {},
   'agent.backgroundCheckIn.intervalMs': {},
   'agent.favoriteModels': {},
+  'agent.imageInputOverrides': {},
   'agent.modelNicknames': {},
   'verifier.model': {},
   'agent.smartModel': {},

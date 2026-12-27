@@ -317,6 +317,16 @@ export const MODEL_ITEMS: SettingItem[] = [
     description: 'Short names for models, usable with term2 --model in the terminal.',
   },
   {
+    id: 'agent.imageInputOverrides',
+    section: 'models',
+    groupId: 'model-picker',
+    source: 'server',
+    kind: 'image-input',
+    label: 'Image input',
+    keywords: ['vision', 'pictures', 'attachments', 'overrides'],
+    description: 'Override whether a model accepts images. Remove an override to use provider discovery.',
+  },
+  {
     id: 'agent.useFlexServiceTier',
     section: 'models',
     groupId: 'openai',

@@ -175,6 +175,7 @@ export type ModelCatalogEntry = {
   id: string;
   name?: string;
   default_reasoning_level?: string;
+  imageInput?: boolean;
   contextWindow?: number;
   /** Largest output the model produces in one response, when the catalog knows it. */
   maxOutputTokens?: number;

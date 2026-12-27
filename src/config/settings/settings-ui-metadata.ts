@@ -36,6 +36,7 @@ const SETTING_LABELS: Record<string, string> = {
   [SETTING_KEYS.AGENT_CACHE_PRESERVING_EFFORT]: 'Cache-preserving effort changes',
   [SETTING_KEYS.AGENT_TEMPERATURE]: 'Temperature',
   [SETTING_KEYS.AGENT_FAVORITE_MODELS]: 'Favorite models',
+  [SETTING_KEYS.AGENT_IMAGE_INPUT_OVERRIDES]: 'Image input overrides',
   [SETTING_KEYS.AGENT_MODEL_NICKNAMES]: 'Model nicknames',
   [SETTING_KEYS.AGENT_DISABLED_PROVIDERS]: 'Disabled providers',
   [SETTING_KEYS.AGENT_MAX_TURNS]: 'Max turns',

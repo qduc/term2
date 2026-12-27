@@ -84,6 +84,10 @@ export function ModelsSummary({
         </>
       );
     }
+    if (item.kind === 'image-input') {
+      const count = stored && typeof stored === 'object' ? Object.keys(stored).length : 0;
+      return count ? `${count} override${count === 1 ? '' : 's'}` : empty('Automatic');
+    }
     if (item.kind === 'nicknames') {
       const names = stored && typeof stored === 'object' && !Array.isArray(stored) ? Object.keys(stored) : [];
       if (names.length === 0) return empty('None');

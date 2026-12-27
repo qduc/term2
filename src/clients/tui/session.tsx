@@ -498,6 +498,7 @@ export function TuiSession({
           state={footerState}
           liveTps={liveTps}
           active={composerActive && queue.index < 0 && !menuStack.open && !queuePaused.shown}
+          hasImages={images.length > 0}
           draftEmpty={menuStack.closedEmpty || editor.value === ''}
           escHint={escHintVisible}
           readEarlierHint={viewport.canReadEarlier}

@@ -286,13 +286,22 @@ function validateOAuthResult(value: unknown): {
     ...(input.isInUse === undefined ? {} : { isInUse: input.isInUse as boolean }),
   };
 }
-function validateModels(value: unknown): { models: ModelSummary[] } {
+function validateModels(value: unknown): { models: ModelSummary[]; failedProviders?: string[] } {
   const input = object(value);
-  only(input, ['models']);
+  only(input, ['models', 'failedProviders']);
   if (!Array.isArray(input.models)) throw new Term2ApiError(503, 'Invalid agent response');
+  const failedProviders =
+    input.failedProviders === undefined
+      ? []
+      : Array.isArray(input.failedProviders)
+        ? input.failedProviders.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 256)
+        : (() => {
+            throw new Term2ApiError(503, 'Invalid agent response');
+          })();
   // One provider's odd entry (a custom server's multi-paragraph `name`) must not blank every provider's list:
   // a bad name is dropped (the id shows instead) and any other malformed entry is skipped on its own.
   return {
+    ...(failedProviders.length > 0 ? { failedProviders } : {}),
     models: input.models.flatMap((model) => {
       try {
         const item = object(model);

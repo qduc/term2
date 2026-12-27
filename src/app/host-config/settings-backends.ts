@@ -81,7 +81,11 @@ export type DirectOAuthBackend = {
 export type CatalogModel = { id: string; name?: string; default_reasoning_level?: string; contextWindow?: number };
 export type DirectModelBackend = {
   providerIds(): readonly string[] | Promise<readonly string[]>;
-  load(providerId: string, refresh?: boolean, cacheOnly?: boolean): Promise<{ models: readonly CatalogModel[] }>;
+  load(
+    providerId: string,
+    refresh?: boolean,
+    cacheOnly?: boolean,
+  ): Promise<{ models: readonly CatalogModel[]; refreshFailed?: boolean }>;
 };
 
 const SOURCES = new Set<CredentialSource>([
@@ -277,6 +281,14 @@ export class DirectGlobalConfiguration {
 
   /** Refresh all providers, or only providerId while retaining the other providers' cached catalogs. */
   async listModels(refresh = false, providerId?: string): Promise<ModelCatalogEntry[]> {
+    return (await this.listModelsWithFailures(refresh, providerId)).models;
+  }
+
+  /** Like listModels, but also reports provider IDs whose load/refresh failed without exposing raw error text. */
+  async listModelsWithFailures(
+    refresh = false,
+    providerId?: string,
+  ): Promise<{ models: ModelCatalogEntry[]; failedProviders: string[] }> {
     const ids = await this.models.providerIds();
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || id.length === 0)) {
       throw new DirectHostConfigError('model_catalog_unavailable', 'config');
@@ -304,15 +316,16 @@ export class DirectGlobalConfiguration {
       }),
     );
     const models: ModelCatalogEntry[] = [];
-    let failed = 0;
+    const failedProviders: string[] = [];
     for (const result of results) {
       if ('failed' in result) {
         // Omit the provider's error text; it can contain request material.
-        // Count the failure so an empty list is not reported as a successful catalog.
-        failed += 1;
+        // Record the provider ID so partial failures are visible to callers.
+        failedProviders.push(result.provider);
         continue;
       }
       const { provider, loaded } = result;
+      if (loaded?.refreshFailed) failedProviders.push(provider);
       if (!loaded || !Array.isArray(loaded.models)) continue;
       for (const model of loaded.models) {
         if (!model || typeof model.id !== 'string' || model.id.length === 0) continue;
@@ -330,10 +343,10 @@ export class DirectGlobalConfiguration {
         });
       }
     }
-    if (models.length === 0 && failed > 0) {
+    if (models.length === 0 && failedProviders.length > 0) {
       throw new DirectHostConfigError('model_catalog_unavailable', 'config');
     }
-    return models;
+    return { models, failedProviders };
   }
 
   async assertModel(provider: string, modelId: string): Promise<void> {

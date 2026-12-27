@@ -342,6 +342,7 @@ export class DaemonServeLeaseManager {
           mutations: this.deps.mutations,
           daemonId: this.deps.daemonId,
           models: (refresh, provider) => configuration.listModels(refresh, provider),
+          modelsWithFailures: (refresh, provider) => configuration.listModelsWithFailures(refresh, provider),
           skills: (caller, workspaceId) => {
             if (workspaceId && grants.kindOf(workspaceId) === 'ssh') return [];
             const cwd = workspaceId

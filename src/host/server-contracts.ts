@@ -445,6 +445,12 @@ export type ServerHostDependencies = {
   host: DirectHost;
   workspaces?: ServerWorkspaces;
   models?(refresh?: boolean, provider?: string): readonly ModelCatalogEntry[] | Promise<readonly ModelCatalogEntry[]>;
+  modelsWithFailures?(
+    refresh?: boolean,
+    provider?: string,
+  ):
+    | { models: readonly ModelCatalogEntry[]; failedProviders: readonly string[] }
+    | Promise<{ models: readonly ModelCatalogEntry[]; failedProviders: readonly string[] }>;
   skills?(principal: Principal, workspaceId?: string): readonly SkillSummary[] | Promise<readonly SkillSummary[]>;
   configuration?: ServerConfiguration;
   mutations?: import('./daemon/global-mutations.js').GlobalMutationCoordinator;

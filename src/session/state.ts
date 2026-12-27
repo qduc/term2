@@ -186,11 +186,22 @@ export function reduceDirectFact(state: DirectPublicState, fact: Fact, seq = 0):
           : [];
       });
       const messageIds = new Set(messages.map((message) => message.id));
+      // A superseded turn's tools leave with its messages, timeline slots included: keeping
+      // them renders orphan tool rows under the dead turnId below its replacement turn.
+      const turnsWithMessages = new Set(messages.map((message) => message.turnId));
+      const droppedToolIds = new Set(
+        state.tools.filter((tool) => !turnsWithMessages.has(tool.turnId)).map((tool) => tool.executionId as string),
+      );
       return {
         ...state,
         messages,
+        tools: state.tools.filter((tool) => turnsWithMessages.has(tool.turnId)),
         drafts: state.drafts.filter((draft) => retained.has(draft.id)),
-        timeline: state.timeline.filter((entry) => entry.kind !== 'message' || messageIds.has(entry.id)),
+        timeline: state.timeline.filter(
+          (entry) =>
+            (entry.kind !== 'message' || messageIds.has(entry.id)) &&
+            (entry.kind !== 'tool' || !droppedToolIds.has(entry.id)),
+        ),
       };
     }
     case 'budget_opened':

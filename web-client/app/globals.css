@@ -397,6 +397,18 @@ del {
   }
 }
 
+/* Settle on the same removal highlight whether or not animation is enabled. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-removal-preview] {
+    animation: preview-removal 520ms ease-out;
+  }
+}
+
+@keyframes preview-removal {
+  0%, 100% { background-color: var(--destructive-subtle); }
+  42% { background-color: var(--destructive-border); }
+}
+
 /* Smooth breathing indicator for live status text ("Thinking…", "Reading …").
  * Animated via duty-cycled finite WAAPI beats (lib/term2/animationHeartbeat.ts)
  * so Chromium drops VSync wakeups between beats and rests cleanly at full opacity

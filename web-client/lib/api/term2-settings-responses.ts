@@ -256,6 +256,7 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
   const input = object(value);
   only(input, [
     'configRevision',
+    'editedFrom',
     'providerId',
     'modelId',
     'reasoningEffort',
@@ -306,6 +307,7 @@ function validateSessionConfig(value: unknown): SessionConfigRecord {
     ...(toolToggles === undefined ? {} : { toolToggles }),
     defaultsRevision: typeof input.defaultsRevision === 'number' && Number.isSafeInteger(input.defaultsRevision) && input.defaultsRevision >= 0 ? input.defaultsRevision : text(input.defaultsRevision, 256),
     ...(input.sessionId === undefined ? {} : { sessionId: id(input.sessionId) }),
+    ...(input.editedFrom === undefined ? {} : { editedFrom: id(input.editedFrom) }),
     ...(input.toolPolicy === undefined ? {} : { toolPolicy: input.toolPolicy as SessionConfigRecord['toolPolicy'] }),
   };
 }

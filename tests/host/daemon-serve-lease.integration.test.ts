@@ -4,7 +4,7 @@
  * shared `SessionIndex` live sidebar push, shared `GlobalMutationCoordinator`, and
  * connection-EOF automatic lease release without cancelling active daemon sessions).
  */
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -20,6 +20,7 @@ import {
 } from '../../src/protocol/client-api/client-api-schema.js';
 import { createGatewayAssertion } from '../../src/host/server-assertion.js';
 import { startTerm2Daemon } from '../../src/app/daemon/daemon.js';
+import { startLoopbackProvider } from '../helpers/loopback-chat-world.js';
 
 class UnixTestClient {
   #nextId = 0;
@@ -257,11 +258,13 @@ describe('Daemon serve lease (Step 14e Part 1)', () => {
     fs.mkdirSync(wsGranted, { recursive: true });
     fs.mkdirSync(wsUngranted, { recursive: true });
     fs.mkdirSync(settingsDir, { recursive: true });
+    const model = await startLoopbackProvider({ models: ['mock-model'], turns: [{ text: 'local reply' }] });
+    cleanups.push(model.close);
     fs.writeFileSync(
       path.join(settingsDir, 'settings.json'),
       JSON.stringify({
         agent: { modelSelection: { provider: 'mock-serve', model: 'mock-model' } },
-        providers: [{ name: 'mock-serve', type: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k' }],
+        providers: [{ name: 'mock-serve', type: 'openai-compatible', baseUrl: model.baseUrl, apiKey: 'k' }],
       }),
     );
 
@@ -391,6 +394,7 @@ describe('Daemon serve lease (Step 14e Part 1)', () => {
     // Local Unix client launches a session in wsGranted and another in wsUngranted.
     const localGranted = await sibling.request('session.launch', {
       cwd: wsGranted,
+      requireSandbox: true,
       selection: { kind: 'new' },
     });
     expect(localGranted.ok).toBe(true);
@@ -453,6 +457,65 @@ describe('Daemon serve lease (Step 14e Part 1)', () => {
       sign('session_read', { sessionId: localUngrantedId }),
     );
     expect(webReadUngranted.status).toBe(404);
+
+    // Edit the same unbound session the Unix client owns. The directory grant
+    // covers its sandboxed posture. Neither a second writer nor a send is needed.
+    expect(await sibling.request('session.attach', { sessionId: localGrantedId })).toMatchObject({ ok: true });
+    expect(
+      await sibling.request('session.command', {
+        sessionId: localGrantedId,
+        command: { type: 'submit', requestId: 'local-turn', text: 'local question', origin: { kind: 'cli' } },
+      }),
+    ).toMatchObject({ ok: true });
+    await sibling.waitForEvent(
+      (frame) =>
+        frame.event === 'session.accepted' &&
+        Array.isArray(frame.payload['events']) &&
+        frame.payload['events'].some((event) => event.type === 'turn_ended'),
+      15_000,
+    );
+    const editor = (body: unknown) =>
+      httpUnixRequest(
+        gatewaySocket,
+        'POST',
+        `/private/agent/v1/sessions/${localGrantedId}/conversation-editor`,
+        body,
+        sign('session_conversation_editor', { sessionId: localGrantedId, workspaceId: grantedWorkspaceId }),
+      );
+    const snapshot = await editor({ kind: 'snapshot' });
+    expect(snapshot).toMatchObject({ status: 200, body: { kind: 'snapshot', turns: [{ text: 'local question' }] } });
+    const [turn] = snapshot.body['turns'] as { id: string }[];
+    const fork = await editor({
+      kind: 'commit',
+      clientRequestId: randomUUID(),
+      revision: snapshot.body['revision'],
+      changes: [{ kind: 'remove', id: turn!.id }],
+    });
+    expect(fork).toMatchObject({ status: 200, body: { kind: 'committed', sessionId: expect.any(String) } });
+    const child = String(fork.body['sessionId']);
+    const after = await httpUnixRequest(
+      gatewaySocket,
+      'GET',
+      '/private/agent/v1/sessions',
+      undefined,
+      sign('session_list'),
+    );
+    expect(after.body['sessions']).toContainEqual(
+      expect.objectContaining({ id: child, workspaceId: grantedWorkspaceId }),
+    );
+    const childConfig = await httpUnixRequest(
+      gatewaySocket,
+      'POST',
+      `/private/agent/v1/sessions/${child}/config?format=direct`,
+      {},
+      sign('session_update', { sessionId: child }),
+    );
+    expect(childConfig).toMatchObject({ status: 200, body: { editedFrom: localGrantedId } });
+    await sse.waitFor(
+      (frame) =>
+        frame.event === 'session.list.upsert' && (frame.data['session'] as { id?: string } | undefined)?.id === child,
+    );
+    expect(model.requests()).toHaveLength(1);
     sse.close();
 
     // Shared GlobalMutationCoordinator: HTTP settings write pushes live `settings.changed` to Unix subscriber.
@@ -722,6 +785,31 @@ describe('Daemon serve lease (Step 14e Part 1)', () => {
       sign('message_submit', { sessionId: localAId }),
     );
     expect(writeOnLiveLocal.status).toBe(404);
+
+    const editor = (socket: string, workspaceId: string, body: unknown) =>
+      httpUnixRequest(
+        socket,
+        'POST',
+        `/private/agent/v1/sessions/${localAId}/conversation-editor`,
+        body,
+        sign('session_conversation_editor', { sessionId: localAId, workspaceId }),
+      );
+    const snapshot = await editor(sockA, wsIdA, { kind: 'snapshot' });
+    expect(snapshot).toMatchObject({ status: 200, body: { kind: 'snapshot', turns: [] } });
+    expect((await editor(sockB, wsIdB, { kind: 'snapshot' })).status).toBe(404);
+    // Even an invalid target must not be resolved by a lease denied write access.
+    const revision = snapshot.body['revision'];
+    expect(
+      (
+        await editor(sockA, wsIdA, {
+          kind: 'commit',
+          revision,
+          clientRequestId: randomUUID(),
+          changes: [{ kind: 'remove', id: 'fake' }],
+        })
+      ).status,
+    ).toBe(404);
+    expect((await editor(sockB, wsIdB, { kind: 'detail', revision, id: 'fake' })).status).toBe(404);
 
     // Lease A creates a bound web session in wsA; Lease B launches a session in wsB as a causal barrier.
     const webA = await httpUnixRequest(

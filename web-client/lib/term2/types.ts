@@ -899,6 +899,7 @@ export function parseProjection(value: unknown): SessionProjection {
     const config = objectValue(input.sessionConfig);
     exactKeys(config, [
       'configRevision',
+      'editedFrom',
       'providerId',
       'modelId',
       'reasoningEffort',
@@ -925,6 +926,7 @@ export function parseProjection(value: unknown): SessionProjection {
         : { toolToggles: config.toolToggles as SessionConfigRecord['toolToggles'] }),
       defaultsRevision: typeof config.defaultsRevision === 'number' ? integerValue(config.defaultsRevision) : stringValue(config.defaultsRevision, 256),
       ...(config.sessionId === undefined ? {} : { sessionId: idValue(config.sessionId) }),
+      ...(config.editedFrom === undefined ? {} : { editedFrom: idValue(config.editedFrom) }),
       ...(config.toolPolicy === undefined
         ? {}
         : { toolPolicy: config.toolPolicy as SessionConfigRecord['toolPolicy'] }),

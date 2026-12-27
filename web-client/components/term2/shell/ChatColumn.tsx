@@ -18,6 +18,7 @@ export function ChatColumn() {
   const { settingsOpen } = useShellEnv();
   const sidebarOpen = useShellState((s) => s.panels.sidebar);
   const sessionId = useChatFacts((f) => f.sessionId);
+  const parent = useChatFacts((f) => f.sessionConfig?.editedFrom);
   const hasConversation = useChatFacts((f) => Boolean(f.sessionId || f.firstSendPending));
   const isEmptyDraft = useChatFacts((f) => f.isDraft && !f.firstSendPending);
   const pageError = useShellState((s) => s.pageError);
@@ -79,6 +80,19 @@ export function ChatColumn() {
             }
           >
             <div className="mx-auto w-full max-w-[46rem] space-y-6">
+              {parent && (
+                <p className="text-center text-meta text-muted-foreground">
+                  Edited from{' '}
+                  <a href={`?term2=1&agentSession=${encodeURIComponent(parent)}`} className="text-brand-text hover:underline"
+                    onClick={(event) => {
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      shell.ops.selectChat(parent);
+                    }}>
+                    Original conversation
+                  </a>
+                </p>
+              )}
               <WelcomeChecklist />
               <GoalBanner />
               <ModelBlockedCard />

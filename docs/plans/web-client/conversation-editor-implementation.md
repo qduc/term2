@@ -1,6 +1,10 @@
-Status: plan. Awaiting implementation of the [web conversation editor](conversation-editor.md). No runtime change is included in this plan.
+Status: in progress. The [web conversation editor](conversation-editor.md) is implemented pending review and merge.
 
 # Implement the conversation editor
+
+## Resume here
+
+The [editor](../../../web-client/components/term2/editor/ConversationMenu.tsx) uses the [private HTTP contract](../../contracts/14-agent-wire-v2-server.md#conversation-editor) and [edited fork](../../../src/session/editor/edited-fork.ts). Review the [persistence](../../../tests/session/conversation-editor.integration.test.ts), [gateway](../../../tests/host/gateway/serve.integration.test.ts) and [browser](../../../tests/web-client/browser/conversation-editor.flow.ts) journeys alongside the changes. Record the merge commit here when shipped.
 
 Start with a persisted fork that can survive reopen and send the correct next request. Then build the editor around that capability. A convincing transcript alone would miss the original failure.
 

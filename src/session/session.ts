@@ -19,6 +19,8 @@ import { isHumanMessageFact } from './context.js';
 import { recoverDirectFinalWindow } from './final.js';
 import type { ConversationLog } from './log.js';
 import { pendingDirectNotifications } from './notices/notifications.js';
+import { activeTaskStatus } from './activity.js';
+import type { EditorSource } from './editor/edit-history.js';
 import { replay } from './replay.js';
 import { initialDirectState, interruptedDirectState, reduceDirectFact, type DirectPublicState } from './state.js';
 
@@ -31,6 +33,8 @@ export type DirectLiveCapture = Omit<DirectSessionCapture, 'state'> & {
 };
 export type DirectCatchUp = DirectSessionReplayCapture & { readonly state: DirectPublicState };
 export interface DirectLiveSession extends DirectSession {
+  /** Store-internal read under the live writer. Consume synchronously at this cut. */
+  editorSource(): EditorSource | undefined;
   /** In-memory count and selection. Does not copy the transcript. */
   listingHints(): {
     readonly messageCount: number;
@@ -379,6 +383,29 @@ export function createDirectSession(options: DirectSessionOptions): DirectLiveSe
   return {
     id: options.id,
     acceptedHistory: () => conversation.acceptedHistory(),
+    editorSource() {
+      const cut = publicState();
+      if (
+        active ||
+        commands.size ||
+        closing ||
+        fault ||
+        cut.status !== 'idle' ||
+        cut.activeTurnId ||
+        cut.pendingInteractions.length ||
+        cut.pendingBudgets.length ||
+        cut.tasks.some((task) => activeTaskStatus(task.status)) ||
+        cut.queue.active ||
+        cut.queue.pending.length
+      )
+        return;
+      return {
+        revision: `${conversation.commandRevision()}:${seq}`,
+        readHistory: conversation.acceptedHistory,
+        facts: acceptedFacts,
+        state: cut,
+      };
+    },
     configureTaskCheckIn: (target, policy) => conversation.configureTaskCheckIn(target, policy),
     enableBackgroundNotificationDelivery() {
       if (automaticDelivery) return;

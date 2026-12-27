@@ -111,6 +111,52 @@ a surviving replacement remains in history even if turn admission did not surviv
 Consumers must inspect the receipt and retained history, not interpret interrupted
 as permission to allocate another ID and resend.
 
+## Editing a conversation into a new session
+
+The [web editor](../../docs/plans/web-client/conversation-editor.md) uses
+`DirectLocalStore.conversationEditor` on the attached logical session. The
+[request contract](../shared/contracts/conversation-editor.ts) accepts a
+snapshot, one lazy detail read, a set of changes or an outcome lookup.
+The store resolves the current workspace, rechecks the caller and writer,
+and handles a new commit synchronously while the source is idle. Targets
+expire when either the native command revision or the accepted cursor changes.
+
+[EditableHistory](editor/edit-history.ts) matches retained human input to
+public messages. It keeps request notices, cancellation notices and attached
+skill instructions separate from the text field. A retained personal memory
+snapshot stays bound to its user message so a later edit cannot detach it
+and the next send can withdraw it when memory is disabled. Retry uses the
+same adjacent input context as the parent. A transcript observation
+cannot authorize access to a private item with the same ID. Compacted rows
+stay in the source transcript. A retained summary can still refer to them.
+Protected context can affect the cache boundary without exposing its text.
+
+[Tool pairing](editor/editor-tools.ts) follows retained result IDs and the
+corresponding execution IDs in call order. Even identical calls can finish
+in reverse order. Removing a result part rebuilds both the structured output
+and its fallback string, which can contain a second copy of the image. The
+editor refuses ambiguous pairs. Multi-text user inputs and results with
+unsupported structured parts have no direct editing controls. If provider
+metadata can attach reasoning to another call, the editor keeps the call and
+offers removal of supported result parts or the entire turn.
+
+[Publication](editor/edited-fork.ts) writes the current selection and retained
+history as ordinary completed turns in a private file under `conv_locks`.
+The child inherits the binding, current workspace grant and assistant
+instructions. Physical audit, costs, live queues, tasks, goals, approvals and
+model response receipts stay on the source. The editor checks idle replay
+and exact history before linking the file into the session directory without
+overwriting another log. The filesystem must support hard links within that
+directory. No model request or tool execution is part of publication.
+
+The child ID derives from the parent ID and request UUID. Its optional
+`session_started.editDigest` binds the revision and ordered changes to that
+receipt. Repeating a committed request returns the child even after the
+parent advances. A different payload under that key conflicts. Commit and
+lookup clean up an interrupted private stage under the source writer.
+`editedFrom` identifies the immediate source. An ordinary fork drops the
+edit receipt. The original log and any external effects remain intact.
+
 ## External agent branches
 
 `external/` holds the port an external agent process (Antigravity) implements

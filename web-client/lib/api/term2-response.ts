@@ -1,3 +1,5 @@
+import { HttpError } from '../http';
+
 /** Shared response primitives and one error identity for the facade and schema codecs. */
 export class Term2ApiError extends Error {
   constructor(
@@ -9,6 +11,30 @@ export class Term2ApiError extends Error {
     super(message);
     this.name = 'Term2ApiError';
   }
+}
+
+export function apiError(error: unknown): Term2ApiError {
+  if (error instanceof Term2ApiError) return error;
+  if (error instanceof HttpError) {
+    const data =
+      error.data && typeof error.data === 'object' && !Array.isArray(error.data)
+        ? (error.data as Record<string, unknown>)
+        : undefined;
+    const nested =
+      data?.error && typeof data.error === 'object' && !Array.isArray(data.error)
+        ? (data.error as Record<string, unknown>)
+        : undefined;
+    const flatCode = typeof data?.code === 'string' ? data.code : undefined;
+    return new Term2ApiError(
+      error.status,
+      (typeof nested?.message === 'string' && nested.message) ||
+        (typeof data?.message === 'string' && data.message) ||
+        'Agent request failed',
+      typeof nested?.code === 'string' ? nested.code : flatCode,
+      nested?.details ?? (nested?.code ? nested : flatCode ? data : undefined),
+    );
+  }
+  return new Term2ApiError(0, error instanceof Error ? error.message : 'Agent request failed');
 }
 
 export function object(value: unknown): Record<string, unknown> {

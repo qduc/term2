@@ -31,6 +31,8 @@ import type { initialDirectState } from './state.js';
 import { acquireDirectWriterLock } from './log/writer-lock.js';
 import { latestDirectConfiguration, type DirectConfigurationState } from './configuration.js';
 import { createStoreListCache } from './listing/index.js';
+import { editConversation } from './editor/edited-fork.js';
+import type { ConversationEditorRequest, ConversationEditorResult } from '../shared/contracts/conversation-editor.js';
 
 export type DirectRuntimeContext = {
   readonly id: string;
@@ -72,6 +74,12 @@ export type DirectSessionStoreOptions = {
   ) => DirectConversationRuntime | Promise<DirectConversationRuntime>;
 };
 export interface DirectLocalStore extends DirectSessionStore {
+  /** Operates only on an attached session, never by opening a competing writer. */
+  conversationEditor(
+    id: string,
+    request: ConversationEditorRequest,
+    authorize?: () => void,
+  ): Promise<ConversationEditorResult>;
   create(
     workspace: Workspace,
     model: ModelRef,
@@ -92,6 +100,7 @@ export interface DirectLocalStore extends DirectSessionStore {
 
 export type DirectSessionMetadata = {
   readonly logicalSessionId: string;
+  readonly editedFrom?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly earliestSeq: number;
@@ -396,6 +405,20 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
     list(cursor) {
       return listSessions(cursor);
     },
+    async conversationEditor(id, request, authorize) {
+      assertOpen();
+      const session = live.get(id);
+      const writer = writers.get(id);
+      const metadata = writer?.summary()?.metadata;
+      if (!session || !writer || !metadata) throw new Error('The editor requires an attached conversation.');
+      const workspace = await resolveWorkspace(metadata.workspace, metadata.workspaceIdentity);
+      assertOpen();
+      authorize?.();
+      if (live.get(id) !== session || writer.unwritable())
+        return { kind: 'error', code: 'stale', message: 'The source changed. Reopen the conversation.' };
+      // No await between checking the live owner and publishing the child.
+      return editConversation(directory, session, workspace, metadata, request);
+    },
     listWorkspace(workspaceRoot) {
       return listSessions(undefined, workspaceRoot);
     },
@@ -411,6 +434,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
       if (summary)
         return {
           logicalSessionId: summary.logicalSessionId,
+          editedFrom: summary.metadata.editDigest ? summary.metadata.forkedFrom : undefined,
           createdAt: summary.first.at,
           updatedAt: summary.last.at,
           earliestSeq: summary.first.seq,
@@ -424,6 +448,7 @@ export function createDirectSessionStore(options: DirectSessionStoreOptions): Di
       const lineage = readDirectLogLineage(directory, id, throughSeq === undefined ? {} : { throughSeq });
       return {
         logicalSessionId: lineage.logicalSessionId,
+        editedFrom: lineage.metadata.editDigest ? lineage.metadata.forkedFrom : undefined,
         createdAt: lineage.entries[0]!.at,
         updatedAt: lineage.entries.at(-1)!.at,
         earliestSeq: lineage.entries[0]!.seq,

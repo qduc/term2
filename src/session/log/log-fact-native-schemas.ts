@@ -121,6 +121,14 @@ export const nativeSchemas: Record<string, FactSchema> = {
   },
   session_started: (fact, check) => {
     check.optionalText(fact, 'forkedFrom');
+    if (
+      'editDigest' in fact &&
+      (typeof fact.editDigest !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(fact.editDigest) ||
+        typeof fact.forkedFrom !== 'string' ||
+        !directSessionId.test(fact.forkedFrom))
+    )
+      check.fail('editDigest');
     if ('assistantInstructions' in fact && !isAssistantInstructions(fact['assistantInstructions']))
       check.fail('assistantInstructions');
     if ('initialToolToggles' in fact && !isToolToggles(fact['initialToolToggles'])) check.fail('initialToolToggles');

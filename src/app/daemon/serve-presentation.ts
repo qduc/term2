@@ -54,6 +54,21 @@ export function createServePresentation(options: ServePresentationOptions): Dire
     throw new DirectProtocolError('forbidden', 'Workspace grant does not authorize this principal.');
   };
   return {
+    async conversationEditor(principal, snapshot, workspaceId, request) {
+      const { sessionId } = snapshot;
+      const authorize = () => {
+        const { grant } = owned(principal, sessionId, null);
+        if (grant.workspaceId !== workspaceId) {
+          throw new DirectProtocolError('forbidden', 'Workspace does not match the session.');
+        }
+        grants.resolveWorkspace(principal, grant);
+      };
+      if (request.kind === 'commit') await app.authorizeSession(principal, sessionId, 'write');
+      authorize();
+      const result = await app.conversationEditor(sessionId, request, authorize);
+      if (result.kind === 'committed') await app.authorizeSession(principal, result.sessionId, 'read');
+      return result;
+    },
     metadata(principal, snapshot) {
       const { createdAt, updatedAt, earliestSeq } = app.sessionDetails(snapshot.sessionId, snapshot.seq);
       return {
@@ -69,8 +84,17 @@ export function createServePresentation(options: ServePresentationOptions): Dire
       const kind = grants.kindOf(grant.workspaceId);
       const current = await app.sessionConfiguration(snapshot.sessionId);
       const { defaultsRevision } = await configuration.read();
+      const parent = app.sessionDetails(snapshot.sessionId, snapshot.seq).editedFrom;
+      // A parent may have become inaccessible. Check it without reviving it.
+      const editedFrom = parent
+        ? await app.authorizeSession(principal, parent, 'read').then(
+            () => parent,
+            () => undefined,
+          )
+        : undefined;
       return {
         sessionId: current.sessionId,
+        ...(editedFrom ? { editedFrom } : {}),
         providerId: current.model.provider,
         modelId: current.model.model,
         reasoningEffort: current.reasoningEffort,

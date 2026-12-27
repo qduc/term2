@@ -1,6 +1,10 @@
-Status: plan. Awaiting implementation. The [implementation plan](conversation-editor-implementation.md) separates the delivery steps from the product decisions below.
+Status: in progress. The [implementation plan](conversation-editor-implementation.md) tracks delivery.
 
 # Web conversation editor
+
+## Resume here
+
+The web workspace and edited fork are implemented pending review and merge. See the [web interface](../../../web-client/SOURCE.md#conversation-editor) and [session behavior](../../../src/session/README.md#editing-a-conversation-into-a-new-session) for supported history shapes and recovery. Record the merge commit here when shipped.
 
 Keep the useful parts of a conversation, change what the model will see next, and continue in a new thread. The original stays available. Editing never calls a model, runs a tool, or rolls back changes to files or external systems.
 
@@ -61,6 +65,8 @@ Cancel     Edit conversation       Undo  Redo       Commit & fork
 
 A necessary empty wrapper can disappear with its last child. Include it in the preview. Never silently widen a removal to another turn. If dependencies cannot be resolved, explain the specific conflict and prevent committing it.
 
+Some providers attach private state to a group of tool calls. Dropping a call can cause a later call to receive the wrong state, especially when IDs repeat. In that case the editor explains why the call must stay. Supported result parts and the whole turn can still be removed.
+
 Hover or keyboard focus briefly pulses the affected region, then leaves a steady highlight until exit. Respect reduced motion. Include an accessible scope summary with counts for collapsed and offscreen items. Touch users can inspect the scope before applying it. Use the same affected IDs for preview and removal. No per-removal dialog.
 
 Replace removed content with a compact **Restore** row. Move focus there after removal and back to the restored item on restore. Restoring a turn returns it to its state just before removal, including earlier edits. Undo and redo cover content changes, including restores. Navigation and selection stay out of that history. A new edit after undo clears redo.
@@ -87,8 +93,8 @@ Keep counts of edits and removals visible. The desired token display includes tu
 - Prevent duplicate forks on double-click or lost replies. If the fork succeeded but opening it failed, offer **Open edited conversation** again.
 - Label the child **Edited from** with a link to the immediate parent when accessible. Context removal is not secure erasure. The original and its audit records remain.
 
-## Scope and proposed defaults
+## Scope and defaults
 
 V1 is web only. No arbitrary insertion, reordering, assistant or tool rewriting, independent deletion of assistant prose, AI summaries, diff viewer or branch graph. Existing retry, rewind, ordinary fork and automatic image recovery remain available.
 
-Proposed defaults for cases beyond the agreed flow are to keep drafts in memory, allow an empty child after explicit removal of all turns, and show compacted or display-only material without editing controls when it cannot be mapped safely. Explain that an existing summary may still mention earlier content. Never imply that deleting an old transcript row can rewrite a summary.
+Drafts live in memory. Only a pending commit identifier survives reload in the same tab. Removing all editable turns can produce an empty child. Compacted or display-only messages that cannot be mapped safely stay read-only. Existing summaries and protected context can remain in the child and may still mention earlier content.

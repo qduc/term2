@@ -12,10 +12,12 @@
  * ignored. Theme handling is unchanged; the chrome itself is a slim
  * breadcrumb bar (workspace / session title) with ghost icon buttons.
  */
+import type { ReactNode } from 'react';
 import { Sun, Moon, Settings, PanelLeft, PanelRight, Plus, CircleHelp, Folder } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 
 interface ChatHeaderProps {
+  conversationMenu?: ReactNode;
   isStreaming: boolean;
   onNewChat?: () => void;
   /** Label for the new-chat button. */
@@ -46,6 +48,7 @@ interface ChatHeaderProps {
 }
 
 export function ChatHeader({
+  conversationMenu,
   onOpenSettings,
   onOpenHelp,
   onOpenFolder,
@@ -125,6 +128,7 @@ export function ChatHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        {conversationMenu}
         {onNewChat && (
           <button
             onClick={onNewChat}

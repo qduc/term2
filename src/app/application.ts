@@ -74,6 +74,7 @@ export type DirectApplicationOptions = Omit<DirectRuntimeOptions, 'canRun'> & {
 
 /** Read from the session's own log and runtime, for clients that report it. */
 export type DirectSessionDetails = {
+  readonly editedFrom?: string;
   readonly createdAt: string;
   /** When the last accepted fact at the requested cut was written. */
   readonly updatedAt: string;
@@ -122,6 +123,8 @@ export type DirectApplication = {
   listStoredSessions(): ReturnType<DirectLocalStore['list']>;
   /** Copies a session this mode may run into a new one, without opening the source. Returns the new id. */
   forkSession(sourceId: string): Promise<string>;
+  conversationEditor: DirectLocalStore['conversationEditor'];
+  authorizeSession(principal: Principal, sessionId: string, kind: 'read' | 'write'): Promise<void>;
   /** Apply explicit local CLI selection through Session acceptance, without saving defaults. */
   applyLaunchConfiguration(
     sessionId: string,
@@ -316,6 +319,10 @@ export async function createDirectApplication(options: DirectApplicationOptions)
   return {
     host,
     principal: LOCAL_PRINCIPAL,
+    conversationEditor: store.conversationEditor,
+    async authorizeSession(principal, sessionId, kind) {
+      await authority.authorize(principal, { kind, sessionId });
+    },
     saveApprovalPreference(sessionId, key) {
       const settings = runtimes.get(sessionId)?.settings;
       if (!settings) throw new Error('This session has no live runtime.');
@@ -500,6 +507,9 @@ export async function createDirectApplication(options: DirectApplicationOptions)
         },
         get binding() {
           return meta().binding;
+        },
+        get editedFrom() {
+          return meta().editedFrom;
         },
         profileId: record?.profile.id ?? null,
         settings: record?.settings ?? null,

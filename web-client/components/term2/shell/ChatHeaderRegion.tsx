@@ -3,6 +3,7 @@
 import { openSettings } from '../../../lib/term2/navigation';
 import { shallowEqual } from '../../../lib/term2/store';
 import { ChatHeader } from '../../ChatHeader';
+import { ConversationMenu } from '../editor/ConversationMenu';
 import { useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 
 export function ChatHeaderRegion() {
@@ -19,6 +20,7 @@ export function ChatHeaderRegion() {
 
   return (
     <ChatHeader
+      conversationMenu={sessionId && <ConversationMenu sessionId={sessionId} />}
       isStreaming={streaming}
       model=""
       onModelChange={() => {}}

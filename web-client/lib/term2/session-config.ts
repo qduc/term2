@@ -31,6 +31,7 @@ export function isSessionToolToggles(value: unknown): value is SessionToolToggle
 
 export interface SessionConfigRecord {
   sessionId?: string;
+  editedFrom?: string;
   configRevision: string;
   providerId: string;
   modelId: string;

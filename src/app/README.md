@@ -4,6 +4,16 @@ This directory wires concrete source services into the native Session. It does
 not own provider advancement, task lifecycle, or accepted history. The following
 contracts cover its settings and executable tool assembly boundaries.
 
+## Editing a web conversation
+
+`DirectApplication.conversationEditor` delegates to the attached
+[session store](../session/README.md#editing-a-conversation-into-a-new-session).
+`createServePresentation` checks the principal and workspace grant before
+editing and passes a recheck through the store's asynchronous workspace
+resolution. Commit also requires write authority on the source. The gateway
+checks read authority before returning a child ID and before exposing
+`sessionDetails().editedFrom` in [session configuration](../../docs/contracts/14-agent-wire-v2-server.md#conversation-editor).
+
 ## Settings and runtime generations
 
 `ProfileSelection` in `tool-contract.ts` carries the model registry dependencies

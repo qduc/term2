@@ -270,6 +270,33 @@ it as a new selection. Removed Plan/Mentor/Orchestrator profiles are not offered
 Native command/replay error codes retain their HTTP status through the BFF with
 fixed safe text, instead of being masked as generic gateway failures.
 
+## Conversation editor
+
+The web client posts to `/api/agent/sessions/:id/conversation-editor`. Its
+gateway signs `session_conversation_editor` with the resolved workspace and
+session IDs for `POST /private/agent/v1/sessions/:id/conversation-editor`.
+Both HTTP boundaries accept at most 1 MiB and check the
+[request vocabulary](../../src/shared/contracts/conversation-editor.ts).
+The host checks the live grant for every operation, including details, and
+applies the same write authorization as other session changes to commits.
+
+- `snapshot` returns visible turns and opaque targets bound to a revision.
+  Order fields describe model order, including the last protected item
+  (`protectedThrough`) where needed for cache feedback. A tool can carry
+  `removalBlocked` when its call must stay paired with provider metadata.
+  `detail` takes that revision and a target ID to fetch one visible body.
+- `commit` takes the revision, a UUID `clientRequestId`, and changes.
+  `lookup` uses that UUID to recover the resulting child ID after a lost
+  response. Publication refreshes the session list without starting a turn.
+- HTTP failures cover access, transport and invalid request shapes. Authorized
+  editor responses distinguish stale, busy, conflict, invalid and unavailable
+  outcomes from a committed child, a missing operation and successful reads.
+  The browser validates that the response matches the requested operation.
+
+Session configuration discovery may include `editedFrom`, the immediate parent
+session ID, when the caller can access that parent. Existing message editing
+continues to use `edit-retry` and starts a new turn.
+
 ## Storage and operator setup
 
 The direct HTTP launcher uses its own state directory and preserves old gateway

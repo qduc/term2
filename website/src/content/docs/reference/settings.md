@@ -44,6 +44,7 @@ This page is generated from `src/config/settings/` by `pnpm --dir website build`
 | `agent.cachePreservingEffort` | `off \\| first-party \\| any-endpoint` | `"off"` | ✓ Yes | — | Keep prompt cache on /effort changes. Off by default: endpoints unverified. Turns off for the session if a request with it is rejected as invalid. |
 | `agent.temperature` | `number` | — | ✓ Yes | — | Model temperature (0-2, controls randomness) |
 | `agent.favoriteModels` | `array` | `[]` | ✓ Yes | — | Ordered list of favorited models as "provider/modelId" strings; matched before any provider catalog loads |
+| `agent.imageInputOverrides` | `map of string to boolean` | `{}` | ✓ Yes | — | Set image input by exact "provider/model" ID. Remove an entry to use provider discovery. |
 | `agent.modelNicknames` | `map of string to string` | `{}` | ✓ Yes | — | Map of nickname -> "provider/modelId" (with optional ":effort" suffix); an exact nickname match wins for --model before any provider catalog loads. Browse them on the model picker Nicknames tab |
 | `agent.disabledProviders` | `array` | `[]` | ✓ Yes | — | Provider ids hidden from model pickers and catalogs; managed and reversible in provider management |
 | `agent.maxTurns` | `number` | `100` | No | — | Turn cap for run_code script agents only |

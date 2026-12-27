@@ -1,3 +1,5 @@
+import { catalogEndpoint, imageInputPolicy } from './images/image-input.js';
+export { rememberUnsupportedImageInput } from './images/image-input.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import envPaths from 'env-paths';
@@ -13,6 +15,9 @@ export type ModelInfo = {
   id: string;
   name?: string;
   provider: string;
+  imageInput?: boolean;
+  /** Original listing claim if a session keeps the projected row. */
+  reportedImageInput?: boolean;
   unavailableReason?: 'missing-credentials' | 'missing-codex-login' | 'missing-grok-login';
   default_reasoning_level?: string;
   /**
@@ -32,6 +37,7 @@ export type ModelInfo = {
 
 export type DiskModelCacheEntry = {
   version: 4;
+  endpoint?: string;
   provider: string;
   timestamp: number;
   models: ModelInfo[];
@@ -57,6 +63,7 @@ export type FetchModelsDeps = {
 type FetchFn = typeof fetch;
 
 type MemoryCacheEntry = {
+  endpoint?: string;
   models: ModelInfo[];
   timestamp: number;
 };
@@ -112,6 +119,7 @@ function readDiskCache(
   nowFn?: () => number,
   ttlMs: number = MODEL_CACHE_TTL_MS,
   loggingService?: ILoggingService,
+  endpoint?: string,
 ): ModelInfo[] | null {
   try {
     const filePath = getModelCacheFilePath(provider, cacheDir);
@@ -130,7 +138,7 @@ function readDiskCache(
     if (parsed.version !== 4) {
       return null;
     }
-    if (parsed.provider !== provider) {
+    if (parsed.provider !== provider || (endpoint && parsed.endpoint && parsed.endpoint !== endpoint)) {
       return null;
     }
     if (typeof parsed.timestamp !== 'number' || !Number.isFinite(parsed.timestamp)) {
@@ -180,6 +188,7 @@ export function peekCachedModels(
     lastKnownGood?: boolean;
     /** Discovery-owned memory caches must not fall through to legacy disk. */
     allowDisk?: boolean;
+    endpoint?: string;
   },
 ): ModelInfo[] | undefined {
   const now = opts?.now ?? testClock ?? Date.now;
@@ -187,7 +196,7 @@ export function peekCachedModels(
 
   const memory = opts?.memory ?? cache;
   const memCached = memory.get(provider);
-  if (memCached) {
+  if (memCached && (!opts?.endpoint || memCached.endpoint === opts.endpoint)) {
     const age = now() - memCached.timestamp;
     if (
       memCached.models.length > 0 &&
@@ -206,6 +215,8 @@ export function peekCachedModels(
           opts?.cacheDir,
           opts?.now,
           opts?.lastKnownGood === true ? MODEL_CACHE_STALE_GRACE_MS : ttlMs,
+          undefined,
+          opts?.endpoint,
         );
   return diskCached ?? undefined;
 }
@@ -216,6 +227,7 @@ function writeDiskCache(
   cacheDir?: string,
   nowFn?: () => number,
   loggingService?: ILoggingService,
+  endpoint?: string,
 ): void {
   if (!models || models.length === 0) {
     return;
@@ -233,6 +245,7 @@ function writeDiskCache(
     const now = nowFn ?? testClock ?? Date.now;
     const payload: DiskModelCacheEntry = {
       version: 4,
+      endpoint,
       provider,
       timestamp: now(),
       models,
@@ -269,17 +282,20 @@ export async function fetchModels(
   const { settingsService, loggingService } = deps;
   const provider = providerOverride || settingsService.get('agent.modelSelection').provider;
   const cacheKey = provider;
+  const endpoint = catalogEndpoint(settingsService, provider);
+  const project = (models: ModelInfo[]) => applyImageInput(settingsService, provider, models, endpoint);
   const now = deps.now ?? testClock ?? Date.now;
   const ttlMs = deps.ttlMs ?? MODEL_CACHE_TTL_MS;
   const memory = deps.discovery?.cache ?? cache;
   if (deps.discovery) deps.signal?.throwIfAborted();
 
   // 1. In-memory cache hit
-  const memCached = memory.get(cacheKey);
+  const candidate = memory.get(cacheKey);
+  const memCached = candidate?.endpoint === endpoint ? candidate : undefined;
   if (memCached) {
     const age = now() - memCached.timestamp;
     if (age >= 0 && age < ttlMs && memCached.models.length > 0) {
-      return memCached.models;
+      return project(memCached.models);
     }
     memory.delete(cacheKey);
   }
@@ -287,10 +303,10 @@ export async function fetchModels(
   // 2. Disk cache hit
   const diskCached = deps.discovery
     ? null
-    : readDiskCache(provider, deps.cacheDir, deps.now, deps.ttlMs, loggingService);
+    : readDiskCache(provider, deps.cacheDir, deps.now, deps.ttlMs, loggingService, endpoint);
   if (diskCached && diskCached.length > 0) {
-    memory.set(cacheKey, { models: diskCached, timestamp: now() });
-    return diskCached;
+    memory.set(cacheKey, { endpoint, models: diskCached, timestamp: now() });
+    return project(diskCached);
   }
 
   // 3. Cache miss: read previous disk cache within fallback grace period as last-known-good
@@ -298,7 +314,7 @@ export async function fetchModels(
     ? memCached && now() - memCached.timestamp >= 0 && now() - memCached.timestamp < MODEL_CACHE_STALE_GRACE_MS
       ? memCached.models
       : null
-    : readDiskCache(provider, deps.cacheDir, deps.now, MODEL_CACHE_STALE_GRACE_MS, loggingService);
+    : readDiskCache(provider, deps.cacheDir, deps.now, MODEL_CACHE_STALE_GRACE_MS, loggingService, endpoint);
 
   const startTime = now();
   // Every catalog request gets a timeout signal; providers forward it to their fetch.
@@ -361,14 +377,14 @@ export async function fetchModels(
       });
       // Do not write degraded models to disk cache.
       // Retain expired disk cache file so subsequent sessions retry upstream.
-      if (canCache()) memory.set(cacheKey, { models: previous, timestamp: now() });
-      return previous;
+      if (canCache()) memory.set(cacheKey, { endpoint, models: previous, timestamp: now() });
+      return project(previous);
     }
 
     if (models.length > 0) {
       if (canCache()) {
-        memory.set(cacheKey, { models, timestamp: now() });
-        if (!deps.discovery) writeDiskCache(provider, models, deps.cacheDir, deps.now, loggingService);
+        memory.set(cacheKey, { endpoint, models, timestamp: now() });
+        if (!deps.discovery) writeDiskCache(provider, models, deps.cacheDir, deps.now, loggingService, endpoint);
       }
     } else {
       loggingService.warn('Provider returned empty model catalog; skipping disk cache write', { provider });
@@ -381,7 +397,7 @@ export async function fetchModels(
       degraded: isDegraded,
     });
 
-    return models;
+    return project(models);
   } catch (error) {
     // One label. describeError keeps a re-login sentence and unwraps a generic
     // wrapper; it does not join two authentication sentences into one line.
@@ -399,6 +415,35 @@ export async function fetchModels(
 
     throw error;
   }
+}
+
+// Cache only provider claims. Reapply settings and learned rejections on every read.
+export function applyImageInput(
+  settings: ISettingsService,
+  provider: string,
+  models: ModelInfo[],
+  endpoint = catalogEndpoint(settings, provider),
+): ModelInfo[] {
+  const policy = imageInputPolicy(settings, provider, endpoint);
+  return models.map((model) => {
+    const reportedImageInput = 'reportedImageInput' in model ? model.reportedImageInput : model.imageInput;
+    const imageInput = policy(model.id, reportedImageInput);
+    return imageInput === model.imageInput ? model : { ...model, imageInput, reportedImageInput };
+  });
+}
+
+export function resolveImageInput(
+  settings: ISettingsService,
+  provider: string,
+  model: string,
+  opts?: { allowDisk?: boolean },
+): boolean | undefined {
+  const endpoint = catalogEndpoint(settings, provider);
+  const policy = imageInputPolicy(settings, provider, endpoint);
+  return (
+    policy(model) ??
+    peekCachedModels(provider, { endpoint, allowDisk: opts?.allowDisk })?.find((item) => item.id === model)?.imageInput
+  );
 }
 
 /** The `contextWindows` entry a custom provider declares for `model`, if any. */
@@ -440,7 +485,7 @@ export function resolveContextWindow(sources: {
  */
 function toModelInfo(
   provider: string,
-  raw: { id: string; name?: string; default_reasoning_level?: string; contextWindow?: number },
+  raw: Omit<ModelInfo, 'provider'>,
   settingsService: ISettingsService,
   providerDef: ProviderDefinition,
 ): ModelInfo {

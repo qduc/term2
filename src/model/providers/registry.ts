@@ -51,7 +51,9 @@ export interface ProviderDefinition {
   fetchModels: (
     deps: ProviderDeps,
     fetchImpl?: ProviderFetch,
-  ) => Promise<Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number }>>;
+  ) => Promise<
+    Array<{ id: string; name?: string; default_reasoning_level?: string; contextWindow?: number; imageInput?: boolean }>
+  >;
 
   /** Fresh provider-owned defaults merged into application model settings. */
   defaultModelSettings?: () => Record<string, unknown>;

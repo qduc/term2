@@ -45,6 +45,7 @@ export type DirectContextFact =
   | DirectMemoryFact
   | DirectRolloverFact
   | DirectSessionRotationFact
+  | { readonly type: 'images_omitted'; readonly model: string }
   | DirectEffortUpdatesRejectedFact;
 
 /** Recorded when the marker-carrying request is refused, before its single retry, whatever the retry's outcome. */
@@ -87,6 +88,7 @@ const receiptSchema = z.object({
   undo: z.string(),
 });
 const contextFactSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('images_omitted'), model: identifier }),
   z.object({ type: z.literal('effort_updates_rejected') }),
   directRolloverFactSchema,
   directSessionRotationSchema,
@@ -175,6 +177,8 @@ export function reduceDirectContext(
         latestHumanInputAt: planDirectTiming(state.latestHumanInputAt, queueRecords, input).latestHumanInputAt,
       };
     }
+    case 'images_omitted':
+      return state;
     case 'effort_updates_rejected':
       return { ...state, effortUpdatesRejected: true };
     case 'goal_changed':

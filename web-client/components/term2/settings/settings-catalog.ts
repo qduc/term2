@@ -76,6 +76,7 @@ export interface SettingItem {
     | 'model-pool'
     | 'model-tier'
     | 'favorites'
+    | 'image-input'
     | 'nicknames'
     | 'revoke-list';
   label: string;

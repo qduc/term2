@@ -75,6 +75,7 @@ export type ChatFacts = {
   readonly pickerConfig: SessionConfigRecord | null;
   readonly pickerDisabled: boolean;
   readonly pickerNote: string;
+  readonly imageInput?: boolean;
   readonly pickerWarning: string | undefined;
   readonly providerId: string;
   readonly hasAnyConfiguredProvider: boolean;
@@ -345,12 +346,12 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const selectedCredential =
       selectedProvider?.credential ?? settings?.settings.credentials[pickerConfig?.providerId ?? ''];
     const missingCredential = Boolean(selectedCredential?.required && !selectedCredential.configured);
-    const selectedModelListed = models.some(
+    const selectedModel = models.find(
       (item) => item.provider === pickerConfig?.providerId && item.id === pickerConfig?.modelId,
     );
     const modelUnavailable = Boolean(
       pickerConfig?.modelId &&
-        (selectedProvider?.disabled || (firstSend && modelsChecked && !loadingModels && !selectedModelListed)),
+        (selectedProvider?.disabled || (firstSend && modelsChecked && !loadingModels && !selectedModel)),
     );
     const modelBlocked = inputs.modelControlEnabled && Boolean(pickerConfig) && (missingCredential || modelUnavailable);
     const sendBlocked =
@@ -359,7 +360,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
         !hasStreamingTurn &&
         (needsModelChoice ||
           modelBlocked ||
-          (firstSend && (!settings || !pickerConfig || (loadingModels && !selectedModelListed)))));
+          (firstSend && (!settings || !pickerConfig || (loadingModels && !selectedModel)))));
     const pickerWarning = modelBlocked
       ? `${pickerConfig?.modelId} isn’t ready to reply. Choose another model or check its connection.`
       : undefined;
@@ -420,6 +421,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       pickerConfig,
       pickerDisabled,
       pickerNote,
+      imageInput: selectedModel?.imageInput,
       pickerWarning,
       providerId,
       hasAnyConfiguredProvider,

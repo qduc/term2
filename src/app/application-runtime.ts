@@ -27,7 +27,7 @@ import type { DirectHookRuntime } from './application-hooks.js';
 import {
   withSessionScope,
   createSessionScope,
-  withEffortRejection,
+  withProviderNotices,
   createForegroundReasoningPublisher,
   type SessionScope,
 } from './application-models.js';
@@ -213,7 +213,7 @@ export function createDirectRuntimes(
       const rolloverEnabled = assistantFeatureEnabled(assistantInstructions, 'rollover');
       const sessionAccountStore = oauthAccounts.createSessionAccountStore(accountRefreshes);
       const reasoning = createForegroundReasoningPublisher(context.id);
-      const selection = withEffortRejection(
+      const selection = withProviderNotices(
         { settings, logger, sessionContext, sessionAccountStore, onReasoningStarted: reasoning.onReasoningStarted },
         () => installed.bound?.port,
       );

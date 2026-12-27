@@ -163,6 +163,7 @@ export class DirectProjection {
     switch (fact.type) {
       case 'goal_changed':
       case 'goal_proposed':
+      case 'images_omitted':
       case 'goal_stop_reminded':
       case 'completion_verification_started':
       case 'completion_verification_decided':

@@ -214,6 +214,7 @@ export function ComposerFooter({
   state,
   liveTps,
   active,
+  hasImages,
   draftEmpty,
   escHint,
   readEarlierHint = false,
@@ -224,6 +225,7 @@ export function ComposerFooter({
   readonly state: TuiState;
   readonly liveTps?: number | null;
   readonly active: boolean;
+  readonly hasImages: boolean;
   readonly draftEmpty: boolean;
   /** Legacy InputBox: after one Escape the hint replaces the shortcuts until a second clears the draft. */
   readonly escHint: boolean;
@@ -243,11 +245,13 @@ export function ComposerFooter({
     });
     return () => timers.forEach(clearTimeout);
   }, [state.codexFiveHourQuota, state.codexQuota]);
-  const info = integration.status?.(state.sessionId);
+  const info = integration.status?.(state.sessionId, hasImages);
   return (
     <>
       {active && escHint ? <Text color={theme.textSubtle}>Press Esc again to clear input</Text> : null}
-      {active && !escHint ? (
+      {active && !escHint && hasImages && info?.imageInput === false ? (
+        <Text color={theme.warning}>This model can’t read images. Switch models or describe the image in text.</Text>
+      ) : active && !escHint ? (
         <ComposerHints
           activeTurn={Boolean(state.activeTurnId)}
           draftEmpty={draftEmpty}

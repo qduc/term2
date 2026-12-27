@@ -83,12 +83,22 @@ export function withSessionScope(models: ModelRegistry, scope: SessionScope, aff
  * (model/effort-fallback.ts). The port is read late: it exists only once the session has started,
  * and a rebuilt registry or a resumed session reads back what the log already holds.
  */
-export function withEffortRejection<T extends object>(
+export function withProviderNotices<T extends object>(
   selection: T,
   port: () => DirectContextPort | undefined,
-): T & { readonly effortUpdatesRejection: EffortUpdatesRejection } {
+): T & {
+  readonly effortUpdatesRejection: EffortUpdatesRejection;
+  readonly onImagesOmitted: (model: string, conversationKey?: string) => void;
+} {
+  // Replaying the same image on every tool step must not fill the transcript with notices.
+  const notified = new Set<string>();
   return {
     ...selection,
+    onImagesOmitted(model, conversationKey) {
+      const live = port();
+      if (!live || conversationKey !== live.sessionId || notified.has(model)) return;
+      if (live.commit(live.read().goal.generation, [{ type: 'images_omitted', model }])) notified.add(model);
+    },
     effortUpdatesRejection: {
       rejected: () => port()?.read().effortUpdatesRejected === true,
       record() {

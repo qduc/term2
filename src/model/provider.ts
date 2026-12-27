@@ -53,6 +53,7 @@ import { getModelContextWindow } from './providers/model-catalog/catalog.js';
 import { declaredContextWindow, peekReportedContextWindow, resolveContextWindow } from './model-service.js';
 import { MODEL_CATALOG } from './providers/model-catalog/catalog.generated.js';
 import { ModelFailure, toModelFailure } from './failure.js';
+import { withImageFallback } from './images/image-fallback.js';
 import { physicalModelStream } from './retry.js';
 import { codexCompact } from './provider-compact.js';
 import { historyToInput, toolDefinition } from './provider-items.js';
@@ -69,6 +70,7 @@ export type ProviderRegistryDeps = {
   readonly providers?: Pick<SourceProviderRegistry, 'getAllProviders'>;
   /** Compatibility input for host composition; provider identity never reads this service. */
   readonly sessionContext?: ISessionContextService;
+  readonly onImagesOmitted?: (model: string, conversationKey?: string) => void;
   /** Live notification when a model starts a reasoning item (even before summary deltas arrive). */
   readonly onReasoningStarted?: (conversationKey?: string) => void;
   /** The session's record of a refused effort marker; without one, a refusal is retried but not remembered. */
@@ -265,45 +267,54 @@ function lazyModel(
           });
           const extraBody = isRecord(prepared.providerOptions?.extraBody) ? prepared.providerOptions.extraBody : {};
           const tier = extraBody.service_tier ?? prepared.providerOptions?.service_tier;
-          yield* physicalModelStream({
-            request,
-            signal,
-            maxRetries: deps.settings.get('agent.retryAttempts') ?? DEFAULT_RETRY_ATTEMPTS,
-            scope: { capabilities, websocket: transport === 'websocket', flex: tier === 'flex' },
-            stream: async function* () {
-              const stopped = new AbortController();
-              const linked = AbortSignal.any([signal, stopped.signal]);
-              try {
-                linked.throwIfAborted();
-                const turn = await providerContext.runWithContext(identity, () => turnModel(transport));
-                linked.throwIfAborted();
-                const continuation = capabilities.continuity
-                  ? {
-                      kind: 'direct_response' as const,
-                      owner,
-                      provider: ref.provider,
-                      model: ref.model,
-                      transport,
-                      ...(prepared.conversationEffort ? { effort: prepared.conversationEffort } : {}),
-                    }
-                  : undefined;
-                const onReasoning = deps.onReasoningStarted
-                  ? () => deps.onReasoningStarted?.(request.affinity?.conversationKey)
-                  : undefined;
-                const projection = new ModelEventProjection(ref.provider, continuation, onReasoning);
-                const events = scopeProviderStream(providerContext, identity, onDispatched, (notify) =>
-                  turn.stream({ ...prepared, signal: linked, onDispatched: notify }),
-                );
-                for await (const event of events) {
+          const dispatch = (outbound: StreamedModelTurnRequest) =>
+            physicalModelStream({
+              request,
+              signal,
+              maxRetries: deps.settings.get('agent.retryAttempts') ?? DEFAULT_RETRY_ATTEMPTS,
+              scope: { capabilities, websocket: transport === 'websocket', flex: tier === 'flex' },
+              stream: async function* () {
+                const stopped = new AbortController();
+                const linked = AbortSignal.any([signal, stopped.signal]);
+                try {
                   linked.throwIfAborted();
-                  yield* projection.project(event);
+                  const turn = await providerContext.runWithContext(identity, () => turnModel(transport));
+                  linked.throwIfAborted();
+                  const continuation = capabilities.continuity
+                    ? {
+                        kind: 'direct_response' as const,
+                        owner,
+                        provider: ref.provider,
+                        model: ref.model,
+                        transport,
+                        ...(prepared.conversationEffort ? { effort: prepared.conversationEffort } : {}),
+                      }
+                    : undefined;
+                  const onReasoning = deps.onReasoningStarted
+                    ? () => deps.onReasoningStarted?.(request.affinity?.conversationKey)
+                    : undefined;
+                  const projection = new ModelEventProjection(ref.provider, continuation, onReasoning);
+                  const events = scopeProviderStream(providerContext, identity, onDispatched, (notify) =>
+                    turn.stream({ ...outbound, signal: linked, onDispatched: notify }),
+                  );
+                  for await (const event of events) {
+                    linked.throwIfAborted();
+                    yield* projection.project(event);
+                  }
+                  projection.finish();
+                } finally {
+                  // Returning early from a generator alone does not close HTTP/WS.
+                  stopped.abort();
                 }
-                projection.finish();
-              } finally {
-                // Returning early from a generator alone does not close HTTP/WS.
-                stopped.abort();
-              }
-            },
+              },
+            });
+          yield* withImageFallback({
+            settings: deps.settings,
+            request,
+            prepared,
+            signal,
+            onOmitted: deps.onImagesOmitted,
+            attempt: dispatch,
           });
         };
         yield* withEffortFallback({

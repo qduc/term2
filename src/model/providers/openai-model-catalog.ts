@@ -1,13 +1,13 @@
 import type { ProviderDeps, ProviderFetch } from './registry.js';
 import { buildOpenAICompatibleUrl } from './common/openai-compatible-utils.js';
-import { reportedContextWindow } from './openai-compatible-models.js';
+import { reportedContextWindow, reportedImageInput } from './openai-compatible-models.js';
 
 /** Catalog I/O can be supplied independently of inference or global fetch. */
 export function createOpenAIModelCatalog(options: { baseURL?: string; fetchImpl?: ProviderFetch } = {}) {
   return async function fetchOpenAIModels(
     deps: ProviderDeps,
     fetchImpl: ProviderFetch = options.fetchImpl ?? fetch,
-  ): Promise<Array<{ id: string; name?: string; contextWindow?: number }>> {
+  ): Promise<Array<{ id: string; name?: string; contextWindow?: number; imageInput?: boolean }>> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -37,9 +37,11 @@ export function createOpenAIModelCatalog(options: { baseURL?: string; fetchImpl?
         const id = item?.id || item?.model || '';
         const name = item?.name || item?.display_name || item?.description;
         const contextWindow = reportedContextWindow(item);
-        return id ? { id, name, ...(contextWindow !== undefined ? { contextWindow } : {}) } : null;
+        return id
+          ? { id, name, ...reportedImageInput(item), ...(contextWindow !== undefined ? { contextWindow } : {}) }
+          : null;
       })
       .filter(Boolean)
-      .reverse() as Array<{ id: string; name?: string; contextWindow?: number }>;
+      .reverse() as Array<{ id: string; name?: string; contextWindow?: number; imageInput?: boolean }>;
   };
 }

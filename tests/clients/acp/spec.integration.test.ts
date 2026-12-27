@@ -163,6 +163,7 @@ async function fixture(
     capabilities?: acp.InitializeRequest['capabilities'];
     elicitation?: (params: acp.CreateElicitationRequest) => Promise<acp.CreateElicitationResponse>;
     question?: boolean;
+    textOnly?: boolean;
     signal?: 'SIGINT' | 'SIGTERM';
   } = {},
 ): Promise<void> {
@@ -204,7 +205,11 @@ async function fixture(
   await writeFile(
     path.join(settingsDir, 'settings.json'),
     JSON.stringify({
-      agent: { modelSelection: { provider: 'acpfixture', model: 'acp-model' }, retryAttempts: 0 },
+      agent: {
+        modelSelection: { provider: 'acpfixture', model: 'acp-model' },
+        retryAttempts: 0,
+        ...(options.textOnly ? { imageInputOverrides: { 'acpfixture/acp-model': false } } : {}),
+      },
       sandbox: { enabled: false },
       providers: [
         {
@@ -306,6 +311,36 @@ describe('ACP v2 compatibility over SDK NDJSON and native Host', () => {
       child.kill('SIGKILL');
       await rm(directory, { recursive: true, force: true });
     }
+  }, 30_000);
+
+  it('keeps text around an omitted attachment on the first text-only dispatch', async () => {
+    await fixture(
+      async ({ context, workspace, updates, requests }) => {
+        const { sessionId } = await context.request(acp.methods.agent.session.new, { cwd: workspace });
+        const from = updates.length;
+        await context.request(acp.methods.agent.session.prompt, {
+          sessionId,
+          prompt: [
+            { type: 'text', text: 'before image' },
+            {
+              type: 'image',
+              mimeType: 'image/png',
+              data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCFsAAAAASUVORK5CYII=',
+            },
+            { type: 'text', text: 'after image' },
+          ],
+        });
+        await idle(updates, from);
+        expect(requests).toHaveLength(1);
+        expect(requests[0].messages.findLast((message: any) => message.role === 'user').content).toEqual([
+          { type: 'text', text: 'before image' },
+          { type: 'text', text: expect.stringContaining('Image omitted') },
+          { type: 'text', text: 'after image' },
+        ]);
+        expect(JSON.stringify(requests[0])).not.toContain('data:image/');
+      },
+      { textOnly: true },
+    );
   }, 30_000);
 
   it('accepts standard embedded text and synchronizes resume without replaying history', async () => {

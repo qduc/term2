@@ -226,6 +226,10 @@ async function openDaemonTuiSession(
         };
       },
       sessionAccount: (sessionId, providerId) => store.sessionMeta(sessionId).sessionAccounts[providerId],
+      imageInput(sessionId, model) {
+        const input = store.projection(sessionId).modelInput;
+        return input?.provider === model.provider && input.model === model.model ? input.imageInput : undefined;
+      },
       contextWindow(model) {
         const cached = modelContextWindows.get(`${model.provider}/${model.model}`);
         if (cached !== undefined) return cached;

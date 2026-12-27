@@ -280,6 +280,7 @@ export interface ModelSummary {
   id: string;
   name?: string;
   default_reasoning_level?: string;
+  imageInput?: boolean;
   contextWindow?: number;
   /** Largest single response, from term2's model catalog. */
   maxOutputTokens?: number;

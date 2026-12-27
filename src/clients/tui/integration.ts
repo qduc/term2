@@ -23,6 +23,7 @@ export type BridgeStatus = {
   };
 };
 export type TuiStatusInfo = {
+  readonly imageInput?: boolean;
   readonly contextWindow?: number;
   readonly effort: string | undefined;
   readonly approval: 'off' | 'auto' | 'unattended' | 'always';
@@ -366,7 +367,7 @@ export interface TuiIntegration {
   /** Read the attached session's effective preferences on each render, including live /settings changes. */
   preferences?(sessionId: string): { readonly historySize: number; readonly pasteThreshold: number | undefined };
   /** What the attached session's status bar shows, read on each render so live /settings changes appear. */
-  status?(sessionId: string): TuiStatusInfo;
+  status?(sessionId: string, hasImages?: boolean): TuiStatusInfo;
   command(
     connection: TuiConnection,
     input: string,

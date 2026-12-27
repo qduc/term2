@@ -12,6 +12,7 @@ import Banner from '../../clients/tui/presentation/components/layout/Banner.js';
 import { SettingsSkinProvider } from '../../clients/tui/presentation/skins/SkinContext.js';
 import { SettingsThemeProvider } from '../../clients/tui/presentation/theme/ThemeContext.js';
 import { getInkRenderOptions } from '../../shared/utils/ink-render-options.js';
+import { resolveImageInput } from '../../model/model-service.js';
 import { getProvider } from '../../model/providers/registry.js';
 import type { WireSnapshot } from '../../protocol/wire.js';
 import {
@@ -191,11 +192,16 @@ function DirectTuiSession({
         if (!current) throw new Error('The attached session has no live settings.');
         return { historySize: current.get('ui.historySize'), pasteThreshold: current.get('ui.pasteThreshold') };
       },
-      status(sessionId) {
+      status(sessionId, hasImages) {
         const current = backend.liveSettings(sessionId);
         if (!current) throw new Error('The attached session has no live settings.');
         const providerId = latest.current.model.provider;
         return {
+          imageInput: !hasImages
+            ? undefined
+            : backend.imageInput
+            ? backend.imageInput(sessionId, latest.current.model)
+            : resolveImageInput(current, providerId, latest.current.model.model, { allowDisk: false }),
           contextWindow: backend.contextWindow(latest.current.model) ?? undefined,
           effort: current.get('agent.reasoningEffort'),
           approval: current.get('shell.autoApproveMode'),

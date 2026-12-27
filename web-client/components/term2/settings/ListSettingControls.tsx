@@ -310,3 +310,40 @@ export function NicknamesControl({
     </div>
   );
 }
+
+export function ImageInputControl({
+  value,
+  models,
+  providerLabel,
+  disabled,
+  onChange,
+}: {
+  value: unknown;
+  models: ModelSummary[];
+  providerLabel: (id: string) => string;
+  disabled?: boolean;
+  onChange: (next: Record<string, boolean>) => void;
+}) {
+  const overrides =
+    value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, boolean>) : {};
+  const entries = Object.entries(overrides);
+  return (
+    <ChipList
+      chips={entries.map(([key, enabled]) => ({ key, label: `${key} · ${enabled ? 'On' : 'Off'}`, title: key }))}
+      empty="Automatic"
+      disabled={disabled}
+      onRemove={(index) => onChange(Object.fromEntries(entries.filter((_, at) => at !== index)))}
+      add={[true, false].map((enabled) => (
+        <AddModelButton
+          key={String(enabled)}
+          models={models}
+          providerLabel={providerLabel}
+          disabled={disabled}
+          label={enabled ? 'Enable for model' : 'Disable for model'}
+          exclude={({ provider, model }) => overrides[`${provider}/${model}`] === enabled}
+          onPick={({ provider, model }) => onChange({ ...overrides, [`${provider}/${model}`]: enabled })}
+        />
+      ))}
+    />
+  );
+}

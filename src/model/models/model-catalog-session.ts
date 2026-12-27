@@ -1,10 +1,12 @@
 import {
+  applyImageInput,
   clearModelCache,
   fetchModels,
   peekCachedModels,
   type ModelInfo,
   type FetchModelsDeps,
 } from '../model-service.js';
+import { catalogEndpoint } from '../images/image-input.js';
 import { getProviderIds } from '../providers/index.js';
 import type { ILoggingService, ISettingsService } from '../../shared/service-interfaces.js';
 import { getAvailableProviderIds, isProviderDisabled } from '../provider-credentials.js';
@@ -27,7 +29,7 @@ export class ModelCatalogSession {
   readonly #loggingService: ILoggingService;
   readonly #fetcher: ModelFetcher;
   readonly #clearCache: (provider: string) => void;
-  readonly #modelsByProvider = new Map<string, ModelInfo[]>();
+  readonly #modelsByProvider = new Map<string, { endpoint: string; models: ModelInfo[] }>();
   readonly #failedProviders = new Set<string>();
   readonly #requestIds = new Map<string, number>();
   readonly #reloads = new Map<string, Promise<CatalogLoad>>();
@@ -45,9 +47,10 @@ export class ModelCatalogSession {
         }
       : (provider) => clearModelCache(provider, { cacheDir: deps.cacheDir });
     this.#peekCached = (provider) => {
-      const cached = this.#modelsByProvider.get(provider);
+      const cached = this.getCached(provider);
       if (cached) return cached;
-      return peekCachedModels(provider, {
+      const models = peekCachedModels(provider, {
+        endpoint: catalogEndpoint(deps.settingsService, provider),
         cacheDir: deps.cacheDir,
         now: deps.now,
         ttlMs: deps.ttlMs,
@@ -55,11 +58,14 @@ export class ModelCatalogSession {
         lastKnownGood: true,
         allowDisk: deps.discovery === undefined,
       });
+      return models && applyImageInput(deps.settingsService, provider, models);
     };
   }
 
   getCached(provider: string): ModelInfo[] | undefined {
-    return this.#modelsByProvider.get(provider);
+    const cached = this.#modelsByProvider.get(provider);
+    if (!cached || cached.endpoint !== catalogEndpoint(this.#settingsService, provider)) return undefined;
+    return applyImageInput(this.#settingsService, provider, cached.models, cached.endpoint);
   }
 
   /** An explicit reload bypasses cache hits without discarding the last-known-good catalog. */
@@ -67,7 +73,7 @@ export class ModelCatalogSession {
     if (cacheOnly) return { kind: 'cached', models: this.#peekCached(provider) ?? [] };
     const reloading = this.#reloads.get(provider);
     if (reloading) return reloading;
-    const cached = this.#modelsByProvider.get(provider);
+    const cached = this.getCached(provider);
     if (cached && !refresh) return { kind: 'cached', models: cached };
 
     const pending = this.#load(provider, cached, refresh);
@@ -81,16 +87,20 @@ export class ModelCatalogSession {
   }
 
   async #load(provider: string, cached: ModelInfo[] | undefined, refresh: boolean): Promise<CatalogLoad> {
+    const endpoint = catalogEndpoint(this.#settingsService, provider);
     const generation = this.#generation;
     const requestId = (this.#requestIds.get(provider) ?? 0) + 1;
     this.#requestIds.set(provider, requestId);
-    const isCurrent = () => generation === this.#generation && this.#requestIds.get(provider) === requestId;
+    const isCurrent = () =>
+      endpoint === catalogEndpoint(this.#settingsService, provider) &&
+      generation === this.#generation &&
+      this.#requestIds.get(provider) === requestId;
     try {
       const models = await this.#fetcher(provider, refresh);
       if (!isCurrent()) return { kind: 'stale', models: [] };
       this.#failedProviders.delete(provider);
-      this.#modelsByProvider.set(provider, models);
-      return { kind: 'loaded', models };
+      this.#modelsByProvider.set(provider, { endpoint, models });
+      return { kind: 'loaded', models: applyImageInput(this.#settingsService, provider, models, endpoint) };
     } catch (error) {
       if (!isCurrent()) return { kind: 'stale', models: [] };
       this.#failedProviders.add(provider);

@@ -68,6 +68,7 @@ export interface TuiBackend {
     readonly profileId: string | null;
   };
   sessionAccount(sessionId: string, providerId: 'codex' | 'grok'): string | null;
+  imageInput?(sessionId: string, model: { readonly provider: string; readonly model: string }): boolean | undefined;
   contextWindow(model: { readonly provider: string; readonly model: string }): number | null;
   saveApprovalPreference(sessionId: string, key: TuiSavedPreferenceKey): Promise<TuiPreferenceSaveResult>;
   /** Daemon-backed explicit settings commit (awaiting RPC confirmation). */

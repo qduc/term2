@@ -22,6 +22,20 @@ tools or configuration change, so the next full request declares a fresh prefix.
 An effort-only change is the exception described in the next section: the
 envelope keeps its effort and the trailing update carries `conversationEffort`.
 
+## Image input
+
+The registry checks [image input support](../../docs/reference/agent-model-discovery.md#image-input)
+before sending a turn. Text-only requests replace image parts in messages and
+tool results with inline text, preserving their order and the surrounding
+metadata. The saved session retains the originals. The same projection applies
+to known text-only native compaction requests.
+
+A recognized image capability refusal before the first model event permits
+one text-only resend within the recovery budget. It reuses the prepared tool
+results. Aborts, partial responses, size limits and unrelated invalid requests
+do not trigger this fallback. The foreground session records an
+`images_omitted` notice on first omission for a model in that session instance.
+
 ## Cache-preserving effort changes
 
 Changing the top-level effort between requests rewrites the provider's prompt

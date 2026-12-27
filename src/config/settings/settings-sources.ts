@@ -42,6 +42,7 @@ const SETTINGS_SOURCE_KEYS = {
       autoBrief: 'agent.sessionRollover.autoBrief',
     },
     favoriteModels: 'agent.favoriteModels',
+    imageInputOverrides: 'agent.imageInputOverrides',
     modelNicknames: 'agent.modelNicknames',
     disabledProviders: 'agent.disabledProviders',
     openrouter: 'agent.openrouter',

@@ -2,11 +2,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Item, ItemId, Model, ModelRef } from './index.js';
 import { toModelFailure } from './failure.js';
+import type { ISettingsService } from '../shared/service-interfaces.js';
+import { resolveImageInput } from './model-service.js';
+import { withoutImages } from './images/image-fallback.js';
 import { historyToInput } from './provider-items.js';
 
 export function codexCompact(
   ref: ModelRef,
-  settings: { get(key: 'agent.transport'): string | undefined },
+  settings: ISettingsService,
   turnModel: (transport: string) => Promise<{
     compactHistory?(request: {
       readonly input: ReturnType<typeof historyToInput>;
@@ -23,7 +26,7 @@ export function codexCompact(
       signal.throwIfAborted();
       onDispatched?.();
       const { history } = await turn.compactHistory({
-        input,
+        input: resolveImageInput(settings, ref.provider, ref.model) === false ? withoutImages(input) : input,
         signal,
       });
       if (history.length === 0) throw new Error('Codex compact endpoint returned an empty history');

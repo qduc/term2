@@ -63,18 +63,35 @@ export function reportedContextWindow(item: unknown): number | undefined {
   return parseReportedContextWindow(record.max_context_window);
 }
 
+/** Only an explicit input list is evidence. A missing or malformed claim remains unknown. */
+export function reportedImageInput(item: unknown): { imageInput?: boolean } {
+  if (!item || typeof item !== 'object') return {};
+  const record = item as Record<string, unknown>;
+  const architecture = record.architecture as Record<string, unknown> | undefined;
+  for (const inputs of [architecture?.input_modalities, record.input_modalities, record.inputModalities]) {
+    if (Array.isArray(inputs) && inputs.length && inputs.every((value) => typeof value === 'string' && value.trim())) {
+      return { imageInput: inputs.some((value) => value.trim().toLowerCase() === 'image') };
+    }
+  }
+  return {};
+}
+
 export function mapModelListItem(
   providerType: string | undefined,
   item: any,
-): { id: string; name?: string; contextWindow?: number } | null {
+): { id: string; name?: string; contextWindow?: number; imageInput?: boolean } | null {
   const contextWindow = reportedContextWindow(item);
   if (providerType === 'google') {
     const id = item?.baseModelId || String(item?.name || '').replace(/^models\//, '');
     const name = item?.displayName || item?.description;
-    return id ? { id, name, ...(contextWindow !== undefined ? { contextWindow } : {}) } : null;
+    return id
+      ? { id, name, ...reportedImageInput(item), ...(contextWindow !== undefined ? { contextWindow } : {}) }
+      : null;
   }
 
   const id = item?.id || item?.model || '';
   const name = item?.name || item?.display_name || item?.description;
-  return id ? { id, name, ...(contextWindow !== undefined ? { contextWindow } : {}) } : null;
+  return id
+    ? { id, name, ...reportedImageInput(item), ...(contextWindow !== undefined ? { contextWindow } : {}) }
+    : null;
 }

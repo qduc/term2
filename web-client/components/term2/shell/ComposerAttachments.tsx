@@ -2,13 +2,14 @@
 
 import { Wand2, X } from 'lucide-react';
 import { ImagePreview } from '../ImagePreview';
-import { useShell, useShellState } from './ShellContext';
+import { useChatFacts, useShell, useShellState } from './ShellContext';
 
 /** The armed skill and the attached images, above the message box. */
 export function ComposerAttachments() {
   const { dispatch } = useShell();
   const armedSkill = useShellState((s) => s.composer.armedSkill);
   const attachments = useShellState((s) => s.composer.attachments);
+  const imageInput = useChatFacts((facts) => facts.imageInput);
   if (!(armedSkill || attachments.length > 0)) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
@@ -47,6 +48,11 @@ export function ComposerAttachments() {
           </button>
         </div>
       ))}
+      {attachments.length > 0 && imageInput === false && (
+        <p role="status" className="w-full text-meta text-warning">
+          This model can’t read images. Switch models or describe the image in text.
+        </p>
+      )}
     </div>
   );
 }

@@ -129,7 +129,7 @@ export const ModelPicker = memo(function ModelPicker({
             disabled={disabled || busy}
             ref={triggerRef}
             aria-label="Choose model and reasoning effort"
-            title={`Provider: ${chipProvider} · Model: ${config.modelId} · Reasoning effort: ${effortLabel}${
+            title={`Provider: ${chipProvider} · Model: ${chipName || config.modelId} · Reasoning effort: ${effortLabel}${
               pending ? ' · applies when you send or retry' : ''
             }${warning ? ` · ${warning}` : ''}`}
             className={cn(
@@ -144,7 +144,7 @@ export const ModelPicker = memo(function ModelPicker({
               <span aria-label="Pending change" className="size-1.5 shrink-0 rounded-full bg-warning" />
             )}
             <span className="max-w-[min(8rem,40%)] shrink-0 truncate text-muted-foreground">{chipProvider}</span>
-            <span className="min-w-0 text-left whitespace-normal [overflow-wrap:anywhere]">{config.modelId ? chipName : 'Choose a model'}</span>
+            <span className="min-w-0 max-w-[40ch] truncate text-left">{config.modelId ? chipName : 'Choose a model'}</span>
             {showEffortInChip && <EffortBars effort={effortValue} label={effortLabel} />}
             <ChevronDown aria-hidden className="text-muted-foreground" />
           </Button>

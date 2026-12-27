@@ -13,21 +13,37 @@ export function useLiveStreamingSpeed(): number | null {
   const activeTurnId = useSessionView((v) => v.session?.activeTurnId ?? null);
   const lastTurn = useChatFacts((f) => f.lastTurn);
   const tracker = useRef(new StreamingSpeedTracker());
-  const previous = useRef('');
+  const previousReasoning = useRef('');
+  const previousText = useRef('');
   const turn = useRef<string | null>(null);
   const liveRate = useRef<number | null>(null);
   const toolRunning = lastTurn?.commands.some((command) => command.status === 'running' || command.status === 'pending') ?? false;
-  const text = lastTurn ? lastTurn.reasoning + lastTurn.text : '';
-  if (turn.current !== activeTurnId || toolRunning || !text.startsWith(previous.current)) {
+  // Reasoning can be inserted after reply text has already arrived. Track each channel separately so
+  // that projection order does not look like a new stream and clear the measured rate.
+  const reasoning = lastTurn ? lastTurn.reasoning : '';
+  const text = lastTurn ? lastTurn.text : '';
+  if (
+    turn.current !== activeTurnId ||
+    toolRunning ||
+    !reasoning.startsWith(previousReasoning.current) ||
+    !text.startsWith(previousText.current)
+  ) {
     turn.current = activeTurnId;
     tracker.current.reset();
-    previous.current = '';
+    previousReasoning.current = '';
+    previousText.current = '';
     liveRate.current = null;
   }
-  if (activeTurnId && !toolRunning && text.length > previous.current.length) {
-    tracker.current.recordDelta(text.slice(previous.current.length));
-    liveRate.current = tracker.current.getLiveTps() ?? liveRate.current;
-    previous.current = text;
+  if (activeTurnId && !toolRunning) {
+    const reasoningDelta = reasoning.slice(previousReasoning.current.length);
+    const textDelta = text.slice(previousText.current.length);
+    if (reasoningDelta || textDelta) {
+      tracker.current.recordDelta(reasoningDelta);
+      tracker.current.recordDelta(textDelta);
+      liveRate.current = tracker.current.getLiveTps() ?? liveRate.current;
+      previousReasoning.current = reasoning;
+      previousText.current = text;
+    }
   }
   return activeTurnId && !toolRunning ? liveRate.current : null;
 }

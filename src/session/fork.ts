@@ -225,8 +225,10 @@ function retargetFact(
     if (copy.id !== sourceId) {
       throw new Error(`direct Session ${sourceId} has invalid or mismatched session_started metadata`);
     }
+    // A plain fork does not inherit its parent's editor receipt.
+    const { editDigest: _receipt, ...source } = copy;
     const started: ForkedStart = {
-      ...copy,
+      ...source,
       id,
       workspace: authority.root,
       workspaceIdentity: { root: authority.root, target: authority.target, access: authority.access },

@@ -34,6 +34,7 @@ export const rpc = {
   rewindTargets: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/rewind-targets`,
   rewind: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/rewind`,
   editRetry: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/edit-retry`,
+  conversationEditor: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/conversation-editor`,
   queue: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/queue`,
   tasks: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/tasks`,
   files: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/files`,
@@ -150,9 +151,12 @@ export function assertPackagedHost(request: Request): void {
 
 /** Read the message upload without letting Next's proxy clone or truncate it. */
 export async function readMessageJsonBody(request: Request): Promise<Record<string, unknown>> {
+  return readLimitedJsonBody(request, 32 * 1024 * 1024);
+}
+
+export async function readLimitedJsonBody(request: Request, limit: number): Promise<Record<string, unknown>> {
   assertPackagedHost(request);
   assertLocalStateChangingRequest(request);
-  const limit = 32 * 1024 * 1024;
   const reader = request.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;

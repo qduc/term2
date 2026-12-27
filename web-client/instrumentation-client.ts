@@ -1,3 +1,8 @@
+import { protectHistoryTraversal } from './lib/term2/navigation';
+
+// A component's popstate listener can run after the App Router unmounts it, even in capture mode.
+window.addEventListener('popstate', protectHistoryTraversal, true);
+
 // HTTP on a private address lacks randomUUID, but getRandomValues remains available.
 // Install before hydration: command IDs and attachments both need secure v4 UUIDs.
 if (!globalThis.isSecureContext && typeof crypto.randomUUID !== 'function') {

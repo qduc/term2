@@ -1,6 +1,6 @@
 import { writeMockCliSettings } from '../../helpers/mock-cli-settings.js';
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -53,6 +53,7 @@ const PRIVATE_ROUTES: readonly [AssertionPurpose, string, string][] = [
   ['session_rewind_targets', 'GET', '/sessions/SESSION/rewind-targets'],
   ['session_rewind', 'POST', '/sessions/SESSION/rewind'],
   ['session_edit_retry', 'POST', '/sessions/SESSION/edit-retry'],
+  ['session_conversation_editor', 'POST', '/sessions/SESSION/conversation-editor'],
   ['session_queue', 'POST', '/sessions/SESSION/queue'],
   ['session_task_control', 'POST', '/sessions/SESSION/tasks'],
   ['session_files', 'GET', '/sessions/SESSION/files'],
@@ -935,6 +936,13 @@ describe('term2 serve (child process)', () => {
     );
     await firstRequest;
 
+    // The editor does not cancel a running turn to make the source editable.
+    const editorPath = `/sessions/${sessionId}/conversation-editor`;
+    expect(
+      await ok('POST', editorPath, { kind: 'snapshot' }, 'session_conversation_editor', { sessionId, workspaceId }),
+    ).toMatchObject({ kind: 'error', code: 'busy' });
+    expect(requests[0]?.aborted).toBe(false);
+
     // The assertion must name the workspace in the path; another owner's edit is refused.
     expect(
       await call('PUT', `/workspaces/${workspaceId}/access`, { access: 'read' }, 'workspace_access_update', {
@@ -1076,6 +1084,12 @@ describe('term2 serve (child process)', () => {
     ).toEqual([]);
     expect((await ok('GET', '/sessions', undefined, 'session_list')).sessions).toEqual([]);
     expect(await call('POST', `/sessions/${sessionId}`, {}, 'session_read', { sessionId })).toMatchObject(forbidden);
+    expect(
+      await call('POST', editorPath, { kind: 'lookup', clientRequestId: randomUUID() }, 'session_conversation_editor', {
+        sessionId,
+        workspaceId,
+      }),
+    ).toMatchObject(forbidden);
     expect(
       await call(
         'POST',
@@ -1392,12 +1406,99 @@ async function startContextHarness(memoryEnabled = true) {
     if (change) await configure(id, change);
     return { id, ...(await say(id)) };
   };
-  const restart = async () => {
+  const restart = async (whileStopped?: (conversations: string) => void) => {
     await stop();
+    whileStopped?.(path.join(stateDir, 'conversations'));
     stop = await start();
   };
-  return { home, rules, workspaceId, rpc, open, chat, say, readConfig, configure, restart };
+  return {
+    home,
+    rules,
+    workspaceId,
+    rpc,
+    open,
+    chat,
+    say,
+    readConfig,
+    configure,
+    restart,
+    socketPath,
+    requests: mock.requests,
+  };
 }
+
+it('forks through authenticated HTTP and recovers the same idle child after restart', async () => {
+  const h = await startContextHarness(false);
+  const { id: sessionId } = await h.chat({ kind: 'inherited' });
+  const { workspaceId } = h;
+  const route = `/sessions/${sessionId}/conversation-editor`;
+  const editor = (body: unknown) => h.rpc(route, body, 'session_conversation_editor', { sessionId, workspaceId });
+  const raw = (body: unknown, workspace = workspaceId, owner = 'user-1') =>
+    socketRequest(
+      h.socketPath,
+      'POST',
+      `/private/agent/v1${route}`,
+      body,
+      sign(owner, 'session_conversation_editor', { sessionId, workspaceId: workspace }),
+    );
+  const list = async () =>
+    jsonBody(
+      await socketRequest(h.socketPath, 'GET', '/private/agent/v1/sessions', undefined, sign('user-1', 'session_list')),
+    ).sessions as { id: string; workspaceId: string }[];
+  const snapshot = { kind: 'snapshot' };
+  expect((await raw(snapshot, 'wrong-workspace')).status).toBe(404);
+  expect((await raw({ ...snapshot, rawHistory: true })).status).toBe(400);
+  expect((await raw({ ...snapshot, text: 'x'.repeat(1024 * 1024) })).status).toBe(413);
+  const before = await editor(snapshot);
+  expect(before).toMatchObject({ kind: 'snapshot', turns: [{ text: 'probe 1' }] });
+  expect(JSON.stringify(before)).not.toMatch(/PROJECT_RULE_V1|PROBE_SKILL|test-key/);
+  const clientRequestId = randomUUID();
+  const lookup = { kind: 'lookup', clientRequestId };
+  expect(await editor(lookup)).toEqual({ kind: 'missing' });
+  const change = { kind: 'edit', id: before.turns[0].id, text: 'new question' };
+  const stale = { kind: 'commit', revision: before.revision, clientRequestId, changes: [change] };
+  expect((await raw(stale, workspaceId, 'other-owner')).status).toBe(404);
+  expect((await raw({ ...stale, changes: [{ ...change, role: 'assistant' }] })).status).toBe(400);
+  expect((await raw({ ...stale, clientRequestId: 'not-a-uuid' })).status).toBe(400);
+  await h.say(sessionId);
+  expect(await editor(stale)).toMatchObject({ kind: 'error', code: 'stale' });
+  const current = await editor(snapshot);
+  const edit = { ...change, id: current.turns[0].id };
+  const commit = { ...stale, revision: current.revision, changes: [edit] };
+  expect(await editor({ ...commit, changes: [{ ...edit, id: 'unknown' }] })).toMatchObject({
+    kind: 'error',
+    code: 'invalid',
+  });
+  expect(await list()).toHaveLength(1);
+  const published = await editor(commit);
+  expect(published).toMatchObject({ kind: 'committed', sessionId: expect.any(String) });
+  expect(published.sessionId).not.toBe(sessionId);
+  expect(await list()).toContainEqual(expect.objectContaining({ id: published.sessionId, workspaceId }));
+  expect(await editor(snapshot)).toEqual(current);
+  await h.restart();
+  expect(await editor(lookup)).toEqual(published);
+  expect(await editor(commit)).toEqual(published);
+  expect(await editor({ ...commit, changes: [{ ...edit, text: 'different' }] })).toMatchObject({
+    kind: 'error',
+    code: 'conflict',
+  });
+  expect(await list()).toHaveLength(2);
+  expect(await h.readConfig(published.sessionId)).toMatchObject({ editedFrom: sessionId });
+  expect(h.requests()).toHaveLength(2);
+  const continued = await h.say(published.sessionId);
+  const retained = JSON.stringify(continued.messages);
+  expect(retained).not.toContain('probe 1');
+  expect(retained).toContain('new question');
+  expect(retained).toContain('probe 2');
+  expect(retained.match(/mock gateway turn/g)).toHaveLength(2);
+  // A removed parent cannot be linked. The child still reopens on its own.
+  await h.restart((directory) => {
+    const log = path.join(directory, `${sessionId}.jsonl`);
+    fs.renameSync(log, path.join(h.home, 'offline-parent.jsonl'));
+  });
+  expect(await h.readConfig(published.sessionId)).not.toHaveProperty('editedFrom');
+  expect(h.requests()).toHaveLength(3);
+}, 120_000);
 
 describe('web chat context selection (child process)', () => {
   it('appends changed local context without rewriting earlier messages or repeating updates', async () => {

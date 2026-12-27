@@ -236,6 +236,8 @@ export function wrapPresentationWithLease(
   const run = <T>(fn: () => T): T => storage.run(lease, fn);
   return {
     metadata: (principal, snapshot) => run(() => presentation.metadata(principal, snapshot)),
+    conversationEditor: (principal, snapshot, workspaceId, request) =>
+      run(() => presentation.conversationEditor!(principal, snapshot, workspaceId, request)),
     configuration: (principal, snapshot) => run(() => presentation.configuration!(principal, snapshot)),
     listFiles: (principal, snapshot) => run(() => presentation.listFiles!(principal, snapshot)),
     readFile: (principal, snapshot, filePath) => run(() => presentation.readFile!(principal, snapshot, filePath)),

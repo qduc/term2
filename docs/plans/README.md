@@ -56,7 +56,7 @@ work belongs in `engineering/`; do not duplicate a plan across features.
 | [Approvals and sandbox](approvals-and-sandbox/) | Approval policies, sandboxing, shell safety |
 | [Terminal UI](terminal-ui/) | Menus, input, themes, queue editing, TUI control |
 | [Settings](settings/) | Settings infrastructure, field editing, tool configuration |
-| [Web client](web-client/) | Gateway, frontend, LAN/TLS |
+| [Web client](web-client/) | Gateway, frontend, LAN/TLS, [conversation editor design](web-client/conversation-editor.md) and [implementation plan](web-client/conversation-editor-implementation.md) |
 | [Daemon](daemon/) | Singleton host process, Client API spec, every UI as a client |
 | [Engineering](engineering/) | Cross-cutting refactors, contracts, testing, logging |
 

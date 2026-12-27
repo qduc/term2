@@ -1,6 +1,6 @@
 import { parseAgentConfigureResultV2, type AgentConfigureResultV2 } from '@qduc/agent-wire';
 import { httpClient, HttpError, type HttpResponse } from '../http';
-import { Term2ApiError, object, only, text, optionalText, OPAQUE_ID, id, oauthAccountId } from './term2-response';
+import { Term2ApiError, apiError, object, only, text, optionalText, OPAQUE_ID, id, oauthAccountId } from './term2-response';
 import {
   validateAssistantInstructionsPreview,
   validateProviderExportResponse,
@@ -12,6 +12,8 @@ import {
 export { Term2ApiError } from './term2-response';
 export { validateSettings } from './term2-settings-responses';
 import type { EditRetryRequest } from '../term2/pending-edits';
+import type { ConversationEditorRequest, ConversationEditorResult } from '../../../src/shared/contracts/conversation-editor';
+import { parseEditorResponse } from './term2-editor-response';
 import {
   isAssistantInstructions,
   isAssistantInstructionsPreviewRequest,
@@ -65,30 +67,6 @@ export class SettingsConflictError extends Term2ApiError {
     super(status, message, 'settings_conflict', { currentRevision, projection });
     this.name = 'SettingsConflictError';
   }
-}
-
-function apiError(error: unknown): Term2ApiError {
-  if (error instanceof Term2ApiError) return error;
-  if (error instanceof HttpError) {
-    const data =
-      error.data && typeof error.data === 'object' && !Array.isArray(error.data)
-        ? (error.data as Record<string, unknown>)
-        : undefined;
-    const nested =
-      data?.error && typeof data.error === 'object' && !Array.isArray(data.error)
-        ? (data.error as Record<string, unknown>)
-        : undefined;
-    const flatCode = typeof data?.code === 'string' ? data.code : undefined;
-    return new Term2ApiError(
-      error.status,
-      (typeof nested?.message === 'string' && nested.message) ||
-        (typeof data?.message === 'string' && data.message) ||
-        'Agent request failed',
-      typeof nested?.code === 'string' ? nested.code : flatCode,
-      nested?.details ?? (nested?.code ? nested : flatCode ? data : undefined),
-    );
-  }
-  return new Term2ApiError(0, error instanceof Error ? error.message : 'Agent request failed');
 }
 
 async function getJson<T>(path: string, validator: (value: unknown) => T, signal?: AbortSignal): Promise<T> {
@@ -922,6 +900,14 @@ export const term2Client = {
       `/agent/sessions/${encodeURIComponent(id(sessionId))}/rewind`,
       body,
       (value) => object(value),
+      signal,
+    );
+  },
+  conversationEditor(sessionId: string, request: ConversationEditorRequest, signal?: AbortSignal): Promise<ConversationEditorResult> {
+    return postJson(
+      `/agent/sessions/${encodeURIComponent(id(sessionId))}/conversation-editor`,
+      request,
+      value => parseEditorResponse(request, value),
       signal,
     );
   },

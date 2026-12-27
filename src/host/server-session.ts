@@ -17,6 +17,7 @@ import {
 import { AGENT_WIRE_V2_RUNTIME_AVAILABLE } from './server-wire-v2.js';
 import { imageInSnapshot } from './server-images.js';
 import * as validate from './server-validation.js';
+import { isConversationEditorRequest } from '../shared/contracts/conversation-editor.js';
 
 /** Does not own Session lifetime; its caller closes every non-streaming attachment. */
 export async function handleSessionRoute(
@@ -285,6 +286,21 @@ export async function handleSessionRoute(
         ...(body.expectedRevision ? { expectedRevision: body.expectedRevision } : {}),
       });
       return projectServerRewind(result);
+    }
+    case 'session_conversation_editor': {
+      if (!dependencies.presentation?.conversationEditor) return unavailable('conversation editing');
+      if (!claims.workspaceId) return invalid('workspace binding is required');
+      if (!isConversationEditorRequest(body)) return invalid('conversation editor request is invalid');
+      const result = await dependencies.presentation.conversationEditor(
+        principal,
+        connection.snapshot,
+        claims.workspaceId,
+        body,
+      );
+      // The child was published on disk without opening a runtime. Refresh the
+      // same catalogue used by session_list before the browser looks it up.
+      if (result.kind === 'committed') await dependencies.sessionIndex?.seed();
+      return { status: 200, body: result };
     }
     case 'session_edit_retry': {
       const edit = validate.editRetryBody(body);

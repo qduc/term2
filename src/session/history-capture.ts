@@ -5,6 +5,13 @@ import type { DirectCommandSnapshot } from './commands/command-types.js';
 import { createDirectQueueState, directQueueSteeredInput } from './queue.js';
 import { foldFact } from './fold-fact.js';
 
+/** The context after an admitted user input also belongs to its retry boundary. */
+export function directAdmissionContext(items: readonly Item[], user: number): readonly Item[] {
+  let end = user + 1;
+  while (items[end]?.type === 'summary' || items[end]?.type === 'provider_input') end++;
+  return items.slice(user + 1, end);
+}
+
 /** Capture retained raw admissions/context and root execution identity after physical drain. */
 export function captureDirectCommandHistory(input: {
   readonly sessionId: string;
@@ -19,12 +26,7 @@ export function captureDirectCommandHistory(input: {
   const admit = (items: readonly Item[]): void => {
     for (const [index, item] of items.entries()) {
       if (item.type !== 'user_message') continue;
-      let through = item.id;
-      for (const next of items.slice(index + 1)) {
-        if (next.type === 'user_message') break;
-        if (next.type !== 'summary' && next.type !== 'provider_input') break;
-        through = next.id;
-      }
+      const through = directAdmissionContext(items, index).at(-1)?.id ?? item.id;
       admissions.set(item.id, { messageId: item.id, retryThroughId: through });
     }
   };

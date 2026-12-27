@@ -1,5 +1,6 @@
 /** Private HTTP transport contracts. These DTOs do not carry runtime handles or credentials into Session. */
 import type { AssistantInstructions } from '../shared/contracts/assistant-instructions.js';
+import type { ConversationEditorRequest, ConversationEditorResult } from '../shared/contracts/conversation-editor.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DirectHost, DirectConnection, Principal, WorkspaceGrant } from './in-process-direct-types.js';
 export type { Principal } from './in-process-direct-types.js';
@@ -42,6 +43,7 @@ export const ASSERTION_PURPOSES = [
   'session_rewind_targets',
   'session_rewind',
   'session_edit_retry',
+  'session_conversation_editor',
   'session_queue',
   'session_task_control',
   'session_files',
@@ -344,6 +346,7 @@ export type SessionToolToggleKey = (typeof SESSION_TOOL_TOGGLE_KEYS)[number];
 export type SessionToolToggles = Partial<Record<SessionToolToggleKey, boolean>>;
 export type SessionConfiguration = {
   sessionId: string;
+  editedFrom?: string;
   providerId: string;
   modelId: string;
   reasoningEffort: string;
@@ -392,6 +395,12 @@ export type SessionFileContent =
     };
 /** App-owned presentation and pure configuration intent preparation; no server settings writer. */
 export interface ServerSessionPresentation {
+  conversationEditor?(
+    principal: Principal,
+    snapshot: WireSnapshot,
+    workspaceId: string,
+    request: ConversationEditorRequest,
+  ): Promise<ConversationEditorResult>;
   metadata(principal: Principal, snapshot: WireSnapshot): SessionMetadata | Promise<SessionMetadata>;
   configuration?(principal: Principal, snapshot: WireSnapshot): SessionConfiguration | Promise<SessionConfiguration>;
   listFiles?(

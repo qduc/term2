@@ -5,6 +5,41 @@
  */
 import type { SettingsSectionId } from '../../components/term2/settings/settings-catalog';
 
+let leave: (() => boolean) | undefined;
+
+/** Called before the router consumes Back or Forward. The address bar already shows the destination. */
+export function protectHistoryTraversal(event: PopStateEvent): void {
+  if (leave && !leave()) event.stopImmediatePropagation();
+}
+
+/** Only the active full-screen workspace can own a pending draft. */
+export function guardHistoryTraversal(confirmLeave: () => boolean): () => void {
+  const source = window.location.href;
+  const navigation = (window as Window & { navigation?: { currentEntry: NavigationHistoryEntry | null } }).navigation;
+  const original = navigation?.currentEntry;
+  let returning = false;
+  const check = () => {
+    const current = navigation?.currentEntry;
+    // The router never saw the cancelled traversal. Hide the return trip as well.
+    if (returning && current?.key === original?.key) {
+      returning = false;
+      return false;
+    }
+    if (confirmLeave()) return true;
+    if (original && current && original.index >= 0 && current.index >= 0 && original.index !== current.index) {
+      // A new entry here would erase the user's Forward history.
+      returning = true;
+      window.history.go(original.index - current.index);
+    } else {
+      // Older browsers expose no history position. Always keep the draft on its source URL.
+      window.history.pushState({}, '', source);
+    }
+    return false;
+  };
+  leave = check;
+  return () => { if (leave === check) leave = undefined; };
+}
+
 /** The current URL with the settings page's parameters set (or removed when `section` is null). */
 export function settingsUrl(section: SettingsSectionId | null, provider?: string | null): string {
   const url = new URL(window.location.href);

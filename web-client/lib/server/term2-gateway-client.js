@@ -44,6 +44,7 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'session_rewind_targets',
   'session_rewind',
   'session_edit_retry',
+  'session_conversation_editor',
   'session_queue',
   'session_task_control',
   'session_files',

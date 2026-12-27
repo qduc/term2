@@ -37,6 +37,8 @@ export type SessionStartedFact = {
   /** Full authorized identity; legacy direct path-only records require a current local grant. */
   readonly workspaceIdentity?: import('../tools/index.js').Workspace;
   readonly forkedFrom?: string;
+  /** Fingerprint of an edited-fork request. Its child id is keyed by source and operation. */
+  readonly editDigest?: string;
   /** Source direct Session, retained on a newly created rollover successor. */
   readonly rolloverFrom?: string;
   readonly model: ModelRef;

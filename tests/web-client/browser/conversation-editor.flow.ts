@@ -312,6 +312,37 @@ test.describe('editing on a narrow touch screen', () => {
     await expect(dialog).toContainText('followup');
     await expect(commit).toBeDisabled();
     expect(await sessionIds(page, app)).toHaveLength(1);
+
+    // Selecting the first row must not move the next checkbox under the user's finger.
+    await page.setViewportSize({ width: 320, height: 480 });
+    await button(dialog, 'Outline').tap();
+    const second = dialog.getByRole('article', { name: 'Turn 2' });
+    const checkbox = second.getByRole('checkbox');
+    const top = (await checkbox.boundingBox())!.y;
+    await dialog.getByRole('checkbox', { name: 'Select turn 1' }).tap();
+    await expect(button(dialog, 'Remove 1 turn')).toBeInViewport();
+    expect((await checkbox.boundingBox())!.y).toBeCloseTo(top, 0);
+    await button(dialog, 'Clear').tap();
+
+    // At the bottom, a shorter preview must not move the button between the two taps.
+    await button(dialog, 'Full').tap();
+    await expect(image).toBeVisible();
+    await second.scrollIntoViewIfNeeded();
+    const last = button(second, 'Remove turn');
+    const target = (await last.boundingBox())!.y;
+    await last.tap();
+    await expect(second.locator('[data-removal-preview]')).toBeVisible();
+    expect((await last.boundingBox())!.y).toBeCloseTo(target, 0);
+
+    // Opening the keyboard changes the available height after the textarea has focused.
+    await button(second, 'Edit turn 2').tap();
+    const input = dialog.getByRole('textbox', { name: 'Edit user message' });
+    await expect(input).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 390 });
+    await expect(input).toBeInViewport({ ratio: 0.99 });
+    await expect(button(dialog, 'Apply edit')).toBeInViewport({ ratio: 0.99 });
+    await button(dialog, 'Cancel edit').tap();
+    await expect(button(second, 'Collapse turn 2')).toBeFocused();
     expect(app.model.unscripted()).toEqual([]);
   });
 });

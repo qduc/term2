@@ -33,8 +33,8 @@ Preserved replies can refer to old wording or missing evidence. The user decides
 Replace the composer with a persistent change summary. Keep the chat's typography and existing web components. The conversation is the focus. Reserve space for actions so hover never shifts text.
 
 ```text
-Cancel     Edit conversation       Undo  Redo       Commit & fork
-           [Outline]  Conversation  Full
+Edit conversation   3 turns                      Cancel  Commit & fork
+Outline  Conversation  Full                                 Undo  Redo
 
 □ ▸ 01  Locate the dashboard code                      2 tools
 □ ▾ 02  Investigate the layout                  1 tool · Modified
@@ -46,13 +46,14 @@ Cancel     Edit conversation       Undo  Redo       Commit & fork
         The sidebar overlaps the chart.
 □ ▸ 03  Keep the sidebar and adjust the chart
 
-1 image removed    Prompt cache may need rebuilding from turn 2
+1 image removed   Token impact unavailable
+Prompt cache may need rebuilding from turn 2 (2 turns affected)
 ```
 
 - **Outline** opens by default. Each turn shows its user text preview, tool and attachment counts, changes and available token information. Keep removed attachments discoverable through the change indicators.
 - **Conversation** opens turns with tool interactions collapsed. **Full** opens turns and tools, including arguments, results and attachments. Load large bodies near the viewport. Expanding never executes a tool.
 - Each preset sets all expansion states once. Local chevrons work afterward. Preserve the visible turn and selection across changes. Removed blocks stay compact in every view.
-- **Select** with turn checkboxes. Shift-click selects the inclusive range from the last directly selected turn, including collapsed turns. Skip already removed turns. Offer Clear and Remove with a count. Removing the selection is one undo step.
+- **Select** with turn checkboxes. Shift-click selects the inclusive range from the last directly selected turn, including collapsed turns. Skip already removed turns. Keep **Clear** and **Remove** beside the change summary so selecting the first turn leaves the next checkbox in place. **Remove** shows the number of selected turns. Removing the selection is one undo step.
 
 ## Removal rules
 

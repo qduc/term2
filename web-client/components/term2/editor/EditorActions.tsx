@@ -3,6 +3,7 @@
 import { createContext, useContext, useRef } from 'react';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import type { Change, Draft, Scope, projectDraft } from '@/lib/term2/conversation-editor/draft';
 
 export interface EditorControls {
@@ -27,14 +28,13 @@ export const EditorProvider = Controls.Provider;
 export const useEditor = () => useContext(Controls)!;
 
 /** Pulse once. The attribute is also the exact preview boundary used by the browser flows. */
-export function useRemovalPreview(id: string) {
+export function useRemovalPreview(id: string, className: string) {
   const { preview } = useEditor();
-  return preview?.ids.includes(id)
-    ? {
-        'data-removal-preview': true,
-        className: 'rounded-control bg-destructive-subtle ring-1 ring-destructive-border',
-      }
-    : {};
+  const affected = preview?.ids.includes(id);
+  return {
+    'data-removal-preview': affected || undefined,
+    className: cn('rounded-control', className, affected && 'bg-destructive-subtle ring-1 ring-destructive-border'),
+  };
 }
 
 export function Remove({ scope, label }: { scope: Scope; label?: string }) {
@@ -49,13 +49,18 @@ export function Remove({ scope, label }: { scope: Scope; label?: string }) {
   const name = label ?? `Remove ${scope.label}`;
   return (
     <Button
-      variant="ghost"
-      size={label ? 'sm' : 'icon'}
+      variant={label ? 'destructive' : 'ghost'}
+      size={label ? 'default' : 'icon'}
       aria-label={name}
       aria-description={scope.description}
       title={name}
       disabled={Boolean(editing)}
-      className="text-muted-foreground hover:bg-destructive-subtle hover:text-destructive focus-visible:text-destructive"
+      className={cn(
+        label
+          ? 'pointer-coarse:h-9'
+          : 'text-muted-foreground hover:bg-destructive-subtle hover:text-destructive focus-visible:text-destructive pointer-coarse:size-9',
+        active && 'text-destructive',
+      )}
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse') show();
       }}
@@ -76,7 +81,7 @@ export function Remove({ scope, label }: { scope: Scope; label?: string }) {
         }
       }}
     >
-      <Trash2 />
+      <Trash2 className="size-3.5 pointer-coarse:size-4" />
       {label}
     </Button>
   );
@@ -85,13 +90,13 @@ export function Remove({ scope, label }: { scope: Scope; label?: string }) {
 export function Restore({ id, label }: { id: string; label: string }) {
   const { change, editing } = useEditor();
   return (
-    <div className="flex min-h-8 items-center gap-2 px-1 text-meta text-muted-foreground">
+    <div className="flex min-h-8 items-center gap-3 px-1 text-ui text-muted-foreground">
       <span className="min-w-0 truncate">{label} removed</span>
       <span className="flex-1 border-b border-dashed border-border" />
       <Button
         variant="ghost"
         size="sm"
-        className="text-brand-text"
+        className="text-brand-text pointer-coarse:h-9"
         data-editor-focus={id}
         disabled={Boolean(editing)}
         onClick={() => change({ kind: 'restore', id }, id)}
@@ -110,8 +115,9 @@ export function Boundary({ ids }: { ids: string[] }) {
   return (
     <>
       {cache && ids.includes(cache.firstId) && (
-        <p className="my-1 border-t border-warning-border pt-1 text-meta text-warning">
+        <p className="my-1 flex items-center gap-2 text-meta font-medium text-warning">
           Prompt cache may need rebuilding from here
+          <span className="flex-1 border-t border-warning-border" />
         </p>
       )}
       {error?.id && ids.includes(error.id) && (

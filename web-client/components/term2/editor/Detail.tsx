@@ -7,11 +7,7 @@ import { ImagePreview } from '../ImagePreview';
 import { useEditor } from './EditorActions';
 
 export function ToolText({ text }: { text: string }) {
-  return (
-    <pre className="max-h-64 overflow-auto rounded-control bg-muted p-2 font-mono text-code whitespace-pre-wrap wrap-anywhere">
-      {text}
-    </pre>
-  );
+  return <pre className="max-h-64 overflow-auto font-mono text-code whitespace-pre-wrap wrap-anywhere">{text}</pre>;
 }
 
 /** Opening Full must not download every image or tool body. Closing its disclosure aborts the request. */
@@ -45,12 +41,16 @@ export function Detail({ id, image }: { id: string; image?: boolean }) {
     };
   }, [id, source, revision, attempt]);
   return (
-    <div ref={element} className={image ? 'w-64 max-w-full aspect-video' : 'min-h-8'}>
+    <div
+      ref={element}
+      className={image ? 'grid aspect-video w-64 max-w-full place-items-center rounded-card bg-muted' : 'min-h-4'}
+    >
       {error ? (
-        <p className="text-ui text-destructive">
+        <p className={`text-ui wrap-anywhere text-destructive ${image ? 'p-2 text-center' : ''}`}>
           {error}{' '}
           <Button
             variant="link"
+            className="pointer-coarse:h-9"
             onClick={() => {
               fail(undefined);
               retry(attempt + 1);
@@ -63,7 +63,7 @@ export function Detail({ id, image }: { id: string; image?: boolean }) {
         <ImagePreview
           src={`data:${content.mediaType};base64,${content.data}`}
           alt="Attached image"
-          className="size-full border border-border bg-muted"
+          className="block size-full min-h-0 border border-border"
           imageClassName="size-full object-contain"
         />
       ) : content?.type === 'text' ? (

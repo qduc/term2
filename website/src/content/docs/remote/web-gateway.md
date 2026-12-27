@@ -91,6 +91,14 @@ In an open chat, type `/goal <your goal>` and press Enter to set or replace its 
 
 See [shell sandbox restrictions](/term2/safety/sandbox/#read-only-gateway-sessions) for read-only workspace grants. A physically writable directory may be granted read-only access without granting runtime write permission.
 
+## Edit a conversation
+
+When a chat is idle, open **⋯ → Edit conversation**. Expand one turn or choose **Full** to inspect every tool call and result. For example, expand a file read and hover over the remove button beside a screenshot. Only the image is highlighted. On touch screens, tap once to preview and again to remove it.
+
+Editing a prompt here preserves later replies. Removing a prompt removes its whole turn, including the reply and tools. Shift-click a second checkbox to select a range. Check the highlighted scope and any prompt cache warning before choosing **Commit & fork**.
+
+The new chat opens without sending a message or running tools. The original keeps its history and attachments. Check later replies for references to removed material. Editing history cannot undo actions a tool already performed.
+
 ## Command Syntax
 
 ```bash

@@ -57,6 +57,25 @@ Ctrl+T
 
 `default` indicates that term2 will not send an explicit reasoning parameter to the API, allowing the provider or model default to take effect.
 
+## Image input
+
+For a known text-only model, Term2 replaces images in messages and tool results with text notices before sending the request. The saved chat keeps the originals. If a provider rejects image input before the response starts, Term2 can retry once without images, reusing the tool results.
+
+If the model listing is missing or incorrect, set `agent.imageInputOverrides` in `settings.json`. Use the exact provider and model IDs, including any slashes in the model ID.
+
+```json
+{
+  "agent": {
+    "imageInputOverrides": {
+      "local/chat": false,
+      "openrouter/vendor/vision": true
+    }
+  }
+}
+```
+
+Use `false` to omit images or `true` to try sending them. Remove an entry to use model discovery again. After an image capability rejection, Term2 remembers the restriction for that endpoint and model until you change the override or restart the process.
+
 ## Favorites & Nicknames
 
 In the interactive model picker (`Ctrl+O`):

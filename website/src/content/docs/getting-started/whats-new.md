@@ -13,6 +13,12 @@ Also in 2.8.0: [pair browsers on a trusted LAN](/term2/remote/web-gateway/) or [
 
 Use `term2 --version` to check your installation and `npm view @qduc/term2 version` for the latest published release.
 
+## 2.15.0 - December 27, 2026
+
+- [Edit a conversation](/term2/remote/web-gateway/#edit-a-conversation) in the browser and continue in a new chat. You can remove a screenshot from a tool result while keeping the rest of the result and later replies.
+- [Switch to a text-only model](/term2/providers/model-catalog/#image-input) even if earlier messages or tool results contain images. Term2 keeps the originals in the saved chat.
+- The web model picker preserves names with parentheses and reports refresh failures. Live token speed handles streamed reasoning, and retrying a turn clears superseded tool activity.
+
 ## 2.14.0 - December 25, 2026
 
 - In the web UI, every tool's inputs and outputs now render in a structured, readable form instead of raw JSON or plain text where they previously fell back to it: web search and fetch, code outlines and context search, `run_code`, subagent launches, shell jobs, memory and session tools, goal tools, worktrees, skills, rollover, Discord messages, the model list, and check-ins. `apply_patch` inputs split into one card per file, and `apply_patch`, `search_replace`, and `create_file` outputs show as status cards.

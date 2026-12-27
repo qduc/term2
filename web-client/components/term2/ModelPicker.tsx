@@ -417,6 +417,11 @@ function ModelPickerPanel({
         </p>
       )}
       {note && <p className="border-b bg-muted px-3 py-1.5 text-meta text-muted-foreground">{note}</p>}
+      {modelsError && models.length > 0 && (
+        <p role="alert" className="border-b bg-destructive-subtle px-3 py-1.5 text-meta text-destructive">
+          {modelsError}
+        </p>
+      )}
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <input

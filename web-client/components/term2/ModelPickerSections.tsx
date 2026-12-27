@@ -122,7 +122,8 @@ export function ModelDetails({ model, providerLabel }: { model: ModelSummary; pr
  * (the provider is shown beside it), or the id without its `vendor/` part when there is no name.
  */
 export function chipModelName(modelId: string, name?: string): string {
-  const cleaned = name?.replace(/^[^:/]{1,40}:\s+/, '').trim();
+  // Exclude parentheses so colons inside notes like "Model (tuned: ...)" are not stripped as a "Vendor: " prefix.
+  const cleaned = name?.replace(/^[^:/()]{1,40}:\s+/, '').trim();
   if (cleaned && cleaned !== modelId) return cleaned;
   return modelId.includes('/') ? modelId.slice(modelId.lastIndexOf('/') + 1) : modelId;
 }

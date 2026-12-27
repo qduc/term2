@@ -79,6 +79,8 @@ export const isSettingsConflict = (error: unknown) => error instanceof SettingsC
 export const errorStatus = (error: unknown): number | null => (error instanceof Term2ApiError ? error.status : null);
 
 export type ModelCatalogResource = Omit<Resource<ModelSummary[]>, 'refresh'> & {
+  /** Provider IDs whose last catalog load or refresh failed while cached models remained. */
+  readonly failedProviders: Store<readonly string[]>;
   /** Refresh all providers, or only the named provider. */
   refresh(provider?: string): Promise<ModelSummary[]>;
 };
@@ -155,31 +157,44 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
           ? error.message
           : 'Settings could not be loaded.',
   });
+  const failedModelProviders = createStore<readonly string[]>([]);
   const catalog = createResource<ModelSummary[]>({
     initial: NO_MODELS,
-    fetch: async () => (await client.listModels()).models,
+    fetch: async () => {
+      const response = await client.listModels();
+      failedModelProviders.set(response.failedProviders ?? []);
+      return response.models;
+    },
   });
   let modelRefresh: Promise<ModelSummary[]> | undefined;
   const refreshCatalog = (provider?: string) =>
     (modelRefresh ??= catalog.refreshWith(
-      async () =>
-        (
-          await client.listModels({
-            refresh: true,
-            ...(provider === undefined ? {} : { provider }),
-          })
-        ).models,
+      async () => {
+        const response = await client.listModels({
+          refresh: true,
+          ...(provider === undefined ? {} : { provider }),
+        });
+        failedModelProviders.set(response.failedProviders ?? []);
+        return response.models;
+      },
     ).finally(() => (modelRefresh = undefined)));
   // With model control off there is no model catalog to ask for.
   const models: ModelCatalogResource = options.modelControlEnabled
     ? {
         ...catalog,
+        failedProviders: failedModelProviders,
         // Settings can mount before the refresh reaches the gateway. Don't let
         // that ordinary read supersede an explicit refresh already in progress.
         load: (key) => (modelRefresh ? modelRefresh.catch(() => null) : catalog.load(key)),
         refresh: (provider) => refreshCatalog(provider),
       }
-    : { ...catalog, load: async () => null, refresh: async () => NO_MODELS, ensure: () => undefined };
+    : {
+        ...catalog,
+        failedProviders: failedModelProviders,
+        load: async () => null,
+        refresh: async () => NO_MODELS,
+        ensure: () => undefined,
+      };
   const skills = createResource<SkillSummary[]>({
     initial: NO_SKILLS,
     fetch: async (key) => (await client.listSkills(key || undefined)).skills,

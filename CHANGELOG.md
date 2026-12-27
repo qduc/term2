@@ -1,3 +1,16 @@
+## [2.15.0] - 2026-12-27
+
+### Features
+
+- In an idle web chat, choose **Edit conversation** to edit prompts, remove turns or take a single image out of a tool result. Preview what will be removed, select a range with Shift-click and review prompt cache warnings. **Commit & fork** opens a new chat with the edited history and leaves the original intact.
+
+### Bug Fixes
+
+- Switch to a text-only model even when earlier messages or tool results contain images. Term2 keeps the originals in the saved chat and sends text notices in their place. If a provider rejects images before a reply starts, Term2 can retry once without them. Use `agent.imageInputOverrides` to correct missing or inaccurate model capabilities.
+- Retrying or rewinding a turn clears tool activity from superseded turns.
+- The web model picker preserves parentheses in names, fits long names in the composer and reports refresh failures. Choosing a default model in a blank chat retries once if another client changed settings.
+- The web UI accounts for streamed reasoning when calculating live token speed.
+
 ## [2.14.0] - 2026-12-25
 
 ### Features

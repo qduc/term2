@@ -28,12 +28,12 @@ const READ_LIMIT_SENTENCE =
   'One result holds about 20 KB by default (around 500 lines of code); a longer file or range comes back cut, ' +
   'and the result names the start_line to read on from.';
 const READ_FILE_DESCRIPTION =
-  'Read a file, optionally a 1-indexed line range; visual models receive image content. ' +
+  'Read a file, optionally a 1-indexed line range; images return as image content. ' +
   'Prefer whole small files or large windows to small chunks. ' +
   `${READ_LIMIT_SENTENCE} ` +
   'Not for cross-file search (inside run_code, use tools.grep(...)).';
 const READ_FILE_DESCRIPTION_OUTSIDE =
-  'Read a file anywhere on the filesystem, optionally a 1-indexed line range; visual models receive image content. ' +
+  'Read a file anywhere on the filesystem, optionally a 1-indexed line range; images return as image content. ' +
   'Prefer whole small files or large windows to small chunks. ' +
   READ_LIMIT_SENTENCE;
 const READ_FILE_DESCRIPTION_ORCHESTRATOR =

@@ -22,6 +22,8 @@ function expectTextOnly(request: WireRequest) {
   expect(toolResults(request).filter(({ id }) => id === 'call_1')).toEqual([
     { id: 'call_1', text: expect.stringContaining('sample.png') },
   ]);
+  const readTool = request.tools?.find((tool) => tool.function.name === 'read_file');
+  expect(readTool?.function).toMatchObject({ description: expect.stringMatching(/image reads return metadata only/i) });
   expect(JSON.stringify(request.messages)).toContain('Image omitted');
   expect(JSON.stringify(request.messages)).not.toContain(png);
   expect(JSON.stringify(request.messages)).not.toContain('"type":"image_url"');

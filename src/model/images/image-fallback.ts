@@ -82,7 +82,15 @@ export async function* withImageFallback(options: {
     instructions: [prepared.instructions, guidance].filter(Boolean).join('\n\n'),
     tools: prepared.tools.map((tool) =>
       tool.name === 'read_file'
-        ? { ...tool, description: 'Image reads return metadata only. ' + (tool.description ?? '') }
+        ? {
+            ...tool,
+            description: (tool.description ?? '')
+              .replace('images return as image content.', 'image reads return metadata only.')
+              .replace(
+                'Image files are returned as image content for visual models.',
+                'Image reads return metadata only.',
+              ),
+          }
         : tool,
     ),
   });

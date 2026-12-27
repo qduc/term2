@@ -64,7 +64,15 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   );
   const skills = useStoreSelector(shell.data.skills, (s) => s);
   const models = useStoreSelector(shell.data.models, (s) => s);
+  const failedModelProviders = useStoreSelector(shell.data.models.failedProviders, (s) => s);
   const settings = useStoreSelector(shell.data.settings, (s) => s.data);
+  const modelsError = useMemo(() => {
+    if (models.error) return models.error;
+    if (failedModelProviders.length === 0) return null;
+    const labelById = new Map((settings?.settings.providers ?? []).map((p) => [p.id, p.label]));
+    const names = failedModelProviders.map((id) => labelById.get(id) ?? id).join(', ');
+    return `Couldn’t refresh ${names}. Showing cached models.`;
+  }, [models.error, failedModelProviders, settings]);
   const configBusy = useShellState((s) => s.configApply !== null);
   const { pickerConfig } = f;
   const defaultToolToggles = useMemo(() => readDefaultToolToggles(settings), [settings]);
@@ -176,7 +184,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             config={pickerConfig}
             models={models.data}
             loadingModels={models.loading || models.refreshing}
-            modelsError={models.error}
+            modelsError={modelsError}
             settings={settings}
             disabled={f.pickerDisabled}
             busy={configBusy}

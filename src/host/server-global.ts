@@ -84,6 +84,16 @@ export class ServerGlobalRoutes {
         const provider = url.searchParams.get('provider');
         if (provider === '') return publicError(400, 'validation_error', 'request is invalid');
         const scopedProvider = refresh ? provider ?? undefined : undefined;
+        if (this.dependencies.modelsWithFailures) {
+          const result = await this.dependencies.modelsWithFailures(refresh, scopedProvider);
+          return {
+            status: 200,
+            body: {
+              models: result.models,
+              ...(result.failedProviders.length > 0 ? { failedProviders: result.failedProviders } : {}),
+            },
+          };
+        }
         return this.dependencies.models
           ? {
               status: 200,

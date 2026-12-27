@@ -12,7 +12,7 @@ import type { ILoggingService, ISettingsService } from '../../shared/service-int
 import { getAvailableProviderIds, isProviderDisabled } from '../provider-credentials.js';
 
 export type ModelFetcher = (provider: string, refresh?: boolean) => Promise<ModelInfo[]>;
-type CatalogLoad = { kind: 'loaded' | 'cached' | 'stale'; models: ModelInfo[] };
+type CatalogLoad = { kind: 'loaded' | 'cached' | 'stale'; models: ModelInfo[]; refreshFailed?: true };
 
 /**
  * Provider ids the model pickers and catalog listings may show, in registry
@@ -98,6 +98,7 @@ export class ModelCatalogSession {
     try {
       const models = await this.#fetcher(provider, refresh);
       if (!isCurrent()) return { kind: 'stale', models: [] };
+      this.#failedProviders.delete(provider);
       this.#modelsByProvider.set(provider, { endpoint, models });
       return { kind: 'loaded', models: applyImageInput(this.#settingsService, provider, models, endpoint) };
     } catch (error) {
@@ -105,7 +106,7 @@ export class ModelCatalogSession {
       this.#failedProviders.add(provider);
       const message = error instanceof Error ? error.message : String(error);
       this.#loggingService.warn(`Model selection fetch failed for ${provider}`, { error: message });
-      if (cached) return { kind: 'cached', models: cached };
+      if (cached) return { kind: 'cached', models: cached, refreshFailed: true };
       throw error;
     }
   }

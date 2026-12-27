@@ -18,6 +18,12 @@ export function historyObservation(
     known && retainedMessageIds.flatMap((id) => (id === editedMessage?.id ? [editedMessage] : known.get(id) ?? []));
   const retained = messages && new Set(messages.map((message) => message.id));
   const turnsWithMessages = messages && new Set(messages.map((message) => message.turnId));
+  // A superseded turn's tools leave with its messages: keeping them would group them under
+  // the dead turnId, rendering orphan tool rows below the turn that replaced it. Unmatched
+  // results carry no turnId, so their timeline slots stay.
+  const droppedToolIds =
+    turnsWithMessages &&
+    new Set(state.tools.filter((tool) => !turnsWithMessages.has(tool.turnId)).map((tool) => tool.executionId));
   // Historical logs and wire producers omit this field. Only the public fold selects a legacy result.
   const source =
     supersededTurnId === undefined && (reason === 'retry_turn' || reason === 'retry_tool')
@@ -37,7 +43,12 @@ export function historyObservation(
     ...(messages && retained && turnsWithMessages
       ? {
           messages,
-          timeline: state.timeline?.filter((entry) => entry.kind !== 'message' || retained.has(entry.id)),
+          tools: state.tools.filter((tool) => turnsWithMessages.has(tool.turnId)),
+          timeline: state.timeline?.filter(
+            (entry) =>
+              (entry.kind !== 'message' || retained.has(entry.id)) &&
+              (entry.kind !== 'tool' || !(droppedToolIds?.has(entry.id) ?? false)),
+          ),
           ...(state.reasoningBlocks
             ? {
                 reasoningBlocks: state.reasoningBlocks.filter(

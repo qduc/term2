@@ -63,6 +63,10 @@ const LOCAL_OWNER_PURPOSES = new Set([
   'provider_export',
   'provider_import',
   'skills_list',
+  'mcp_list',
+  'mcp_write',
+  'mcp_delete',
+  'mcp_login',
 ]);
 export type DirectServerOptions = {
   transport: ServerTransportOptions;

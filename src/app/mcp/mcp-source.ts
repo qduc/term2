@@ -1,4 +1,4 @@
-/** One immutable offered catalog, with calls still owned by the live source manager. */
+/** One immutable offered catalog and its matching connection generation. */
 import type { McpToolSource } from '../../tools/mcp/mcp-tool-source.js';
 import { createMcpCatalog, MCP_TOOL_BINDING } from '../../tools/system/run-code/mcp-script-surface.js';
 import { TOOL_NAME_DESCRIBE } from '../../tools/system/run-code/script-surface.js';
@@ -18,7 +18,8 @@ export type DirectMcpRequestScope = {
 /**
  * Capture once per immutable surface generation. Retain this scope with the
  * matching declaration, execution registry and approval handler until all work
- * admitted by that generation settles. Refresh by replacing the generation,
+ * admitted by that generation settles. Its call dispatcher retains the captured
+ * connection generation. Refresh by replacing the generation,
  * never by changing a sibling request's retained catalog in place.
  */
 export function captureDirectMcpSource(

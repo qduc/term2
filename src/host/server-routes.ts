@@ -68,6 +68,12 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
   if (method === 'POST' && pathname === '/private/agent/v1/providers') return { purpose: 'provider_write' };
   const providerDelete = pathname.match(/^\/private\/agent\/v1\/providers\/([A-Za-z0-9_.-]{1,256})$/);
   if (providerDelete && method === 'DELETE') return { purpose: 'provider_delete', interactionId: providerDelete[1] };
+  if (method === 'GET' && pathname === '/private/agent/v1/mcp') return { purpose: 'mcp_list' };
+  const mcpServer = pathname.match(/^\/private\/agent\/v1\/mcp\/servers\/([A-Za-z0-9_.-]{1,256})$/);
+  if (mcpServer && method === 'PUT') return { purpose: 'mcp_write', interactionId: mcpServer[1] };
+  if (mcpServer && method === 'DELETE') return { purpose: 'mcp_delete', interactionId: mcpServer[1] };
+  const mcpLogin = pathname.match(/^\/private\/agent\/v1\/mcp\/servers\/([A-Za-z0-9_.-]{1,256})\/login$/);
+  if (mcpLogin && method === 'POST') return { purpose: 'mcp_login', interactionId: mcpLogin[1] };
   if (method === 'GET' && pathname === '/private/agent/v1/hello') return { purpose: 'protocol_hello' };
   if (method === 'GET' && pathname === '/private/agent/v1/daemon/status') return { purpose: 'daemon_status' };
   if (method === 'GET' && pathname === '/private/agent/v1/skills') return { purpose: 'skills_list' };

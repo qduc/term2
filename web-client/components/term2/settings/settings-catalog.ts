@@ -11,6 +11,7 @@ import { settingGroupLabel, type SettingGroupId } from './settings-groups';
 /** The settings page's sections, in menu order. The id is the `?settings=` URL value. */
 export const SETTINGS_SECTIONS = [
   { id: 'providers', label: 'Providers' },
+  { id: 'mcp', label: 'MCP servers' },
   { id: 'models', label: 'Models' },
   { id: 'safety', label: 'Approvals and safety' },
   { id: 'conversation', label: 'Conversation' },
@@ -25,6 +26,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
 export const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   providers: 'The AI services term2 can use. Keys stay on this machine and are never sent in chat.',
+  mcp: 'Connect MCP servers for agent tools. Environment values and headers stay on this machine; changes apply to new and reopened chats.',
   models: 'Models for helper agents, the mentor and the verifier, and shortcuts in the model picker. Changes apply to new and reopened chats.',
   safety: 'When term2 asks before acting, and what shell commands can reach. Changes apply to new and reopened chats.',
   conversation: 'Memory and how long conversations are kept within the model’s context.',
@@ -510,6 +512,7 @@ export const SECTION_KEYWORDS: Record<SettingsSectionId, string[]> = {
     'openai', 'anthropic', 'claude', 'gemini', 'google', 'openrouter', 'ollama', 'grok', 'xai', 'codex',
     'llama', 'local model', 'server', 'base url',
   ],
+  mcp: ['mcp', 'server', 'servers', 'stdio', 'http', 'sse', 'environment', 'env', 'api key', 'oauth', 'tools'],
   models: ['model', 'models', 'tier', 'helper', 'subagent', 'mentor', 'verifier', 'favorite', 'nickname'],
   safety: ['approval', 'permissions', 'sandbox', 'safety', 'security', 'docker', 'network'],
   conversation: ['memory', 'context', 'compaction', 'chat', 'rollover'],

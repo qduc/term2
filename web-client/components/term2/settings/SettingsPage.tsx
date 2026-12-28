@@ -27,6 +27,7 @@ import { useServerData } from '../shell/ShellContext';
 import { CredentialField } from './CredentialField';
 import { DevicesSection, useLanDevices } from './DevicesSection';
 import { ModelsSummary } from './ModelsSummary';
+import { McpSection } from './McpSection';
 import { FavoriteModelsControl, ImageInputControl, ModelPoolControl, NicknamesControl, RevokeListControl } from './ListSettingControls';
 import { ProvidersSection } from './ProvidersSection';
 import { NumberField, SettingRow, controlId, type CommitResult, type RowStatus } from './SettingRow';
@@ -721,6 +722,8 @@ export function SettingsPage({
         </div>
       </div>
     );
+  } else if (section === 'mcp') {
+    body = <McpSection routeServer={provider} onNavigate={(id) => onNavigate('mcp', id)} />;
   } else if (!projection) {
     body = loading ? (
       <p className="flex items-center gap-2 text-ui text-muted-foreground">

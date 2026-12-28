@@ -7,7 +7,8 @@ import type {
   SafeSettingValue,
 } from './server-contracts.js';
 import type { PrivateRoute } from './server-routes.js';
-import { publicError } from './server-errors.js';
+import { publicError, ServerHttpError } from './server-errors.js';
+import type { Workspace } from '../tools/index.js';
 import * as validate from './server-validation.js';
 
 import { GlobalMutationCoordinator } from './daemon/global-mutations.js';
@@ -17,6 +18,18 @@ export class ServerGlobalRoutes {
   readonly #mutations: GlobalMutationCoordinator;
   constructor(readonly dependencies: ServerHostDependencies) {
     this.#mutations = dependencies.mutations ?? new GlobalMutationCoordinator();
+  }
+  async #mcpWorkspace(url: URL, principal: Principal, claimedWorkspaceId?: string): Promise<Workspace> {
+    const workspaceId = url.searchParams.get('workspaceId');
+    const resolve = this.dependencies.workspaces?.resolveWorkspaceById;
+    if (!workspaceId || !validate.isOpaqueId(workspaceId) || !resolve)
+      throw new ServerHttpError(400, 'validation_error', 'workspaceId is required for MCP settings');
+    if (claimedWorkspaceId !== workspaceId)
+      throw new ServerHttpError(400, 'protocol_conflict', 'gateway workspace and assertion workspace do not match');
+    const workspace = await resolve(principal, workspaceId);
+    if (workspace.target !== 'local')
+      throw new ServerHttpError(403, 'workspace_forbidden', 'MCP settings require a local workspace');
+    return workspace;
   }
   async handle(route: PrivateRoute, input: ServerRequest, principal: Principal): Promise<ServerResult | null> {
     const { body, url } = input;
@@ -224,6 +237,48 @@ export class ServerGlobalRoutes {
         return this.dependencies.skills
           ? { status: 200, body: { skills: await this.dependencies.skills(principal, workspaceId) } }
           : { status: 200, body: { skills: [] } };
+      }
+      case 'mcp_list': {
+        const mcp = this.dependencies.mcp;
+        if (!mcp) return missing('MCP settings');
+        const workspace = await this.#mcpWorkspace(url, principal, input.claims.workspaceId);
+        return { status: 200, body: await mcp.list(workspace.root) };
+      }
+      case 'mcp_write': {
+        const mcp = this.dependencies.mcp;
+        if (!mcp) return missing('MCP settings');
+        if (!route.interactionId || !validate.isMcpWriteBody(body)) return invalid('MCP server');
+        const workspace = await this.#mcpWorkspace(url, principal, input.claims.workspaceId);
+        return this.#serialize('settings', async () => ({
+          status: 200,
+          body: await mcp.write(route.interactionId!, body, workspace.root),
+        }));
+      }
+      case 'mcp_delete': {
+        const mcp = this.dependencies.mcp;
+        if (!mcp) return missing('MCP settings');
+        if (!route.interactionId) return invalid('MCP server');
+        const workspace = await this.#mcpWorkspace(url, principal, input.claims.workspaceId);
+        return this.#serialize('settings', async () => ({
+          status: 200,
+          body: await mcp.remove(route.interactionId!, workspace.root),
+        }));
+      }
+      case 'mcp_login': {
+        const mcp = this.dependencies.mcp;
+        if (!mcp) return missing('MCP settings');
+        if (!route.interactionId) return invalid('MCP server');
+        if (!validate.isMcpLoginBody(body)) return invalid('MCP login');
+        const loginBody = body as { handoffUrl?: true; joinHandoff?: boolean } | undefined;
+        const workspace = await this.#mcpWorkspace(url, principal, input.claims.workspaceId);
+        await mcp.ensure(workspace);
+        return this.#serialize('oauth', async () => ({
+          status: 200,
+          body: await mcp.login(workspace.root, route.interactionId!, {
+            handoffUrl: loginBody?.handoffUrl === true,
+            joinHandoff: loginBody?.joinHandoff === true,
+          }),
+        }));
       }
       default:
         return null;

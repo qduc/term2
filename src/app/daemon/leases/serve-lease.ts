@@ -23,6 +23,8 @@ import type { DaemonServeStartParams } from '../../../protocol/client-api/client
 import { DirectProtocolError } from '../../../protocol/errors.js';
 import type { DirectLocalStore } from '../../../session/store.js';
 import type { DirectApplication } from '../../application.js';
+import { createDaemonMcp } from '../daemon-mcp.js';
+import type { Workspace } from '../../../tools/index.js';
 import { createLocalAuthority, requireLocalCaller, type DirectAuthorityFactory } from '../../application-workspaces.js';
 import {
   bindDirectSessionAccess,
@@ -61,6 +63,7 @@ export type DaemonServeLeaseDeps = {
   readonly capabilities: NonNullable<ConstructorParameters<typeof DirectGlobalConfiguration>[6]>;
   readonly mutations: GlobalMutationCoordinator;
   readonly localWorkspaceIdForRoot: (root: string) => string;
+  readonly mcp: () => ReturnType<typeof createDaemonMcp>;
 };
 
 export class DaemonServeLeaseManager {
@@ -174,18 +177,26 @@ export class DaemonServeLeaseManager {
     await lease.configuration.assertModel(next.provider, next.model);
   }
 
-  prepareServeSurface(
-    ctx: Parameters<typeof prepareServeSshSurface>[1],
-  ): ReturnType<typeof prepareServeSshSurface> | undefined {
+  async prepareServeSurface(sessionId: string, ctx: Parameters<typeof prepareServeSshSurface>[1]) {
     const lease = this.activeLease();
     if (!lease) return undefined;
-    return prepareServeSshSurface(lease.grants, ctx);
+    const ssh = await prepareServeSshSurface(lease.grants, ctx);
+    if (ctx.workspace.target !== 'local') return ssh;
+    const mcp = await this.deps.mcp().prepare(sessionId, ctx.workspace, true);
+    return {
+      surface: { ...ssh.surface, ...mcp.surface },
+      ...(mcp.trackMcpCatalog ? { trackMcpCatalog: mcp.trackMcpCatalog } : {}),
+      dispose: async () => {
+        await ssh.dispose?.();
+        await mcp.dispose?.();
+      },
+    };
   }
 
   serveSurfaceOptions(
     sessionId: string,
     ctx?: {
-      readonly workspace: { readonly access: 'read' | 'read_write' };
+      readonly workspace: Workspace;
       readonly binding?: { readonly client: string; readonly id: string };
     },
   ) {
@@ -200,7 +211,7 @@ export class DaemonServeLeaseManager {
       allowUnsandboxed,
       shellEscapeApproval: true,
       preserveSandboxedShellApproval: true,
-      mcp: undefined,
+      mcp: ctx?.workspace.target === 'local' ? this.deps.mcp().surface(ctx.workspace) : undefined,
     };
   }
 
@@ -355,6 +366,7 @@ export class DaemonServeLeaseManager {
             }));
           },
           configuration,
+          mcp: this.deps.mcp(),
           presentation: scopedPresentation,
           localOwnerUserId: params.localOwnerUserId,
           audit: (event) => appendFile(auditPath, `${JSON.stringify(event)}\n`, { mode: 0o600 }),

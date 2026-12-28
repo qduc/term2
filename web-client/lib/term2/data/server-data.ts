@@ -7,6 +7,7 @@
  * not here: it stays in the shell machine under the tag rule. No React here.
  */
 import { SettingsConflictError, Term2ApiError, term2Client } from '../../api/term2';
+import { term2McpClient } from '../../api/term2-mcp';
 import { createStore, type ReadableStore, type Store } from '../store';
 import { compareChats } from '../chat-order';
 import type {
@@ -23,6 +24,7 @@ import type {
   WorkspaceFileEntry,
 } from '../types';
 import type { SessionFileContent } from '../file-links';
+import type { McpLoginResult, McpServerList, McpServerWrite } from '../../../../src/shared/contracts/mcp-server-contracts';
 import { createResource, type Resource } from './resource';
 import type { FolderDetail } from './folder-info';
 import { createSettingsWriter, type SettingsChange } from './settings-writer';
@@ -92,6 +94,11 @@ export interface ServerData {
   readonly sshHosts: Resource<SshHostAlias[]>;
   readonly files: Resource<WorkspaceFileEntry[]>;
   readonly folders: Resource<WorkspaceAlias[]>;
+  readonly mcp: Resource<McpServerList>;
+  readonly writeMcp: (workspaceId: string, name: string, input: McpServerWrite) => Promise<McpServerList>;
+  readonly deleteMcp: (workspaceId: string, name: string) => Promise<McpServerList>;
+  readonly loginMcp: (workspaceId: string, name: string) => Promise<McpLoginResult>;
+  readonly joinMcp: (workspaceId: string, name: string) => Promise<McpLoginResult>;
   readonly chats: Resource<ChatList>;
   /** What a folder pick returned in this page load. */
   readonly folderDetails: Store<Readonly<Record<string, FolderDetail>>>;
@@ -139,6 +146,7 @@ const NO_MODELS: ModelSummary[] = [];
 const NO_SKILLS: SkillSummary[] = [];
 const NO_FILES: WorkspaceFileEntry[] = [];
 const NO_FOLDERS: WorkspaceAlias[] = [];
+const NO_MCP: McpServerList = { servers: [], notes: [], userConfigPath: '' };
 const NO_CHATS: ChatList = { sessions: [], nextCursor: null };
 
 function sortCanonical(sessions: readonly SessionListItem[]): SessionListItem[] {
@@ -215,6 +223,10 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
   const folders = createResource<WorkspaceAlias[]>({
     initial: NO_FOLDERS,
     fetch: async () => (await client.listWorkspaces(20)).workspaces,
+  });
+  const mcp = createResource<McpServerList>({
+    initial: NO_MCP,
+    fetch: async (key) => (key ? term2McpClient.list(key) : NO_MCP),
   });
   const chats = createResource<ChatList>({
     initial: NO_CHATS,
@@ -333,6 +345,11 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
     sshHosts,
     files,
     folders,
+    mcp,
+    writeMcp: (workspaceId, name, input) => term2McpClient.write(workspaceId, name, input),
+    deleteMcp: (workspaceId, name) => term2McpClient.remove(workspaceId, name),
+    loginMcp: (workspaceId, name) => term2McpClient.login(workspaceId, name),
+    joinMcp: (workspaceId, name) => term2McpClient.join(workspaceId, name),
     chats,
     folderDetails,
     async addSshWorkspace(body) {

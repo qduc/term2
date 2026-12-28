@@ -538,6 +538,22 @@ its tools from the resolved one. `sessionConfiguration().workspaceAccess`
 reports it. The
 wire behavior is in contract 13, "Saved folder edits".
 
+## Web MCP configuration
+
+`createDaemonMcp` owns one MCP manager per admitted local workspace for `term2 serve` and
+its daemon leases. The private `mcp_list`, `mcp_write`, `mcp_delete` and `mcp_login` routes
+require the local owner and a resolved workspace grant. `mcp-config-files.ts` atomically edits
+the user's `mcp.json`, preserving unrelated fields; workspace `.mcp.json` entries remain
+read-only in the web UI. Read projections expose transport, connection details and env/header
+key names, never env or header values. Writes patch only supplied fields: omitted env/header
+keys retain their stored values and `null` removes a key or field. Because user `mcp.json` is
+global, editing reloads every active workspace manager, not only the workspace used for the
+write. Changed connections drain active calls before teardown; captured request scopes retain
+their original connection generation rather than redirecting an old tool call to a replacement.
+Browser failure projections use generic diagnostics because SDK and stdio errors can echo
+credentials. Stdio processes remain outside the chat sandbox; project stdio/OAuth still requires
+the existing workspace opt-in.
+
 ## Control socket over the daemon
 
 In daemon mode the TUI's named control socket lives in the daemon, not in the

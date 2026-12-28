@@ -4,7 +4,10 @@ import { DirectProtocolError } from '../../protocol/errors.js';
 import { openInBrowser } from '../../shared/lib/oauth-loopback.js';
 import type { Workspace } from '../../tools/index.js';
 import type { McpServerSnapshot } from '../../tools/mcp/mcp-tool-source.js';
+import type { McpServerList, McpServerWrite } from '../../shared/contracts/mcp-server-contracts.js';
+import { createMcpConfigService } from '../mcp/mcp-config-files.js';
 import { createDirectMcpCredentialStore, createDirectMcpRefresh } from '../application-mcp.js';
+import type { DirectMcp } from '../mcp/mcp.js';
 import type { DirectRuntimeOptions } from '../application-runtime.js';
 import { createDirectMcp, createDirectMcpOAuth } from '../mcp/mcp.js';
 
@@ -25,6 +28,8 @@ type LoginAttempt = {
   >;
   readonly authUrl: Promise<string>;
   readonly seenAuthUrl: () => string | undefined;
+  readonly generation: object;
+  browserOpened: boolean;
 };
 
 export function createDaemonMcp(options: {
@@ -33,9 +38,12 @@ export function createDaemonMcp(options: {
   readonly onWarning: (message: string) => void;
 }) {
   const { conversationsDir, settingsDir, onWarning } = options;
+  const config = createMcpConfigService({ ...(settingsDir ? { settingsDir } : {}) });
   const oauth = createDirectMcpOAuth({
     store: createDirectMcpCredentialStore(conversationsDir),
-    openBrowser: openInBrowser,
+    // The web handoff returns the URL to the browser client. Non-handoff
+    // callers explicitly open it below when their authorization URL arrives.
+    openBrowser: () => undefined,
   });
 
   const open = async (workspace: Workspace) => {
@@ -51,6 +59,7 @@ export function createDaemonMcp(options: {
     const refresh = createDirectMcpRefresh(mcp, onWarning);
     try {
       mcp.start();
+      openedManagers.set(workspace.root, mcp);
       return { mcp, refresh };
     } catch (error) {
       refresh.close();
@@ -60,6 +69,7 @@ export function createDaemonMcp(options: {
   };
 
   const workspaces = new Map<string, ReturnType<typeof open>>();
+  const openedManagers = new Map<string, DirectMcp>();
   const pendingLogins = new Map<string, LoginAttempt>();
   let closing: Promise<void> | undefined;
   const getOrOpen = (workspace: Workspace) => {
@@ -75,7 +85,48 @@ export function createDaemonMcp(options: {
     return pending;
   };
 
+  const snapshotsFor = async (root: string | undefined): Promise<readonly McpServerSnapshot[]> => {
+    if (!root) return [];
+    const active = await workspaces.get(root)?.catch(() => undefined);
+    return active?.mcp.snapshot() ?? [];
+  };
+
+  // User mcp.json is global: an edit through one workspace must not leave another
+  // active workspace with a stale catalog or credentials.
+  const reloadAll = async (): Promise<void> => {
+    const entries = await Promise.all(
+      [...workspaces.values()].map(async (entry) => {
+        try {
+          return await entry;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    await Promise.all(entries.map((entry) => entry?.mcp.reload()));
+  };
+
   return {
+    async ensure(workspace: Workspace): Promise<void> {
+      if (workspace.target !== 'local') throw new DirectProtocolError('unavailable', 'MCP requires a local workspace.');
+      await getOrOpen(workspace);
+    },
+    surface(workspace: Workspace): DirectMcp | undefined {
+      return workspace.target === 'local' ? openedManagers.get(workspace.root) : undefined;
+    },
+    async list(root?: string): Promise<McpServerList> {
+      return config.list(root, await snapshotsFor(root));
+    },
+    async write(name: string, input: McpServerWrite, root?: string): Promise<McpServerList> {
+      const result = await config.write(name, input, root);
+      await reloadAll();
+      return root ? config.list(root, await snapshotsFor(root)) : result;
+    },
+    async remove(name: string, root?: string): Promise<McpServerList> {
+      const result = await config.remove(name, root);
+      await reloadAll();
+      return root ? config.list(root, await snapshotsFor(root)) : result;
+    },
     async prepare(
       sessionId: string,
       workspace: Workspace,
@@ -116,13 +167,28 @@ export function createDaemonMcp(options: {
       const active = root ? await workspaces.get(root) : undefined;
       return { servers: active ? active.mcp.snapshot().map(serverStatus) : [] };
     },
-    async login(root: string | undefined, serverId: string, options: { readonly handoffUrl?: boolean } = {}) {
+    async login(
+      root: string | undefined,
+      serverId: string,
+      options: { readonly handoffUrl?: boolean; readonly joinHandoff?: boolean } = {},
+    ) {
       const active = root ? await workspaces.get(root) : undefined;
       if (!active || !active.mcp.snapshot().some(({ name }) => name === serverId)) {
         throw new DirectProtocolError('not_found', 'Unknown MCP server in this workspace.');
       }
+      const generation = active.mcp.connectionToken(serverId);
+      if (!generation) throw new DirectProtocolError('not_found', 'Unknown MCP server in this workspace.');
       const key = `${root ?? ''}\0${serverId}`;
       let entry = pendingLogins.get(key);
+      // A join must attach to the original handoff; never start a fresh login
+      // (which would open no URL and silently authorize a different attempt).
+      if (options.joinHandoff && !entry)
+        throw new DirectProtocolError(
+          'request_conflict',
+          'MCP login attempt is no longer pending; start the login again.',
+        );
+      if (entry && entry.generation !== generation)
+        throw new DirectProtocolError('request_conflict', 'MCP server configuration changed; start the login again.');
       if (!entry) {
         let resolveAuthUrl!: (url: string) => void;
         const authUrl = new Promise<string>((resolve) => {
@@ -131,7 +197,6 @@ export function createDaemonMcp(options: {
         let seenAuthUrl: string | undefined;
         const attempt = (async () => {
           try {
-            await active.mcp.whenSettled();
             const server = await active.mcp.login(serverId, (url) => {
               seenAuthUrl = url;
               resolveAuthUrl(url);
@@ -142,19 +207,39 @@ export function createDaemonMcp(options: {
             return { ok: false as const, error };
           }
         })();
-        const created: LoginAttempt = { attempt, authUrl, seenAuthUrl: () => seenAuthUrl };
+        const created: LoginAttempt = {
+          attempt,
+          authUrl,
+          seenAuthUrl: () => seenAuthUrl,
+          generation,
+          browserOpened: false,
+        };
         entry = created;
         pendingLogins.set(key, created);
         void attempt.finally(() => {
           if (pendingLogins.get(key) === created) pendingLogins.delete(key);
         });
       }
-      const finish = (result: Awaited<LoginAttempt['attempt']>): Record<string, unknown> => {
+      if (!options.handoffUrl && !options.joinHandoff && !entry.browserOpened) {
+        entry.browserOpened = true;
+        void entry.authUrl
+          .then((url) => openInBrowser(url))
+          .catch((error: unknown) => {
+            onWarning(`MCP browser handoff failed: ${String(error)}`);
+          });
+      }
+      const finish = async (result: Awaited<LoginAttempt['attempt']>) => {
+        if (active.mcp.connectionToken(serverId) !== entry.generation)
+          throw new DirectProtocolError('request_conflict', 'MCP server configuration changed; start the login again.');
         if (!result.ok) {
           throw new DirectProtocolError('unavailable', 'MCP login could not complete. See the daemon log.');
         }
-        return { server: serverStatus(result.server) };
+        const listed = await config.list(root, active.mcp.snapshot());
+        const server = listed.servers.find((candidate) => candidate.name === serverId);
+        if (!server) throw new DirectProtocolError('not_found', 'Unknown MCP server in this workspace.');
+        return { server };
       };
+      if (options.joinHandoff) return finish(await entry.attempt);
       if (options.handoffUrl) {
         const seen = entry.seenAuthUrl();
         if (seen !== undefined) return { authorizationUrl: seen };
@@ -167,10 +252,11 @@ export function createDaemonMcp(options: {
       return finish(await entry.attempt);
     },
     close() {
-      closing ??= Promise.allSettled(workspaces.values()).then(async (opened) => {
+      closing ??= Promise.allSettled(workspaces.values()).then(async (settled) => {
         workspaces.clear();
+        openedManagers.clear();
         await Promise.all(
-          opened.map(async (entry) => {
+          settled.map(async (entry) => {
             if (entry.status !== 'fulfilled') return;
             entry.value.refresh.close();
             await entry.value.mcp.close();

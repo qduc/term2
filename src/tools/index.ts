@@ -21,7 +21,7 @@ export type {
   ToolResult,
 } from '@qduc/agent-core';
 
-import type { Workspace } from '../shared/types/workspace.js';
+import type { Workspace } from '../shared/types/workspace-ref.js';
 export type { Workspace };
 
 /** Public task data supplied by the owning Session, never a tool-owned task map. */

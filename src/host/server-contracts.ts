@@ -6,7 +6,7 @@ import type { DirectHost, DirectConnection, Principal, WorkspaceGrant } from './
 export type { Principal } from './in-process-direct-types.js';
 import type { WireCommand, WireSnapshot } from '../protocol/wire.js';
 import type { McpLoginResult, McpServerList, McpServerWrite } from '../shared/contracts/mcp-server-contracts.js';
-import type { Workspace } from '../shared/types/workspace.js';
+import type { Workspace } from '../shared/types/workspace-ref.js';
 
 export const ASSERTION_PURPOSES = [
   'workspace_list',

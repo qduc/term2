@@ -8,7 +8,7 @@ import type {
 } from './server-contracts.js';
 import type { PrivateRoute } from './server-routes.js';
 import { publicError, ServerHttpError } from './server-errors.js';
-import type { Workspace } from '../tools/index.js';
+import type { Workspace } from '../shared/types/workspace.js';
 import * as validate from './server-validation.js';
 
 import { GlobalMutationCoordinator } from './daemon/global-mutations.js';

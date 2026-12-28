@@ -21,12 +21,8 @@ export type {
   ToolResult,
 } from '@qduc/agent-core';
 
-export type Workspace = {
-  readonly root: string;
-  readonly access: 'read' | 'read_write';
-  /** 'local' or a remote target such as an SSH host id. */
-  readonly target: string;
-};
+import type { Workspace } from '../shared/types/workspace.js';
+export type { Workspace };
 
 /** Public task data supplied by the owning Session, never a tool-owned task map. */
 export type SubagentTaskState = {

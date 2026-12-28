@@ -31,6 +31,10 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'provider_delete',
   'provider_export',
   'provider_import',
+  'mcp_list',
+  'mcp_write',
+  'mcp_delete',
+  'mcp_login',
   'skills_list',
   'session_update',
   'session_list',
@@ -304,8 +308,10 @@ export function createAgentAssertion({
     purpose === 'protocol_hello' ||
     purpose === 'daemon_status' ||
     purpose === 'model_list';
+  const mcpPurpose = purpose.startsWith('mcp_');
   const noWorkspace =
     isList ||
+    mcpPurpose ||
     [
       'settings_read',
       'settings_write',
@@ -322,7 +328,13 @@ export function createAgentAssertion({
       'skills_list',
       'session_update',
     ].includes(purpose);
-  if (noWorkspace && purpose !== 'session_update' && (workspaceId !== undefined || sessionId !== undefined)) {
+  if (mcpPurpose && typeof workspaceId !== 'string') {
+    throw new Term2GatewayError('validation_error', 'Workspace binding is required for MCP settings', { statusCode: 400, retryable: false });
+  }
+  if (mcpPurpose && sessionId !== undefined) {
+    throw new Term2GatewayError('validation_error', 'Session binding is not valid for MCP settings', { statusCode: 400, retryable: false });
+  }
+  if (noWorkspace && purpose !== 'session_update' && !mcpPurpose && (workspaceId !== undefined || sessionId !== undefined)) {
     throw new Term2GatewayError('validation_error', 'Resource binding is not valid for this operation', {
       statusCode: 400,
       retryable: false,
@@ -394,6 +406,7 @@ export function createAgentAssertion({
     ver: 1,
   };
   if (!isList && !noWorkspace && workspaceId !== undefined) claims.workspaceId = workspaceId;
+  if (mcpPurpose && workspaceId !== undefined) claims.workspaceId = workspaceId;
   if (purpose === 'session_update' && sessionId !== undefined) claims.sessionId = sessionId;
   if (!isList && !noWorkspace && sessionId !== undefined) claims.sessionId = sessionId;
 

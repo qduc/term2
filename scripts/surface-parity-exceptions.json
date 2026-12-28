@@ -1,12 +1,8 @@
 {
   "appWiring": {
-    "mcp": {
-      "status": "by-design",
-      "reason": "MCP server lifecycle and OAuth are intentionally terminal-only for now; web chats run without per-workspace MCP server processes."
-    },
     "mcpCatalog": {
       "status": "by-design",
-      "reason": "MCP catalog refresh is intentionally terminal-only alongside appWiring.mcp because no MCP manager runs in term2 serve."
+      "reason": "Serve uses per-workspace MCP managers and tracks catalog refresh in prepareSurface rather than one app-wide mcpCatalog listener."
     },
     "hooks": {
       "status": "by-design",

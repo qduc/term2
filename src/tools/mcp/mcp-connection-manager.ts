@@ -112,6 +112,10 @@ export class McpConnectionManager implements McpToolSource {
   private readonly interactive: boolean;
   private readonly httpRedirect?: RequestRedirect;
   private readonly noticedFailures = new Set<string>();
+  private readonly activeCalls = new Map<string, number>();
+  private readonly callIdleResolvers = new Map<string, () => void>();
+  private readonly reloadingServers = new Set<string>();
+  private reloadQueue: Promise<void> = Promise.resolve();
   private snapshotCache: readonly McpServerSnapshot[] = [];
   private started = false;
   private closed = false;
@@ -157,9 +161,26 @@ export class McpConnectionManager implements McpToolSource {
     return this.snapshotCache;
   }
 
+  /** Opaque identity of the current connection generation, used to reject stale OAuth attempts. */
+  connectionToken(name: string): object | undefined {
+    return this.connections.get(name);
+  }
+
   onCatalogChanged(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Capture both the catalog and the connection objects used by that catalog. */
+  capture(): McpToolSource {
+    const snapshot = this.snapshotCache;
+    const connections = new Map(this.connections);
+    return {
+      snapshot: () => snapshot,
+      callTool: (server, tool, args, options) =>
+        this.callToolOnConnection(connections.get(server), server, tool, args, options),
+      onCatalogChanged: () => () => {},
+    };
   }
 
   async callTool(
@@ -168,32 +189,64 @@ export class McpConnectionManager implements McpToolSource {
     args: Record<string, unknown>,
     options: { signal: AbortSignal; timeoutMs?: number },
   ): Promise<{ content: readonly unknown[]; structuredContent?: unknown; isError: boolean }> {
-    const connection = this.connections.get(server);
+    return this.callToolOnConnection(this.connections.get(server), server, tool, args, options);
+  }
+
+  private async callToolOnConnection(
+    connection: Connection | undefined,
+    server: string,
+    tool: string,
+    args: Record<string, unknown>,
+    options: { signal: AbortSignal; timeoutMs?: number },
+  ): Promise<{ content: readonly unknown[]; structuredContent?: unknown; isError: boolean }> {
+    if (this.reloadingServers.has(server))
+      throw new McpCallError('server_unavailable', 'MCP server configuration is being reloaded');
     if (!connection) throw new McpCallError('unknown_server', `no MCP server named "${server}"`);
-    if (connection.state !== 'ready' || !connection.client) {
-      throw new McpCallError(
-        'server_unavailable',
-        `server "${server}" is ${connection.state}${connection.error ? ` (${connection.error})` : ''}`,
-      );
-    }
+    if (connection.closing || this.closed)
+      throw new McpCallError('server_unavailable', `server "${server}" is unavailable`);
+    if (connection.state !== 'ready')
+      throw new McpCallError('server_unavailable', `server "${server}" is ${connection.state}`);
+    const client = connection.client;
+    if (!client) throw new McpCallError('server_unavailable', `server "${server}" is unavailable`);
     if (!connection.tools.some((t) => t.name === tool)) {
       throw new McpCallError('unknown_tool', `server "${server}" does not list a tool named "${tool}"`);
     }
     if (options.signal.aborted) throw new McpCallError('aborted', 'call aborted before it was sent');
 
+    const count = (this.activeCalls.get(server) ?? 0) + 1;
+    this.activeCalls.set(server, count);
     try {
-      const result = await connection.client.callTool(
-        { name: tool, arguments: args },
-        { signal: options.signal, timeout: options.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS },
-      );
-      return {
-        content: result.content ?? [],
-        ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
-        isError: result.isError === true,
-      };
-    } catch (error) {
-      throw this.mapCallError(server, tool, options.signal, error);
+      try {
+        const result = await client.callTool(
+          { name: tool, arguments: args },
+          { signal: options.signal, timeout: options.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS },
+        );
+        return {
+          content: result.content ?? [],
+          ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
+          isError: result.isError === true,
+        };
+      } catch (error) {
+        throw this.mapCallError(server, tool, options.signal, error);
+      }
+    } finally {
+      const live = (this.activeCalls.get(server) ?? 1) - 1;
+      if (live <= 0) {
+        this.activeCalls.delete(server);
+        const resolve = this.callIdleResolvers.get(server);
+        this.callIdleResolvers.delete(server);
+        resolve?.();
+      } else {
+        this.activeCalls.set(server, live);
+      }
     }
+  }
+
+  private async drainCalls(server: string): Promise<void> {
+    if (!this.activeCalls.has(server)) return;
+    await new Promise<void>((resolve) => {
+      this.callIdleResolvers.set(server, resolve);
+    });
   }
 
   async close(): Promise<void> {
@@ -221,32 +274,51 @@ export class McpConnectionManager implements McpToolSource {
 
   /** Reconciles edited config while preserving this stable tool-source object. */
   async replaceServers(configs: readonly ResolvedMcpServerConfig[]): Promise<void> {
+    const operation = this.reloadQueue.then(() => this.performReplace(configs));
+    this.reloadQueue = operation.catch(() => undefined);
+    return operation;
+  }
+
+  private async performReplace(configs: readonly ResolvedMcpServerConfig[]): Promise<void> {
     if (this.closed) return;
     const nextByName = new Map(configs.map((config) => [config.name, config]));
-    const connect: Connection[] = [];
-
+    const changed = new Set<string>();
     for (const [name, connection] of this.connections) {
       const next = nextByName.get(name);
-      if (next && JSON.stringify(next) === JSON.stringify(connection.config)) {
-        nextByName.delete(name);
-        continue;
+      if (!next || JSON.stringify(next) !== JSON.stringify(connection.config)) changed.add(name);
+    }
+    for (const name of changed) this.reloadingServers.add(name);
+    try {
+      // A captured catalog still names its original connection. Let its active
+      // calls finish before teardown; new calls to a changed server wait safely
+      // by failing transiently instead of being redirected to a replacement.
+      for (const name of changed) await this.drainCalls(name);
+      if (this.closed) return;
+      const connect: Connection[] = [];
+      for (const [name, connection] of this.connections) {
+        const next = nextByName.get(name);
+        if (next && JSON.stringify(next) === JSON.stringify(connection.config)) {
+          nextByName.delete(name);
+          continue;
+        }
+        connection.closing = true;
+        await this.teardown(connection);
+        this.connections.delete(name);
+        this.noticedFailures.delete(name);
       }
-      connection.closing = true;
-      await this.teardown(connection);
-      this.connections.delete(name);
-      this.noticedFailures.delete(name);
+      for (const config of configs) {
+        if (!nextByName.has(config.name)) continue;
+        const connection: Connection = { config, state: 'connecting', tools: [] };
+        this.connections.set(config.name, connection);
+        connect.push(connection);
+      }
+      this.rebuildSnapshot();
+      const settling = connect.map((connection) => this.connectOne(connection));
+      this.settlePromise = Promise.all(settling).then(() => undefined);
+      await this.settlePromise;
+    } finally {
+      for (const name of changed) this.reloadingServers.delete(name);
     }
-
-    for (const config of configs) {
-      if (!nextByName.has(config.name)) continue;
-      const connection: Connection = { config, state: 'connecting', tools: [] };
-      this.connections.set(config.name, connection);
-      connect.push(connection);
-    }
-    this.rebuildSnapshot();
-    const settling = connect.map((connection) => this.connectOne(connection));
-    this.settlePromise = Promise.all(settling).then(() => undefined);
-    await this.settlePromise;
   }
 
   /**
@@ -505,18 +577,36 @@ export class McpConnectionManager implements McpToolSource {
    * Clears the previous failure first so a re-entered failure is noticed (and
    * announced) again rather than being swallowed as a duplicate.
    */
-  async reconnect(name: string): Promise<void> {
-    const connection = this.connections.get(name);
-    if (!connection || this.isAbandoned(connection)) return;
-    await this.teardown(connection);
-    if (this.isAbandoned(connection)) return;
-    this.noticedFailures.delete(name);
-    connection.state = 'connecting';
-    delete connection.error;
-    connection.tools = [];
-    delete connection.stderrTail;
-    this.rebuildSnapshot();
-    await this.connectOne(connection);
+  async reconnect(name: string, expectedConnection?: object): Promise<void> {
+    const operation = this.reloadQueue.then(() => this.performReconnect(name, expectedConnection));
+    this.reloadQueue = operation.catch(() => undefined);
+    return operation;
+  }
+
+  private async performReconnect(name: string, expectedConnection?: object): Promise<void> {
+    if (this.closed) return;
+    const initial = this.connections.get(name);
+    if (expectedConnection !== undefined && initial !== expectedConnection)
+      throw new Error('MCP server configuration changed; the login attempt is no longer valid.');
+    this.reloadingServers.add(name);
+    try {
+      await this.drainCalls(name);
+      const connection = this.connections.get(name);
+      if (expectedConnection !== undefined && connection !== expectedConnection)
+        throw new Error('MCP server configuration changed; the login attempt is no longer valid.');
+      if (!connection || this.isAbandoned(connection)) return;
+      await this.teardown(connection);
+      if (this.isAbandoned(connection)) return;
+      this.noticedFailures.delete(name);
+      connection.state = 'connecting';
+      delete connection.error;
+      connection.tools = [];
+      delete connection.stderrTail;
+      this.rebuildSnapshot();
+      await this.connectOne(connection);
+    } finally {
+      this.reloadingServers.delete(name);
+    }
   }
 
   private async connectClient(

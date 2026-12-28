@@ -260,6 +260,77 @@ export function parseEventCursor(value: string | null): { value: number | null; 
   return Number.isSafeInteger(parsed) ? { value: parsed } : { value: null, error: 'cursor_invalid' };
 }
 
+export function isMcpLoginBody(body: unknown): body is { handoffUrl?: true; joinHandoff?: boolean } {
+  if (body === undefined) return true;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const value = body as Record<string, unknown>;
+  const keys = Object.keys(value);
+  if (keys.some((key) => !['handoffUrl', 'joinHandoff'].includes(key))) return false;
+  if (value.handoffUrl !== undefined && value.handoffUrl !== true) return false;
+  if (value.joinHandoff !== undefined && typeof value.joinHandoff !== 'boolean') return false;
+  return true;
+}
+
+export function isMcpWriteBody(
+  body: unknown,
+): body is import('../shared/contracts/mcp-server-contracts.js').McpServerWrite {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const value = body as Record<string, unknown>;
+  const allowed = new Set([
+    'name',
+    'create',
+    'type',
+    'command',
+    'args',
+    'cwd',
+    'url',
+    'clientId',
+    'clientMetadataUrl',
+    'redirectPorts',
+    'env',
+    'headers',
+  ]);
+  if (Object.keys(value).some((key) => !allowed.has(key))) return false;
+  if (typeof value.name !== 'string' || !/^[A-Za-z0-9_.-]{1,256}$/u.test(value.name)) return false;
+  if (value.create !== undefined && typeof value.create !== 'boolean') return false;
+  if (value.type !== undefined && !['stdio', 'http', 'sse'].includes(String(value.type))) return false;
+  for (const key of ['command', 'cwd', 'url', 'clientId', 'clientMetadataUrl']) {
+    if (
+      value[key] !== undefined &&
+      value[key] !== null &&
+      (typeof value[key] !== 'string' || value[key].length > 16_384)
+    )
+      return false;
+  }
+  if (
+    value.args !== undefined &&
+    value.args !== null &&
+    (!Array.isArray(value.args) || value.args.length > 256 || value.args.some((arg) => typeof arg !== 'string'))
+  )
+    return false;
+  if (
+    value.redirectPorts !== undefined &&
+    value.redirectPorts !== null &&
+    (!Array.isArray(value.redirectPorts) ||
+      value.redirectPorts.length > 32 ||
+      value.redirectPorts.some(
+        (port) => typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535,
+      ))
+  )
+    return false;
+  for (const key of ['env', 'headers']) {
+    const map = value[key];
+    if (map === undefined) continue;
+    if (!map || typeof map !== 'object' || Array.isArray(map) || Object.keys(map).length > 128) return false;
+    for (const [name, entry] of Object.entries(map)) {
+      if (name.length === 0 || name.length > 256 || (key === 'env' && !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)))
+        return false;
+      if (entry !== null && (typeof entry !== 'string' || entry.length > 16_384)) return false;
+    }
+  }
+  return true;
+}
+
 export function isProviderWriteBody(body: unknown): body is import('./server-contracts.js').ProviderWriteInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const v = body as Record<string, unknown>;

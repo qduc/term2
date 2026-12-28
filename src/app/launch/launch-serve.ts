@@ -27,6 +27,7 @@ import type { DirectHostLifecycleEvent } from '../../host/in-process-direct-type
 import type { ServerTransportOptions } from '../../host/server-contracts.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
 import { createDirectApplication } from '../application.js';
+import { createDaemonMcp } from '../daemon/daemon-mcp.js';
 import { createServePresentation } from '../daemon/serve-presentation.js';
 import { createServeSessionIndex } from '../daemon/serve-session-index.js';
 import type { DirectAuthorityFactory } from '../application-workspaces.js';
@@ -254,6 +255,11 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
       capabilities,
     );
     const directory = path.join(stateDir, 'conversations');
+    const serveMcp = createDaemonMcp({
+      conversationsDir: directory,
+      settingsDir: process.env.TERM2_SETTINGS_DIR?.trim() || undefined,
+      onWarning: (message) => selection.logger.warn(message),
+    });
     const ledger = new SqliteReplayLedger(path.join(stateDir, 'replay.sqlite'));
     const lifecycleObserver: { current?: (event: DirectHostLifecycleEvent) => void } = {};
     const app = await createDirectApplication({
@@ -269,10 +275,21 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
         allowUnsandboxed: ctx?.binding ? grants.kindOf(ctx.binding.id) === 'host' : false,
         shellEscapeApproval: true,
         preserveSandboxedShellApproval: true,
-        // By-design: see scripts/surface-parity-exceptions.json (appWiring.mcp).
-        mcp: undefined,
+        mcp: ctx?.workspace.target === 'local' ? serveMcp.surface(ctx.workspace) : undefined,
       }),
-      prepareSurface: (_sessionId, ctx) => prepareServeSshSurface(grants, ctx),
+      prepareSurface: async (sessionId, ctx) => {
+        const ssh = await prepareServeSshSurface(grants, ctx);
+        if (ctx.workspace.target !== 'local') return ssh;
+        const mcp = await serveMcp.prepare(sessionId, ctx.workspace, true);
+        return {
+          surface: { ...ssh.surface, ...mcp.surface },
+          ...(mcp.trackMcpCatalog ? { trackMcpCatalog: mcp.trackMcpCatalog } : {}),
+          dispose: async () => {
+            await ssh.dispose?.();
+            await mcp.dispose?.();
+          },
+        };
+      },
       // By-design: see scripts/surface-parity-exceptions.json (appWiring.mcpCatalog, appWiring.hooks).
       mcpCatalog: null,
       hooks: null,
@@ -316,6 +333,7 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
           }));
         },
         configuration,
+        mcp: serveMcp,
         presentation: createServePresentation({
           app,
           grants,
@@ -370,7 +388,11 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
       try {
         await sessionIndexBundle.index.dispose();
         await transport.stop();
-        await app.close();
+        try {
+          await app.close();
+        } finally {
+          await serveMcp.close();
+        }
       } finally {
         ledger.close();
       }

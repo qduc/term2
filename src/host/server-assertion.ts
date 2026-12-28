@@ -186,6 +186,9 @@ function isClaims(value: unknown): value is GatewayAssertionClaims {
     (candidate.sessionId !== undefined && typeof candidate.sessionId !== 'string')
   )
     return false;
+  if (['mcp_list', 'mcp_write', 'mcp_delete', 'mcp_login'].includes(String(candidate.purpose))) {
+    return typeof candidate.workspaceId === 'string' && candidate.sessionId === undefined;
+  }
   if (
     candidate.purpose === 'workspace_list' ||
     candidate.purpose === 'workspace_candidate_validate' ||

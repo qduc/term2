@@ -5,6 +5,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DirectHost, DirectConnection, Principal, WorkspaceGrant } from './in-process-direct-types.js';
 export type { Principal } from './in-process-direct-types.js';
 import type { WireCommand, WireSnapshot } from '../protocol/wire.js';
+import type { McpLoginResult, McpServerList, McpServerWrite } from '../shared/contracts/mcp-server-contracts.js';
+import type { Workspace } from '../shared/types/workspace-ref.js';
 
 export const ASSERTION_PURPOSES = [
   'workspace_list',
@@ -30,6 +32,10 @@ export const ASSERTION_PURPOSES = [
   'provider_export',
   'provider_import',
   'skills_list',
+  'mcp_list',
+  'mcp_write',
+  'mcp_delete',
+  'mcp_login',
   'session_update',
   'session_list',
   'model_list',
@@ -133,6 +139,7 @@ export interface ServerWorkspaces {
     workspaceId: string,
   ): Promise<{ entries: readonly WorkspaceFileEntry[]; truncated: boolean }>;
   resolveGrant(principal: Principal, workspaceId: string): WorkspaceGrant | Promise<WorkspaceGrant>;
+  resolveWorkspaceById?(principal: Principal, workspaceId: string): Workspace | Promise<Workspace>;
   validate?(principal: Principal, absolutePath: string): CandidateValidation | Promise<CandidateValidation>;
   browse?(principal: Principal, candidateId: string, child?: string): CandidateBrowse | Promise<CandidateBrowse>;
   select?(
@@ -451,6 +458,18 @@ export type ServerAudit = {
   sessionId?: string;
   correlationId?: string;
 };
+export interface ServerMcp {
+  list(root?: string): Promise<McpServerList>;
+  write(name: string, input: McpServerWrite, root?: string): Promise<McpServerList>;
+  remove(name: string, root?: string): Promise<McpServerList>;
+  ensure(workspace: Workspace): Promise<void>;
+  login(
+    root: string | undefined,
+    name: string,
+    options?: { readonly handoffUrl?: boolean; readonly joinHandoff?: boolean },
+  ): Promise<McpLoginResult>;
+}
+
 export type ServerHostDependencies = {
   host: DirectHost;
   workspaces?: ServerWorkspaces;
@@ -463,6 +482,7 @@ export type ServerHostDependencies = {
     | Promise<{ models: readonly ModelCatalogEntry[]; failedProviders: readonly string[] }>;
   skills?(principal: Principal, workspaceId?: string): readonly SkillSummary[] | Promise<readonly SkillSummary[]>;
   configuration?: ServerConfiguration;
+  mcp?: ServerMcp;
   mutations?: import('./daemon/global-mutations.js').GlobalMutationCoordinator;
   presentation?: ServerSessionPresentation;
   sessionIndex?: import('./daemon/session-index.js').SessionIndex;

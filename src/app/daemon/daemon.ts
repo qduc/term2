@@ -164,6 +164,10 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       capabilities,
       mutations,
       localWorkspaceIdForRoot,
+      mcp: () => {
+        if (!daemonMcp) throw new Error('Daemon MCP is not ready.');
+        return daemonMcp;
+      },
     });
     serveLeases = activeServeLeases;
     const launches = new DaemonLaunchPolicies(
@@ -207,8 +211,8 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         };
       },
       prepareSurface: async (sessionId, ctx) => {
-        const serve = activeServeLeases.prepareServeSurface(ctx);
-        if (serve) return await serve;
+        const serve = await activeServeLeases.prepareServeSurface(sessionId, ctx);
+        if (serve) return serve;
         const interactive = policyForSession(sessionId)?.mode !== 'headless';
         if (isAcpSession(sessionId)) return acp().prepare(sessionId);
         return await activeDaemonMcp.prepare(sessionId, ctx.workspace, interactive);

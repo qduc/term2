@@ -417,6 +417,8 @@ export function serverWorkspaceAdministration(
       return { entries: scanned.entries, truncated: scanned.truncated };
     },
     resolveGrant: (principal, workspaceId) => grants.resolveGrant(principal, workspaceId),
+    resolveWorkspaceById: (principal, workspaceId) =>
+      grants.resolveWorkspace(principal, grants.resolveGrant(principal, workspaceId)).workspace,
     validate: (principal, absolutePath) => grants.validate(principal, absolutePath),
     browse: (principal, candidateId, child) => grants.browse(principal, candidateId, child),
     async select(principal, candidateId, access) {

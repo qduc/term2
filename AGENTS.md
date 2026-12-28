@@ -97,7 +97,10 @@ user asks for that). The agent that opens a PR owns it until it merges: watch it
 CI checks and auto-merge state, and fix failures the PR introduced (pushing to the
 same branch) until the checks pass or a failure is shown to be pre-existing on
 `main`. Do not merge a PR by hand or bypass checks unless explicitly asked.
-Preserve the shared checkout and other agents’ work.
+Preserve the shared checkout and other agents’ work. Once your change has landed
+on `main` (fast-forwarded or squash-merged) and the worktree is clean, remove
+your own worktree with `git worktree remove <path>` (never `--force` or another
+agent’s worktree).
 
 ## Parallel work isolation
 

@@ -11,11 +11,11 @@ index 0000000..da07f33
 +  return [purpose, name, id, nonce, ...data];
 +}
 diff --git a/src/bridge.ts b/src/bridge.ts
-index f1d7ddc..6550ac5 100644
+index f1d7ddc..cd7c242 100644
 --- a/src/bridge.ts
 +++ b/src/bridge.ts
 @@ -1,9 +1,11 @@
-+import { pack, replay } from './pack.ts';
++import { pack, relayEvents, replay } from './pack.ts';
 +import { history } from './compact.js';
  import { link } from './link.js';
  import { permit, type RequestFrame } from './routes.ts';
@@ -23,15 +23,20 @@ index f1d7ddc..6550ac5 100644
  // Never forward HTTP credentials, redirects, or arbitrary URLs. One credit per response
  // chunk: an unread SSE response must neither grow without limit nor block other streams.
 -export function bridge(channel: RTCDataChannel, origin: string) {
-+export function bridge(channel: import('./channel.js').OrderedChannel, origin: string) {
++export function bridge(channel: import('./channel.js').OrderedChannel, origin: string, relayed = false) {
    type Transfer = { controller: AbortController; resume?: () => void };
    const active = new Map<number, Transfer>();
    let last = 0;
-@@ -57,9 +59,20 @@ export function bridge(channel: RTCDataChannel, origin: string) {
-       if (headers['content-type']?.includes('text/event-stream')) clearTimeout(timeout);
+@@ -54,12 +56,24 @@ export function bridge(channel: RTCDataChannel, origin: string) {
+       const headers = Object.fromEntries(
+         [...response.headers].filter(([key]) => key === 'content-type' || key.startsWith('x-term2-'))
+       );
+-      if (headers['content-type']?.includes('text/event-stream')) clearTimeout(timeout);
++      const events = headers['content-type']?.includes('text/event-stream');
++      if (events) clearTimeout(timeout);
        await wire.send({ type: 'head', id, status: response.status, headers });
        if (response.body) {
-+        const compact = req.accept === 'deflate-v1' && id <= 0xffffffff;
++        const compact = req.accept === 'deflate-v2' && id <= 0xffffffff;
          const decoder = new TextDecoder();
 -        async function chunk(text: string) {
 -          if (!text) return;
@@ -50,7 +55,7 @@ index f1d7ddc..6550ac5 100644
            signal.throwIfAborted();
            let resume!: () => void;
            const credit = new Promise<void>((resolve) => {
-@@ -69,7 +82,7 @@ export function bridge(channel: RTCDataChannel, origin: string) {
+@@ -69,7 +83,7 @@ export function bridge(channel: RTCDataChannel, origin: string) {
            const waitForReader = setTimeout(() => stalled.abort(), 30000);
            signal.addEventListener('abort', resume, { once: true });
            try {
@@ -59,7 +64,7 @@ index f1d7ddc..6550ac5 100644
              await credit;
              signal.throwIfAborted();
            } finally {
-@@ -78,11 +91,21 @@ export function bridge(channel: RTCDataChannel, origin: string) {
+@@ -78,11 +92,23 @@ export function bridge(channel: RTCDataChannel, origin: string) {
              t.resume = undefined;
            }
          }
@@ -67,13 +72,15 @@ index f1d7ddc..6550ac5 100644
 -          for (let i = 0; i < bytes.length; i += 65536)
 -            await chunk(decoder.decode(bytes.subarray(i, i + 65536), { stream: true }));
 +        const hint =
-+          compact &&
-+          req.method === 'GET' &&
-+          headers['content-type']?.includes('text/event-stream') &&
-+          /[?&]after=\d+(&|$)/.test(req.path)
++          compact && req.method === 'GET' && events && /[?&]after=\d+(&|$)/.test(req.path)
 +            ? req.resume
 +            : undefined;
-+        for await (const bytes of replay(response.body, hint)) {
++        // The session list also changes repeatedly while a message streams.
++        // It can refresh less often than the conversation itself.
++        const list = req.path.split('?')[0] === '/api/agent/sessions/events';
++        const body =
++          relayed && events && compact ? relayEvents(response.body, list ? 1000 : 350) : response.body;
++        for await (const bytes of replay(body, hint)) {
 +          if ('cached' in bytes) {
 +            await chunk(bytes.cached, false, true);
 +            continue;
@@ -104,16 +111,20 @@ index 6dd7edb..7f49735 100644
  export function byteChannel(channel, receive) {
 diff --git a/src/compact.js b/src/compact.js
 new file mode 100644
-index 0000000..b01f587
+index 0000000..81da70f
 --- /dev/null
 +++ b/src/compact.js
-@@ -0,0 +1,95 @@
-+// One private 256 KiB history per response. Never mix requests, credentials,
-+// directions or attachments. Chunks need no alignment with SSE events or UTF-8.
+@@ -0,0 +1,99 @@
++// Keep the latest 32 KiB for DEFLATE. When the history fills, small updates
++// rotate only that tail so a long run of tokens cannot evict a large snapshot
++// from the copy table. Larger chunks advance the whole window. Encoder and
++// decoder use the same chunk boundaries and never share state across streams.
 +export function history(previous, chunk) {
 +  const next = new Uint8Array(Math.min(256 * 1024, previous.length + chunk.length));
 +  const keep = Math.max(0, next.length - chunk.length);
-+  if (keep) next.set(previous.subarray(-keep));
++  const held = chunk.length < 8192 && next.length === 256 * 1024 ? 224 * 1024 : 0;
++  if (held) next.set(previous.subarray(0, held));
++  if (keep > held) next.set(previous.subarray(held - keep), held);
 +  next.set(chunk.subarray(-next.length), keep);
 +  return next;
 +}
@@ -204,7 +215,7 @@ index 0000000..b01f587
 +  }
 +}
 diff --git a/src/connector.ts b/src/connector.ts
-index f6606a9..0fc3b3f 100644
+index f6606a9..df5330b 100644
 --- a/src/connector.ts
 +++ b/src/connector.ts
 @@ -1,63 +1,120 @@
@@ -287,7 +298,7 @@ index f6606a9..0fc3b3f 100644
 +      function activate(channel: OrderedChannel) {
 +        if (stopped) return channel.close();
 +        clearTimeout(deadline);
-+        bridge(channel, host.origin);
++        bridge(channel, host.origin, path !== 'direct');
 +        process.send?.({ type: 'active' });
 +      }
 +      function verified(signature: string, ...parts: string[]) {
@@ -465,14 +476,60 @@ index 73bebed..69fb0c1 100644
        await result;
 diff --git a/src/pack.ts b/src/pack.ts
 new file mode 100644
-index 0000000..3998ec8
+index 0000000..0423e83
 --- /dev/null
 +++ b/src/pack.ts
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,162 @@
 +import { deflateRawSync } from 'node:zlib';
 +import { createHash } from 'node:crypto';
 +import type { RequestFrame } from './routes.ts';
 +import { INITIAL, MAX_PREFIX } from './resume.js';
++
++// A token at a time would spend a full encrypted record, ACK and credit on
++// each few bytes. Forward the first event immediately after quiet, then group
++// adjacent reads for a short interval. Never parse, drop or rewrite SSE events.
++export async function* relayEvents(body: ReadableStream<Uint8Array>, interval: number) {
++  const reader = body.getReader();
++  let pending: ReturnType<typeof reader.read> | undefined;
++  let deadline = 0;
++  try {
++    for (;;) {
++      const first = await (pending ?? reader.read());
++      pending = undefined;
++      if (first.done) return;
++      const parts = [first.value];
++      let size = first.value.length;
++      const wait = deadline - performance.now();
++      if (wait > 0 && size < 65536) {
++        let timer: NodeJS.Timeout;
++        const flush = new Promise<void>((resolve) => {
++          timer = setTimeout(resolve, wait);
++        });
++        try {
++          while (parts.length < 256 && size < 65536 && performance.now() < deadline) {
++            // Keep one outstanding read if the timer wins. The next credit
++            // consumes it, even if it arrived while the browser was busy.
++            pending = reader.read();
++            // If the upstream failed, deliver the prefix already read. The
++            // next iteration awaits the original rejection and propagates it.
++            const next = await Promise.race([pending, flush]).catch(() => undefined);
++            if (!next || next.done || size + next.value.length > 65536) break;
++            pending = undefined;
++            parts.push(next.value);
++            size += next.value.length;
++          }
++        } finally {
++          clearTimeout(timer!);
++        }
++      }
++      deadline = performance.now() + interval;
++      yield parts.length === 1 ? first.value : Buffer.concat(parts, size);
++    }
++  } finally {
++    await reader.cancel().catch(() => {});
++    reader.releaseLock();
++  }
++}
 +
 +// Inspect only the first snapshot of a cursor replay. On a changed, short or
 +// fragmented opening, preserve each byte and fall back to regular delivery.

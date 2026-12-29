@@ -93,7 +93,8 @@ Start with the [phone setup guide](/term2/remote/connect/). If a step fails:
 | **My machines** is empty | Check the account ID on both devices and use the same service address. If you chose local only, restart `term2 --server` and answer **y**. |
 | The name is taken | Choose a unique name with `--name` during registration. Don't remove another computer unless you intend to revoke it. |
 | **Offline** or no **Open** button | Wake the computer. Check for **Remote online** in the foreground terminal or check `term2 --server status` for a background service. `term2-web` alone doesn't connect. |
-| **Online** but chat won't connect | Online means the computer reached Connect. Your browser still needs a direct WebRTC connection. Try another network, then **Retry**. Some VPNs, firewalls and mobile networks block this connection. There is no TURN relay fallback. |
+| **Online** but chat won't connect | Online means the computer reached Connect. Choose **Test connection** on the account page. Some networks block WebRTC. Encrypted fallback depends on both the server version and the coordinator settings. If all available paths fail, try another network and choose **Retry**. |
+| **Relay busy** | The relay reached a traffic or connection limit. Allow at least 30 seconds before retrying. Check chat history before resending a message. |
 | A reply disappeared after a disconnect | Reopen the chat and check its history before resending. A task can keep running on the computer while your browser is disconnected. |
 | Missing project or provider | Add the folder and configure the provider on the computer, not the phone. Background services don't inherit API keys exported only in a terminal. |
 | Registration refused after **Remove** | Run `term2 --logout-connect` on the computer to clear its stale registration. To reconnect, register again and restart the server. |

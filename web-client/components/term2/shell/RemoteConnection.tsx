@@ -2,11 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { ChevronDown, Monitor } from 'lucide-react';
 import { isRemoteShell } from '@/lib/transport';
 
-type RemoteState = { name: string; status: 'connecting' | 'connected' | 'disconnected' | 'revoked' };
+const pathLabels = {
+  direct: 'Direct WebRTC',
+  turn: 'Encrypted TURN relay',
+  websocket: 'Encrypted WebSocket relay',
+};
+type RemoteState = {
+  name: string;
+  status: 'connecting' | 'connected' | 'disconnected' | 'revoked';
+  path?: keyof typeof pathLabels;
+  limited?: boolean;
+};
 type RemoteWindow = Window & {
   __TERM2_REMOTE_UI__?: boolean;
   __TERM2_REMOTE_STATE__?: RemoteState;
@@ -34,7 +51,12 @@ export function RemoteConnection() {
     };
   }, []);
   if (!state) return null;
-  const labels = { connecting: 'Connecting', connected: 'Connected', disconnected: 'Disconnected', revoked: 'Access removed' };
+  const labels = {
+    connecting: 'Connecting',
+    connected: 'Connected',
+    disconnected: state.limited ? 'Relay busy' : 'Disconnected',
+    revoked: 'Access removed',
+  };
   const remote = window as RemoteWindow;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-meta text-muted-foreground" role="status">
@@ -46,7 +68,15 @@ export function RemoteConnection() {
             <ChevronDown aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
+        <DropdownMenuContent align="start" className="w-max max-w-(--radix-dropdown-menu-content-available-width)">
+          {state.status === 'connected' && state.path && pathLabels[state.path] && (
+            <>
+              <DropdownMenuLabel className="text-muted-foreground">
+                {pathLabels[state.path]}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+            </>
+          )}
           {remote.__TERM2_REMOTE_SWITCH__ && <DropdownMenuItem onSelect={remote.__TERM2_REMOTE_SWITCH__}>Switch computers</DropdownMenuItem>}
           {remote.__TERM2_REMOTE_DISCONNECT__ && <DropdownMenuItem onSelect={remote.__TERM2_REMOTE_DISCONNECT__}>Disconnect</DropdownMenuItem>}
         </DropdownMenuContent>

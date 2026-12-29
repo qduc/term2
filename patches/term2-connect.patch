@@ -1,16 +1,780 @@
+diff --git a/src/binding.js b/src/binding.js
+new file mode 100644
+index 0000000..da07f33
+--- /dev/null
++++ b/src/binding.js
+@@ -0,0 +1,6 @@
++// Preserve the original signed transcript for direct and paired clients.
++// Fallback proofs cannot be replayed as a direct (or a different) attachment.
++export function fields(path, action, name, id, nonce, ...data) {
++  const purpose = path === 'direct' ? action : action + '-' + path + '-v1';
++  return [purpose, name, id, nonce, ...data];
++}
+diff --git a/src/bridge.ts b/src/bridge.ts
+index f1d7ddc..6550ac5 100644
+--- a/src/bridge.ts
++++ b/src/bridge.ts
+@@ -1,9 +1,11 @@
++import { pack, replay } from './pack.ts';
++import { history } from './compact.js';
+ import { link } from './link.js';
+ import { permit, type RequestFrame } from './routes.ts';
+
+ // Never forward HTTP credentials, redirects, or arbitrary URLs. One credit per response
+ // chunk: an unread SSE response must neither grow without limit nor block other streams.
+-export function bridge(channel: RTCDataChannel, origin: string) {
++export function bridge(channel: import('./channel.js').OrderedChannel, origin: string) {
+   type Transfer = { controller: AbortController; resume?: () => void };
+   const active = new Map<number, Transfer>();
+   let last = 0;
+@@ -57,9 +59,20 @@ export function bridge(channel: RTCDataChannel, origin: string) {
+       if (headers['content-type']?.includes('text/event-stream')) clearTimeout(timeout);
+       await wire.send({ type: 'head', id, status: response.status, headers });
+       if (response.body) {
++        const compact = req.accept === 'deflate-v1' && id <= 0xffffffff;
+         const decoder = new TextDecoder();
+-        async function chunk(text: string) {
+-          if (!text) return;
++        let dictionary = new Uint8Array();
++        async function chunk(bytes: Uint8Array, final = false, cached = false) {
++          let frame;
++          if (compact) {
++            if (!bytes.length) return;
++            frame = cached ? { type: 'reuse', id } : pack(id, bytes, dictionary);
++            dictionary = history(dictionary, bytes);
++          } else {
++            const text = decoder.decode(bytes, { stream: !final });
++            if (!text) return;
++            frame = { type: 'chunk', id, text };
++          }
+           signal.throwIfAborted();
+           let resume!: () => void;
+           const credit = new Promise<void>((resolve) => {
+@@ -69,7 +82,7 @@ export function bridge(channel: RTCDataChannel, origin: string) {
+           const waitForReader = setTimeout(() => stalled.abort(), 30000);
+           signal.addEventListener('abort', resume, { once: true });
+           try {
+-            await wire.send({ type: 'chunk', id, text });
++            await wire.send(frame);
+             await credit;
+             signal.throwIfAborted();
+           } finally {
+@@ -78,11 +91,21 @@ export function bridge(channel: RTCDataChannel, origin: string) {
+             t.resume = undefined;
+           }
+         }
+-        for await (const bytes of response.body) {
+-          for (let i = 0; i < bytes.length; i += 65536)
+-            await chunk(decoder.decode(bytes.subarray(i, i + 65536), { stream: true }));
++        const hint =
++          compact &&
++          req.method === 'GET' &&
++          headers['content-type']?.includes('text/event-stream') &&
++          /[?&]after=\d+(&|$)/.test(req.path)
++            ? req.resume
++            : undefined;
++        for await (const bytes of replay(response.body, hint)) {
++          if ('cached' in bytes) {
++            await chunk(bytes.cached, false, true);
++            continue;
++          }
++          for (let i = 0; i < bytes.length; i += 65536) await chunk(bytes.subarray(i, i + 65536));
+         }
+-        await chunk(decoder.decode());
++        await chunk(new Uint8Array(), true);
+       }
+       if (!signal.aborted) await wire.send({ type: 'end', id });
+     } catch {
+diff --git a/src/channel.js b/src/channel.js
+index 6dd7edb..7f49735 100644
+--- a/src/channel.js
++++ b/src/channel.js
+@@ -8,7 +8,11 @@ export const LABEL = 'term2-bytes-v1';
+
+ /**
+  * One message per direction in flight. The caller owns the input until send settles.
+- * @param {RTCDataChannel} channel
++ * @typedef {{label:string, ordered:boolean, binaryType:string, readyState:string,
++ *   send:(frame:ArrayBuffer)=>void, close:()=>void, addEventListener:(type:string, fn:()=>void)=>void,
++ *   credit?: (id:number)=>void, oncredit?: ((id:number)=>void)|null,
++ *   onmessage: ((event:MessageEvent)=>void)|null}} OrderedChannel
++ * @param {OrderedChannel} channel
+  * @param {(bytes: Uint8Array) => void} receive
+  */
+ export function byteChannel(channel, receive) {
+diff --git a/src/compact.js b/src/compact.js
+new file mode 100644
+index 0000000..b01f587
+--- /dev/null
++++ b/src/compact.js
+@@ -0,0 +1,95 @@
++// One private 256 KiB history per response. Never mix requests, credentials,
++// directions or attachments. Chunks need no alignment with SSE events or UTF-8.
++export function history(previous, chunk) {
++  const next = new Uint8Array(Math.min(256 * 1024, previous.length + chunk.length));
++  const keep = Math.max(0, next.length - chunk.length);
++  if (keep) next.set(previous.subarray(-keep));
++  next.set(chunk.subarray(-next.length), keep);
++  return next;
++}
++
++export function supported() {
++  try {
++    return !!new DecompressionStream('deflate-raw');
++  } catch {
++    return false;
++  }
++}
++
++function restore(previous, patch, size) {
++  const count = patch[0];
++  const view = new DataView(patch.buffer, patch.byteOffset, patch.length);
++  let pos = 1 + count * 8,
++    cursor = 0;
++  if (!count || pos > patch.length) throw Error('Bad copy table');
++  const bytes = new Uint8Array(size);
++  for (let i = 1; i < 1 + count * 8; i += 8) {
++    const target = view.getUint16(i);
++    const from = view.getUint32(i + 2);
++    const length = view.getUint16(i + 6) + 1;
++    const literals = target - cursor;
++    if (
++      literals < 0 ||
++      pos + literals > patch.length ||
++      target + length > size ||
++      length < 512 ||
++      from + length > previous.length
++    )
++      throw Error('Invalid copy');
++    bytes.set(patch.subarray(pos, pos + literals), cursor);
++    bytes.set(previous.subarray(from, from + length), target);
++    pos += literals;
++    cursor = target + length;
++  }
++  if (patch.length - pos !== size - cursor) throw Error('Invalid literals');
++  bytes.set(patch.subarray(pos), cursor);
++  return bytes;
++}
++
++export async function expand(previous, bytes, size, delta) {
++  if (
++    !(bytes instanceof Uint8Array) ||
++    bytes.length > 66000 ||
++    !Number.isInteger(size) ||
++    size < 1 ||
++    size > 65536
++  )
++    throw Error('Invalid compact chunk');
++  // DecompressionStream has no preset dictionary option. Feed its own last
++  // bytes back as a local, non-final stored block (RFC 1951 section 3.2.4).
++  const dictionary = previous.subarray(-32768);
++  const n = dictionary.length;
++  const prefix = new Uint8Array([0, n, n >>> 8, ~n, ~n >>> 8]);
++  // Limit work per write so an invalid record cannot expand an entire
++  // high-ratio 64 KiB stream before the reader checks its output budget.
++  let cursor = 0;
++  const input = new ReadableStream({
++    start(controller) {
++      controller.enqueue(prefix);
++      if (n) controller.enqueue(dictionary);
++    },
++    pull(controller) {
++      if (cursor === bytes.length) return controller.close();
++      const end = Math.min(cursor + 1024, bytes.length);
++      controller.enqueue(bytes.subarray(cursor, end));
++      cursor = end;
++    },
++  });
++  const reader = input.pipeThrough(new DecompressionStream('deflate-raw')).getReader();
++  const output = new Uint8Array(n + size);
++  let offset = 0;
++  try {
++    for (;;) {
++      const { done, value } = await reader.read();
++      if (done) break;
++      if (offset + value.length > output.length) throw Error('Oversized compact chunk');
++      output.set(value, offset);
++      offset += value.length;
++    }
++    if (delta) return restore(previous, output.subarray(n, offset), size);
++    if (offset !== output.length) throw Error('Short compact chunk');
++    return output.subarray(n);
++  } finally {
++    await reader.cancel();
++  }
++}
 diff --git a/src/connector.ts b/src/connector.ts
-index f6606a9..2f4fa22 100644
+index f6606a9..0fc3b3f 100644
 --- a/src/connector.ts
 +++ b/src/connector.ts
-@@ -36,7 +36,10 @@
-         })
-     );
-     await pc.setLocalDescription(await pc.createOffer());
+@@ -1,63 +1,120 @@
+-import rtc from '@roamhq/wrtc';
+-import { LABEL } from './channel.js';
++import { describe } from './ice.js';
++import { LABEL, type OrderedChannel } from './channel.js';
++import { fields } from './binding.js';
+ import { bridge } from './bridge.ts';
+ import { Registry, signed, valid } from './access.ts';
+
+-// Only this child loads the native binding. The coordinator owns its IPC lifetime;
+-// closing either signaling endpoint tears down this attachment, never the daemon.
+-const stun = process.env.STUN_URL;
+-if (stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(stun)) throw Error('Invalid STUN endpoint');
+-const pc = new rtc.RTCPeerConnection({ iceServers: stun ? [{ urls: stun }] : [] });
+-const channel = pc.createDataChannel(LABEL, { ordered: true });
++type Join = {
++  directory: string;
++  name: string;
++  id: string;
++  nonce: string;
++  proof: string;
++  path?: 'direct' | 'turn' | 'websocket';
++  recipient?: string;
++  turn?: RTCIceServer;
++};
++
++// Only this child loads native WebRTC. Signaling owns the lifetime of the
++// attachment, including the HPKE keys and any active loopback requests.
+ const deadline = setTimeout(stop, 30000);
+-let phase = 'start';
++let stopped = false;
++let disconnect: (() => void) | undefined;
+ function stop() {
+-  if (phase === 'closed') return;
+-  phase = 'closed';
++  if (stopped) return;
++  stopped = true;
+   clearTimeout(deadline);
+-  pc.close();
++  disconnect?.();
+   if (process.connected) process.disconnect?.();
+ }
+ process.on('disconnect', stop);
+-channel.onclose = stop;
+-pc.onconnectionstatechange = () => {
+-  if (['failed', 'closed'].includes(pc.connectionState)) stop();
+-};
+-process.once('message', async ({ directory, name, id, nonce, proof }: Record<string, string>) => {
+-  try {
+-    const registry = new Registry(directory);
+-    const device = registry.device(name, id);
+-    if (!valid(device.key, proof, 'join', name, id, nonce)) return stop();
+-    const host = registry.get(name);
+-    const gathered = new Promise<void>(
+-      (resolve) =>
+-        (pc.onicecandidate = (e) => {
+-          if (!e.candidate) resolve();
+-        })
+-    );
+-    await pc.setLocalDescription(await pc.createOffer());
 -    await gathered;
-+    // Unreachable interfaces can keep gathering long after other interfaces
-+    // returned usable candidates. Leave time for the answer and ICE checks.
-+    const grace = AbortSignal.timeout(3000);
-+    await Promise.race([gathered, new Promise((resolve) => grace.addEventListener('abort', resolve))]);
-     const offer = pc.localDescription!.sdp;
-     const signature = signed(host.secret, 'offer', name, id, nonce, offer);
-     phase = 'offered';
+-    const offer = pc.localDescription!.sdp;
+-    const signature = signed(host.secret, 'offer', name, id, nonce, offer);
+-    phase = 'offered';
+-    process.once('message', async ({ sdp, proof }: Record<string, string>) => {
+-      try {
++
++process.once(
++  'message',
++  async ({ directory, name, id, nonce, proof, path = 'direct', recipient, turn }: Join) => {
++    try {
++      const registry = new Registry(directory);
++      const device = registry.device(name, id);
++      const binding = [name, id, nonce];
++      const join = path === 'websocket' ? [recipient] : [];
++      if (!valid(device.key, proof, ...fields(path, 'join', name, id, nonce, ...join))) return stop();
++      const host = registry.get(name);
++      function activate(channel: OrderedChannel) {
++        if (stopped) return channel.close();
++        clearTimeout(deadline);
++        bridge(channel, host.origin);
++        process.send?.({ type: 'active' });
++      }
++      function verified(signature: string, ...parts: string[]) {
+         const grant = new Registry(directory).device(name, id);
+-        if (phase !== 'offered' || !valid(grant.key, proof, 'answer', name, id, nonce, offer, sdp))
+-          return stop();
+-        channel.onopen = () => {
+-          clearTimeout(deadline);
+-          phase = 'active';
+-          bridge(channel, host.origin);
+-          process.send?.({ type: 'active' });
+-        };
+-        await pc.setRemoteDescription({ type: 'answer', sdp });
+-      } catch {
+-        stop();
++        return valid(grant.key, signature, ...fields(path, 'answer', name, id, nonce, ...parts));
++      }
++      if (path === 'websocket') {
++        if (!recipient) return stop();
++        const relay = await import('./relay.js');
++        const local = await relay.recipient();
++        const session = [...binding, recipient, local.key];
++        const outgoing = await relay.sender(recipient, 'host', session);
++        const offer = [recipient, local.key, outgoing.enc];
++        const signature = signed(host.secret, ...fields(path, 'offer', name, id, nonce, ...offer));
++        process.once('message', async ({ enc, proof }: Record<string, string>) => {
++          try {
++            if (!verified(proof, ...offer, enc)) return stop();
++            const incoming = await local.open(enc, 'browser', session);
++            const channel = relay.encryptedChannel(
++              outgoing,
++              incoming,
++              (record: ArrayBuffer) => {
++                if (!process.send?.(Buffer.from(record))) stop();
++              },
++              stop,
++              undefined
++            );
++            disconnect = channel.close;
++            process.on('message', (data) => {
++              if (Buffer.isBuffer(data)) channel.receive(data);
++              else stop();
++            });
++            activate(channel);
++            channel.send(new ArrayBuffer(0));
++          } catch {
++            stop();
++          }
++        });
++        process.send?.({ type: 'offer', key: local.key, enc: outgoing.enc, signature });
++        return;
+       }
+-    });
+-    process.send?.({ type: 'offer', sdp: offer, signature });
+-  } catch {
+-    stop();
++      const stun = process.env.STUN_URL;
++      if (stun && !/^stun:[a-zA-Z0-9.-]+:\d{1,5}$/.test(stun)) return stop();
++      if (path === 'turn' && !turn) return stop();
++      const { default: rtc } = await import('@roamhq/wrtc');
++      if (stopped) return;
++      const pc = new rtc.RTCPeerConnection(
++        path === 'turn'
++          ? { iceServers: [turn!], iceTransportPolicy: 'relay' }
++          : { iceServers: stun ? [{ urls: stun }] : [] }
++      );
++      disconnect = () => pc.close();
++      const channel = pc.createDataChannel(LABEL, { ordered: true });
++      channel.onclose = stop;
++      pc.onconnectionstatechange = () => {
++        if (['failed', 'closed'].includes(pc.connectionState)) stop();
++      };
++      const offer = await describe(pc, await pc.createOffer(), path);
++      if (path === 'turn' && !/ typ relay\b/.test(offer)) return stop();
++      const signature = signed(host.secret, ...fields(path, 'offer', name, id, nonce, offer));
++      process.once('message', async ({ sdp, proof }: Record<string, string>) => {
++        try {
++          if (!verified(proof, offer, sdp)) return stop();
++          channel.onopen = () => activate(channel);
++          await pc.setRemoteDescription({ type: 'answer', sdp });
++        } catch {
++          stop();
++        }
++      });
++      process.send?.({ type: 'offer', sdp: offer, signature });
++    } catch {
++      stop();
++    }
+   }
+-});
++);
+diff --git a/src/ice.js b/src/ice.js
+new file mode 100644
+index 0000000..ee241a1
+--- /dev/null
++++ b/src/ice.js
+@@ -0,0 +1,24 @@
++// Send the gathered candidates without waiting for a dead interface. Leave a
++// short window for a second address family or server after a usable result.
++// A stalled discovery attempt still has an overall deadline.
++export async function describe(peer, description, path) {
++  let deadline, settle;
++  const gathered = new Promise((resolve) => {
++    peer.onicecandidate = ({ candidate }) => {
++      if (!candidate) return resolve();
++      const wanted = path === 'turn' ? 'relay' : 'srflx';
++      if (!settle && (candidate.type === wanted || candidate.candidate?.includes(' typ ' + wanted)))
++        settle = setTimeout(resolve, 300);
++    };
++    deadline = setTimeout(resolve, 3000);
++  });
++  try {
++    await peer.setLocalDescription(description);
++    await gathered;
++    return peer.localDescription.sdp;
++  } finally {
++    clearTimeout(deadline);
++    clearTimeout(settle);
++    peer.onicecandidate = null;
++  }
++}
+diff --git a/src/link.js b/src/link.js
+index 73bebed..69fb0c1 100644
+--- a/src/link.js
++++ b/src/link.js
+@@ -2,26 +2,43 @@
+ import { byteChannel } from './channel.js';
+
+ /** Serialize concurrent HTTP exchanges onto the ordered byte channel, with a hard queue budget.
+- * @param {RTCDataChannel} channel
++ * @param {import('./channel.js').OrderedChannel} channel
+  * @param {(frame:any)=>void} receive
+  */
+ export function link(channel, receive) {
+   const decoder = new TextDecoder('utf-8', { fatal: true });
+   const encoder = new TextEncoder();
+-  const wire = byteChannel(channel, (bytes) => receive(JSON.parse(decoder.decode(bytes))));
++  if ('oncredit' in channel) channel.oncredit = (id) => receive({ type: 'pull', id });
++  const wire = byteChannel(channel, (bytes) => {
++    // A compact response starts with 1 or 2, never the opening brace of JSON.
++    if (bytes[0] === 1 || bytes[0] === 2) {
++      const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
++      receive({
++        type: 'compressed',
++        delta: bytes[0] === 2,
++        id: header.getUint32(1),
++        size: header.getUint32(5),
++        bytes: bytes.subarray(9),
++      });
++    } else receive(JSON.parse(decoder.decode(bytes)));
++  });
+   let tail = Promise.resolve(),
+     queued = 0,
+     count = 0;
+-  /** @param {object} frame */
+-  async function send(frame) {
+-    const bytes = encoder.encode(JSON.stringify(frame));
++  /** @param {object} frame
++   * @param {()=>boolean} [admit] Recheck cancellation when the preceding ACK arrives.
++   */
++  async function send(frame, admit) {
++    const bytes = frame instanceof Uint8Array ? frame : encoder.encode(JSON.stringify(frame));
+     if (count >= 64 || queued + bytes.length > 8 * 1024 * 1024) {
+       wire.close();
+       throw Error('Control queue full');
+     }
+     queued += bytes.length;
+     count++;
+-    const result = tail.then(() => wire.send(bytes));
++    const result = tail.then(() => {
++      if (!admit || admit()) return wire.send(bytes);
++    });
+     tail = result.catch(() => wire.close());
+     try {
+       await result;
+diff --git a/src/pack.ts b/src/pack.ts
+new file mode 100644
+index 0000000..3998ec8
+--- /dev/null
++++ b/src/pack.ts
+@@ -0,0 +1,116 @@
++import { deflateRawSync } from 'node:zlib';
++import { createHash } from 'node:crypto';
++import type { RequestFrame } from './routes.ts';
++import { INITIAL, MAX_PREFIX } from './resume.js';
++
++// Inspect only the first snapshot of a cursor replay. On a changed, short or
++// fragmented opening, preserve each byte and fall back to regular delivery.
++export async function* replay(body: AsyncIterable<Uint8Array>, hint: RequestFrame['resume']) {
++  if (
++    !hint ||
++    !Number.isSafeInteger(hint.size) ||
++    hint.size < 128 ||
++    hint.size > MAX_PREFIX ||
++    typeof hint.digest !== 'string' ||
++    hint.digest.length !== 44
++  ) {
++    yield* body;
++    return;
++  }
++  const prefix = Buffer.from(INITIAL + 'event: snapshot\nid: ');
++  const buffer = Buffer.alloc(hint.size);
++  let used = 0,
++    sent = 0,
++    decided = false;
++  for await (const bytes of body) {
++    if (decided) {
++      yield bytes;
++      continue;
++    }
++    const start = Math.max(INITIAL.length, used - 1);
++    const n = Math.min(bytes.length, buffer.length - used);
++    buffer.set(bytes.subarray(0, n), used);
++    used += n;
++    const seen = buffer.subarray(0, used);
++    // The BFF may flush its opening comment before it has a snapshot.
++    // Preserve the eager first byte even when the stream then goes idle.
++    if (used === INITIAL.length && seen.equals(prefix.subarray(0, used))) {
++      yield seen;
++      sent = used;
++      continue;
++    }
++    if (
++      used < buffer.length &&
++      prefix.subarray(0, used).equals(seen.subarray(0, prefix.length)) &&
++      seen.indexOf('\n\n', start) < 0
++    )
++      continue;
++    decided = true;
++    if (used === buffer.length && createHash('sha256').update(seen).digest('base64') === hint.digest)
++      yield { cached: seen.subarray(sent) };
++    else if (used > sent) yield seen.subarray(sent);
++    if (bytes.length > n) yield bytes.subarray(n);
++  }
++  if (!decided && used > sent) yield buffer.subarray(sent, used);
++}
++
++// DEFLATE can refer back only 32 KiB. A large assistant message can occur
++// again in a later snapshot well beyond that window. Represent long matches
++// against the previous response bytes as non-overlapping copies. Only the
++// browser and the host see these instructions, never the relay.
++function delta(bytes: Buffer, previous: Buffer) {
++  const matches: { target: number; source: number; length: number }[] = [];
++  let saved = 0,
++    cursor = 0;
++  for (let i = 0; i + 512 <= bytes.length && previous.length >= 512; ) {
++    const source = previous.indexOf(bytes.subarray(i, i + 512));
++    if (source < 0) {
++      i += 512;
++      continue;
++    }
++    let start = i;
++    let from = source;
++    while (start > cursor && from && bytes[start - 1] === previous[from - 1]) {
++      start--;
++      from--;
++    }
++    i += 512;
++    while (i < bytes.length && from + i - start < previous.length && bytes[i] === previous[from + i - start])
++      i++;
++    matches.push({ target: start, source: from, length: i - start });
++    saved += i - start;
++    cursor = i;
++  }
++  if (!matches.length) return;
++  // Count, then (output offset, dictionary offset, length minus one), then
++  // literal bytes. Each match saves >=512 bytes and costs eight bytes.
++  const data = Buffer.alloc(1 + 8 * matches.length + bytes.length - saved);
++  data[0] = matches.length;
++  let at = 1,
++    pos = 1 + 8 * matches.length;
++  cursor = 0;
++  for (const { target, source, length } of matches) {
++    data.writeUInt16BE(target, at);
++    data.writeUInt32BE(source, at + 2);
++    data.writeUInt16BE(length - 1, at + 6);
++    at += 8;
++    pos += bytes.copy(data, pos, cursor, target);
++    cursor = target + length;
++  }
++  bytes.copy(data, pos, cursor);
++  return data;
++}
++
++export function pack(id: number, bytes: Uint8Array, dictionary: Uint8Array) {
++  const patch = delta(
++    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length),
++    Buffer.from(dictionary.buffer, dictionary.byteOffset, dictionary.length)
++  );
++  const payload = deflateRawSync(patch ?? bytes, { dictionary: dictionary.subarray(-32768) });
++  const frame = Buffer.alloc(9 + payload.length);
++  frame[0] = patch ? 2 : 1;
++  frame.writeUInt32BE(id, 1);
++  frame.writeUInt32BE(bytes.length, 5);
++  payload.copy(frame, 9);
++  return frame;
++}
+diff --git a/src/relay.js b/src/relay.js
+new file mode 100644
+index 0000000..9f29f8f
+--- /dev/null
++++ b/src/relay.js
+@@ -0,0 +1,111 @@
++import { Aes128Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core';
++import { LABEL } from './channel.js';
++
++// RFC 9180 Base mode, one fresh recipient key and one sender context per
++// direction. Authentication comes from the signed join, offer and answer.
++// Neither endpoint sends an application byte before verifying the other.
++const suite = new CipherSuite({
++  kem: new DhkemP256HkdfSha256(),
++  kdf: new HkdfSha256(),
++  aead: new Aes128Gcm(),
++});
++const encode = (data) => btoa(String.fromCharCode(...new Uint8Array(data)));
++function decode(value) {
++  if (typeof value !== 'string' || value.length !== 88) throw Error('Invalid relay key');
++  const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
++  if (bytes.length !== 65 || encode(bytes) !== value) throw Error('Invalid relay key');
++  return bytes;
++}
++function info(direction, binding) {
++  return new TextEncoder().encode(JSON.stringify(['term2-relay-v1', direction, ...binding]));
++}
++
++export async function recipient() {
++  const pair = await suite.kem.generateKeyPair();
++  return {
++    key: encode(await suite.kem.serializePublicKey(pair.publicKey)),
++    open: (enc, direction, binding) =>
++      suite.createRecipientContext({
++        recipientKey: pair.privateKey,
++        enc: decode(enc),
++        info: info(direction, binding),
++      }),
++  };
++}
++export async function sender(key, direction, binding) {
++  const context = await suite.createSenderContext({
++    recipientPublicKey: await suite.kem.deserializePublicKey(decode(key)),
++    info: info(direction, binding),
++  });
++  return { enc: encode(context.enc), context };
++}
++
++// Match byteChannel's ordered binary interface. Bound both directions, serialize
++// HPKE sequence numbers and discard async completions after revocation.
++export function encryptedChannel(outgoing, incoming, transmit, ended, confirmed) {
++  let closed = false;
++  const events = new EventTarget();
++  function close() {
++    if (closed) return;
++    closed = true;
++    events.dispatchEvent(new Event('close'));
++    ended();
++  }
++  function queue(transform, deliver, min, max) {
++    let tail = Promise.resolve(),
++      count = 0;
++    return (bytes) => {
++      if (closed) return;
++      if (++count > 32 || bytes.byteLength < min || bytes.byteLength > max) return close();
++      tail = tail
++        .then(async () => {
++          if (closed) return;
++          const result = await transform(bytes);
++          count--;
++          if (!closed) deliver(result);
++        })
++        .catch(close);
++    };
++  }
++  const channel = {
++    label: LABEL,
++    ordered: true,
++    binaryType: 'arraybuffer',
++    get readyState() {
++      return closed ? 'closed' : 'open';
++    },
++    addEventListener: events.addEventListener.bind(events),
++    onmessage: null,
++    // Browser-to-host pull grants one response chunk. It is already bounded
++    // by the number of streams and delivered in order. A four-byte request ID
++    // avoids a whole message/ACK round trip per chunk, even on idle SSE.
++    ...(confirmed
++      ? {
++          credit(id) {
++            const word = new DataView(new ArrayBuffer(4));
++            word.setUint32(0, id);
++            channel.send(word.buffer);
++          },
++        }
++      : { oncredit: null }),
++    close,
++    send: queue((bytes) => outgoing.context.seal(bytes), transmit, 0, 16396),
++    receive: queue(
++      (bytes) => incoming.open(bytes),
++      (data) => {
++        if (confirmed) {
++          // Empty authenticated first record proves the host accepted the answer.
++          if (data.byteLength !== 0) return close();
++          confirmed();
++          confirmed = undefined;
++        } else if (data.byteLength === 4 && channel.oncredit)
++          channel.oncredit(new DataView(data).getUint32(0));
++        else if (data.byteLength >= 8 && channel.onmessage) channel.onmessage({ data });
++        else close();
++      },
++      16,
++      16412
++    ),
++  };
++  return channel;
++}
+diff --git a/src/resume.js b/src/resume.js
+new file mode 100644
+index 0000000..5d401b2
+--- /dev/null
++++ b/src/resume.js
+@@ -0,0 +1,49 @@
++// Only the current page keeps a single bounded snapshot. A new attachment
++// offers its digest inside the encrypted request. The host can substitute a
++// reference only when the complete opening bytes are identical.
++export const MAX_PREFIX = 512 * 1024;
++export const INITIAL = ': connected\n\n';
++const encoder = new TextEncoder();
++
++export function snapshotCache() {
++  let latest;
++  return {
++    clear() {
++      latest = undefined;
++    },
++    async watch(url) {
++      const params = new URLSearchParams(url.search);
++      if (
++        !/^\/api\/agent\/sessions\/[\w-]+\/events$/.test(url.pathname) ||
++        params.get('format') !== 'direct-wire-v2'
++      )
++        return;
++      const after = params.get('after');
++      params.delete('after');
++      const key = url.pathname + '?' + params;
++      const prior = after && latest?.key === key && latest.id === after ? latest.bytes : undefined;
++      let hint;
++      if (prior) {
++        const hash = await crypto.subtle.digest('SHA-256', prior);
++        hint = { size: prior.length, digest: btoa(String.fromCharCode(...new Uint8Array(hash))) };
++      }
++      const decoder = new TextDecoder();
++      let tail = '';
++      return {
++        prior,
++        hint,
++        observe(bytes) {
++          const records = (tail + decoder.decode(bytes, { stream: true })).split('\n\n');
++          tail = records.pop();
++          if (tail.length > MAX_PREFIX) tail = tail.slice(-1);
++          for (const record of records) {
++            const id = /^event: snapshot\nid: (\d+)\ndata: /.exec(record)?.[1];
++            if (!id) continue;
++            const value = encoder.encode(INITIAL + record + '\n\n');
++            latest = value.length <= MAX_PREFIX ? { key, id, bytes: value } : undefined;
++          }
++        },
++      };
++    },
++  };
++}
+diff --git a/src/routes.ts b/src/routes.ts
+index f56f1a8..ed40316 100644
+--- a/src/routes.ts
++++ b/src/routes.ts
+@@ -13,7 +13,15 @@ const reads = [
+   '/api/term2/settings',
+ ].map((p) => new RegExp(`^${p}$`));
+ const turns = new RegExp(`^${session}/(messages|abort|interactions/(?:[a-zA-Z0-9_:-]|%3A){1,256})$`);
+-export type RequestFrame = { type: 'request'; id: number; method: string; path: string; body?: string };
++export type RequestFrame = {
++  type: 'request';
++  id: number;
++  method: string;
++  path: string;
++  body?: string;
++  accept?: string;
++  resume?: { size: number; digest: string };
++};
+ export function permit(req: RequestFrame) {
+   if (
+     typeof req.path !== 'string' ||

@@ -60,6 +60,9 @@ async function login(args, signal) {
   console.log(
     'Only approve in your own account. You are trusting this coordinator and signed-in account to control Term2 when --server runs.',
   );
+  console.log(
+    'If direct WebRTC fails, the coordinator can offer encrypted relays. Set TERM2_CONNECT_DIRECT_ONLY=1 when starting --server to require direct connections.',
+  );
   openAccount(origin, code);
   const end = Date.now() + 300000;
   while (Date.now() < end) {

@@ -69,6 +69,12 @@ signals. Leave the local browser, TUI and native cursor replay contracts
 intact. An incompatible host must reject the new format. Never recover by
 silently opening a full transcript.
 
+Personal servers advertise `x-term2-agent-view: 1` on their authenticated
+Connect WebSocket handshake, including when the owner requires direct
+connections. This lets Connect select the matching browser build before
+the chat opens. The header describes the host's supported format and grants
+no access. Older hosts can keep using their existing browser build.
+
 This design uses the existing outbound Connect path and end-to-end
 encryption. With encrypted WebSocket routing enabled, the benchmark must
 work with **zero** successful direct connections. A direct path may reduce

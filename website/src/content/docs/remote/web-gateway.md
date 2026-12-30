@@ -81,7 +81,7 @@ The gateway stays in the foreground and prints the pairing code to stderr. Confi
 
 ## Browser session behavior
 
-The browser loads a session snapshot and reconnects from the last sequence it applied. Stored event sequences can have gaps. Live observations have no cursor. Reload restores recorded history without restarting the turn or undoing tool effects.
+The local web client loads a session snapshot and reconnects from the last sequence it applied. Stored event sequences can have gaps. Live observations have no cursor. Reload restores recorded history without restarting the turn or undoing tool effects. [Term2 Connect](/term2/remote/connect/#follow-a-task) gets a fresh view of the task when it reconnects.
 
 In the browser model picker, use the Up and Down arrow keys to move through models and Enter to select the highlighted one. Provider tabs filter the list to one provider, and the search box filters by name, matching the terminal picker's ranking. The picker opens on **Favorites** when you have any among the listed models. **Current** refreshes the model list of the selected provider only; **All** refreshes every provider.
 
@@ -91,6 +91,16 @@ In an open chat, type `/goal <your goal>` and press Enter to set or replace its 
 
 See [shell sandbox restrictions](/term2/safety/sandbox/#read-only-gateway-sessions) for read-only workspace grants. A physically writable directory may be granted read-only access without granting runtime write permission.
 
+## Manage MCP servers
+
+Open **Settings → MCP servers** and select a local workspace to check each server’s connection status and tool count. Changes to user servers apply across workspaces. Project entries are read-only here. To change one, edit the project’s `.mcp.json`.
+
+Choose **Add MCP server** and enter a command for stdio or a URL for HTTP or SSE. Only add servers you trust. Stdio commands run on the host computer outside the chat sandbox.
+
+Choose **Add server** to save. If an HTTP or SSE server requires OAuth, choose **Sign in / OAuth** and open the authorization page.
+
+The editor hides saved environment variable and header values. You can save other changes without retyping them. To replace a hidden value, enter the same name and its new value.
+
 ## Edit a conversation
 
 When a chat is idle, open **⋯ → Edit conversation**. Expand one turn or choose **Full** to inspect every tool call and result. For example, expand a file read and hover over the remove button beside a screenshot. Only the image is highlighted. On touch screens, tap once to preview and again to remove it.
@@ -98,6 +108,12 @@ When a chat is idle, open **⋯ → Edit conversation**. Expand one turn or choo
 Editing a prompt here preserves later replies. Removing a prompt removes its whole turn, including the reply and tools. Shift-click a second checkbox to select a range. Check the highlighted scope and any prompt cache warning before choosing **Commit & fork**.
 
 The new chat opens without sending a message or running tools. The original keeps its history and attachments. Check later replies for references to removed material. Editing history cannot undo actions a tool already performed.
+
+## Remove a chat from web history
+
+In the sidebar, choose the trash icon beside a chat and confirm **Delete chat**. You need write access. Wait for running and background work to finish, resolve pending decisions and let queued messages clear first.
+
+This removes the chat from web history for everyone using that server. The original log stays available in the terminal.
 
 ## Command Syntax
 

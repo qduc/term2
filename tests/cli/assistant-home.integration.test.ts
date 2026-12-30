@@ -89,6 +89,82 @@ it.skipIf(process.platform === 'win32')(
   60000,
 );
 
+it.skipIf(process.platform === 'win32')(
+  'clears the shared desk only after the active model saves a handoff, with no extra turn on reopen',
+  async () => {
+    const w = (world = createWorld('term2-desk-clear'));
+    const memory = 'Lantern ships October 18.';
+    const provider = await startLoopbackProvider({
+      models: ['mock-alpha', 'mock-beta'],
+      turns: [
+        { text: 'Acknowledged the launch.' },
+        { text: 'invalid handoff' },
+        // Redacting this synthetic credential expands a valid 6000-character response beyond the read limit.
+        { text: JSON.stringify({ memory: 'a'.repeat(5982) + ' password=12345678' }) },
+        { text: JSON.stringify({ memory }) },
+        { text: 'New segment reply.' },
+        { text: 'Resumed.' },
+      ],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, { agent: { favoriteModels: ['mockprov/mock-beta'] } });
+      const cli = integrationCliPath();
+      const home = await runCli(w, cli, ['--assistant', '--home']);
+      expect(home.status, home.stderr).toBe(0);
+      const file = path.join(home.stdout.trim(), 'desk', 'HANDOFF.json');
+      const prior = JSON.stringify({ memory: 'Earlier launch plan.' });
+      fs.writeFileSync(file, prior);
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [cli, '--assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
+      });
+      const submit = (text: string) => sendLine(terminal, idle, text, { timeoutMs: 15000 });
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        await submit('Lantern on October 18. Scratch number 39402. password=fictional-example-1234');
+        await submit('/clear');
+        await terminal.waitForOutput('Context kept.');
+        expect(fs.readFileSync(file, 'utf8')).toBe(prior);
+        await submit('/clear');
+        expect(fs.readFileSync(file, 'utf8')).toBe(prior);
+        await submit('/clear');
+        await terminal.waitForOutput('Working context cleared.');
+        expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ memory });
+        for (const request of provider.requests().slice(1, 4)) {
+          expect(request.model).toBe('mock-beta');
+          expect(request.tools ?? []).toHaveLength(0);
+          const sent = JSON.stringify(request.messages);
+          expect(sent).toContain('Earlier launch plan.');
+          expect(sent).toContain('39402');
+          expect(sent).not.toContain('fictional-example-1234');
+          expect(sent).toContain('Acknowledged the launch.');
+        }
+        await submit('/clear');
+        expect(provider.requests()).toHaveLength(4);
+        await submit('What matters now?');
+      } finally {
+        terminal.dispose();
+      }
+      const resume = await runCli(w, cli, ['--assistant', '--once', 'Continue.']);
+      expect(resume.status, resume.stderr).toBe(0);
+      expect(provider.requests()).toHaveLength(6);
+      for (const request of provider.requests().slice(4)) {
+        const sent = JSON.stringify(request.messages);
+        expect(sent).toContain(memory);
+        expect(sent).toContain('What matters now?');
+        expect(sent).not.toContain('39402');
+        expect(sent).not.toContain('Earlier launch plan.');
+      }
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
+
 it('keeps earlier work context private to the desk and preserves custom instructions', async () => {
   const w = (world = createWorld('term2-existing-desk'));
   const provider = await startLoopbackProvider({ turns: [{ text: 'Ready.' }, { text: 'Hello.' }] });

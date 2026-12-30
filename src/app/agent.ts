@@ -83,6 +83,7 @@ import { deriveAuthorizedWorktreeScope } from '../delegation/subagents/worker-wo
 import type { ListWorktreesSync } from '../tools/workspace/worktree-inventory.js';
 import { getEnvInfo, getAgentsInstructions, agentsSources, promptDate } from '../session/prompts/environment.js';
 import { workContextSource } from './assistant/work-context.js';
+import { handoffSource } from './assistant/handoff.js';
 import { createPromptRefresh, type PromptSource, type PromptRefresh } from '../session/prompts/prompt-refresh.js';
 export { getEnvInfo, getAgentsInstructions } from '../session/prompts/environment.js';
 import { MemoryCapabilityBuilder } from '../tools/memory/memory-capabilities.js';
@@ -378,9 +379,10 @@ ${prompt}`;
   let agentsInstructions = sendProjectInstructions ? deps.projectInstructions ?? getAgentsInstructions(cwd, local) : '';
   const sources: PromptSource[] = [...local];
   if (local.length && assistantDesk) {
-    const work = workContextSource(cwd);
-    sources.push(work);
-    if (work.initial) agentsInstructions += `\n\n${work.name}:\n${work.initial}`;
+    for (const work of [workContextSource(cwd), handoffSource(cwd)]) {
+      sources.push(work);
+      if (work.initial) agentsInstructions += `\n\n${work.name}:\n${work.initial}`;
+    }
   }
   if (sendEnvironment) sources.push({ name: 'Current date', initial: date, read: promptDate });
 

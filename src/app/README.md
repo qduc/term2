@@ -496,6 +496,19 @@ instructions are enabled, through the same prompt refresh mechanism as
 AGENTS.md. It omits activity fingerprints. The launcher leaves the file alone.
 Saved answers grant no workspace access and never change model selection.
 
+The desk TUI sends an idle, revision-checked native rollover for `/clear`.
+It keeps the logical conversation, so connected clients see the same
+`session_rotated` event. Ordinary terminals continue to reset to a new session.
+For a manual desk rollover, `application-runtime.ts` calls `assistant/handoff.ts`
+under command ownership before preparing the next prompt. The active model
+gets the previous handoff, retained text messages and readable summaries.
+The review has isolated affinity and no tools. The model may choose an empty
+memory. Malformed output, provider errors and concurrent handoff edits reject
+the command. The private file is replaced atomically before rotation. If
+preparing or committing the rotation then fails, the checkpoint may already
+be saved while the old context remains. A successful rotation starts with
+empty provider history and the new handoff as project background.
+
 `--add NAME REPO [REF]` resolves the local source relative to the caller before
 changing directories. It adds a worktree on `assistant/NAME` and records its base
 in the board. A failed registration leaves the checkout intact. `--status` and

@@ -122,6 +122,17 @@ work. As in any Term2 chat, tool results can go to your chosen model and
 normal access and approval rules apply. The assistant's session browser stays
 within its workspace. Existing setup notes remain available as background.
 
+In the assistant terminal, `/clear` starts a fresh working context in the same
+chat. An open Connect client follows along. The active model reviews the
+current conversation text, available text summaries and previous handoff
+and decides what to keep in private `desk/HANDOFF.json`. This uses a separate
+tool-free request at your usual rate when there is text to review. If the
+review or save fails, your conversation stays in place.
+
+The handoff is background for future turns when project instructions are
+enabled. Earlier messages remain in history. Clearing context does not
+erase data, cancel background work or change your goal.
+
 ```bash
 term2 --assistant --home                  # Print the local Git home
 term2 --assistant                         # Pick up recent work in the shared chat

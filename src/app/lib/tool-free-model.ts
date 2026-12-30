@@ -9,7 +9,7 @@ export function toolFreeModel(
   settings: ISettingsService,
   surfaceSignal: AbortSignal,
   key: string,
-  purpose: 'approval' | 'introduction',
+  purpose: 'approval' | 'handoff',
 ) {
   const affinity = { conversationKey: key, cacheKey: key, routingKey: key };
   return {

@@ -63,7 +63,12 @@ export async function runConversationRollover(
   let candidate: DirectPreparedConfiguration | undefined;
   let installed = false;
   try {
-    const preparedRollover = await generation.runtime.rollover!(request.operation.request, owner.abort.signal);
+    const preparedRollover = await generation.runtime.rollover!(request.operation.request, owner.abort.signal, {
+      get history() {
+        return journal.liveReplay().history;
+      },
+      models: generation.runtime.models,
+    });
     if (preparedRollover.kind === 'rejected') return { result: finish(preparedRollover) };
     candidate = preparedRollover.generation;
     if (admission.closed || journal.failure || owner.abort.signal.aborted)

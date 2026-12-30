@@ -364,6 +364,25 @@ export async function listRewindTargets(connection: TuiConnection) {
   return result.targets;
 }
 
+/** Rotate the shared desk in place. Never retry or fall back to a separate session on failure. */
+export async function clearAssistant(
+  connection: TuiConnection,
+  notice: (text: string) => void,
+  expectedRevision?: string,
+) {
+  notice('Reviewing what to remember before clearing…');
+  const result = await sendNativeCommand(connection, {
+    type: 'rollover',
+    commandId: randomUUID(),
+    expectedRevision,
+    admission: 'idle',
+  });
+  if (result.kind === 'finished' && result.receipt.outcome?.kind === 'rolled_over')
+    return 'Working context cleared. Your assistant memory is still available.';
+  if (result.kind === 'rejected') return 'Context kept. ' + result.message;
+  return receiptNotice(result);
+}
+
 /** Reset has a direct successor response; rollover uses the keyed native command. */
 export async function resetSession(connection: TuiConnection): Promise<string> {
   const result = await connection.send({ type: 'reset' });

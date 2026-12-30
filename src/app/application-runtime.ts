@@ -33,6 +33,7 @@ import {
 } from './application-models.js';
 import { createNestedAuthorizer } from './application-nested.js';
 import { prepareSessionRollover } from './application-rollover.js';
+import { rememberBeforeClear } from './assistant/handoff.js';
 import { createDirectConfigMemoryBinding } from './config-memory.js';
 import { borrowDirectConfigSurfaceOptions } from './config-remote.js';
 import { prepareDirectConfiguration, type DirectConfiguredGeneration } from './config-runtime.js';
@@ -206,7 +207,9 @@ export function createDirectRuntimes(
       }
       const policy = { ...options, ...options.sessionPolicy?.(context.id, { binding: context.binding }) };
       const settings = createSessionSettings(policy, context);
-      if (process.env.TERM2_ASSISTANT_DESK === context.workspace.root && context.workspace.target === 'local') {
+      const assistantDesk =
+        process.env.TERM2_ASSISTANT_DESK === context.workspace.root && context.workspace.target === 'local';
+      if (assistantDesk) {
         // Compact the working context in place. Milestone reminders otherwise
         // ask the agent to move the conversation into a new session.
         settings.set('agent.sessionRollover.enabled', false, { persist: false });
@@ -393,9 +396,29 @@ export function createDirectRuntimes(
         readonly settings: ProfileSelection['settings'];
         readonly bound?: { readonly port: DirectContextPort; readonly capabilities: DirectContextCapabilities };
       } = { context, settings: initialSettings };
-      const rollover: DirectRolloverPreparer = (request, signal) => {
+      const rollover: DirectRolloverPreparer = async (request, signal, snapshot) => {
         const { bound } = installed;
         if (!bound) throw new Error('This session has not finished starting.');
+        if (assistantDesk && !request) {
+          try {
+            if (context.workspace.access !== 'read_write') throw new Error('Read-only workspace');
+            await rememberBeforeClear(
+              context.workspace.root,
+              installed.context.model,
+              installed.settings,
+              snapshot.models,
+              snapshot.history,
+              signal,
+            );
+          } catch {
+            // A provider or parser exception may contain private conversation text.
+            return {
+              kind: 'rejected',
+              code: 'failed',
+              message: 'Could not save assistant memory. Check the model and desk/HANDOFF.json before retrying.',
+            };
+          }
+        }
         return prepareSessionRollover({
           // The bare id the session browser reads it by, as legacy names its sessions.
           previousSessionId: nativeBrowserId(bound.port.backingSessionId),

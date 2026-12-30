@@ -745,8 +745,8 @@ export function createShellToolDefinition(deps: {
    * children are `readOnly` without this, so `sandbox.enabled` still governs them.
    */
   readSession?: boolean;
-  /** Whether this session may honor an approved unsandboxed request. */
-  allowUnsandboxed?: boolean;
+  /** 'when-disabled' permits host execution only while the user has turned off the sandbox. */
+  allowUnsandboxed?: boolean | 'when-disabled';
 }): ShellToolDefinition {
   const {
     loggingService,
@@ -769,7 +769,7 @@ export function createShellToolDefinition(deps: {
     gatewayMode = false,
     readOnly = false,
     readSession = false,
-    allowUnsandboxed = true,
+    allowUnsandboxed: hostAccess = true,
   } = deps;
   const readOnlyFilesystem = readOnly || readSession;
   const deniedReadByCallId = new Map<string, DeniedReadInfo>();
@@ -786,13 +786,12 @@ export function createShellToolDefinition(deps: {
   const shellDescription = orchestratorMode
     ? SHELL_DESCRIPTION_ORCHESTRATOR
     : getShellDescription(resolvedSearchViaShell);
-  // Read per call: the sandbox can be toggled while a session is running, and a
-  // stale value would let needsApproval and execute disagree about Docker. A read
-  // session's only confinement is the sandbox, so the setting does not apply to it.
+  // Read per call so host access and Docker approval track live toggles.
+  // Read sessions always require the sandbox, regardless of user preference.
   const isSandboxEnabled = () => readSession || settingsService.get('sandbox.enabled') !== false;
-  // A read session cannot escape the sandbox and SSH never uses it, so neither gets the note.
+  // Only a session allowed to request an escape can act on the fallback note.
   const sandboxNote =
-    readSession || !allowUnsandboxed || executionContext?.getSSHService() || !isSandboxEnabled()
+    readSession || hostAccess !== true || executionContext?.getSSHService() || !isSandboxEnabled()
       ? ''
       : sandboxUnavailableNote(shellSandboxRunner.knownAvailability?.());
 
@@ -900,6 +899,8 @@ export function createShellToolDefinition(deps: {
         _context !== null && typeof _context === 'object' && APPROVED_SHELL_ESCAPE in _context
           ? _context[APPROVED_SHELL_ESCAPE]
           : undefined;
+      const sandboxEnabled = isSandboxEnabled();
+      const allowUnsandboxed = hostAccess === 'when-disabled' ? !sandboxEnabled : hostAccess;
       if (sandbox === 'unsandboxed' && !allowUnsandboxed) {
         if (escapeCwd === undefined) {
           return 'Error: This session cannot run this command outside the sandbox without an explicit outside-sandbox grant. Command not executed.';
@@ -908,7 +909,6 @@ export function createShellToolDefinition(deps: {
         }
       }
       const sessionId = getConversationSessionId(_context);
-      const sandboxEnabled = isSandboxEnabled();
       const sshService = executionContext?.getSSHService();
       if (!sshService && !existsSync(cwd)) {
         return `Error: Working directory no longer exists: ${cwd}`;

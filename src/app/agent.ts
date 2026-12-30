@@ -422,7 +422,7 @@ ${prompt}`;
     sandboxChildRegistry: scopedSandbox?.childRegistry,
     readOnly,
     readSession,
-    allowUnsandboxed: deps.allowUnsandboxed,
+    allowUnsandboxed: assistantDesk && deps.allowUnsandboxed ? 'when-disabled' : deps.allowUnsandboxed,
   });
   const features: FeatureSelection = {
     web: hasCapability('web'),

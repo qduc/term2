@@ -106,12 +106,11 @@ async function launchDaemonSession(
   // Each launch sees settings.json as it is now, as each in-process run reads it at start.
   deps.productSettings.reloadIfChangedOnDisk();
 
-  // Only an explicit local sandbox-off choice can grant host access. A shared
-  // desk has one tool surface for both clients, even for terminal launches.
+  // A reconnect carries the previous sandbox setting. It is still a preference,
+  // unlike an explicit requirement or a server lease covering both clients.
   if (deps.desk) {
-    const sandbox = params.sandboxEnabled ?? deps.productSettings.get('sandbox.enabled');
-    const requireSandbox = params.requireSandbox === true || deps.deskShared?.() !== false || sandbox !== false;
-    params = { ...params, requireSandbox, sandboxEnabled: requireSandbox };
+    const requireSandbox = params.requireSandbox === true || deps.deskShared?.() !== false;
+    params = { ...params, requireSandbox, ...(requireSandbox ? { sandboxEnabled: true } : {}) };
   }
 
   const root = 'cwd' in params ? canonicalizeLocalCwd(params.cwd) : await deps.resolveWorkspaceRoot(params.workspaceId);

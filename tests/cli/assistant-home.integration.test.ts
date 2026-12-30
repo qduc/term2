@@ -58,6 +58,45 @@ it.skipIf(process.platform === 'win32')(
 );
 
 it.skipIf(process.platform === 'win32')(
+  'lets a local assistant change a carried sandbox preference and tighten it again in the same terminal',
+  async () => {
+    const w = (world = createWorld('term2-desk-toggle'));
+    const probe = { call: { tool: 'shell', args: { command: 'echo fixture-ran', sandbox: 'unsandboxed' } } };
+    const provider = await startLoopbackProvider({
+      turns: [probe, { text: 'First.' }, probe, { text: 'Second.' }, probe, { text: 'Third.' }],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, { sandbox: { enabled: false }, shell: { autoApproveMode: 'always' } });
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [integrationCliPath(), '--assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, SANDBOX_ENABLED: 'true', [HARNESS_IDLE_ENV]: idle },
+      });
+      const submit = (text: string) => sendLine(terminal, idle, text, { timeoutMs: 15000 });
+      const lastResult = () => toolResults(provider.requests().at(-1)!).at(-1)?.text;
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        await submit('Check the inherited setting.');
+        expect(lastResult()).toContain('explicit outside-sandbox grant');
+        await submit('/sandbox ');
+        await submit('Retry locally.');
+        expect(lastResult()).toContain('fixture-ran');
+        await submit('/sandbox ');
+        await submit('Check again.');
+        expect(lastResult()).toContain('explicit outside-sandbox grant');
+      } finally {
+        terminal.dispose();
+      }
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
+
+it.skipIf(process.platform === 'win32')(
   'opens the actual assistant chat after model selection and leaves discovery to that conversation',
   async () => {
     const w = (world = createWorld('term2-first-chat'));

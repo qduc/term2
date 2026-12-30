@@ -102,7 +102,7 @@ export type DirectRuntimeOptions = {
   /** Bound to one session, never to whichever session a client shows now. Its workspace comes from authority. */
   readonly surface: (
     sessionId: string,
-    context?: { readonly workspace: Workspace; readonly binding?: DirectBinding },
+    context?: { readonly workspace: Workspace; readonly binding?: DirectBinding; readonly requireSandbox?: boolean },
   ) => DirectLauncherSurface;
   /** Optional async per-session surface preparation (e.g. opening a per-session SSH connection). */
   readonly prepareSurface?: (
@@ -241,7 +241,11 @@ export function createDirectRuntimes(
         binding: context.binding,
       });
       const suppliedSurfaceOptions = {
-        ...options.surface(context.id, { workspace: context.workspace, binding: context.binding }),
+        ...options.surface(context.id, {
+          workspace: context.workspace,
+          binding: context.binding,
+          requireSandbox: policy.requireSandbox,
+        }),
         ...prepared?.surface,
         trimConfig: () => trimConfig,
         sandboxAvailable,

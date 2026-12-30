@@ -554,6 +554,15 @@ registration of a local tool surface checks for a racing lease. Neither
 client can share an unsandboxed runtime. The same conversation can be
 reopened under a different policy after clients disconnect.
 
+Reattaching a terminal carries its last live sandbox setting, even when the
+saved preference differs. A local user can change it with `/sandbox`. While
+the sandbox is on, requesting an unsandboxed retry does not grant the
+assistant host access. A server lease or explicit isolation requirement
+also prevents changing that setting. Rebuilding the CLI without changing
+the package version leaves an existing daemon running its previous code.
+Check the assistant store's daemon startup time and live session settings
+when diagnosing a retry after an upgrade.
+
 Daemon mode is the default (D017). `daemonModeEnabled()` in
 `src/app/daemon/host-mode/daemon-mode.ts` is false for `--in-process` (stripped
 by `takeInProcessFlag` in `cli.ts`, which sets `TERM2_IN_PROCESS=1` so `/restart`

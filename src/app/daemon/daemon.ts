@@ -218,12 +218,14 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         const { flags, isAcp } = launchMode(sessionId, policyForSession(sessionId));
         const supervised = !binding && flags?.supervised === true;
         // A web reopen can have no local launch, or follow an interrupted one.
-        if (desk && (activeServeLeases.deskShared || flags?.requireSandbox !== false)) {
+        if (desk) {
+          const requireSandbox = activeServeLeases.deskShared || flags?.requireSandbox !== false;
           return {
-            requireSandbox: true,
+            requireSandbox,
             supervised,
             refuseSetting(key, value) {
-              if (key === 'sandbox.enabled' && value !== true)
+              // A terminal may have been open before the server started.
+              if (key === 'sandbox.enabled' && value !== true && (requireSandbox || activeServeLeases.deskShared))
                 throw new Error('This assistant session requires a sandbox. Reopen locally with the server stopped.');
             },
           };
@@ -242,7 +244,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         if (serveSurface) return serveSurface;
         const policy = policyForSession(sessionId);
         const { flags, isHeadless, isAcp } = launchMode(sessionId, policy);
-        const allowUnsandboxed = !isAcp && !(flags?.requireSandbox ?? !!desk);
+        const allowUnsandboxed = !isAcp && (desk ? ctx?.requireSandbox === false : !flags?.requireSandbox);
         activeServeLeases.recordSessionPosture(sessionId, {
           workspaceAccess: ctx?.workspace.access ?? 'read_write',
           allowUnsandboxed,
@@ -388,7 +390,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       app: localOwnerApp,
       launches,
       saved: product.service,
-      sandboxWithoutLaunch: !!desk,
+      ...(desk ? { deskShared: () => activeServeLeases.deskShared } : {}),
     });
     const baseV11Port = createDaemonV11Port({
       ...(desk ? { desk, deskShared: () => activeServeLeases.deskShared } : {}),

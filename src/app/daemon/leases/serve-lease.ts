@@ -108,6 +108,21 @@ export class DaemonServeLeaseManager {
     return this.#leases.size > 0 || this.#closingLeases.size > 0;
   }
 
+  // A local assistant can toggle its sandbox while open. Require both the
+  // requested setting and the tools enforcing it to agree before sharing.
+  #currentPosture(sessionId: string): LiveSessionPosture | undefined {
+    const posture = this.#liveSessionPosture.get(sessionId);
+    if (
+      this.deps.desk &&
+      posture?.allowUnsandboxed &&
+      this.#app?.liveSettings(sessionId)?.getDynamic('sandbox.enabled') === true &&
+      this.#app.enforcedSettings(sessionId)?.getDynamic('sandbox.enabled') === true
+    ) {
+      return { ...posture, allowUnsandboxed: false };
+    }
+    return posture;
+  }
+
   recordSessionPosture(sessionId: string, posture: LiveSessionPosture): void {
     // A lease can start while a local launch is preparing its tools.
     if (this.deps.desk && posture.allowUnsandboxed && this.deskShared) {
@@ -250,7 +265,7 @@ export class DaemonServeLeaseManager {
     }
     const stateDir = prepareServeStateDir(params.stateDir);
     const desk = this.deps.desk;
-    if (desk && [...this.#liveSessionPosture.values()].some((posture) => posture.allowUnsandboxed)) {
+    if (desk && [...this.#liveSessionPosture.keys()].some((id) => this.#currentPosture(id)?.allowUnsandboxed)) {
       throw new ClientApiRpcError(
         'busy',
         'Close the unsandboxed assistant first, start the server, then reopen the terminal to share the sandboxed conversation.',
@@ -324,7 +339,7 @@ export class DaemonServeLeaseManager {
         allowUnboundLocal: true,
         ownerUserId: params.localOwnerUserId,
         allowWrite: params.allowWrite,
-        liveSessionPosture: (sessionId) => this.#liveSessionPosture.get(sessionId),
+        liveSessionPosture: (sessionId) => this.#currentPosture(sessionId),
       });
       ledger = new SqliteReplayLedger(path.join(stateDir, 'replay.sqlite'));
       const app = this.#app;

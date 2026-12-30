@@ -1288,7 +1288,7 @@ describe('term2 serve (child process)', () => {
 });
 
 /** A running gateway with one writable folder, one project rule, one skill and a recording model. */
-async function startContextHarness(memoryEnabled = true) {
+async function startContextHarness(memoryEnabled = true, desk = false) {
   const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'serve-context-')));
   disposables.push(() => rmSync(home, { recursive: true, force: true }));
   const stateDir = path.join(home, 'gateway-state');
@@ -1323,6 +1323,7 @@ async function startContextHarness(memoryEnabled = true) {
       [
         cliPath(),
         'serve',
+        ...(desk ? ['--desk', root, '--desk-model', 'mockprov/gpt-6.2-mock'] : []),
         '--state-dir',
         stateDir,
         '--local-owner',
@@ -1384,7 +1385,7 @@ async function startContextHarness(memoryEnabled = true) {
     return selected.workspaceId as string;
   };
   await rpc('/workspaces', null, 'workspace_list');
-  const workspaceId = await open('read_write');
+  const workspaceId = desk ? 'desk' : await open('read_write');
 
   let sent = 0;
   const readConfig = (sessionId: string) =>
@@ -1523,6 +1524,29 @@ it('forks through authenticated HTTP and recovers the same idle child after rest
 }, 120_000);
 
 describe('web chat context selection (child process)', () => {
+  it('serves only the desk, keeps its instructions and model across restart and leaves normal defaults alone', async () => {
+    const h = await startContextHarness(false, true);
+    const list = await h.rpc('/workspaces', null, 'workspace_list');
+    expect(list.workspaces).toEqual([
+      { workspaceId: 'desk', kind: 'directory', label: 'Assistant', access: 'read_write' },
+    ]);
+    const denied = await socketRequest(
+      h.socketPath,
+      'POST',
+      '/private/agent/v1/sessions',
+      { workspaceId: 'host' },
+      sign('user-1', 'session_create', { workspaceId: 'host' }),
+    );
+    expect(denied.status).toBe(403);
+    const first = await h.chat({ kind: 'inherited' });
+    expect(first.model).toBe('gpt-6.2-mock');
+    expect(JSON.stringify(first.messages)).toContain('PROJECT_RULE_V1');
+    await h.restart();
+    expect((await h.say(first.id)).model).toBe(first.model);
+    const file = path.join(resolveSettingsDirectory({ homeDir: h.home }), 'settings.json');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).agent.modelSelection.model).toBe('serve-mock-model');
+  }, 120_000);
+
   it('appends changed local context without rewriting earlier messages or repeating updates', async () => {
     const h = await startContextHarness(false);
     const first = await h.chat({ kind: 'inherited' });

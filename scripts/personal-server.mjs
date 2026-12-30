@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
@@ -11,8 +12,11 @@ import { service } from './personal-service.mjs';
 import { validateLink } from 'term2-connect/src/uplink.ts';
 import { attach } from './personal-uplink.mjs';
 
-const directory = join(process.env.TERM2_CONFIG_DIR || envPaths('term2').config, 'connect');
-const file = join(directory, 'machine.json');
+const config = process.env.TERM2_CONFIG_DIR || envPaths('term2').config;
+let directory = join(config, 'connect');
+let file = join(directory, 'machine.json');
+export const deskArgs = [];
+const instruction = (command) => 'term2 ' + command + (deskArgs.length ? ' --desk <directory>' : '');
 const validName = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 
 function checkDirectory() {
@@ -43,7 +47,7 @@ async function login(args, signal) {
     throw Error('Use an HTTPS coordinator origin or http://127.0.0.1:PORT');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   checkDirectory();
-  if (existsSync(file)) throw Error('Already registered. Run term2 --logout-connect first.');
+  if (existsSync(file)) throw Error(`Already registered. Run ${instruction('--logout-connect')} first.`);
   const post = (path, headers) =>
     fetch(origin + path, {
       method: 'POST',
@@ -76,17 +80,34 @@ async function login(args, signal) {
     if (result.name !== name) throw Error('Machine name mismatch');
     validateLink(origin, result.token);
     writeFileSync(file, JSON.stringify({ name, origin, token: result.token }), { mode: 0o600, flag: 'wx' });
-    console.log(`Registered ${name}.` + (signal ? '' : ' Run term2 --server to enable remote control.'));
+    console.log(`Registered ${name}.` + (signal ? '' : ` Run ${instruction('--server')} to enable remote control.`));
     return;
   }
-  throw Error('Registration expired. Run term2 --login-connect again.');
+  throw Error(`Registration expired. Run ${instruction('--login-connect')} again.`);
 }
 
 export async function run([command, ...args]) {
+  // Bind the registration and the gateway to the same canonical directory.
+  // A regular server must never use a desk's registration, or vice versa.
+  if (args[0] === '--desk') {
+    if (!args[1] || args[1].startsWith('-')) throw Error('--desk requires a directory');
+    const root = realpathSync(args[1]);
+    if (!lstatSync(root).isDirectory()) throw Error('--desk requires a directory');
+    const id = 'desk-' + createHash('sha256').update(root).digest('hex');
+    directory = join(config, id);
+    file = join(directory, 'machine.json');
+    deskArgs.push('--desk', root, '--state-dir', join(envPaths('term2').log, id));
+    args.splice(0, 2);
+    if (command === '--server' && args[0] === '--desk-model') {
+      if (!args[1]) throw Error('--desk-model requires provider/model');
+      deskArgs.push(...args.splice(0, 2));
+    }
+    if (args[0] && !args[0].startsWith('--')) throw Error('Desk mode supports foreground servers only');
+  }
   if (command === '--server' && ['install', 'status', 'stop', 'uninstall'].includes(args[0])) return service(args);
   if (command === '--login-connect') return login(args);
   if (command === '--logout-connect') {
-    if (args.length) throw Error('Usage: term2 --logout-connect');
+    if (args.length) throw Error('Usage: ' + instruction('--logout-connect'));
     if (existsSync(file)) {
       checkDirectory();
       unlinkSync(file);
@@ -123,11 +144,15 @@ export async function connect(local, scratch, args, signal) {
     const { values } = parseArgs({ args, options: { name: { type: 'string' }, origin: { type: 'string' } } });
     const current = readRegistration();
     if ((values.name && current.name !== values.name) || (values.origin && current.origin !== values.origin))
-      throw Error('Already registered elsewhere. Run term2 --logout-connect first');
+      throw Error(`Already registered elsewhere. Run ${instruction('--logout-connect')} first`);
   }
   if (!existsSync(file)) {
     if (!(await optIn(args, signal))) {
-      console.log('Local only. Run term2 --login-connect and restart --server to enable remote control.');
+      console.log(
+        deskArgs.length
+          ? 'Local only. Restart this desk in a terminal and choose y to enable remote control.'
+          : 'Local only. Run term2 --login-connect and restart --server to enable remote control.',
+      );
       return;
     }
     await login(args, signal);
@@ -149,7 +174,7 @@ export async function connect(local, scratch, args, signal) {
       QRCode.toString(`${registration.origin}/account`, { type: 'terminal', small: true }, (error, qr) => {
         if (!error && stripVTControlCharacters(qr.split('\n')[0]).length < process.stdout.columns) console.log(qr);
       });
-      console.log('To run in the background, stop this server and run term2 --server install.');
+      if (!deskArgs.length) console.log('To run in the background, stop this server and run term2 --server install.');
     },
   });
 }

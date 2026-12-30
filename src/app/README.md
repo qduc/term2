@@ -466,6 +466,16 @@ catalog notifications target the new runtime.
 
 ## Which host a launch uses
 
+The optional `term2 --server --desk <directory>` mode gives Connect a separate
+computer registration and web chat store per canonical directory. Its launcher
+passes `serve --desk <absolute-path> --state-dir <dedicated-path>`. Only the
+in-process host implements this contract. It admits one static directory
+grant, omits the host grant, saved folders and workspace administration,
+and retains sandbox and approval checks. `--desk-model provider/model` sets
+the new chat default and medium reasoning in memory. Local provider accounts
+and settings remain shared. This is a separate workspace, not OS isolation.
+Use foreground mode. The standard installed service runs the normal gateway.
+
 Daemon mode is the default (D017). `daemonModeEnabled()` in
 `src/app/daemon/host-mode/daemon-mode.ts` is false for `--in-process` (stripped
 by `takeInProcessFlag` in `cli.ts`, which sets `TERM2_IN_PROCESS=1` so `/restart`

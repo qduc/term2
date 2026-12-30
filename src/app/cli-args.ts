@@ -252,6 +252,7 @@ export const helpText = (): string => `
   Personal remote control (packaged web build)
     $ term2 --login-connect [--name <machine>] [--origin <coordinator>]
     $ term2 --server [--port <port>] [--read-only] [--name <machine>] [--origin <coordinator>]
+    $ term2 --server --desk <directory> [--desk-model <provider/model>] [--port <port>]
       Start the local UI. On first interactive use, choose whether to enable remote access.
     $ term2 --server install|status|stop|uninstall   Manage an optional per-user persistent server
     $ term2 --logout-connect                        Disconnect and forget this host credential

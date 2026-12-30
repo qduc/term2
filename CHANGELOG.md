@@ -1,3 +1,12 @@
+## [2.16.0] - 2026-12-30
+
+### Features
+
+- Open **Settings → MCP servers** in the web UI to check connections and tool counts, manage user-level stdio, HTTP and SSE servers, and sign in with OAuth. Project entries remain read-only.
+- Term2 Connect can use encrypted TURN or WebSocket fallback when the coordinator enables it. Check the active path in the computer menu or set `TERM2_CONNECT_DIRECT_ONLY=1` on the host to require a direct connection.
+- Follow remote work from your phone, open **View activity** to inspect tool steps, and check whether your computer received a prompt or stopped the intended turn after a connection drop.
+- Choose **Delete chat** in the web sidebar to remove an idle chat from that server’s web history. The terminal retains the original log.
+
 ## [2.15.0] - 2026-12-27
 
 ### Features

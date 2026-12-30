@@ -106,6 +106,7 @@ export function attach(config) {
       headers: {
         Authorization: `Bearer ${token}`,
         'x-term2-account-access': '1',
+        'x-term2-agent-view': '1',
         ...(fallback ? { 'x-term2-fallback': '1' } : {}),
       },
       maxPayload: 98304,

@@ -1,7 +1,7 @@
 import { TERM2_WIRE_PROTOCOL } from '@/lib/term2/types';
 
 /** Event formats the gateway streams and this route passes through unchanged. */
-const EVENT_FORMATS = new Set<string>([TERM2_WIRE_PROTOCOL, 'direct-wire-v2']);
+const EVENT_FORMATS = new Set<string>([TERM2_WIRE_PROTOCOL, 'direct-wire-v2', 'agent-view-v1', 'agent-detail-v1']);
 import { Readable } from 'node:stream';
 import { term2GatewayClient } from '@/lib/server/term2-gateway-client.js';
 import { LOCAL_OWNER_USER_ID } from '@/lib/server/gateway-config.js';
@@ -33,11 +33,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
     if (headerFormat !== null && headerFormat !== format) throw new LocalValidationError('Conflicting event format');
     const queryCursor = url.searchParams.get('after');
     const headerCursor = request.headers.get('last-event-id');
+    if ((format === 'agent-view-v1' || format === 'agent-detail-v1') && (queryCursor !== null || headerCursor !== null))
+      throw new LocalValidationError('Agent views require a fresh observation');
     if (queryCursor !== null && headerCursor !== null && queryCursor !== headerCursor) throw new LocalValidationError('Conflicting event cursors');
     let after = queryCursor ?? headerCursor;
     after = validateEventCursor(after);
     if (after !== null && (!Number.isSafeInteger(Number(after)) || Number(after) <= 0)) throw new LocalValidationError('Invalid accepted cursor');
-    const query = `?format=${format}${after ? `&after=${after}` : ''}${taskText === 'delta' ? '&taskText=delta' : ''}${images === 'ref' ? '&images=ref' : ''}${history === 'deferred' ? '&history=deferred' : ''}`;
+    let query = `?format=${format}${after ? `&after=${after}` : ''}${taskText === 'delta' ? '&taskText=delta' : ''}${images === 'ref' ? '&images=ref' : ''}${history === 'deferred' ? '&history=deferred' : ''}`;
+    if (format === 'agent-detail-v1') {
+      const ref = url.searchParams.get('ref') ?? '';
+      const offset = url.searchParams.get('offset') ?? '';
+      if (!/^[a-f0-9]{32}$/.test(ref) || !/^\d{1,9}$/.test(offset))
+        throw new LocalValidationError('Invalid agent detail selector');
+      query += `&ref=${ref}&offset=${offset}`;
+    }
 
     const upstreamPromise = term2GatewayClient.stream({
       userId: LOCAL_OWNER_USER_ID,

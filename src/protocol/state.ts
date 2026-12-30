@@ -2,7 +2,7 @@
 import type { DirectSessionState, DirectToolDisplay } from '../session/facade-types.js';
 import type { DirectDisplayTool } from '../session/state.js';
 import { isSubscriptionProvider } from '../model/cost/subscription-providers.js';
-import { DIRECT_PROTOCOL_VERSION, type WireEvent, type WireSnapshot } from './wire.js';
+import type { WireEvent, WireSnapshot } from './wire.js';
 import { publicCommandReceipt } from './command-receipts.js';
 import { publicQueue } from './queue.js';
 import { withInterruptedTasks } from './tasks.js';
@@ -22,54 +22,7 @@ function firstById<T>(items: readonly T[], key: (item: T) => string): Map<string
   return byId;
 }
 
-/** Replay always begins empty. Every non-empty cut is folded from the accepted prefix. */
-export function emptyWireSnapshot({
-  id,
-  model: { provider, model },
-}: Pick<DirectSessionState, 'id' | 'model'>): WireSnapshot {
-  return {
-    protocolVersion: DIRECT_PROTOCOL_VERSION,
-    sessionId: id,
-    backingSessionId: id,
-    seq: 0,
-    status: 'idle',
-    model: { provider, model },
-    configuration: { model: { provider, model } },
-    activeTurnId: null,
-    activeTurnStartedAt: null,
-    messages: [],
-    tools: [],
-    branches: [],
-    unmatchedToolResults: [],
-    pendingInteractions: [],
-    pendingBudgets: [],
-    budgetObservations: [],
-    turnResults: [],
-    requestCosts: [],
-    commands: [],
-    notifications: { notices: [], deliveries: [] },
-    admissions: [],
-    usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
-    reasoning: '',
-    reasoningIdentity: null,
-    retryEligibility: { turn: false, tool: false },
-    queue: [],
-    queueRevision: 0,
-    queueState: 'idle',
-    queuePauseReason: null,
-    submissions: [],
-    tasks: [],
-    cost: null,
-    goal: null,
-    goalGeneration: 0,
-    goalProposal: null,
-    verification: null,
-    notices: [],
-    lastError: null,
-    terminal: null,
-    timeline: [],
-  };
-}
+export { emptyWireSnapshot } from './fold/lifecycle.js';
 
 /** Reconcile transcript detail and overlay runtime state after the accepted prefix, never derive its outcomes again. */
 export function snapshotDirectState(state: DirectSessionState, folded: WireSnapshot): WireSnapshot {

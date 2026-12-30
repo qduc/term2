@@ -1,5 +1,51 @@
 import { completedFinalText } from './final-text.js';
-import type { WireEvent, WireSnapshot } from './wire-types.js';
+import { DIRECT_PROTOCOL_VERSION, type WireEvent, type WireModel, type WireSnapshot } from './wire-types.js';
+
+/** Replay always begins empty. Every non-empty cut is folded from the accepted prefix. */
+export function emptyWireSnapshot({ id, model: { provider, model } }: { id: string; model: WireModel }): WireSnapshot {
+  return {
+    protocolVersion: DIRECT_PROTOCOL_VERSION,
+    sessionId: id,
+    backingSessionId: id,
+    seq: 0,
+    status: 'idle',
+    model: { provider, model },
+    configuration: { model: { provider, model } },
+    activeTurnId: null,
+    activeTurnStartedAt: null,
+    messages: [],
+    tools: [],
+    branches: [],
+    unmatchedToolResults: [],
+    pendingInteractions: [],
+    pendingBudgets: [],
+    budgetObservations: [],
+    turnResults: [],
+    requestCosts: [],
+    commands: [],
+    notifications: { notices: [], deliveries: [] },
+    admissions: [],
+    usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+    reasoning: '',
+    reasoningIdentity: null,
+    retryEligibility: { turn: false, tool: false },
+    queue: [],
+    queueRevision: 0,
+    queueState: 'idle',
+    queuePauseReason: null,
+    submissions: [],
+    tasks: [],
+    cost: null,
+    goal: null,
+    goalGeneration: 0,
+    goalProposal: null,
+    verification: null,
+    notices: [],
+    lastError: null,
+    terminal: null,
+    timeline: [],
+  };
+}
 
 /** Public selection from the accepted edit, not a second read of provider history. */
 export function historyObservation(

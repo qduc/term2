@@ -131,12 +131,15 @@ production logs.
 
 V2 SSE, hydration and configuration use `?format=agent-wire-v2`. An optional
 `x-term2-event-format` header must agree with query negotiation. In SSE, this
-header also accepts `direct-wire-v2`.
+header also accepts `direct-wire-v2`, `agent-view-v1` and `agent-detail-v1`.
+The [remote browser formats](16-remote-agent.md#http-interface) use the same
+session assertion and workspace grant. Each attachment starts fresh, without
+a replay cursor.
 SSE/configuration reject unknown or conflicting formats. `format=direct` remains
 the explicit native snapshot/live transport; it is not a browser fallback.
 `format=direct-wire-v2` (SSE only) sends native `WireEvent`s unchanged, one
 `accepted`/`live`/`snapshot` frame per Session publication, for clients that fold
-with the shared fold (`src/protocol/fold/`). The current web transcript uses this stream
+with the shared fold (`src/protocol/fold/`). The local web transcript uses this stream
 (`openDirectEvents` in [term2.ts](../../web-client/lib/api/term2.ts)).
 `directWireV2EventStream` in [server-sse.ts](../../src/host/server-sse.ts)
 defines its envelope and ordering. In this format, an observation failure sends

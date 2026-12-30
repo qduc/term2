@@ -10,6 +10,7 @@ import { TranscriptViewProvider, useChatFacts, useSessionView, useShell, useShel
 import { DiagnosticsDetails, FirstMessagePreview, LiveStatusLine, PendingInteraction } from './TranscriptTail';
 import { TranscriptPin, useTranscriptScroll } from './TranscriptScroll';
 import { TranscriptTurns } from './TranscriptTurns';
+import { RemoteActivity } from './RemoteActivity';
 import { WelcomeChecklist } from './WelcomeChecklist';
 
 /** The chat column: header, status banner, the scrolling transcript and the dock with the message box. */
@@ -108,6 +109,7 @@ export function ChatColumn() {
               <SessionNotices />
               <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
                 <LiveStatusLine />
+                <RemoteActivity />
                 <RunningTasksIndicator />
               </div>
               <PendingInteraction />

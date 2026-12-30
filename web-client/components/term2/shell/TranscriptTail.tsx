@@ -5,6 +5,7 @@ import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { Button } from '@/components/ui/button';
 import { shellSandboxMachineFact } from '../../../lib/term2/shell-sandbox-notice';
 import { currentTag } from '../../../lib/term2/shell-machine';
+import { canSubmitSessionMessage } from '../../../lib/term2/shell/open-session';
 import { InteractionPanel } from '../InteractionPanel';
 import { UserBubble } from '../MessageActions';
 import { NativeEvidence } from '../NativeEvidence';
@@ -41,12 +42,24 @@ export function LiveStatusLine() {
   const runningTurnStartedAt = useChatFacts((f) => f.runningTurnStartedAt);
   const sessionId = useChatFacts((f) => f.sessionId);
   const liveTps = useLiveStreamingSpeed();
-  const confirmationUnknown = useShellState((s) => Boolean(s.firstSend?.uncertain && !s.sending));
-  const { dispatch } = useShell();
-  if (firstSendPending && confirmationUnknown) return (
-    <div className="flex items-center gap-2 text-ui text-muted-foreground">
-      <span role="status">Message delivery not confirmed.</span>
-      <Button variant="outline" size="sm" onClick={() => dispatch({ type: 'RETRY_FIRST_SEND' })}>Retry delivery</Button>
+  const unconfirmed = useShellState((s) => s.firstSend?.uncertain && !s.sending ? s.firstSend.message : null);
+  const remote = useShellState((s) => s.remote);
+  const canSubmit = useSessionView((v) => canSubmitSessionMessage(v.status) && !v.pendingInteraction);
+  const { dispatch, composer } = useShell();
+  const turnEnded = remote && canSubmit && unconfirmed?.delivery === 'steer' && unconfirmed.expectedSteerTurnId !== runningTurnId;
+  if (firstSendPending && unconfirmed) return (
+    <div className="flex flex-wrap items-center gap-2 text-ui text-muted-foreground">
+      <span role="status">{turnEnded ? 'The turn ended. Check the chat before sending again.' : 'Message delivery not confirmed.'}</span>
+      {!turnEnded && (
+        <Button variant="outline" size="sm" disabled={remote && !canSubmit}
+          onClick={() => dispatch({ type: 'RETRY_FIRST_SEND' })}>Retry delivery</Button>
+      )}
+      {remote && (
+        <Button variant="ghost" size="sm" onClick={() => {
+          dispatch({ type: 'RETURN_TO_DRAFT' });
+          requestAnimationFrame(() => composer.current?.focus());
+        }}>Return to draft</Button>
+      )}
     </div>
   );
   // A new chat's first send owns the line until its turn streams, so Enter is answered at once.
@@ -94,6 +107,7 @@ function TurnElapsed({ startedAt }: { startedAt: number }) {
 export function PendingInteraction() {
   const shell = useShell();
   const pendingInteraction = useSessionView((v) => v.pendingInteraction);
+  const agent = useSessionView((v) => v.agent);
   const reviewing = useSessionView((v) => v.session?.reviewingApprovals);
   const pendingBudgets = useSessionView((v) => v.session?.pendingBudgets);
   const aborting = useChatFacts((f) => f.aborting);
@@ -127,6 +141,12 @@ export function PendingInteraction() {
       />
     );
   if (pendingInteraction?.state === 'unavailable') {
+    if (agent) return (
+      <div id="term2-pending-interaction" role="alert" className="rounded-card border border-warning-border bg-warning-subtle p-4 text-ui">
+        <p className="font-medium">Review this request on your computer</p>
+        <p className="mt-1">Term2 is waiting. The full request can’t be shown safely here.</p>
+      </div>
+    );
     const budget = pendingBudgets?.find((entry) => entry.requestId === pendingInteraction.requestId);
     if (budget) {
       return (

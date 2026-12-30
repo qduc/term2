@@ -7,7 +7,7 @@
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -341,43 +341,80 @@ describe('Client API v1.0 conformance', () => {
     expect(snap.sessions[0]!.status).toBe('interrupted');
     expect('protocolVersion' in snapshotFrame.data).toBe(false);
 
-    // Emit live running -> awaiting_interaction (approval) transition on the seeded session.
-    index.observeLifecycle({
-      kind: 'snapshot',
-      sessionId: 'conv_00000000-0000-4000-8000-000000000001',
-      workspace,
-      snapshot: makeSnapshot({
-        sessionId: 'conv_00000000-0000-4000-8000-000000000001',
-        seq: 5,
-        status: 'running',
-        messages: [{ id: 'm1', role: 'user', text: 'Pre-crash running session' } as WireSnapshot['messages'][number]],
-      }),
-      batch: { kind: 'accepted', seq: 5, occurredAt: '2026-11-27T11:00:00.000Z', ordinal: 1, events: [] },
+    // Wait for each ordinary browser upsert, including coalesced log ticks. The next
+    // agent frame then proves which of those same updates crossed the remote stream.
+    const sessionId = snap.sessions[0]!.id;
+    const publish = async (seq: number, changes: Partial<WireSnapshot>) => {
+      const occurredAt = new Date(Date.UTC(2026, 10, 27, 11, 0, seq)).toISOString();
+      index.observeLifecycle({
+        kind: 'snapshot',
+        sessionId,
+        workspace,
+        snapshot: makeSnapshot({ sessionId, seq, status: 'running', ...changes }),
+        batch: { kind: 'accepted', seq, occurredAt, ordinal: seq - 4, events: [] },
+      });
+      const frame = await stream.nextFrame();
+      expect(frame.event).toBe('session.list.upsert');
+      const { session } = CLIENT_API_SCHEMAS.sessionListUpsertEvent.parse(frame.data);
+      expect(session.latestSequence).toBe(seq);
+      expect(session.workspaceRoot).toBeUndefined();
+      return session;
+    };
+    const greeting = { id: 'm1', role: 'user', text: 'Hello' } as WireSnapshot['messages'][number];
+    const running = await publish(5, { messages: [greeting] });
+    expect(running.status).toBe('running');
+    const agent = await openSseStream(socketPath, '/private/agent/v1/sessions/events?limit=20&view=agent', {
+      'x-term2-assertion': sign('session_list_events', 'owner'),
+      'x-term2-client-api-version': '1.0',
     });
-    const runningFrame = await stream.nextFrame();
-    expect(runningFrame.event).toBe('session.list.upsert');
-    const runningUpsert = CLIENT_API_SCHEMAS.sessionListUpsertEvent.parse(runningFrame.data);
-    expect(runningUpsert.session.status).toBe('running');
-    expect(runningUpsert.session.workspaceRoot).toBeUndefined();
+    cleanup.push(async () => agent.close());
+    expect(await agent.nextFrame()).toMatchObject({
+      event: 'session.list.snapshot',
+      data: { sessions: [running], nextCursor: null, truncated: false },
+    });
+    const expectAgentUpdate = async (session: typeof running) => {
+      expect(await agent.nextFrame()).toEqual({ event: 'session.list.upsert', data: { session } });
+    };
+    await publish(6, { messages: [greeting] });
+    const messages = [
+      greeting,
+      { id: 'm2', role: 'user', text: 'Inspect the files' } as WireSnapshot['messages'][number],
+    ];
+    const titled = await publish(7, { messages });
+    expect(titled.title).toBe('Inspect the files');
+    await expectAgentUpdate(titled);
+    const tasks = [{ status: 'running' } as WireSnapshot['tasks'][number]];
+    // A foreground process starts and exits. The ordinary observer sees both counts, but the
+    // sidebar still says "running" and receives no intervening row before the approval.
+    expect((await publish(8, { messages, tasks })).activeBackgroundTaskCount).toBe(1);
+    expect((await publish(9, { messages })).activeBackgroundTaskCount).toBe(0);
+    const approval = await publish(10, {
+      messages,
+      tasks,
+      status: 'awaiting_interaction',
+      pendingInteractions: [{ requestId: 'req-1', kind: 'approval' } as WireSnapshot['pendingInteractions'][number]],
+    });
+    expect(approval).toMatchObject({
+      status: 'awaiting_interaction',
+      awaitingKind: 'approval',
+      pendingInteractionCount: 1,
+    });
+    await expectAgentUpdate(approval);
+    const settled = await publish(11, { messages, status: 'idle' });
+    expect(settled).toMatchObject({ status: 'idle', activeBackgroundTaskCount: 0, pendingInteractionCount: 0 });
+    await expectAgentUpdate(settled);
 
-    index.observeLifecycle({
-      kind: 'snapshot',
-      sessionId: 'conv_00000000-0000-4000-8000-000000000001',
-      workspace,
-      snapshot: makeSnapshot({
-        sessionId: 'conv_00000000-0000-4000-8000-000000000001',
-        seq: 6,
-        status: 'awaiting_interaction',
-        pendingInteractions: [{ requestId: 'req-1', kind: 'approval' } as WireSnapshot['pendingInteractions'][number]],
-      }),
-      batch: { kind: 'accepted', seq: 6, occurredAt: '2026-11-27T11:01:00.000Z', ordinal: 2, events: [] },
-    });
-    const approvalFrame = await stream.nextFrame();
-    expect(approvalFrame.event).toBe('session.list.upsert');
-    const approvalUpsert = CLIENT_API_SCHEMAS.sessionListUpsertEvent.parse(approvalFrame.data);
-    expect(approvalUpsert.session.status).toBe('awaiting_interaction');
-    expect(approvalUpsert.session.awaitingKind).toBe('approval');
-    expect(approvalUpsert.session.pendingInteractionCount).toBe(1);
+    // A workspace that disappears and returns makes the same row visible again.
+    // Its content hasn't changed, but the removal must invalidate any remembered row.
+    const offline = path.join(directory, 'offline');
+    await rename(workspaceDir, offline);
+    await index.notifyWorkspaceRevoked(workspaceRoot);
+    await rename(offline, workspaceDir);
+    await index.notifyWorkspaceGranted({ userId: 'owner', via: 'assertion' }, workspaceRoot);
+    for (const observer of [stream, agent]) {
+      expect(await observer.nextFrame()).toMatchObject({ event: 'session.list.remove', data: { sessionId } });
+      expect(await observer.nextFrame()).toEqual({ event: 'session.list.upsert', data: { session: settled } });
+    }
 
     // Revoke workspace grant -> must emit session.list.remove with reason workspace_revoked.
     const removed = await httpJson(socketPath, 'DELETE', `/private/agent/v1/workspaces/${workspaceId}`, {
@@ -389,5 +426,6 @@ describe('Client API v1.0 conformance', () => {
     const removePayload = CLIENT_API_SCHEMAS.sessionListRemoveEvent.parse(removeFrame.data);
     expect(removePayload.sessionId).toBe('conv_00000000-0000-4000-8000-000000000001');
     expect(removePayload.reason).toBe('workspace_revoked');
+    expect(await agent.nextFrame()).toEqual(removeFrame);
   });
 });

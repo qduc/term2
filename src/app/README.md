@@ -474,6 +474,20 @@ notes in `desk/NOTES.md` and isolated checkouts in `desk/projects/`.
 The default ignore rules exclude everything except the instructions and ignore
 file. Git identity and a remote are unnecessary. No commits are automated.
 
+On the first bare interactive launch, `assistant/onboarding.ts` owns stdin
+before the terminal probe and releases it before chat starts. Prompted runs,
+`--once`, management commands and Connect startup never wait for the introduction.
+`--onboard` runs just the introduction. It offers the working folder or its
+repository and recent local workspaces from the selected conversation store.
+The session layer reads start headers only. The user chooses which paths to save.
+Skipping records empty answers, cancelling leaves any prior answers intact.
+
+`assistant/work-context.ts` publishes the answers in ignored `desk/WORK.json`.
+When local project instructions are enabled, the main assistant reads this as
+background through the same prompt refresh mechanism as AGENTS.md. It does
+not grant workspace access or change provider settings. Changes are picked up
+on the next turn, including in a running shared conversation.
+
 `--add NAME REPO [REF]` resolves the local source relative to the caller before
 changing directories. It adds a worktree on `assistant/NAME` and records its base
 in the board. A failed registration leaves the checkout intact. `--status` and

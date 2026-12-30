@@ -10,6 +10,7 @@ import { refreshGuide } from './model-guide.js';
 const help = `Usage: term2 --assistant [prompt]
   --once PROMPT            Send one request in the same conversation
   --home                   Initialize the private Git repository and print its path
+  --onboard                Introduce yourself or update your work and folders
   --add NAME REPO [REF]    Create a worktree from a trusted local repository
   --status | --check       Show the project board or check it against Git
   --models                 Refresh and print model routing and billing estimates
@@ -42,11 +43,19 @@ export async function runAssistant(
       if (!/^[a-z0-9][a-z0-9_-]{0,47}$/i.test(name)) throw new UsageError(help);
       serverArgs.push('--name', name);
     }
-  } else if (action?.startsWith('-') && (rest.length || !['--home', '--models', '--logout-connect'].includes(action))) {
+  } else if (
+    action?.startsWith('-') &&
+    (rest.length || !['--home', '--models', '--logout-connect', '--onboard'].includes(action))
+  ) {
     throw new UsageError(help);
   }
 
   const desk = assistantHome();
+  if (!args.length || action === '--onboard') {
+    const { onboard } = await import('./onboarding.js');
+    if (!(await onboard(desk, action === '--onboard'))) return 130;
+    if (action === '--onboard') return 0;
+  }
   if (action === '--home') {
     console.log(path.dirname(desk));
     return 0;

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { integrationCliPath } from '../helpers/integration-cli.js';
+import { spawnTerminal } from '../helpers/terminal-e2e.js';
 import {
   createWorld,
   removeWorld,
@@ -17,6 +18,68 @@ afterEach(() => {
   removeWorld(world);
   world = undefined;
 });
+
+it.skipIf(process.platform === 'win32')(
+  'offers recent projects locally and shares only the chosen work with the assistant',
+  async () => {
+    const w = (world = createWorld('term2-intro'));
+    const provider = await startLoopbackProvider({
+      turns: [
+        { text: 'ordinary reply' },
+        { text: 'assistant reply' },
+        { text: 'follow-up' },
+        { text: 'ordinary again' },
+      ],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl);
+      const ask = async (assistant: boolean) => {
+        const reply = await runCli(
+          w,
+          integrationCliPath(),
+          [...(assistant ? ['--assistant', '--once'] : []), 'What is my current focus?'],
+          { cwd: w.outside },
+        );
+        expect(reply.status, reply.stderr).toBe(0);
+      };
+      await ask(false);
+      const intro = async (focus: string, selection: string) => {
+        const terminal = spawnTerminal('node', [integrationCliPath(), '--assistant', '--onboard'], {
+          cwd: w.workspace,
+          env: w.env,
+        });
+        try {
+          await terminal.waitForOutput('What are you working on?');
+          terminal.write(focus + '\r');
+          await terminal.waitForOutput('Numbers or paths');
+          expect(terminal.getVisibleOutput()).toContain(w.workspace);
+          expect(terminal.getVisibleOutput()).toContain(w.outside);
+          terminal.write(selection + '\r');
+          expect((await terminal.waitForExit()).exitCode).toBe(0);
+        } finally {
+          terminal.dispose();
+        }
+      };
+      await intro('Prepare the orchard launch', '2');
+      expect(provider.requests()).toHaveLength(1);
+      await ask(true);
+      const request = JSON.stringify(provider.requests()[1].messages);
+      expect(request).toContain('Prepare the orchard launch');
+      expect(request).toContain(w.outside);
+      expect(request).not.toContain(w.workspace);
+      await intro('Organize the harvest', '');
+      await ask(true);
+      const revised = JSON.stringify(provider.requests()[2].messages);
+      expect(revised).toContain('Organize the harvest');
+      expect(revised).toContain(w.outside);
+      await ask(false);
+      expect(JSON.stringify(provider.requests()[3].messages)).not.toContain('Organize the harvest');
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
 
 it('initializes one private Git home and keeps edits and project worktrees across launches', async () => {
   const w = (world = createWorld('term2-home'));

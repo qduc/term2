@@ -103,8 +103,20 @@ a goal and the projects involved. It resumes one conversation, automatically
 summarizes older turns and keeps a short project handoff. Ordinary Term2 chats
 stay separate. The assistant uses your Term2 providers, model and reasoning settings.
 
+The first time you open the assistant without a prompt, tell it what you're
+working on and pick folders by number or enter local paths. Press Enter to skip.
+Setup uses no model calls. If you haven't configured a model, the terminal
+guides you through choosing a provider and model. Switch later with `/model`.
+
+Term2 saves your answers in the assistant's private `desk/WORK.json` and
+includes them in the assistant's context across terminal and Connect chats.
+Only selected paths are saved. They grant no extra access. Run
+`term2 --assistant --onboard` to update your answers. Enter keeps an answer
+and `-` clears it. Changes don't erase earlier chat history.
+
 ```bash
 term2 --assistant --home                  # Print the local Git home
+term2 --assistant --onboard               # Update your focus and folders
 term2 --assistant --add api ./api HEAD    # Add an isolated worktree
 term2 --assistant --status                # Show projects and local changes
 term2 --assistant --once "What needs my attention?"

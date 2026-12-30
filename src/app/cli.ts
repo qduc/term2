@@ -406,6 +406,8 @@ async function main(args: readonly string[]): Promise<number> {
   if (inProcess) process.env['TERM2_IN_PROCESS'] = '1';
   const command: Command = parseCommandLine(argv);
   switch (command.kind) {
+    case 'assistant':
+      return (await import('./assistant/command.js')).runAssistant(command.argv, main);
     case 'personal-server': {
       const entry = new URL('../../personal-server.mjs', import.meta.url);
       const server = await import(entry.href);

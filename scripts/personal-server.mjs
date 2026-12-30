@@ -16,7 +16,10 @@ const config = process.env.TERM2_CONFIG_DIR || envPaths('term2').config;
 let directory = join(config, 'connect');
 let file = join(directory, 'machine.json');
 export const deskArgs = [];
-const instruction = (command) => 'term2 ' + command + (deskArgs.length ? ' --desk <directory>' : '');
+const instruction = (command) =>
+  process.env.TERM2_ASSISTANT_DESK && deskArgs.length
+    ? 'term2 --assistant ' + command
+    : 'term2 ' + command + (deskArgs.length ? ' --desk <directory>' : '');
 const validName = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 
 function checkDirectory() {
@@ -39,7 +42,9 @@ function openAccount(origin, code) {
 
 async function login(args, signal) {
   const { values } = parseArgs({ args, options: { name: { type: 'string' }, origin: { type: 'string' } } });
-  const name = values.name ?? hostname().split('.')[0].slice(0, 48);
+  const name =
+    values.name ??
+    (process.env.TERM2_ASSISTANT_DESK && deskArgs.length ? 'assistant' : hostname().split('.')[0].slice(0, 48));
   const origin = values.origin ?? 'https://connect.term2.dev';
   if (!validName.test(name))
     throw Error('Supply --name with 1–48 letters, digits, dashes or underscores, starting with a letter or digit');
@@ -83,7 +88,7 @@ async function login(args, signal) {
     console.log(`Registered ${name}.` + (signal ? '' : ` Run ${instruction('--server')} to enable remote control.`));
     return;
   }
-  throw Error(`Registration expired. Run ${instruction('--login-connect')} again.`);
+  throw Error(`Registration expired. Run ${instruction(signal ? '--server' : '--login-connect')} again.`);
 }
 
 export async function run([command, ...args]) {

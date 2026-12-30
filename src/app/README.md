@@ -464,6 +464,24 @@ operations before `app.close`; `shutdown` then closes managers. Host
 A reopened session replaces the old entry in `createDirectMcpRefresh` so later
 catalog notifications target the new runtime.
 
+## Assistant home
+
+`term2 --assistant` enters through `assistant/command.ts`. It initializes a
+local Git repo at `envPaths('term2').data/assistant`. `--home` prints the path.
+`assistant/home.ts` seeds missing files without replacing edits. Keep customer
+instructions in `desk/AGENTS.md`, handoffs in `desk/STATUS.md`, user-requested
+notes in `desk/NOTES.md` and isolated checkouts in `desk/projects/`.
+The default ignore rules exclude everything except the instructions and ignore
+file. Git identity and a remote are unnecessary. No commits are automated.
+
+`--add NAME REPO [REF]` resolves the local source relative to the caller before
+changing directories. It adds a worktree on `assistant/NAME` and records its base
+in the board. A failed registration leaves the checkout intact. `--status` and
+`--check` return 0 for clean, 1 for drift and 2 for invalid state.
+`--models` refreshes and prints `desk/MODELS.md`. The launcher also refreshes
+the generated guide before starting a chat or server. It projects local model
+choices and catalog estimates without copying endpoints, keys or chat history.
+
 ## Which host a launch uses
 
 The optional `term2 --server --desk <directory>` mode gives Connect a separate
@@ -471,13 +489,14 @@ computer registration and web chat store per canonical directory. Its launcher
 passes `serve --desk <absolute-path> --state-dir <dedicated-path>`. It admits one static directory
 grant, omits the host grant, saved folders and workspace administration,
 and retains sandbox and approval checks. `--desk-model provider/model` sets
-the new chat default and medium reasoning in memory. Local provider accounts
+the new chat model in memory. Local provider accounts
 and settings remain shared. This is a separate workspace, not OS isolation.
 Use foreground mode. The standard installed service runs the normal gateway.
 
-The assistant launcher sets `TERM2_ASSISTANT_DESK` to the canonical directory,
-`TERM2_ASSISTANT_MODEL` to the provider/model and `TERM2_CONVERSATIONS_DIR`
-to the desk's dedicated conversations directory for both terminal and web.
+The assistant launcher sets `TERM2_ASSISTANT_DESK` to the canonical directory
+and `TERM2_CONVERSATIONS_DIR` to the desk's dedicated conversations directory
+for both terminal and web. New chats follow the customer's settings. External
+launchers can explicitly override the model with `TERM2_ASSISTANT_MODEL`.
 This combination requires the same local daemon on both surfaces. Its
 `daemon.serve.start` lease requires a matching `desk` and state directory.
 Ordinary launches and web chat creation serialize selection of the latest

@@ -246,7 +246,6 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
     if (args.deskModel) {
       for (const settings of [selection.settings, product.service]) {
         settings.set('agent.modelSelection', args.deskModel, { persist: false });
-        settings.set('agent.reasoningEffort', 'medium', { persist: false });
       }
     }
     const capabilities = {

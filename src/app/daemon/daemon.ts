@@ -140,11 +140,10 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     });
     const settings = product.service;
     const desk = assistantDesk(effectiveEnv, paths.conversationsDir);
-    if (desk) {
-      const [provider, ...model] = (effectiveEnv.TERM2_ASSISTANT_MODEL || '').split('/');
+    if (desk && effectiveEnv.TERM2_ASSISTANT_MODEL) {
+      const [provider, ...model] = effectiveEnv.TERM2_ASSISTANT_MODEL.split('/');
       if (!provider || !model.join('/')) throw new Error('Shared assistant model is missing');
       settings.set('agent.modelSelection', { provider, model: model.join('/') }, { persist: false });
-      settings.set('agent.reasoningEffort', 'medium', { persist: false });
     }
     const selection = { settings, logger: settings.getLoggingService(), sessionContext };
     const capabilities = {

@@ -11,7 +11,7 @@ import { assistantModel } from './model-choice.js';
 const help = `Usage: term2 --assistant [prompt]
   --once PROMPT            Send one request in the same conversation
   --home                   Initialize the private Git repository and print its path
-  --onboard                Change your assistant model or saved priorities
+  --onboard                Review or change the assistant model
   --add NAME REPO [REF]    Create a worktree from a trusted local repository
   --status | --check       Show the project board or check it against Git
   --models                 Refresh and print model routing and billing estimates
@@ -53,8 +53,8 @@ export async function runAssistant(
 
   const desk = assistantHome();
   if (action === undefined || action === '--onboard') {
-    const { onboard } = await import('./onboarding.js');
-    if (!(await onboard(desk, action === '--onboard'))) return 130;
+    const { configureAssistantModel } = await import('./choose-model.js');
+    if (!(await configureAssistantModel(desk, action === '--onboard'))) return 130;
   }
   if (action === '--home') {
     console.log(path.dirname(desk));

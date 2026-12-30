@@ -21,101 +21,67 @@ afterEach(() => {
 });
 
 it.skipIf(process.platform === 'win32')(
-  'uses only approved previews for a conversational introduction and remembers the reply in assistant chats',
+  'opens the actual assistant chat after model selection and leaves discovery to that conversation',
   async () => {
-    const w = (world = createWorld('term2-intro'));
-    const opening = 'You seem to be planning an orchard launch. What’s the deadline?';
+    const w = (world = createWorld('term2-first-chat'));
     const provider = await startLoopbackProvider({
       models: ['mock-alpha', 'mock-beta'],
-      turns: [
-        { text: 'private ordinary reply' },
-        { text: JSON.stringify({ opening, projects: ['p0', '/untrusted/model/path'] }) },
-        { text: 'assistant reply' },
-        { text: 'invalid JSON' },
-        { text: 'follow-up' },
-        { text: 'ordinary again' },
-      ],
+      turns: [{ text: 'private ordinary reply' }, { text: 'Which launch matters most?' }, { text: 'Understood.' }],
     });
     try {
       writeWorldSettings(w, provider.baseUrl, {
-        agent: {
-          smartModel: [
-            { provider: 'claude', model: 'external' },
-            { provider: 'mockprov', model: 'mock-beta' },
-          ],
-        },
+        agent: { smartModel: [{ provider: 'mockprov', model: 'mock-beta' }] },
       });
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: w.outside, env: w.env });
+      const cli = integrationCliPath();
+      const seed = await runCli(w, cli, ['Private orchard conversation'], { cwd: w.outside });
+      expect(seed.status, seed.stderr).toBe(0);
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: w.workspace, env: w.env });
       git('init', '-q', '-b', 'feature/harvest');
-      for (const subject of ['Prepare harvest forecast', 'password=private-canary']) {
-        git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', subject);
+      git(
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.org',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'Private harvest forecast',
+      );
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [cli, '--assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
+      });
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        expect(terminal.getVisibleOutput()).toContain('mockprov/mock-beta');
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        expect(provider.requests()).toHaveLength(1);
+        await sendLine(terminal, idle, 'What needs my attention?', { timeoutMs: 15000 });
+        expect(provider.requests()).toHaveLength(2);
+        const request = provider.requests()[1];
+        expect(request.model).toBe('mock-beta');
+        expect(request.tools?.length).toBeGreaterThan(0);
+        const sent = JSON.stringify(request.messages);
+        expect(sent).toContain('chief of staff');
+        expect(sent).toContain('What needs my attention?');
+        for (const secret of [
+          'Private orchard conversation',
+          'private ordinary reply',
+          'feature/harvest',
+          'Private harvest forecast',
+        ])
+          expect(sent).not.toContain(secret);
+      } finally {
+        terminal.dispose();
       }
-      const ask = async (assistant: boolean) => {
-        const reply = await runCli(
-          w,
-          integrationCliPath(),
-          [
-            ...(assistant ? ['--assistant', '--once'] : []),
-            'Plan orchard launch. ' + 'Details '.repeat(30) + 'private prompt tail',
-          ],
-          { cwd: w.outside },
-        );
-        expect(reply.status, reply.stderr).toBe(0);
-      };
-      await ask(false);
-      const intro = async (consent: boolean, expected: string, focus: string) => {
-        const terminal = spawnTerminal('node', [integrationCliPath(), '--assistant', '--onboard'], {
-          cwd: w.workspace,
-          env: w.env,
-        });
-        try {
-          await terminal.waitForOutput('type a model name to search');
-          expect(terminal.getVisibleOutput()).toContain('mockprov/mock-beta');
-          terminal.write('\r');
-          await terminal.waitForOutput('Type yes to catch up');
-          expect(terminal.getVisibleOutput()).toContain('recent work in outside');
-          // submit-ok: This readline prompt runs before TUI startup, with no idle generation or composer.
-          terminal.write('preview\r');
-          await terminal.waitForOutput('Send this activity?');
-          expect(terminal.getVisibleOutput()).toContain('Prepare harvest forecast');
-          terminal.write(consent ? 'yes\r' : 'n\r');
-          if (consent) {
-            await terminal.waitForOutput(expected);
-            terminal.write(focus + '\r');
-          }
-          expect((await terminal.waitForExit()).exitCode).toBe(0);
-          // absence-ok: The introduction process has exited; its entire preview is in the captured transcript.
-          expect(terminal.getOutput()).not.toContain('private-canary');
-        } finally {
-          terminal.dispose();
-        }
-      };
-      await intro(false, '', '');
-      expect(provider.requests()).toHaveLength(1);
-      await intro(true, 'What’s the deadline?', 'By mid September');
-      expect(provider.requests()).toHaveLength(2);
-      const request = provider.requests()[1];
-      expect(request.model).toBe('mock-beta');
-      expect(request.tools ?? []).toHaveLength(0);
-      const sent = JSON.stringify(request.messages);
-      for (const clue of ['Plan orchard launch', 'feature/harvest', 'Prepare harvest forecast'])
-        expect(sent).toContain(clue);
-      for (const secret of [w.root, 'private-canary', 'private ordinary reply', 'private prompt tail'])
-        expect(sent).not.toContain(secret);
-      await ask(true);
-      const context = JSON.stringify(provider.requests()[2].messages);
-      expect(provider.requests()[2].model).toBe('mock-beta');
-      expect(context).toContain(opening);
-      expect(context).toContain('By mid September');
-      expect(context).toContain(w.outside);
-      expect(context).not.toContain('/untrusted/model/path');
-      expect(context).not.toContain('Prepare harvest forecast');
-      await intro(true, 'What would you like me to remember', 'Organize the harvest');
-      await ask(true);
-      expect(JSON.stringify(provider.requests()[4].messages)).toContain('Organize the harvest');
-      await ask(false);
-      expect(provider.requests()[5].model).toBe('mock-alpha');
-      expect(JSON.stringify(provider.requests()[5].messages)).not.toContain('Organize the harvest');
+      const reply = await runCli(w, cli, ['--assistant', '--once', 'Lantern in September.']);
+      expect(reply.status, reply.stderr).toBe(0);
+      expect(JSON.stringify(provider.requests()[2].messages)).toContain('Which launch matters most?');
+      const home = await runCli(w, cli, ['--assistant', '--home']);
+      expect(home.status, home.stderr).toBe(0);
+      expect(fs.existsSync(path.join(home.stdout.trim(), 'desk', 'WORK.json'))).toBe(false);
     } finally {
       await provider.close();
     }
@@ -123,80 +89,44 @@ it.skipIf(process.platform === 'win32')(
   60000,
 );
 
-it.skipIf(process.platform === 'win32')(
-  'takes a catch-up correction in the shared conversation and keeps it on resume',
-  async () => {
-    const w = (world = createWorld('term2-first-chat'));
-    const opening = 'You seem to be finishing checkout. Should I check for duplicate payments?';
-    const provider = await startLoopbackProvider({
-      turns: [
-        { text: 'ordinary' },
-        { text: JSON.stringify({ opening, projects: ['p0'] }) },
-        { text: 'Understood.' },
-        { text: 'Resumed.' },
-      ],
+it('keeps earlier work context private to the desk and preserves custom instructions', async () => {
+  const w = (world = createWorld('term2-existing-desk'));
+  const provider = await startLoopbackProvider({ turns: [{ text: 'Ready.' }, { text: 'Hello.' }] });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const cli = integrationCliPath();
+    const home = await runCli(w, cli, ['--assistant', '--home']);
+    expect(home.status, home.stderr).toBe(0);
+    const desk = path.join(home.stdout.trim(), 'desk');
+    const file = path.join(desk, 'WORK.json');
+    const saved = JSON.stringify({
+      focus: 'Orchard launch in September',
+      folders: [w.outside],
+      inferred: { opening: 'Earlier guess', folders: [], activityKeys: ['a'.repeat(64)] },
     });
-    try {
-      writeWorldSettings(w, provider.baseUrl);
-      const cli = integrationCliPath();
-      const seed = await runCli(w, cli, ['Check the checkout flow'], { cwd: w.outside });
-      expect(seed.status, seed.stderr).toBe(0);
-      const idle = path.join(w.root, 'assistant-idle');
-      const terminal = spawnTerminal('node', [cli, '--assistant'], {
-        cwd: w.workspace,
-        env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
-      });
-      const correction = 'Checkout shipped. Focus on refunds for Friday.';
-      try {
-        await terminal.waitForOutput('type a model name to search');
-        terminal.write('\r');
-        await terminal.waitForOutput('Type yes to catch up');
-        // submit-ok: This is a pre-TUI consent question. The chat publishes its first idle generation afterward.
-        terminal.write('yes\r');
-        await terminal.waitForOutput('Should I check for duplicate payments?');
-        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
-        expect(provider.requests()).toHaveLength(2);
-        await sendLine(terminal, idle, correction, { timeoutMs: 15000 });
-        const response = JSON.stringify(provider.requests()[2].messages);
-        expect(response).toContain(opening);
-        expect(response).not.toContain('activityKeys');
-        expect(response).toContain(correction);
-      } finally {
-        terminal.dispose();
-      }
-      const reopen = async (name: string, expectOffer: boolean) => {
-        const again = path.join(w.root, name);
-        const resumed = spawnTerminal('node', [cli, '--assistant'], {
-          cwd: w.workspace,
-          env: { ...w.env, [HARNESS_IDLE_ENV]: again },
-        });
-        try {
-          if (expectOffer) {
-            await resumed.waitForOutput('Type yes to catch up');
-            resumed.write('\r');
-          }
-          await waitForHarnessIdleGeneration(again, { timeoutMs: 15000 });
-          expect(provider.requests()).toHaveLength(3);
-        } finally {
-          resumed.dispose();
-        }
-      };
-      await reopen('unchanged', false);
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: w.outside, env: w.env });
-      git('init', '-q', '-b', 'refunds');
-      git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', 'Refunds');
-      await reopen('changed', true);
-      await reopen('dismissed', false);
-      const resume = await runCli(w, cli, ['--assistant', '--once', 'What matters next?']);
-      expect(resume.status, resume.stderr).toBe(0);
-      expect(JSON.stringify(provider.requests()[3].messages)).toContain(correction);
-      expect(JSON.stringify(provider.requests()[3].messages)).toContain(opening);
-    } finally {
-      await provider.close();
-    }
-  },
-  60000,
-);
+    fs.writeFileSync(file, saved);
+    fs.writeFileSync(path.join(desk, 'AGENTS.md'), 'My custom desk instructions');
+    const result = await runCli(w, cli, ['--assistant', '--once', 'What matters this week?']);
+    expect(result.status, result.stderr).toBe(0);
+    const sent = JSON.stringify(provider.requests()[0].messages);
+    for (const clue of [
+      'chief of staff',
+      'My custom desk instructions',
+      'Orchard launch in September',
+      'Earlier guess',
+    ])
+      expect(sent).toContain(clue);
+    expect(sent).not.toContain('activityKeys');
+    expect(fs.readFileSync(file, 'utf8')).toBe(saved);
+    const regular = await runCli(w, cli, ['Ordinary chat']);
+    expect(regular.status, regular.stderr).toBe(0);
+    const ordinary = JSON.stringify(provider.requests()[1].messages);
+    expect(ordinary).not.toContain('chief of staff');
+    expect(ordinary).not.toContain('Orchard launch in September');
+  } finally {
+    await provider.close();
+  }
+}, 30000);
 
 it('initializes one private Git home and keeps edits and project worktrees across launches', async () => {
   const w = (world = createWorld('term2-home'));
@@ -269,8 +199,6 @@ it.skipIf(process.platform === 'win32')(
       try {
         await terminal.waitForOutput('type a model name to search');
         expect(terminal.getVisibleOutput()).toContain('mockprov/favorite');
-        terminal.write('\r');
-        await terminal.waitForOutput('What would you like me to remember');
         terminal.write('\r');
         expect((await terminal.waitForExit()).exitCode).toBe(0);
       } finally {

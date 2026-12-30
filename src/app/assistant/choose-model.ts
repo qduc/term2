@@ -6,7 +6,7 @@ import { isSubscriptionProvider } from '../../model/cost/subscription-providers.
 import { hasProviderCredentials, isProviderDisabled } from '../../model/provider-credentials.js';
 import { getProviderIds } from '../../model/providers/index.js';
 import { assistantSettings, billingLabel } from './model-guide.js';
-import { modelName, parseChoice } from './model-choice.js';
+import { assistantModel, modelName, parseChoice, saveAssistantModel } from './model-choice.js';
 
 type Settings = ReturnType<typeof assistantSettings>;
 function available(settings: Settings, model: ModelSelection) {
@@ -34,7 +34,7 @@ function recommendations(settings: Settings) {
   return [...choices.values()];
 }
 
-/** Release readline before mounting the existing search picker or asking about projects. */
+/** Release readline before mounting the existing search picker or chat. */
 async function ask() {
   const lines = createInterface({ input: stdin, output: stdout });
   const cancel = new AbortController();
@@ -52,7 +52,20 @@ async function ask() {
   }
 }
 
-export async function chooseAssistantModel(previous?: ModelSelection): Promise<ModelSelection | null | undefined> {
+export async function configureAssistantModel(desk: string, explicit: boolean): Promise<boolean> {
+  if (!stdin.isTTY || !stdout.isTTY) {
+    if (explicit) throw new Error('Run term2 --assistant --onboard in an interactive terminal.');
+    return true;
+  }
+  const prior = assistantModel(desk);
+  if (process.env.TERM2_ASSISTANT_MODEL || (prior && !explicit)) return true;
+  const model = await chooseAssistantModel(prior);
+  if (model === null) return false;
+  if (model && (!prior || modelName(prior) !== modelName(model))) saveAssistantModel(desk, model, prior);
+  return true;
+}
+
+async function chooseAssistantModel(previous?: ModelSelection): Promise<ModelSelection | null | undefined> {
   const settings = assistantSettings();
   const choices = recommendations(settings);
   const current = previous && available(settings, previous) ? previous : undefined;

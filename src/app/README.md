@@ -478,39 +478,23 @@ The local desk’s main prompt in `agent.ts` names the assistant Term2 Assistant
 unless the user has chosen another name. The identity stays with the desk when
 the model changes and applies to existing homes without rewriting `AGENTS.md`.
 
-On bare interactive launches, `assistant/onboarding.ts` owns stdin
-before the terminal probe and releases it before chat starts. Prompted runs,
-`--once`, management commands and Connect startup never wait for the introduction.
-`--onboard` repeats the model choice and introduction. Before any inference,
-`assistant/choose-model.ts` suggests a configured model with billing guidance.
-The user can accept it or search with the existing model picker. Existing
-users without a saved choice get just the model question on regular startup.
-The session layer considers the latest 64 local log files in the selected
-store over 30 days. It samples up to two bounded titles per eligible folder
-(16 folders, 128 KiB per title read). `assistant/introduction.ts` also checks
-the working directory. It groups linked checkouts by Git common directory,
-prefers repeated recent sessions and keeps the representative checkout's own
-branch and one non-merge commit subject. Only ten projects reach the preview.
-Titles can quote user messages.
+On the first bare interactive launch, `assistant/choose-model.ts` suggests a
+configured model with billing guidance. The user can accept it or search
+with the existing picker. `--onboard` revisits only that choice. Prompted
+runs, `--once`, other management commands and Connect startup skip the picker.
 
-Only explicit consent sends this activity in a single tool-free request.
-Project IDs map locally to at most two matching paths. The bare launcher
-prints the question and hands input to the shared chat. It never sends
-a synthetic user turn. Skipping, missing activity or inference failure leads
-straight to chat. Once a user has an inferred summary, bare launches check
-for changes with the saved model selection. Dismissing an offer updates only
-the local fingerprints and keeps the previous summary. Fingerprints of each
-checkout, branch, titles and commit subject suppress unchanged projects on
-repeat catch-ups. They stay out of the prompt. Standalone `--onboard` can
-revisit all recent projects or record a focus without
-running a task. A manual replacement drops the previous inference. Enter
-keeps prior details and cancellation writes nothing.
+The main desk prompt gives the assistant its chief-of-staff role on both
+surfaces, including in existing homes. Discovery belongs to normal turns
+with the user's chosen model, tools, session scope and approval policy.
+The launcher does not scan other workspaces, submit a starter message or
+make a separate inference request. The first message can be a greeting,
+a request for a briefing or a concrete task.
 
-`assistant/work-context.ts` publishes the answers in ignored `desk/WORK.json`.
-When local project instructions are enabled, the main assistant reads this as
-background through the same prompt refresh mechanism as AGENTS.md. It does
-not grant workspace access or change provider settings. Changes are picked up
-on the next turn, including in a running shared conversation.
+Earlier versions saved setup answers in ignored `desk/WORK.json`.
+`assistant/work-context.ts` still reads them as background when local project
+instructions are enabled, through the same prompt refresh mechanism as
+AGENTS.md. It omits activity fingerprints. The launcher leaves the file alone.
+Saved answers grant no workspace access and never change model selection.
 
 `--add NAME REPO [REF]` resolves the local source relative to the caller before
 changing directories. It adds a worktree on `assistant/NAME` and records its base

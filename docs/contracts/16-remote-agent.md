@@ -44,7 +44,10 @@ An attachment takes a fresh cut of the session. Stream changes while it is
 open. Replace observation state on reconnect, including an empty set of
 pending requests. An observation sequence is evidence of a cut, never a
 receipt for a write. Check the current turn ID on Stop and preserve queued
-messages. Check the interaction identity, revision and offered decision
+messages. If Stop arrives too late, tell the person and leave any newer
+turn running. If the receipt is lost, read current state before another
+explicit Stop. A failed refresh must show the error and a way to reload.
+Check the interaction identity, revision and offered decision
 on every answer. Refresh an uncertain or stale decision. Never resend it
 automatically. A daemon restart can interrupt a turn. Display the recorded
 interruption and discard obsolete actions. Idle alone cannot prove success.

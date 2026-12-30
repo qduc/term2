@@ -252,6 +252,8 @@ export class Term2SessionStore {
   /** Explicit reload: drop the stream and connect with no cursor, so the next snapshot frame is a fresh cut. */
   refresh(): void {
     this.close();
+    // An old action (especially Stop) must not hide a failed fresh read.
+    this.#overlay = {};
     this.#connection = { phase: 'connecting', error: null };
     this.#snapshot = null;
     this.#agent = null;

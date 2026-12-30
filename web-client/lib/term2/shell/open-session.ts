@@ -99,7 +99,7 @@ const INTERACTION_CONFLICT_MESSAGES = {
 
 /** Keyed by session, so a request still in flight for the previous chat cannot speak for the one now open. */
 export type SessionFeedback = {
-  readonly submitError: { readonly sessionId: string; readonly message: string } | null;
+  readonly submitError: { readonly sessionId: string; readonly message: string; readonly action?: 'stop' } | null;
   readonly command: { readonly sessionId: string; readonly tone: 'neutral' | 'error'; readonly message: string } | null;
   readonly commandPendingSessionId: string | null;
 };
@@ -123,6 +123,7 @@ export class OpenSession {
   #started = false;
   readonly #listeners = new Set<() => void>();
   readonly #admitting = new Set<string | Term2SessionStore>();
+  #stopRequest = 0;
 
   constructor(deps: { chatTitled(sessionId: string, firstLine: string): void }) {
     this.#chatTitled = deps.chatTitled;
@@ -431,12 +432,30 @@ export class OpenSession {
       (item) => item.status === 'streaming' || item.status === 'pending',
     )?.turnId;
     if (!id || !activeTurnId || !owner || (view.agent && view.status !== 'running' && view.status !== 'connected')) return;
+    const request = ++this.#stopRequest;
+    if (this.feedback.get().submitError?.action === 'stop') this.clearSubmitError();
+    // A retry can already be running by the time a remote Stop reaches the
+    // workstation. Never retarget the action or disable a successor's controls.
+    const reconcile = (message: string) => {
+      if (owner !== this.#store || request !== this.#stopRequest) return;
+      if (owner.getView().session?.activeTurnId === activeTurnId) owner.refresh();
+      this.feedback.set((current) => ({
+        ...current,
+        submitError: { sessionId: id, action: 'stop', message },
+      }));
+    };
     owner.setOverlay({ status: 'aborting', error: null });
     try {
       // Stop targets the foreground, never another client's queued input.
-      await term2Client.abort(id, activeTurnId, undefined, { discardQueue: false });
+      const result = await term2Client.abort(id, activeTurnId, undefined, { discardQueue: false });
+      if (view.agent && result.alreadySettled)
+        reconcile('That turn ended before Stop arrived. Later turns are unaffected.');
     } catch (error) {
       if (owner !== this.#store || this.#sessionId !== id) return;
+      if (view.agent) {
+        reconcile('Couldn’t confirm Stop. Check the latest status before trying again.');
+        return;
+      }
       owner.setOverlay({ status: 'error', error: error instanceof Error ? error.message : 'Abort result unknown' });
     }
   }

@@ -31,6 +31,7 @@ export const rpc = {
   sessions: '/private/agent/v1/sessions',
   sessionListEvents: '/private/agent/v1/sessions/events',
   session: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}`,
+  deleteSession: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/delete`,
   messages: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/messages`,
   commands: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/commands`,
   abort: (sessionId: string) => `/private/agent/v1/sessions/${sessionId}/abort`,

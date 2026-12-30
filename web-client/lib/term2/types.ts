@@ -507,6 +507,8 @@ export type { Term2SessionFacts } from './present';
 
 export interface Term2SessionView {
   sessionId: string;
+  /** Present only for the separately negotiated remote projection. */
+  agent?: import('./present').AgentPresentation;
   /** Filled by present.ts from the snapshot; absent before the first one. */
   session?: Term2SessionFacts;
   turns: Term2TurnView[];

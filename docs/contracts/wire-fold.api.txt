@@ -882,6 +882,7 @@ WireVerification.readonly revision?: string | undefined
 WireVerification.readonly status: "running" | "failed" | "blocked" | "pending" | "passed"
 const DIRECT_PROTOCOL_VERSION: 1
 const WIRE_REASONING_SELECTIONS: readonly ["default", "none", "minimal", "low", "medium", "high", "xhigh"]
+function emptyWireSnapshot({ id, model: { provider, model } }: { id: string; model: WireModel; }): WireSnapshot
 function reduceWireEvent(state: WireSnapshot, event: WireEvent, options?: WireFoldOptions): WireSnapshot
 type JsonValue = string | number | boolean | ReadonlyArray<JsonValue> | { readonly [key: string]: JsonValue; } | null
 type WireApprovalReview = ({ readonly kind: "not_reviewed"; readonly approved: false; } | { readonly kind: "unavailable"; readonly approved: false; } | { readonly kind: "bypassed"; readonly approved: true; readonly grant?: string | undefined; } | { readonly kind: "reviewed"; readonly approved: boolean; readonly grant?: string | undefined; readonly advisoryOnly?: true | undefined; readonly advisory: { readonly approved: boolean; readonly reasoning: string; readonly model: string; readonly source?: "system" | "llm" | undefined; readonly riskLevel?: "low" | "medium" | "high" | undefined; readonly authorization?: "unknown" | "explicit" | "implied" | "weak" | undefined; readonly confidence?: "low" | "high" | undefined; }; }) & { readonly refused?: true | undefined; readonly showReview?: boolean | undefined; }

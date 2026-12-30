@@ -9,7 +9,7 @@ Start a web chat at your desk and check on it from your phone. Send a follow-up 
 
 <LinkButton href="https://connect.term2.dev/account" icon="external">Open Term2 Connect</LinkButton>
 
-**Preview:** Check `term2 --help` on your computer for `--server`. The npm release 2.7.0 doesn't include it. You need a supported Linux or macOS installation with the optional WebRTC dependency installed. If you're new to Term2, [set up a model provider](/term2/getting-started/first-run/) first.
+**Preview:** Check `term2 --help` on your computer for `--server`. The npm release 2.7.0 doesn't include it. For direct connections and TURN, use a supported Linux or macOS installation with the optional WebRTC dependency installed. If you're new to Term2, [set up a model provider](/term2/getting-started/first-run/) first.
 
 ## 1. Start on your computer
 
@@ -56,7 +56,11 @@ This installs a per-user service on Linux with systemd or a LaunchAgent on macOS
 
 ## Privacy and access
 
-Your files stay on the computer, but prompts, replies and tool output can contain project data. The browser communicates directly with the computer over WebRTC. Your [model provider](/term2/providers/) still receives the context sent to it. The Connect service handles sign-in, lists your computers, authorizes connections and supplies the browser code. Only use a service and account you trust.
+Your computer runs the agent. Prompts, replies and tool output can contain project data. Your [model provider](/term2/providers/) still receives the context sent to it. The Connect service handles sign-in, lists your computers, authorizes connections and supplies the browser code. Only use a service and account you trust.
+
+Connect tries direct WebRTC first. If your computer and service support it, the browser can try an encrypted TURN relay, then an encrypted WebSocket relay. The relay carries the conversation while that path is in use. It sees packet sizes and timing. The browser checks periodically for a direct connection and switches back when possible.
+
+Open the computer menu above the chat to see the connection type on supported versions. To require direct connections, set `TERM2_CONNECT_DIRECT_ONLY=1` in the environment of the process that runs `term2 --server`. A background service may have a separate environment.
 
 **Disconnect** leaves the chat but doesn't sign you out or revoke access. On a shared phone, also **Sign out** on the account page. To revoke a computer, open its **⋯** menu in **My machines** and choose **Remove**. Run `term2 --logout-connect` on the computer to forget the saved registration. Removing access doesn't undo work already performed.
 

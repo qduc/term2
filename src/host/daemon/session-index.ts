@@ -66,6 +66,11 @@ export type SessionIndexDeps = {
   readonly coalesceMs?: number;
 };
 
+export type HiddenSessions = {
+  has(id: string): boolean;
+  subscribe(listener: (id: string) => void): () => void;
+};
+
 export interface SessionIndex {
   seed(): Promise<void>;
   observeLifecycle(event: DirectHostLifecycleEvent): void;
@@ -75,6 +80,7 @@ export interface SessionIndex {
     principal: Principal,
     options?: {
       readonly limit?: number;
+      readonly hidden?: HiddenSessions;
       readonly cursor?: string;
       readonly workspaceId?: string;
       readonly workspaceRoot?: string;
@@ -83,7 +89,7 @@ export interface SessionIndex {
   get(principal: Principal, sessionId: string): Promise<ClientApiSessionListItem | null>;
   subscribe(
     principal: Principal,
-    options: { readonly workspaceId?: string; readonly limit?: number },
+    options: { readonly hidden?: HiddenSessions; readonly workspaceId?: string; readonly limit?: number },
     listener: (event: SessionListStreamEvent) => void,
   ): Promise<{ readonly unsubscribe: () => void }>;
   counts(): {
@@ -98,6 +104,7 @@ type Subscriber = {
   readonly principal: Principal;
   readonly workspaceId?: string;
   readonly visibleIds: Set<string>;
+  disconnect?: () => void;
   readonly listener: (event: SessionListStreamEvent) => void;
 };
 
@@ -409,7 +416,9 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
       // the model and title of the last event this daemon saw. The catalogue only reads what changed.
       if (options?.workspaceRoot && seeded) await scanStored().catch(() => undefined);
       else await ensureSeeded();
-      const all = await collectVisible(principal, options?.workspaceId, options?.workspaceRoot);
+      const all = (await collectVisible(principal, options?.workspaceId, options?.workspaceRoot)).filter(
+        (item) => !options?.hidden?.has(item.id),
+      );
       const remaining = after
         ? all.filter(
             (item) => item.updatedAt < after.updatedAt || (item.updatedAt === after.updatedAt && item.id > after.id),
@@ -432,29 +441,46 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
         ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
         visibleIds: new Set<string>(),
         listener: (event) => {
+          if (event.event === 'session.list.upsert' && options.hidden?.has(event.session.id)) {
+            subscriber.visibleIds.delete(event.session.id);
+            return;
+          }
           if (ready) listener(event);
           else queued.push(event);
         },
       };
       subscribers.add(subscriber);
       try {
-        const all = await collectVisible(principal, options.workspaceId);
+        const all = (await collectVisible(principal, options.workspaceId)).filter(
+          (item) => !options.hidden?.has(item.id),
+        );
         const sessions = all.slice(0, limit);
         const truncated = all.length > limit;
         const last = sessions[sessions.length - 1];
         const scope = options.workspaceId ? `ws:${options.workspaceId}` : undefined;
         const nextCursor = truncated && last ? encodeListCursor(principal.userId, last, scope) : null;
         for (const item of all) subscriber.visibleIds.add(item.id);
+        if (options.hidden)
+          subscriber.disconnect = options.hidden.subscribe((sessionId) => {
+            if (subscriber.visibleIds.delete(sessionId))
+              subscriber.listener({ event: 'session.list.remove', sessionId, reason: 'deleted' });
+          });
         const streamEpoch = `ep_${randomUUID().replaceAll('-', '')}`;
         listener({ event: 'session.list.snapshot', streamEpoch, sessions, truncated, nextCursor });
         ready = true;
-        for (const buffered of queued) listener(buffered);
+        for (const buffered of queued) subscriber.listener(buffered);
         queued.length = 0;
       } catch (error) {
+        subscriber.disconnect?.();
         subscribers.delete(subscriber);
         throw error;
       }
-      return { unsubscribe: () => void subscribers.delete(subscriber) };
+      return {
+        unsubscribe: () => {
+          subscriber.disconnect?.();
+          subscribers.delete(subscriber);
+        },
+      };
     },
 
     async get(principal, sessionId) {
@@ -483,6 +509,7 @@ export function createSessionIndex(deps: SessionIndexDeps): SessionIndex & { ens
       disposed = true;
       for (const timer of coalesceTimers.values()) clearTimeout(timer);
       coalesceTimers.clear();
+      for (const sub of subscribers) sub.disconnect?.();
       subscribers.clear();
       await seeding?.catch(() => undefined);
     },

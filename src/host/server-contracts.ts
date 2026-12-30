@@ -41,6 +41,7 @@ export const ASSERTION_PURPOSES = [
   'model_list',
   'session_create',
   'session_read',
+  'session_delete',
   'message_submit',
   'command_invoke',
   'interaction_resolve',
@@ -486,6 +487,7 @@ export type ServerHostDependencies = {
   mutations?: import('./daemon/global-mutations.js').GlobalMutationCoordinator;
   presentation?: ServerSessionPresentation;
   sessionIndex?: import('./daemon/session-index.js').SessionIndex;
+  webHistoryTombstones?: import('./daemon/session-index.js').HiddenSessions & { add(id: string): void };
   daemonId?: string;
   daemonVersion?: string;
   daemonStartedAt?: string;

@@ -53,6 +53,39 @@ const LEFT_SCREEN: Pick<ShellState, 'composer' | 'notices' | 'sending' | 'pinned
   firstSend: null,
 };
 
+function afterSubmit(composer: ShellState['composer'], message: OutgoingMessage) {
+  if (!message.fromComposer) return composer;
+  // Leave text, images and a different skill chosen in flight in the next draft.
+  return {
+    ...composer,
+    input: composer.input.trim() === message.text ? '' : composer.input,
+    attachments: composer.attachments.filter((image) => !message.attachments?.some((sent) => sent.id === image.id)),
+    armedSkill: composer.armedSkill === message.skill ? null : composer.armedSkill,
+    historyIndex: null,
+  };
+}
+
+/** Navigating away is not evidence of rejection. Keep the exact submission and any new draft
+ * in this page only. Reopening the chat checks its receipts without issuing another write. */
+function leaveScreen(state: ShellState, destination: string | null = null) {
+  if (!state.remote) return LEFT_SCREEN;
+  const unresolved = new Map(state.unresolved);
+  const message = state.firstSend?.uncertain ? state.firstSend.message : !state.staged && state.sending;
+  if (state.openChat && message) {
+    const composer = state.firstSend ? state.composer : afterSubmit(state.composer, message);
+    unresolved.set(state.openChat, { message, composer });
+  }
+  const pending = destination && unresolved.get(destination);
+  if (!destination || !pending) return { ...LEFT_SCREEN, unresolved };
+  unresolved.delete(destination);
+  return {
+    ...LEFT_SCREEN,
+    unresolved,
+    composer: pending.composer,
+    firstSend: { message: pending.message, composer: pending.composer, uncertain: true as const },
+  };
+}
+
 /** Per-chat intent: cleared by every transition that changes what the page shows (it bumps `generation`). */
 const NO_CHAT_INTENT: Pick<ShellState, 'configApply' | 'retryError' | 'retryDraft'> = {
   configApply: null,
@@ -129,12 +162,11 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
   switch (action.type) {
     case 'URL_CHANGED': {
       if (action.sessionId === state.openChat) return result(state);
-      // A draft handing off to the chat it just created keeps its first send and its message box; any other
-      // change drops them.
+      // Only a draft handoff starts a submission. Restoring a pending delivery is read-only.
       const handoff = state.firstSend?.readySessionId === action.sessionId ? state.firstSend : null;
       const next: ShellState = {
         ...state,
-        ...(handoff ? { pinned: true, sending: handoff.message } : LEFT_SCREEN),
+        ...(handoff ? { pinned: true, sending: handoff.message } : leaveScreen(state, action.sessionId)),
         ...NO_CHAT_INTENT,
         panels: panelsLeaving(state.panels),
         openChat: action.sessionId,
@@ -159,7 +191,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       return result(
         {
           ...state,
-          ...LEFT_SCREEN,
+          ...leaveScreen(state),
           ...NO_CHAT_INTENT,
           panels: panelsLeaving(state.panels),
           // A new draft is a new thing on screen: results for an earlier draft no longer apply.
@@ -184,7 +216,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       return result(
         {
           ...state,
-          ...LEFT_SCREEN,
+          ...leaveScreen(state),
           ...NO_CHAT_INTENT,
           panels: panelsLeaving(state.panels),
           generation: state.generation + 1,
@@ -293,6 +325,22 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
       const { message } = state.firstSend;
       return result({ ...state, sending: message }, [{ type: 'submit', tag: currentTag(state), message, first: true }]);
     }
+    case 'RETURN_TO_DRAFT': {
+      if (!state.remote || !state.openChat || state.sending || !state.firstSend?.uncertain) return result(state);
+      const { message } = state.firstSend;
+      const composer = state.composer;
+      return result({
+        ...state,
+        firstSend: null,
+        composer: {
+          ...composer,
+          input: [message.text, composer.input].filter(Boolean).join('\n\n'),
+          attachments: [...(message.attachments ?? []), ...composer.attachments],
+          armedSkill: message.skill ?? composer.armedSkill,
+        },
+        notices: { ...state.notices, resend: 'Check the conversation before sending again. Your computer may have received the original message.' },
+      });
+    }
     case 'SUBMIT_SETTLED': {
       const message = state.sending;
       if (!isCurrent(state, action.tag) || message?.requestId !== action.requestId) return result(state);
@@ -312,25 +360,24 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           firstSend: null,
         });
       }
-      if (action.outcome === 'accepted') {
-        if (!message.fromComposer) return result({ ...state, sending: null });
+      if (action.outcome === 'accepted' || action.outcome === 'uncertain') {
+        // A remote follow-up can lose its acknowledgement too. Use the existing delivery preview
+        // and its explicit same-ID retry, leaving any newer text alone.
+        const uncertain = action.outcome === 'uncertain';
+        const firstSend: ShellState['firstSend'] = uncertain
+          ? { message, composer: state.composer, uncertain: true }
+          : state.firstSend;
+        if (!message.fromComposer) return result({ ...state, firstSend, sending: null });
         const { composer } = state;
         return result(
           {
             ...state,
+            firstSend,
             sending: null,
-            composer: {
-              ...composer,
-              // Text typed while the message was on its way stays.
-              input: composer.input.trim() === message.text ? '' : composer.input,
-              // Images added while this request was in flight belong to the next draft.
-              attachments: composer.attachments.filter((image) => !message.attachments?.some((sent) => sent.id === image.id)),
-              armedSkill: null,
-              historyIndex: null,
-            },
+            composer: afterSubmit(composer, message),
             notices: { ...state.notices, attachment: null },
           },
-          message.text ? [{ type: 'rememberPrompt', text: message.text }] : [],
+          !uncertain && message.text ? [{ type: 'rememberPrompt', text: message.text }] : [],
         );
       }
       if (!message.restoreOnFailure) return result({ ...state, sending: null });
@@ -464,6 +511,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
         {
           ...state,
           ...LEFT_SCREEN,
+          unresolved: new Map(),
           ...NO_CHAT_INTENT,
           panels: panelsLeaving(state.panels),
           generation: state.generation + 1,

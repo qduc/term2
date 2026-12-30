@@ -15,7 +15,7 @@ minimumReleaseAgeExclude:
   - '@qduc/agent-wire@0.2.5'
 
 patchedDependencies:
-  # Backport bounded ICE gathering until the Connect source pin includes it.
+  # Backport the signed fallback and compact host transport until the Connect source pin includes them.
   term2-connect: patches/term2-connect.patch
   '@anthropic-ai/sandbox-runtime@0.0.83': patches/@anthropic-ai__sandbox-runtime@0.0.83.patch
   ink-prompt@0.4.4: patches/ink-prompt@0.4.4.patch

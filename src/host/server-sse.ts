@@ -32,7 +32,7 @@ type StreamFrame = {
 };
 /** What a stream sends: single events (direct-wire-v1, agent-wire-v2) or publication batches (direct-wire-v2). */
 type StreamSource<U> = {
-  readonly format: 'direct-wire-v1' | 'agent-wire-v2' | typeof DIRECT_WIRE_V2;
+  readonly format: 'direct-wire-v1' | 'agent-wire-v2' | typeof DIRECT_WIRE_V2 | 'agent-view-v1' | 'agent-detail-v1';
   /** V2 accepted frames retain their real accepted seq even when replay is unavailable. */
   readonly acceptedIds?: boolean;
   /** Whether a connection with no cursor starts with a snapshot frame. */
@@ -132,13 +132,18 @@ export function directWireV2EventStream(
     },
   });
 }
-function eventStream<U>(
+export function eventStream<U>(
   connection: DirectConnection | DirectReplayConnection,
   encoding: StreamSource<U>,
 ): ServerResult {
   const replay = 'replay' in connection ? connection.replay : null;
   const resumable =
-    replay !== null || (encoding.snapshot && connection.snapshot !== null && connection.snapshot.seq !== null);
+    replay !== null ||
+    (encoding.snapshot &&
+      encoding.format !== 'agent-view-v1' &&
+      encoding.format !== 'agent-detail-v1' &&
+      connection.snapshot !== null &&
+      connection.snapshot.seq !== null);
 
   return {
     status: 200,

@@ -10,6 +10,7 @@ locate the owner of a behavior.
 | Native session, durable command receipts, queue, replay and shutdown | [Native conversation session](09-rewrite-native-conversation.md) |
 | Daemon startup, launch ownership, attach and lease lifetime | [Daemon and native session ownership](15-daemon-session-ownership.md) |
 | HTTP assertion and negotiation, hydration, SSE and configuration | [Agent-wire v2 server transport](14-agent-wire-v2-server.md) |
+| Remote browser, workstation decisions and detail reads | [Remote access to a personal agent](16-remote-agent.md) |
 | Local RPC vocabulary and framing | [Client API](../plans/daemon/spec/client-api.md), [Unix binding](../plans/daemon/spec/transport-unix.md) |
 | Shared browser and terminal fold types | [Wire fold surface](wire-fold.api.txt) |
 

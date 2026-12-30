@@ -1,5 +1,6 @@
 import { parseAgentConfigureResultV2, type AgentConfigureResultV2 } from '@qduc/agent-wire';
 import { httpClient, HttpError, type HttpResponse } from '../http';
+import { isRemoteShell } from '../transport';
 import { Term2ApiError, apiError, object, only, text, optionalText, OPAQUE_ID, id, oauthAccountId } from './term2-response';
 import {
   validateAssistantInstructionsPreview,
@@ -754,6 +755,9 @@ export const term2Client = {
       signal,
     );
   },
+  deleteSession(sessionId: string, signal?: AbortSignal) {
+    return postJson(`/agent/sessions/${encodeURIComponent(id(sessionId))}/delete`, {}, () => undefined, signal);
+  },
   listSessions(limit = 20, cursor?: string | null, workspaceId?: string | null, signal?: AbortSignal) {
     return getJson(`/agent/sessions${query(limit, cursor, workspaceId)}`, validateSessionPage, signal);
   },
@@ -1093,7 +1097,10 @@ export const term2Client = {
     try {
       const params = new URLSearchParams();
       if (options?.workspaceId) params.set('workspaceId', id(options.workspaceId));
-      if (options?.limit !== undefined) params.set('limit', String(options.limit));
+      const remote = isRemoteShell();
+      const limit = options?.limit ?? (remote ? 20 : undefined);
+      if (limit !== undefined) params.set('limit', String(limit));
+      if (remote) params.set('view', 'agent');
       const query = params.size > 0 ? `?${params.toString()}` : '';
       return await httpClient.get<Response>(`/agent/sessions/events${query}`, {
         signal,

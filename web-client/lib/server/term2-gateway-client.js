@@ -40,6 +40,7 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'session_list',
   'session_create',
   'session_read',
+  'session_delete',
   'message_submit',
   'interaction_resolve',
   'command_invoke',
@@ -717,7 +718,7 @@ export class Term2GatewayClient {
       assertOpaqueId(sessionId, 'session ID');
       if (
         typeof query !== 'string' ||
-        !/^(?:|\?after=\d{1,16}|\?format=agent-wire-v2(?:&after=\d{1,16})?|\?format=direct-wire-v2(?:&after=\d{1,16})?(?:&taskText=delta)?(?:&images=ref)?(?:&history=deferred)?)$/u.test(query)
+        !/^(?:|\?after=\d{1,16}|\?format=agent-wire-v2(?:&after=\d{1,16})?|\?format=direct-wire-v2(?:&after=\d{1,16})?(?:&taskText=delta)?(?:&images=ref)?(?:&history=deferred)?|\?format=agent-view-v1|\?format=agent-detail-v1&ref=[a-f0-9]{32}&offset=\d{1,9})$/u.test(query)
       )
         throw new Term2GatewayError('validation_error', 'Invalid gateway operation', {
           statusCode: 400,
@@ -731,7 +732,7 @@ export class Term2GatewayClient {
         });
       if (
         typeof query !== 'string' ||
-        !/^(?:|\?(?:workspaceId=[A-Za-z0-9_-]{1,256}(?:&limit=\d{1,4})?|limit=\d{1,4}(?:&workspaceId=[A-Za-z0-9_-]{1,256})?))$/u.test(
+        !/^(?:|\?view=agent|\?(?:workspaceId=[A-Za-z0-9_-]{1,256}(?:&limit=\d{1,4})?|limit=\d{1,4}(?:&workspaceId=[A-Za-z0-9_-]{1,256})?)(?:&view=agent)?)$/u.test(
           query,
         )
       )

@@ -29,7 +29,7 @@ import { DirectProtocolError } from '../../protocol/errors.js';
 import { createDirectApplication } from '../application.js';
 import { createDaemonMcp } from '../daemon/daemon-mcp.js';
 import { createServePresentation } from '../daemon/serve-presentation.js';
-import { createServeSessionIndex } from '../daemon/serve-session-index.js';
+import { createServeSessionIndex, createWebHistoryTombstones } from '../daemon/serve-session-index.js';
 import type { DirectAuthorityFactory } from '../application-workspaces.js';
 import {
   bindDirectSessionAccess,
@@ -319,6 +319,7 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
         host: app.host,
         workspaces: sessionIndexBundle.workspaces,
         sessionIndex: sessionIndexBundle.index,
+        webHistoryTombstones: createWebHistoryTombstones(path.join(stateDir, 'web-history-deleted')),
         models: (refresh, provider) => configuration.listModels(refresh, provider),
         modelsWithFailures: (refresh, provider) => configuration.listModelsWithFailures(refresh, provider),
         skills: (principal, workspaceId) => {

@@ -9,11 +9,15 @@
  * A terminal resync is not a publication: retry from the last folded cursor, never the advertised log head.
  */
 import { resolveImageRefs } from './image-refs';
+import { isRemoteShell } from '../transport';
+import { openAgentEvents } from '../api/agent-events';
+import type { AgentViewFrame } from '../../../src/shared/contracts/remote-agent';
+import type { AgentPresentation } from './present';
 import { term2Client, Term2ApiError } from '../api/term2';
-import { isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';
+import { emptyWireSnapshot, isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';
 import { present, type PresentConnection, type PresentInteractions } from './present';
 import { connectAttempt, readOrSilent, SseDecoder, waitToReconnect } from './sse';
-import type { InteractionProjection, Term2ConnectionStatus, Term2SessionView } from './types';
+import { parsePendingInteraction, type InteractionProjection, type Term2ConnectionStatus, type Term2SessionView } from './types';
 
 const MAX_RECONNECT_DELAY = 10_000;
 const BACKOFF_BASE = 500;
@@ -92,6 +96,70 @@ type Frame = {
 
 class FrameError extends Error {}
 
+/** Per-attachment replacements from the workstation. Join only the rows named in this view. */
+type AgentObservation = AgentPresentation & {
+  readonly state: WireSnapshot;
+  readonly decision: InteractionProjection;
+};
+
+type AgentFrame = AgentViewFrame<WireSnapshot, InteractionProjection>;
+
+function readAgentObservation(
+  sessionId: string,
+  data: string,
+  previous: AgentObservation | null,
+): AgentObservation {
+  const frame = JSON.parse(data) as AgentFrame;
+  if (frame?.format !== 'agent-view-v1' || frame.sessionId !== sessionId ||
+      (frame.kind !== 'snapshot' && frame.kind !== 'update') ||
+      (frame.seq !== null && (!Number.isSafeInteger(frame.seq) || frame.seq < 0)))
+    throw new Error('Invalid agent view');
+  const prior = frame.kind === 'snapshot' ? null : previous;
+  if (frame.kind === 'update' && !prior) throw new Error('Missing initial agent view');
+  const base = frame.state
+    ? { ...emptyWireSnapshot({ id: sessionId, model: frame.state.model }), ...frame.state }
+    : prior?.state;
+  const usage = frame.usage?.total ?? prior?.state.usage;
+  const activity = frame.activity ?? prior?.activity;
+  let decision = frame.decision !== undefined ? frame.decision : prior?.decision;
+  if (frame.decision) {
+    if (!frame.decision.turnId) throw new Error('Unbound agent decision');
+    if (frame.decision.state === 'pending') {
+      decision = { ...frame.decision, interaction: parsePendingInteraction(frame.decision.interaction) };
+    } else if (frame.decision.state !== 'unavailable' || !frame.decision.requestId) {
+      throw new Error('Invalid agent decision');
+    }
+  }
+  let messages = prior?.messages;
+  const earlier = frame.conversation?.earlier ?? prior?.earlier;
+  if (frame.conversation) {
+    const rows = new Map(messages?.map((row) => [row.id, row]));
+    for (const row of frame.conversation.changed) {
+      if (!row?.id || !row.turnId || typeof row.text !== 'string' || !['user', 'assistant'].includes(row.role))
+        throw new Error('Invalid agent message');
+      rows.set(row.id, row);
+    }
+    messages = frame.conversation.order.map((id) => {
+      const row = rows.get(id);
+      if (!row) throw new Error('Unknown agent message');
+      return row;
+    });
+  }
+  if (!base || base.sessionId !== sessionId || !usage || !activity || !messages || earlier === undefined || decision === undefined)
+    throw new Error('Incomplete agent view');
+  const state: WireSnapshot = {
+    ...base,
+    usage,
+    lastUsage: frame.usage ? frame.usage.last : prior?.state.lastUsage,
+    timeline: null,
+    seq: frame.seq,
+    messages: messages === prior?.messages && prior
+      ? prior.state.messages
+      : messages.map(({ id, role, turnId, text }) => ({ id, role, turnId, text, content: [] })),
+  };
+  return { state, decision, messages, earlier, activity };
+}
+
 function parseFrame(data: string, sessionId: string): Frame {
   let value: unknown;
   try {
@@ -121,6 +189,7 @@ export type StoreOverlay = { readonly status?: Term2ConnectionStatus; readonly e
 export class Term2SessionStore {
   readonly sessionId: string;
   #snapshot: WireSnapshot | null = null;
+  #agent: AgentObservation | null = null;
   #interactions = new Map<string, PendingEntry>();
   #connection: PresentConnection = { phase: 'idle', error: null };
   #held = false;
@@ -150,6 +219,30 @@ export class Term2SessionStore {
     return this.#snapshot;
   }
 
+  /** Never start work from a remote draft until this attachment can observe it. */
+  waitForAgentView(): Promise<boolean> {
+    const signal = this.#controller?.signal;
+    if (!signal || signal.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const finish = (ready: boolean) => {
+        clearTimeout(deadline);
+        signal.removeEventListener('abort', cancel);
+        unsubscribe();
+        resolve(ready);
+      };
+      const cancel = () => finish(false);
+      const check = () => {
+        const { phase } = this.#connection;
+        if (phase === 'live' && this.#agent) finish(true);
+        else if (phase === 'reload_required' || phase === 'closed') cancel();
+      };
+      const deadline = setTimeout(cancel, 20_000);
+      const unsubscribe = this.subscribe(check);
+      signal.addEventListener('abort', cancel, { once: true });
+      check();
+    });
+  }
+
   /** Opens the stream; reconnects with backoff until closed or a reload is required. */
   start(): void {
     if (this.#controller) return;
@@ -159,8 +252,11 @@ export class Term2SessionStore {
   /** Explicit reload: drop the stream and connect with no cursor, so the next snapshot frame is a fresh cut. */
   refresh(): void {
     this.close();
+    // An old action (especially Stop) must not hide a failed fresh read.
+    this.#overlay = {};
     this.#connection = { phase: 'connecting', error: null };
     this.#snapshot = null;
+    this.#agent = null;
     this.#interactions.clear();
     this.#held = false;
     this.#publish(true);
@@ -179,6 +275,8 @@ export class Term2SessionStore {
   }
   /** A multi-question step answered: the server sent the same request's next DTO. */
   replaceInteractionById(interactionId: string, entry: PendingEntry): void {
+    if (this.#agent?.decision?.state === 'pending' && this.#agent.decision.interaction.interactionId === interactionId)
+      this.#agent = { ...this.#agent, decision: entry };
     for (const [requestId, known] of this.#interactions)
       if (known.interaction.interactionId === interactionId) this.#interactions.set(requestId, entry);
     this.#publish(true);
@@ -252,7 +350,9 @@ export class Term2SessionStore {
       this.#connection,
       this.#view,
       isSubscriptionProvider,
+      this.#agent,
     );
+    if (this.#agent && this.#connection.phase !== 'live') return view;
     const overlay = this.#overlay;
     return overlay.status || overlay.error !== undefined
       ? { ...view, ...(overlay.status ? { status: overlay.status } : {}), ...(overlay.error !== undefined ? { error: overlay.error } : {}) }
@@ -321,7 +421,17 @@ export class Term2SessionStore {
     return true;
   }
 
+  #observeAgent(data: string, opening: boolean) {
+    const agent = readAgentObservation(this.sessionId, data, opening ? null : this.#agent);
+    this.#snapshot = agent.state;
+    this.#agent = agent;
+    this.#connection = { phase: 'live', error: null };
+    this.#overlay = {};
+    this.#publish(true);
+  }
+
   async #run(signal: AbortSignal): Promise<void> {
+    const remote = isRemoteShell();
     let delay = BACKOFF_BASE;
     this.#connection = { phase: 'connecting', error: null };
     this.#publish(true);
@@ -329,18 +439,21 @@ export class Term2SessionStore {
       const attempt = connectAttempt(signal);
       try {
         const cursor = this.#snapshot?.seq ?? null;
-        const response = await term2Client.openDirectEvents(this.sessionId, cursor, attempt.signal);
+        const response = remote
+          ? await openAgentEvents(this.sessionId, attempt.signal)
+          : await term2Client.openDirectEvents(this.sessionId, cursor, attempt.signal);
         attempt.connected();
         const replay = response.data.headers.get('x-term2-replay');
-        if (replay !== 'atomic') {
+        if (!remote && replay !== 'atomic') {
           await response.data.body?.cancel();
           return this.#reloadRequired('Replay of this session is unavailable. Reload to load its current state.');
         }
-        this.#connection = { ...this.#connection, replayMode: 'atomic' };
+        if (!remote) this.#connection = { ...this.#connection, replayMode: 'atomic' };
         const reader = response.data.body?.getReader();
         if (!reader) throw new Error('The session stream has no body.');
         const decoder = new TextDecoder();
         const sseDecoder = new SseDecoder();
+        let opening = true;
         try {
           for (;;) {
             const { value, done } = await readOrSilent(reader);
@@ -348,7 +461,10 @@ export class Term2SessionStore {
             for (const sse of sseDecoder.read(decoder.decode(value, { stream: true }))) {
               if (sse.event === 'session.resync_required') throw new Error('Session observation interrupted.');
               try {
-                this.apply(parseFrame(sse.data, this.sessionId));
+                if (remote) {
+                  this.#observeAgent(sse.data, opening);
+                  opening = false;
+                } else this.apply(parseFrame(sse.data, this.sessionId));
               } catch (error) {
                 // A frame the fold refuses (another session, a broken envelope) is not a connection problem.
                 throw error instanceof FrameError ? error : new FrameError('A session frame could not be folded.');
@@ -368,6 +484,8 @@ export class Term2SessionStore {
         if (error instanceof FrameError)
           return this.#reloadRequired('The session stream sent something this page cannot read. Reload to continue.');
         if (error instanceof Term2ApiError) {
+          if (remote && error.status === 400)
+            return this.#reloadRequired('Update Term2 on your computer.');
           if (error.status === 410 || error.code === 'cursor_compacted' || error.code === 'replay_unavailable')
             return this.#reloadRequired('This session can no longer be resumed from here. Reload to load its current state.');
           if ([401, 403, 404].includes(error.status)) {

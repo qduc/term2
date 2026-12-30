@@ -288,7 +288,9 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     const commandDisabled = !sessionId || commandPending || COMMAND_BUSY_STATUSES.includes(view.status);
     const canAbort = view.status === 'running' || view.status === 'connected';
     const activeStreamingTurn = view.turns.find((turn) => turn.status === 'streaming' || turn.status === 'pending');
-    const hasStreamingTurn = Boolean(activeStreamingTurn);
+    // A workstation retry can start before it has any visible transcript row.
+    const runningTurnId = view.agent ? view.session?.activeTurnId ?? null : activeStreamingTurn?.turnId ?? null;
+    const hasStreamingTurn = Boolean(runningTurnId);
     // A retry reuses the previous user message. Its clock starts before it has a transcript row.
     const runningTurnStartedAt = view.session?.activeTurnStartedAt ?? null;
     const lastTurn = view.turns[view.turns.length - 1];
@@ -367,7 +369,9 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
     // feeds and status
     const drainBoundary = drainBoundaryOf(view, sessionId);
     // Like the TUI's working line: while a turn runs there is always one status, so the line never blinks out.
-    const working = 'Working…';
+    const working = view.agent?.activity.currentTool
+      ? `Running ${view.agent.activity.currentTool}…`
+      : view.agent ? 'Working on your computer…' : 'Working…';
     const liveStatus = interactionPending
       ? 'Waiting for your approval'
       : lastTurn?.transientStatus
@@ -405,7 +409,7 @@ export function createChatFacts(): (inputs: ChatFactInputs) => ChatFacts {
       sessionTitle,
       firstMessages,
       lastTurn,
-      runningTurnId: activeStreamingTurn?.turnId ?? null,
+      runningTurnId,
       runningTurnStartedAt,
       hasStreamingTurn,
       interactionPending,

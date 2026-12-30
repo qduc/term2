@@ -1,12 +1,19 @@
 # Browser/BFF wire versions
 
-**Status (2026-11-26):** the browser no longer consumes agent-wire-v2. It reads the `direct-wire-v2` stream
-(native events, folded with the shared fold; see SOURCE.md, "Internal ownership"). The server still serves
+The Connect browser requests [`agent-view-v1`](../docs/contracts/16-remote-agent.md#http-interface)
+for the open chat and `view=agent` on its session list. A fresh observation
+replaces the previous view on every connection. Only explicit actions fetch
+`agent-detail-v1` pages. An incompatible host needs an update. The browser
+never retries with the full transcript. The same signed BFF operations own
+submission, Stop and decision answers on both surfaces.
+
+The local browser reads the `direct-wire-v2` stream
+(native events, folded with the shared fold, see SOURCE.md, "Internal ownership"). The server still serves
 agent-wire-v2 unchanged for the external consumer, so the v2 sections below describe that output; statements
 about browser modules that consumed it (`parseSessionHydration`, `consumeSseResponse`, `applyTerm2Event`) are
 historical: those modules were removed.
 
-The bundled browser requests `format=direct-wire-v2&taskText=delta`. The BFF
+The local browser requests `format=direct-wire-v2&taskText=delta`. The BFF
 forwards the opt-in on initial and resumed streams. The Unix HTTP gateway omits
 repeated `task_changed.task.text` on active lifecycle updates only: the browser
 keeps text from its fold. A fresh snapshot carries current text. After normal

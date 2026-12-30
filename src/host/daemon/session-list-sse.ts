@@ -7,15 +7,19 @@ import type { Principal } from '../in-process-direct-types.js';
 import type { ServerResult } from '../server-contracts.js';
 import type { SessionIndex, SessionListStreamEvent } from './session-index.js';
 import { CLIENT_API_HTTP_VERSION } from '../../protocol/client-api/version-negotiation.js';
-import { CLIENT_API_SCHEMAS } from '../../protocol/client-api/client-api-schema.js';
+import { CLIENT_API_SCHEMAS, type ClientApiSessionListItem } from '../../protocol/client-api/client-api-schema.js';
 
 const HEARTBEAT_MS = 15_000;
 const MAX_BUFFERED_EVENTS = 256;
 const DRAIN_TIMEOUT_MS = 10_000;
+// A snapshot contains at most 500 rows, but later upserts can introduce any visible session.
+const MAX_REMEMBERED_AGENT_ROWS = 500;
 
 export type SessionListSseOptions = {
   readonly workspaceId?: string;
   readonly limit?: number;
+  readonly tombstones?: import('../server-contracts.js').ServerHostDependencies['webHistoryTombstones'];
+  readonly agentView?: boolean;
   readonly daemonId?: string;
   readonly negotiatedVersion?: string;
   readonly onDraining?: (
@@ -23,9 +27,23 @@ export type SessionListSseOptions = {
   ) => () => void;
 };
 
-function stripV11SessionFields<T extends Record<string, unknown>>(item: T): Omit<T, 'messageCount' | 'workspaceRoot'> {
+function stripV11SessionFields(item: ClientApiSessionListItem) {
   const { messageCount: _m, workspaceRoot: _w, ...rest } = item;
   return rest;
+}
+
+// Compare only what the sidebar receives. An evicted row is sent again on its
+// next update, and every delivered row still carries the current time and sequence.
+function agentRowChanged(rows: Map<string, string>, session: ClientApiSessionListItem): boolean {
+  const { updatedAt: _time, latestSequence: _seq, activeBackgroundTaskCount, ...visible } = session;
+  // The host counts foreground shell processes among its live tasks. While the chat is already
+  // running, starting and finishing one shell does not change anything in the sidebar.
+  const key = JSON.stringify([visible, session.status === 'running' ? null : activeBackgroundTaskCount]);
+  const changed = rows.get(session.id) !== key;
+  rows.delete(session.id);
+  rows.set(session.id, key);
+  if (rows.size > MAX_REMEMBERED_AGENT_ROWS) rows.delete(rows.keys().next().value!);
+  return changed;
 }
 
 function encodeSseFrame(eventName: string, payload: Record<string, unknown>): string {
@@ -53,6 +71,7 @@ export function sessionListEventStream(
     stream: {
       async start(response, request) {
         const pending: string[] = [];
+        const agentRows = options.agentView ? new Map<string, string>() : undefined;
         let closed = false;
         let waitingDrain = false;
         let drainTimer: ReturnType<typeof setTimeout> | null = null;
@@ -74,6 +93,7 @@ export function sessionListEventStream(
         const finish = () => {
           if (closed) return;
           closed = true;
+          agentRows?.clear();
           clearInterval(heartbeat);
           clearDrain();
           unsubscribe?.();
@@ -159,13 +179,21 @@ export function sessionListEventStream(
           if (closed) return;
           if (event.event === 'session.list.snapshot') {
             const { event: eventName, sessions, ...rest } = event;
-            enqueue(encodeSseFrame(eventName, { ...rest, sessions: sessions.map(stripV11SessionFields) }));
+            const rows = sessions.map(stripV11SessionFields);
+            if (agentRows) {
+              agentRows.clear();
+              for (const row of rows) agentRowChanged(agentRows, row);
+            }
+            enqueue(encodeSseFrame(eventName, { ...rest, sessions: rows }));
             return;
           }
           if (event.event === 'session.list.upsert') {
-            enqueue(encodeSseFrame(event.event, { session: stripV11SessionFields(event.session) }));
+            const session = stripV11SessionFields(event.session);
+            if (agentRows && !agentRowChanged(agentRows, session)) return;
+            enqueue(encodeSseFrame(event.event, { session }));
             return;
           }
+          agentRows?.delete(event.sessionId);
           const { event: eventName, ...payload } = event;
           enqueue(encodeSseFrame(eventName, payload));
         };
@@ -175,6 +203,7 @@ export function sessionListEventStream(
             principal,
             {
               ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
+              ...(options.tombstones ? { hidden: options.tombstones } : {}),
               ...(options.limit !== undefined ? { limit: options.limit } : {}),
             },
             handleEvent,

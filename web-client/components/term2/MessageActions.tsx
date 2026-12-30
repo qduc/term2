@@ -43,6 +43,7 @@ export function UserMessage({
   copied,
   onCopy,
   disabled,
+  readOnly,
   laterTurns,
   onResend,
   historyCut,
@@ -54,6 +55,7 @@ export function UserMessage({
   copied: boolean;
   onCopy: () => void;
   disabled: boolean;
+  readOnly?: boolean;
   /** Turns after this one, which sending an edit removes. */
   laterTurns: number;
   onResend: ResendFromTurn;
@@ -166,7 +168,7 @@ export function UserMessage({
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
-        <Button
+        {!readOnly && <Button
           type="button"
           aria-label="Edit message"
           title="Edit message"
@@ -183,7 +185,7 @@ export function UserMessage({
           }}
         >
           <Pencil className="h-3.5 w-3.5" />
-        </Button>
+        </Button>}
       </div>
     </div>
   );

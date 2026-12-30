@@ -2,6 +2,17 @@
 
 Record choices that would be expensive to rediscover or easy to reverse by accident. Keep proposals out of this history. Link to the current contract and mark replaced decisions as superseded.
 
+## Remote access follows the workstation's current task
+
+The workstation keeps execution and history while the remote browser is
+away. A remote attachment reads the current decision, recent prompts and
+completed answers. Inspecting a tool is a separate action. Replaying or
+compressing every local event would charge the relay for unrelated work
+each time a phone reconnects. The [remote agent contract](contracts/16-remote-agent.md)
+defines the trade-off and the limits. The signed gateway scenarios in
+`tests/host/gateway/agent-view.integration.test.ts` cover the boundary.
+The sibling Connect repository measures encrypted traffic with `npm run test:agent`.
+
 ## 2026-10-31: Evidence-driven development without permanent unit tests
 
 - **Constraint**: Maintaining hundreds of example-based unit tests added review and refactor drag without reliably catching cross-boundary regressions.

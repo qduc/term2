@@ -131,12 +131,15 @@ production logs.
 
 V2 SSE, hydration and configuration use `?format=agent-wire-v2`. An optional
 `x-term2-event-format` header must agree with query negotiation. In SSE, this
-header also accepts `direct-wire-v2`.
+header also accepts `direct-wire-v2`, `agent-view-v1` and `agent-detail-v1`.
+The [remote browser formats](16-remote-agent.md#http-interface) use the same
+session assertion and workspace grant. Each attachment starts fresh, without
+a replay cursor.
 SSE/configuration reject unknown or conflicting formats. `format=direct` remains
 the explicit native snapshot/live transport; it is not a browser fallback.
 `format=direct-wire-v2` (SSE only) sends native `WireEvent`s unchanged, one
 `accepted`/`live`/`snapshot` frame per Session publication, for clients that fold
-with the shared fold (`src/protocol/fold/`). The current web transcript uses this stream
+with the shared fold (`src/protocol/fold/`). The local web transcript uses this stream
 (`openDirectEvents` in [term2.ts](../../web-client/lib/api/term2.ts)).
 `directWireV2EventStream` in [server-sse.ts](../../src/host/server-sse.ts)
 defines its envelope and ordering. In this format, an observation failure sends
@@ -296,6 +299,20 @@ applies the same write authorization as other session changes to commits.
 Session configuration discovery may include `editedFrom`, the immediate parent
 session ID, when the caller can access that parent. Existing message editing
 continues to use `edit-retry` and starts a new turn.
+
+## Deleting a chat from web history
+
+The web client posts an empty JSON object to `/api/agent/sessions/:sessionId/delete`.
+The gateway signs a `session_delete` assertion bound to the workspace and logical
+conversation. Connect allows the same empty request. The host requires a visible
+session and write access. Running work, pending interactions, background tasks
+and queued input block deletion with HTTP 409.
+
+Success returns `{ sessionId, deleted: true }`. Each serve state directory keeps
+its own `web-history-deleted` markers. Web listings exclude those IDs before
+pagination. Subscribers receive `session.list.remove` with reason `deleted`.
+Subsequent web reads and writes for those IDs return 404. The terminal retains
+the original log. This operation does not erase data or revoke workspace access.
 
 ## Storage and operator setup
 

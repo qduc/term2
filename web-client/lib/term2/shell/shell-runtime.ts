@@ -15,6 +15,7 @@ import {
 import { createServerData, type ServerData } from '../data/server-data';
 import { createSessionListStream } from '../data/session-list-stream';
 import { currentTag, initialShellState, step, type ShellAction, type ShellState } from '../shell-machine';
+import { isRemoteShell } from '../../transport';
 import { derivedStore, type ReadableStore } from '../store';
 import { createChatFacts, type ChatFacts } from './chat-facts';
 import { OpenSession } from './open-session';
@@ -54,7 +55,7 @@ export function createShellRuntime(options: {
   const { localControlEnabled, modelControlEnabled, authUserId = null } = options;
   // It starts with no chat open: the first URL_CHANGED opens the address bar's chat like any later change, so the
   // open chat always gets its config loaded.
-  let state: ShellState = initialShellState(null);
+  let state: ShellState = initialShellState(null, isRemoteShell());
   const listeners = new Set<() => void>();
   const store: ReadableStore<ShellState> = {
     get: () => state,
@@ -69,7 +70,10 @@ export function createShellRuntime(options: {
     open: (signal) => term2Client.openSessionListEvents(undefined, signal),
     onSnapshot: (sessions, nextCursor) => data.applySnapshot(sessions, nextCursor),
     onUpsert: (item) => data.upsertSession(item),
-    onRemove: (sessionId) => data.removeSession(sessionId),
+    onRemove: (sessionId, reason) => {
+      data.removeSession(sessionId);
+      if (reason === 'deleted' && state.openChat === sessionId) dispatch({type:'DRAFT_DISCARDED'});
+    },
   });
   const prefs = createBrowserPrefs();
   const drafts = createComposerDrafts(authUserId);
@@ -111,14 +115,22 @@ export function createShellRuntime(options: {
       previous.firstSend?.readySessionId === next.openChat &&
       next.openChat !== null;
 
-    // Clear the unsent new-chat draft once its first send is accepted, visible on the stream, or refused onto the
-    // created session (where it is saved under that session's own key below).
+    // A remote handoff transfers ownership to the new session immediately. An uncertain
+    // first request must never reappear as an unsent draft in another workspace.
     const firstSendDone =
       (action.type === 'SUBMIT_SETTLED' &&
         previous.firstSend?.message.requestId === action.requestId &&
         (action.outcome === 'accepted' || action.outcome === 'refused')) ||
       (action.type === 'FIRST_MESSAGE_VISIBLE' && previous.firstSend !== null && next.firstSend === null);
-    if (firstSendDone) drafts.clear('draft');
+    if (next.remote ? isHandoff : firstSendDone && previous.firstSend?.readySessionId) drafts.clear('draft');
+    if (next.remote && switchedScreen && previous.openChat) {
+      // Leaving during a POST skips the ordinary SUBMIT_SETTLED transition on this screen.
+      // Persist only the unsent remainder. The exact request stays in the page's retry map.
+      const parked = next.unresolved.get(previous.openChat);
+      const key = composerDraftKey(previous);
+      if (key && parked && parked !== previous.unresolved.get(previous.openChat))
+        drafts.save(key, parked.composer, true);
+    }
 
     // Persist composer edits for the active context; never overwrite storage when step() clears the box on a screen
     // switch or while a new chat's first send is still in flight.

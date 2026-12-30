@@ -7,6 +7,7 @@ import { chatTitle } from '../../../../src/shared/conversation/chat-title';
  * chat's transcript. No React here.
  */
 import { diagnosticsOn } from '../browser-prefs';
+import { isRemoteShell } from '../../transport';
 import { term2Client, Term2ApiError } from '../../api/term2';
 import { Term2SessionStore } from '../session-store';
 import { SessionEdits } from './session-edits';
@@ -98,7 +99,7 @@ const INTERACTION_CONFLICT_MESSAGES = {
 
 /** Keyed by session, so a request still in flight for the previous chat cannot speak for the one now open. */
 export type SessionFeedback = {
-  readonly submitError: { readonly sessionId: string; readonly message: string } | null;
+  readonly submitError: { readonly sessionId: string; readonly message: string; readonly action?: 'stop' } | null;
   readonly command: { readonly sessionId: string; readonly tone: 'neutral' | 'error'; readonly message: string } | null;
   readonly commandPendingSessionId: string | null;
 };
@@ -121,7 +122,8 @@ export class OpenSession {
   #unsubscribe: (() => void) | null = null;
   #started = false;
   readonly #listeners = new Set<() => void>();
-  readonly #admitting = new Set<string>();
+  readonly #admitting = new Set<string | Term2SessionStore>();
+  #stopRequest = 0;
 
   constructor(deps: { chatTitled(sessionId: string, firstLine: string): void }) {
     this.#chatTitled = deps.chatTitled;
@@ -224,45 +226,68 @@ export class OpenSession {
 
   async submit(clientRequestId: string, text: string, options?: MessageSubmitOptions, first = false): Promise<SubmitOutcome> {
     const id = this.#sessionId;
+    const owner = this.#store;
+    const remote = isRemoteShell();
+    // A new remote attachment reconciles its own admission receipts. A delayed
+    // response from a previous visit must neither block nor unlock this one.
+    const admissionKey = remote ? owner : id;
     const hasAttachments = Boolean(options?.attachments && options.attachments.length > 0);
     if (
       !id ||
       (!text.trim() && !hasAttachments) ||
-      // A configured draft's first message does not need to wait for the read-only stream.
+      // Local drafts can send before the stream opens. Remote drafts wait below.
       (!first && (this.#currentView().sessionId !== id || !canSubmitSessionMessage(this.#currentView().status) ||
         this.#currentView().pendingInteraction !== null)) ||
-      this.#admitting.has(id)
+      !admissionKey || this.#admitting.has(admissionKey)
     ) {
       return 'refused';
     }
-    const owner = this.#store;
-    const sequenceAtSubmit = this.#currentView().lastAppliedSequence;
-    this.#admitting.add(id);
+    const admitted = () => this.#currentView().session?.admissions.some(
+      (entry) => entry.clientRequestId === clientRequestId && entry.kind !== 'rejected',
+    );
+    this.#admitting.add(admissionKey);
     this.feedback.set((current) =>
       current.submitError?.sessionId === id ? { ...current, submitError: null } : current,
     );
     try {
+      if (remote && first) {
+        const ready = await owner?.waitForAgentView();
+        if (!owner || owner !== this.#store || id !== this.#sessionId) return 'refused';
+        // The fresh view can already contain the receipt for an uncertain delivery.
+        if (ready && admitted()) return 'accepted';
+        const view = owner.getView();
+        if (!ready || !canSubmitSessionMessage(view.status) || view.pendingInteraction) {
+          this.feedback.set((current) => ({
+            ...current,
+            submitError: { sessionId: id, message: view.reloadRequired
+              ? 'Message not sent. Your draft is here. Reload when your computer is ready.'
+              : 'Message not sent. Wait for the chat to reconnect and try again.' },
+          }));
+          return 'refused';
+        }
+      }
+      const sequenceAtSubmit = this.#currentView().lastAppliedSequence;
+      let replayed = false;
       try {
-        await term2Client.submitMessage(id, text, clientRequestId, options);
+        const receipt = await term2Client.submitMessage(id, text, clientRequestId, options);
+        replayed = receipt.replayed;
       } catch (error) {
         // The stream can establish acceptance even when the admission response was lost.
-        if (owner !== this.#store || !this.#currentView().session?.admissions.some(
-          (entry) => entry.clientRequestId === clientRequestId && entry.kind !== 'rejected',
-        )) throw error;
+        if (owner !== this.#store || !admitted()) throw error;
       }
       if (owner !== this.#store || this.#sessionId !== id) return 'refused';
       const title = chatTitle([{ text }]);
       if (title) this.#chatTitled(id, title);
       // Until the accepted turn arrives, show the chat as running (the next accepted frame clears this).
       const now = this.#currentView();
-      if (canSubmitSessionMessage(now.status) && now.lastAppliedSequence === sequenceAtSubmit)
+      if (!replayed && !admitted() && canSubmitSessionMessage(now.status) && now.lastAppliedSequence === sequenceAtSubmit)
         owner?.setOverlay({ status: 'running', error: null });
       return 'accepted';
     } catch (error) {
       if (owner !== this.#store || this.#sessionId !== id) return 'refused';
-      // Transport failures and gateway errors can arrive after durable admission. The first-send preview
-      // keeps its request ID until the stream catches up or the user checks by retrying that same request.
-      if (first && (!(error instanceof Term2ApiError) || error.status < 400 || error.status >= 500 ||
+      // Transport failures can arrive after admission. Keep the request ID until the stream catches
+      // up or the user checks by retrying that same request, including a remote follow-up.
+      if ((first || remote) && (!(error instanceof Term2ApiError) || error.status < 400 || error.status >= 500 ||
         error.status === 408 || error.code === 'idempotency_conflict')) return 'uncertain';
       // Keep a healthy stream alive and the composer usable so the user can edit/retry immediately.
       this.feedback.set((current) => ({
@@ -274,7 +299,7 @@ export class OpenSession {
       }));
       return 'refused';
     } finally {
-      this.#admitting.delete(id);
+      this.#admitting.delete(admissionKey);
     }
   }
 
@@ -402,16 +427,35 @@ export class OpenSession {
   async abort(): Promise<void> {
     const id = this.#sessionId;
     const owner = this.#store;
-    const activeTurnId = this.#currentView().turns.find(
+    const view = this.#currentView();
+    const activeTurnId = view.agent ? view.session?.activeTurnId : view.turns.find(
       (item) => item.status === 'streaming' || item.status === 'pending',
     )?.turnId;
-    if (!id || !activeTurnId || !owner) return;
+    if (!id || !activeTurnId || !owner || (view.agent && view.status !== 'running' && view.status !== 'connected')) return;
+    const request = ++this.#stopRequest;
+    if (this.feedback.get().submitError?.action === 'stop') this.clearSubmitError();
+    // A retry can already be running by the time a remote Stop reaches the
+    // workstation. Never retarget the action or disable a successor's controls.
+    const reconcile = (message: string) => {
+      if (owner !== this.#store || request !== this.#stopRequest) return;
+      if (owner.getView().session?.activeTurnId === activeTurnId) owner.refresh();
+      this.feedback.set((current) => ({
+        ...current,
+        submitError: { sessionId: id, action: 'stop', message },
+      }));
+    };
     owner.setOverlay({ status: 'aborting', error: null });
     try {
       // Stop targets the foreground, never another client's queued input.
-      await term2Client.abort(id, activeTurnId, undefined, { discardQueue: false });
+      const result = await term2Client.abort(id, activeTurnId, undefined, { discardQueue: false });
+      if (view.agent && result.alreadySettled)
+        reconcile('That turn ended before Stop arrived. Later turns are unaffected.');
     } catch (error) {
       if (owner !== this.#store || this.#sessionId !== id) return;
+      if (view.agent) {
+        reconcile('Couldn’t confirm Stop. Check the latest status before trying again.');
+        return;
+      }
       owner.setOverlay({ status: 'error', error: error instanceof Error ? error.message : 'Abort result unknown' });
     }
   }
@@ -431,6 +475,7 @@ export class OpenSession {
         current.interaction.revision === request.revision
       );
     };
+    if (!stillCurrent()) return;
     try {
       const result = await term2Client.resolveInteraction(id, request.interactionId, {
         revision: request.revision,
@@ -450,6 +495,12 @@ export class OpenSession {
             : 'The interaction changed; the latest session state was reloaded.';
         this.refresh();
         if (owner === this.#store && this.#sessionId === id) owner.setOverlay({ error: message });
+        return;
+      }
+      if (this.#currentView().agent) {
+        // A lost response is not a rejection. Re-read before offering an action. Never replay the answer.
+        this.refresh();
+        owner.setOverlay({ error: 'Couldn’t confirm your answer. Checking the latest request on your computer.' });
         return;
       }
       owner.setOverlay({ error: error instanceof Error ? error.message : 'Interaction was not accepted' });

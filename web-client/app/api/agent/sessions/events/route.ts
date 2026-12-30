@@ -24,6 +24,11 @@ export async function GET(request: Request) {
       }
       params.set('limit', String(limit));
     }
+    const view = url.searchParams.get('view');
+    if (view !== null) {
+      if (view !== 'agent') throw new LocalValidationError('Invalid session list view');
+      params.set('view', view);
+    }
     const query = params.size > 0 ? `?${params.toString()}` : '';
 
     const upstream = await term2GatewayClient.stream({

@@ -179,6 +179,10 @@ A retry that fails before producing a row shows its outcome on the retained exch
 Explicit history commands in the composer also ask before replacing history. Model
 choices stay in the composer and apply to the next send or retry.
 Connect uses the same model catalog and session config discovery as the local composer.
+The [remote agent view](../docs/contracts/16-remote-agent.md) shows the current
+decision, recent conversation and sampled activity. `RemoteActivity` opens
+one page of steps and reads a single result only after selection. The user
+can close the page and resume the same chat locally or from another device.
 Remote model and effort picks apply only to that chat: Connect permits reading settings
 but not writing defaults or favorites, administering providers, or changing approval mode.
 
@@ -210,7 +214,9 @@ The public facade groups are:
   `previewAssistantInstructions` (read-only, workspace-scoped, no session/model
   dispatch; reports unsupported routes explicitly);
   candidate validation/browse/selection remain separate capability-based workspace controls.
-- Conversation: `openDirectEvents` (the `direct-wire-v2` stream, which also carries
+- Connect observation uses `openAgentEvents` and `readAgentDetail` in
+  `lib/api/agent-events.ts`. It never requests a native replay cursor.
+- Local conversation uses `openDirectEvents` (the `direct-wire-v2` stream, which also carries
   subscription quota in `snapshot` and live `codex_quota` frames, projected into
   `view.session.quota`), `submitMessage` (with optional
   delivery mode, skill, and bounded image attachments), `abort`,
@@ -253,9 +259,9 @@ Browser paths under `app/api/agent/` and `app/api/term2/` are Node.js BFF handle
 `lib/server/proxy.ts#rpc` maps them to the private gateway API; a browser GET may
 become a purpose-bound POST control RPC (with per-route timeout override where
 appropriate, such as OAuth login). Hydration, SSE and keyed configuration
-explicitly opt into `format=agent-wire-v2`; the events route also passes
-`format=direct-wire-v2` through unchanged (same cursor validation, upstream format
-must match), which the browser does not request yet. The BFF validates local input,
+can opt into `format=agent-wire-v2`. The events route also supports
+`direct-wire-v2`, `agent-view-v1` and `agent-detail-v1`. Only replayable
+streams accept cursors. The upstream format must match. The BFF validates local input,
 resolves session/workspace binding, uses the configured local owner identity and
 purpose-bound gateway assertions, and forwards native bodies/receipt evidence
 and negotiated headers. It must not synthesize aggregate state, re-key commands,
@@ -287,7 +293,15 @@ The transcript has one source of truth (docs/plans/web-client/web-transcript-sin
 - `lib/term2/generated/wire-fold.js` is the shared fold (`src/protocol/fold/`), bundled by
   `scripts/build-web-fold.mjs` and not committed. The browser owns no reducer: a new event type is handled in
   the fold for every client at once.
-- `lib/term2/session-store.ts#Term2SessionStore` owns one session's `direct-wire-v2` connection, the accepted
+- `lib/term2/session-store.ts#Term2SessionStore` owns one connection. On Connect
+  it applies the workstation's section replacements, keeps only the named
+  messages and uses `emptyWireSnapshot` to supply presentation defaults.
+  The browser disables decisions until a fresh snapshot arrives. A lost
+  decision response prompts a refresh. The remote shell keeps an uncertain
+  message and its original request ID in memory across chat switches. Only
+  explicit retry submits it again. Returning it to the composer permits editing
+  after checking the conversation.
+- For a local `direct-wire-v2` connection the same store owns the accepted
   checkpoint, the current `WireSnapshot` and the answerable interaction DTOs. The first `snapshot` frame is the
   page load (there is no separate hydration request); accepted frames at or before the checkpoint are ignored;
   live frames never move it; an unreadable frame, an unavailable replay or HTTP 410 ends in Reload required.
@@ -312,10 +326,11 @@ No missing implementation owner is identified inside this slice. Provider
 continuation verification and the combined M6 verifier must be allocated by the
 coordinator; this browser handoff does not assign or impersonate those owners.
 
-Other limits: no durable browser outbox or retry handle across navigation; no
-browser-owned journal/history synthesis; historical receipt coverage is unknown and native aggregate
-cost can be unavailable; absent branch capability differs from
-an empty branch list; null branch queue/usage is not fabricated empty/zero.
+There is no durable browser outbox or retry handle across a page reload.
+The browser does not reconstruct a journal or fill in missing history.
+Historical receipt coverage is unknown and native aggregate cost can be
+unavailable. An absent branch capability differs from an empty branch list.
+The browser preserves null branch queues and usage.
 The receipt-presentation work starts from candidate `65194f48`, which already
 pins the shared 0.2.0 artifact; this change adds no wire vocabulary or package pin.
 Its fast browser build and bounded pure author checks do not establish browser

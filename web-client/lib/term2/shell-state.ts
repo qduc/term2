@@ -71,6 +71,9 @@ export type OutgoingMessage = {
 };
 
 export type ShellState = {
+  /** A remote page holds at most one unresolved submission per chat. Never persisted to disk. */
+  readonly remote: boolean;
+  readonly unresolved: ReadonlyMap<string, { message: OutgoingMessage; composer: Composer }>;
   /** The chat the address bar names, as last reported by URL_CHANGED. */
   readonly openChat: string | null;
   readonly generation: number;
@@ -88,7 +91,7 @@ export type ShellState = {
   } | null;
   /** A draft's first send is in progress (creating the chat, applying its picks). */
   readonly starting: boolean;
-  /** Local first-message preview and recovery data; the stream still owns accepted turns. */
+  /** Preview during draft handoff or an unconfirmed remote delivery. Only the stream owns accepted turns. */
   readonly firstSend: {
     readonly message: OutgoingMessage;
     readonly composer: Composer;
@@ -158,6 +161,7 @@ export type ShellAction =
   | { readonly type: 'STAGED_APPLIED'; readonly tag: Tag; readonly requestId: string; readonly ok: boolean }
   | { readonly type: 'SUBMIT_SETTLED'; readonly tag: Tag; readonly requestId: string; readonly outcome: SubmitOutcome }
   | { readonly type: 'RETRY_FIRST_SEND' }
+  | { readonly type: 'RETURN_TO_DRAFT' }
   /** The accepted first message has replaced the local preview. */
   | { readonly type: 'FIRST_MESSAGE_VISIBLE'; readonly sessionId: string }
   /** The user edits the message box. */
@@ -225,8 +229,10 @@ export const EMPTY_COMPOSER: Composer = { input: '', attachments: [], armedSkill
 export const NO_NOTICES: Notices = { resend: null, config: null, attachment: null, goal: null };
 export const CLOSED_PANELS: Panels = { tasks: false, sidebar: false, dialog: null, skills: false };
 
-export const initialShellState = (openChat: string | null): ShellState => ({
+export const initialShellState = (openChat: string | null, remote = false): ShellState => ({
   openChat,
+  remote,
+  unresolved: new Map(),
   generation: 0,
   chosenFolder: null,
   draft: null,

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { userRequest } from '../../../../src/shared/types/user-turn';
 import { TurnRecovery } from './TurnRecovery';
+import { AgentDetailButton } from './RemoteActivity';
 import { shallowEqual } from '../../../lib/term2/store';
 import type { Term2CompletionNotice, Term2TurnView } from '../../../lib/term2/types';
 import { RetryReply, UserMessage } from '../MessageActions';
@@ -28,9 +29,11 @@ export function TranscriptTurns(position: TranscriptPosition) {
 
 function OpenedTranscript(position: TranscriptPosition) {
   const shell = useShell();
+  const sessionId = useSessionView((v) => v.sessionId);
   const displayMode = useStoreSelector(shell.prefs, (p) => p.displayMode);
   const hasSnapshot = useSessionView((v) => v.session !== undefined);
   const turns = useSessionView((v) => v.turns);
+  const agent = useSessionView((v) => v.agent);
   const tailCompletions = useSessionView((v) => v.session?.tailCompletionNotices);
   const rolledOver = useSessionView((v) => v.session?.rolledOver === true);
   const deferredPreviousSegmentCount = useSessionView((v) => v.session?.deferredPreviousSegmentCount ?? 0);
@@ -60,6 +63,9 @@ function OpenedTranscript(position: TranscriptPosition) {
   );
   return (
     <>
+      {agent?.earlier && (
+        <p className="text-center text-meta text-muted-foreground">Showing recent messages. Full history is on your computer.</p>
+      )}
       {rolledOver && (deferredPreviousSegmentCount > 0 || previousSegments?.some((segment) => segment.length > 0)) && (
         <button
           type="button"
@@ -132,6 +138,9 @@ function OpenedTranscript(position: TranscriptPosition) {
           isBackgroundWakeupTurn(nextTurn) || (!nextTurn && Boolean(tailCompletions?.length) && !trailingCompletions);
         const inlineLeadingCompletions = turn.userText === undefined ? leadingCompletions : undefined;
         const aboveTurnCompletions = turn.userText !== undefined ? leadingCompletions : undefined;
+        const earlierSteps = agent && agent.activity.turnId !== turn.turnId
+          ? agent.messages.find((row) => row.turnId === turn.turnId && row.steps)?.steps
+          : undefined;
         return (
           <Fragment key={turn.turnId}>
             {aboveTurnCompletions?.map((notice) => (
@@ -140,6 +149,7 @@ function OpenedTranscript(position: TranscriptPosition) {
             <TranscriptTurn
               turn={turn}
               laterTurns={turns.length - 1 - turnIndex}
+              readOnly={!!agent}
               isLast={turnIndex === turns.length - 1}
               copiedUser={copiedTurn === `${turn.turnId}:user`}
               copiedReply={copiedTurn === turn.turnId}
@@ -148,6 +158,13 @@ function OpenedTranscript(position: TranscriptPosition) {
               trailingCompletions={trailingCompletions}
               followedByBackgroundWakeup={followedByBackgroundWakeup}
             />
+            {agent?.messages.map((row) => row.turnId === turn.turnId && row.more ? (
+              <AgentDetailButton key={row.more} sessionId={sessionId} target={row.more}
+                label={row.role === 'user' ? 'Read full message' : 'Read full answer'}
+                title={row.role === 'user' ? 'Your message' : 'Answer'} />
+            ) : null)}
+            {earlierSteps && <AgentDetailButton sessionId={sessionId} target={earlierSteps}
+              label="View earlier activity" title="Tool activity" />}
           </Fragment>
         );
       })}
@@ -289,6 +306,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           copied={copiedUser}
           onCopy={() => copyTurn(`${turn.turnId}:user`, userRequest(turn.userText ?? ''))}
           disabled={commandDisabled}
+          readOnly={readOnly}
           laterTurns={laterTurns}
           onResend={ops.resendFromTurn}
           historyCut={historyCut}

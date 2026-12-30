@@ -81,11 +81,12 @@ export function matchPrivateRoute(method: string, pathname: string): PrivateRout
   if (method === 'GET' && pathname === '/private/agent/v1/sessions') return { purpose: 'session_list' };
   if (method === 'GET' && pathname === '/private/agent/v1/sessions/events') return { purpose: 'session_list_events' };
   const match = pathname.match(
-    /^\/private\/agent\/v1\/sessions\/([A-Za-z0-9_-]{1,256})(?:\/(messages|abort|events|config|commands|rewind-targets|rewind|edit-retry|conversation-editor|queue|tasks|files|file|quota|history|goal|interactions\/([A-Za-z0-9_:-]{1,256})|images\/([0-9a-f]{32})|branches\/([A-Za-z0-9_-]{1,256})))?$/,
+    /^\/private\/agent\/v1\/sessions\/([A-Za-z0-9_-]{1,256})(?:\/(delete|messages|abort|events|config|commands|rewind-targets|rewind|edit-retry|conversation-editor|queue|tasks|files|file|quota|history|goal|interactions\/([A-Za-z0-9_:-]{1,256})|images\/([0-9a-f]{32})|branches\/([A-Za-z0-9_-]{1,256})))?$/,
   );
   if (!match) return null;
   const sessionId = match[1]!;
   if (method === 'POST' && !match[2]) return { purpose: 'session_read', sessionId };
+  if (method === 'POST' && match[2] === 'delete') return { purpose: 'session_delete', sessionId };
   if (method === 'POST' && match[2] === 'messages') return { purpose: 'message_submit', sessionId };
   if (method === 'POST' && match[2] === 'abort') return { purpose: 'abort', sessionId };
   if (method === 'GET' && match[2] === 'events') return { purpose: 'events_connect', sessionId };

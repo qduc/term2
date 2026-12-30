@@ -28,6 +28,14 @@ import type {
   Term2TurnView,
 } from './types';
 
+import type { AgentActivity, AgentMessage } from '../../../src/shared/contracts/remote-agent';
+
+export type AgentPresentation = {
+  readonly activity: AgentActivity;
+  readonly earlier: boolean;
+  readonly messages: readonly AgentMessage[];
+};
+
 /** The parts of a session snapshot the panels read, filled by present.ts; components never read the snapshot. */
 export interface Term2SessionFacts {
   /** Each task with its subagent branch (steps, turns, usage) when it has one. */
@@ -700,6 +708,7 @@ export function present(
   connection: PresentConnection,
   previous?: Term2SessionView,
   isSubscription: (provider: string | undefined) => boolean = () => false,
+  agent?: (AgentPresentation & { readonly decision: InteractionProjection }) | null,
 ): Term2SessionView {
   const base = {
     sessionId,
@@ -711,7 +720,9 @@ export function present(
   if (!snapshot) {
     return { ...base, turns: [], pendingInteraction: null, lastAppliedSequence: 0, status: sessionStatus(null, connection, null) };
   }
-  const pendingInteraction = presentedInteraction(snapshot, interactions);
+  const pendingInteraction = agent
+    ? (connection.phase === 'live' ? agent.decision : null)
+    : presentedInteraction(snapshot, interactions);
   const { turns: grouped, unordered } = groupEntries(snapshot);
   const {
     byTurn: noticesByTurn,
@@ -769,6 +780,7 @@ export function present(
   }
   const view: Term2SessionView = {
     ...base,
+    ...(agent ? { agent: { activity: agent.activity, earlier: agent.earlier, messages: agent.messages } } : {}),
     turns,
     pendingInteraction,
     status: sessionStatus(snapshot, connection, pendingInteraction),

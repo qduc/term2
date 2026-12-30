@@ -96,6 +96,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
           workspaceMetadata={folderDetails}
           firstMessages={firstMessages}
           onSelect={ops.selectChat}
+          onDelete={ops.deleteChat}
           onCreate={(workspaceId) => void ops.createNewChat(workspaceId)}
           onAddFolder={localControlEnabled ? () => dispatch({ type: 'DIALOG_OPENED', dialog: 'folder' }) : undefined}
           onSavedFolderChanged={localControlEnabled ? (change) => void ops.savedFolderChanged(change) : undefined}

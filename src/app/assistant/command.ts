@@ -11,7 +11,8 @@ import { assistantModel } from './model-choice.js';
 const help = `Usage: term2 --assistant [prompt]
   --once PROMPT            Send one request in the same conversation
   --home                   Initialize the private Git repository and print its path
-  --onboard                Choose your assistant model and catch up on projects
+  --catch-up               Review recent work and continue the shared chat
+  --onboard                Change your assistant model or saved priorities
   --add NAME REPO [REF]    Create a worktree from a trusted local repository
   --status | --check       Show the project board or check it against Git
   --models                 Refresh and print model routing and billing estimates
@@ -46,15 +47,16 @@ export async function runAssistant(
     }
   } else if (
     action?.startsWith('-') &&
-    (rest.length || !['--home', '--models', '--logout-connect', '--onboard'].includes(action))
+    (rest.length || !['--home', '--models', '--logout-connect', '--onboard', '--catch-up'].includes(action))
   ) {
     throw new UsageError(help);
   }
 
   const desk = assistantHome();
-  if (!args.length || action === '--onboard') {
+  if (action === undefined || action === '--onboard' || action === '--catch-up') {
     const { onboard } = await import('./onboarding.js');
-    if (!(await onboard(desk, action === '--onboard'))) return 130;
+    if (!(await onboard(desk, action))) return 130;
+    prompt = [];
   }
   if (action === '--home') {
     console.log(path.dirname(desk));

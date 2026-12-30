@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import { spawnTerminal } from '../helpers/terminal-e2e.js';
+import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration, sendLine } from '../helpers/harness-waits.js';
 import {
   createWorld,
   removeWorld,
@@ -71,14 +72,17 @@ it.skipIf(process.platform === 'win32')(
           await terminal.waitForOutput('type a model name to search');
           expect(terminal.getVisibleOutput()).toContain('mockprov/mock-beta');
           terminal.write('\r');
-          await terminal.waitForOutput('Want me to take a look?');
+          await terminal.waitForOutput('Type yes to catch up');
+          expect(terminal.getVisibleOutput()).toContain('recent work in outside');
           // submit-ok: This readline prompt runs before TUI startup, with no idle generation or composer.
           terminal.write('preview\r');
           await terminal.waitForOutput('Send this activity?');
           expect(terminal.getVisibleOutput()).toContain('Prepare harvest forecast');
           terminal.write(consent ? 'yes\r' : 'n\r');
-          await terminal.waitForOutput(expected);
-          terminal.write(focus + '\r');
+          if (consent) {
+            await terminal.waitForOutput(expected);
+            terminal.write(focus + '\r');
+          }
           expect((await terminal.waitForExit()).exitCode).toBe(0);
           // absence-ok: The introduction process has exited; its entire preview is in the captured transcript.
           expect(terminal.getOutput()).not.toContain('private-canary');
@@ -86,7 +90,7 @@ it.skipIf(process.platform === 'win32')(
           terminal.dispose();
         }
       };
-      await intro(false, 'What would you like my help with?', '');
+      await intro(false, '', '');
       expect(provider.requests()).toHaveLength(1);
       await intro(true, 'What’s the deadline?', 'By mid September');
       expect(provider.requests()).toHaveLength(2);
@@ -106,12 +110,75 @@ it.skipIf(process.platform === 'win32')(
       expect(context).toContain(w.outside);
       expect(context).not.toContain('/untrusted/model/path');
       expect(context).not.toContain('Prepare harvest forecast');
-      await intro(true, 'What would you like my help with?', 'Organize the harvest');
+      await intro(true, 'What would you like me to remember', 'Organize the harvest');
       await ask(true);
       expect(JSON.stringify(provider.requests()[4].messages)).toContain('Organize the harvest');
       await ask(false);
       expect(provider.requests()[5].model).toBe('mock-alpha');
       expect(JSON.stringify(provider.requests()[5].messages)).not.toContain('Organize the harvest');
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
+
+it.skipIf(process.platform === 'win32')(
+  'takes a catch-up correction in the shared conversation and keeps it on resume',
+  async () => {
+    const w = (world = createWorld('term2-first-chat'));
+    const opening = 'You seem to be finishing checkout. Should I check for duplicate payments?';
+    const provider = await startLoopbackProvider({
+      turns: [
+        { text: 'ordinary' },
+        { text: JSON.stringify({ opening, projects: ['p0'] }) },
+        { text: 'Understood.' },
+        { text: 'Resumed.' },
+      ],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl);
+      const cli = integrationCliPath();
+      const seed = await runCli(w, cli, ['Check the checkout flow'], { cwd: w.outside });
+      expect(seed.status, seed.stderr).toBe(0);
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [cli, '--assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
+      });
+      const correction = 'Checkout shipped. Focus on refunds for Friday.';
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        terminal.write('\r');
+        await terminal.waitForOutput('Type yes to catch up');
+        // submit-ok: This is a pre-TUI consent question. The chat publishes its first idle generation afterward.
+        terminal.write('yes\r');
+        await terminal.waitForOutput('Should I check for duplicate payments?');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        expect(provider.requests()).toHaveLength(2);
+        await sendLine(terminal, idle, correction, { timeoutMs: 15000 });
+        const response = JSON.stringify(provider.requests()[2].messages);
+        expect(response).toContain(opening);
+        expect(response).not.toContain('activityKeys');
+        expect(response).toContain(correction);
+      } finally {
+        terminal.dispose();
+      }
+      const again = path.join(w.root, 'second-idle');
+      const resumed = spawnTerminal('node', [cli, '--assistant', '--catch-up'], {
+        cwd: w.workspace,
+        env: { ...w.env, [HARNESS_IDLE_ENV]: again },
+      });
+      try {
+        await resumed.waitForOutput('I found no new activity to share');
+        await waitForHarnessIdleGeneration(again, { timeoutMs: 15000 });
+        expect(provider.requests()).toHaveLength(3);
+      } finally {
+        resumed.dispose();
+      }
+      const resume = await runCli(w, cli, ['--assistant', '--once', 'What matters next?']);
+      expect(resume.status, resume.stderr).toBe(0);
+      expect(JSON.stringify(provider.requests()[3].messages)).toContain(correction);
     } finally {
       await provider.close();
     }
@@ -191,7 +258,7 @@ it.skipIf(process.platform === 'win32')(
         await terminal.waitForOutput('type a model name to search');
         expect(terminal.getVisibleOutput()).toContain('mockprov/favorite');
         terminal.write('\r');
-        await terminal.waitForOutput('What would you like my help with?');
+        await terminal.waitForOutput('What would you like me to remember');
         terminal.write('\r');
         expect((await terminal.waitForExit()).exitCode).toBe(0);
       } finally {

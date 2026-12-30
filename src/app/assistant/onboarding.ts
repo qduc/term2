@@ -1,57 +1,87 @@
-import { homedir } from 'node:os';
-import path from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { prepareIntroduction } from './introduction.js';
-import type { ModelSelection } from '../../config/settings/model-selection.js';
 import { assistantModel, modelName, saveAssistantModel } from './model-choice.js';
 import { chooseAssistantModel } from './choose-model.js';
-import { readWorkContext, saveWorkContext } from './work-context.js';
+import { readWorkContext, saveWorkContext, type WorkContext } from './work-context.js';
 
-const display = (folder: string) =>
-  folder.startsWith(homedir() + path.sep) ? '~' + folder.slice(homedir().length) : folder;
+const skip = /^(?:n|no(?:,? thanks)?|skip)?[.!]?$/i;
+const accept = /^(?:y|yes(?:,? please)?|catch up)[.!]?$/i;
 
-async function catchUp(
-  desk: string,
+/** Share only the user's chosen signals. A bare launch hands the next reply to real chat. */
+async function introduce(
+  intro: Awaited<ReturnType<typeof prepareIntroduction>>,
   ask: (label: string) => Promise<string>,
   signal: AbortSignal,
-  model?: ModelSelection,
-) {
-  if (!model) return;
-  const intro = await prepareIntroduction(desk, model).catch(() => undefined);
-  signal.throwIfAborted();
-  if (!intro) return;
-  console.log('I can catch up from your recent Term2 titles, project names, Git branches and commit subjects.');
-  console.log(
-    'Titles can quote your messages. Type “preview” to see what I’d send to ' + intro.label + ' in one request.',
-  );
-  let answer = await ask('Want me to take a look? [y/N] ');
-  while (answer.toLowerCase() === 'preview') {
-    console.log(intro.preview());
-    answer = await ask('Send this activity? [y/N] ');
+  explicit: boolean,
+  previous?: WorkContext,
+): Promise<WorkContext | undefined> {
+  const empty = { focus: '', folders: [] };
+  const keep = previous ? undefined : empty;
+  if (previous?.focus) console.log('\nLast time you said “' + previous.focus + '”');
+  let inferred: WorkContext['inferred'];
+  if (intro) {
+    console.log('\nI found recent work in ' + intro.overview + '. Want me to pick up where you left off?');
+    console.log(
+      'I’d send project names, Term2 titles, branches and commit subjects to ' +
+        intro.label +
+        ' once. Titles can quote your messages.',
+    );
+    console.log('I’ll remember a short summary and matching folders for our terminal and Connect chats.');
+    if (explicit) console.log('You can also type what to remember instead, or - to clear your details.');
+    let answer = await ask('Type yes to catch up, preview to look first, or press Enter to skip. › ');
+    while (!accept.test(answer) && !skip.test(answer)) {
+      if (answer.toLowerCase() === 'preview') {
+        console.log(intro.preview());
+      } else if (explicit) {
+        if (answer !== '-') console.log('I’ll save your words only. Nothing from your activity will be sent.');
+        return editFocus(answer, previous, ask);
+      } else {
+        console.log('Nothing sent. Press Enter to go straight to chat.');
+      }
+      answer = await ask('Send this activity? Type yes or press Enter to skip. › ');
+    }
+    if (skip.test(answer)) return keep;
+    try {
+      console.log('Catching up…');
+      inferred = await intro.introduce(signal, explicit);
+    } catch {
+      signal.throwIfAborted();
+      console.log('I couldn’t catch up this time. We can start with whatever you need.');
+    }
   }
-  if (!/^y(es)?$/i.test(answer)) return;
-  console.log('Catching up…');
-  try {
-    return await intro.introduce(signal);
-  } catch {
-    signal.throwIfAborted();
-    console.log('I couldn’t make sense of that activity this time. We can start with your own words.');
-    return undefined;
+  if (!explicit) {
+    if (!inferred) return keep;
+    console.log('\n' + inferred.opening);
+    return { ...(previous ?? empty), inferred };
   }
+  console.log(previous ? 'Enter keeps your details. Type - to clear them.' : 'Enter skips this step.');
+  console.log(inferred?.opening ?? 'What would you like me to remember about your work?');
+  const answer = await ask('› ');
+  if (!answer) return keep;
+  const work = await editFocus(answer, previous, ask);
+  return work?.focus && inferred ? { ...work, inferred } : work;
+}
+
+async function editFocus(answer: string, previous: WorkContext | undefined, ask: (label: string) => Promise<string>) {
+  while (/[\p{Cc}\p{Cf}]/u.test(answer) || answer.length > 500)
+    answer = await ask('Try one line of up to 500 characters. ');
+  if (!answer) return previous ? undefined : { focus: '', folders: [] };
+  return answer === '-' ? { focus: '', folders: [] } : { focus: answer, folders: previous?.folders ?? [] };
 }
 
 /** Own stdin before the terminal probe. The introduction cannot use tools or grant access. */
-export async function onboard(desk: string, explicit: boolean): Promise<boolean> {
+export async function onboard(desk: string, action?: '--onboard' | '--catch-up'): Promise<boolean> {
+  const explicit = action === '--onboard';
   if (!stdin.isTTY || !stdout.isTTY) {
-    if (explicit) throw new Error('Run term2 --assistant --onboard in an interactive terminal.');
+    if (action) throw new Error('Run term2 --assistant ' + action + ' in an interactive terminal.');
     return true;
   }
   let previous;
   try {
     previous = readWorkContext(desk);
   } catch (error) {
-    if (explicit) throw error;
+    if (action) throw error;
     console.error('Couldn’t load your work details. Run term2 --assistant --onboard to check them.');
     return true;
   }
@@ -62,42 +92,28 @@ export async function onboard(desk: string, explicit: boolean): Promise<boolean>
     if (model && (!prior || modelName(prior) !== modelName(model))) saveAssistantModel(desk, model, prior);
     return true;
   };
-  if (previous && !explicit) return remember();
+  if (previous && !action) return remember();
   const lines = createInterface({ input: stdin, output: stdout });
   const cancel = new AbortController();
   lines.on('SIGINT', () => cancel.abort());
   lines.on('close', () => cancel.abort());
   const ask = async (label: string) => (await lines.question(label, { signal: cancel.signal })).trim();
   try {
-    console.log(
-      previous ? '\nLet’s update what I know about your work.' : '\nHi! I can help you keep track of your projects.',
-    );
-    if (previous?.focus) console.log('Last time you said “' + previous.focus + '”');
-    const inferred = await catchUp(desk, ask, cancel.signal, model);
+    const intro = model
+      ? await prepareIntroduction(desk, model, explicit ? undefined : previous?.inferred?.activityKeys).catch(
+          () => undefined,
+        )
+      : undefined;
     cancel.signal.throwIfAborted();
-    const folders = previous?.folders ?? [];
-    const paths = [...new Set([...folders, ...(inferred?.folders ?? [])])];
-    console.log(
-      '\nIf you reply, I’ll remember this for our terminal and Connect chats.' +
-        (paths.length ? ' That includes these folders.' : ''),
-    );
-    if (paths.length) console.log(paths.map(display).join(', '));
-    console.log(
-      previous
-        ? 'Enter keeps your existing details. Type - to clear them.'
-        : 'Press Enter to skip. You can tell me as we go.',
-    );
-    console.log(
-      '\n' + (inferred?.opening ?? 'What would you like my help with? Include a project or folder if it helps.'),
-    );
-    let focus = await ask('› ');
-    while (/[\p{Cc}\p{Cf}]/u.test(focus) || focus.length > 500)
-      focus = await ask('Try one line of up to 500 characters. ');
+    if (!intro && action === '--catch-up')
+      console.log(
+        model
+          ? 'I found no new activity to share. Let’s continue in chat.'
+          : 'Choose a model in chat first, then try catching up again.',
+      );
+    const answers = await introduce(intro, ask, cancel.signal, explicit, previous);
     cancel.signal.throwIfAborted();
-    if (!focus && previous) return remember();
-    const answers = focus && focus !== '-' ? { focus, folders, inferred } : { focus: '', folders: [] };
-    saveWorkContext(desk, answers, previous);
-    if (answers.focus) console.log('Got it. You can update this anytime with term2 --assistant --onboard.');
+    if (answers) saveWorkContext(desk, answers, previous);
     return remember();
   } catch (error) {
     if (!cancel.signal.aborted) throw error;

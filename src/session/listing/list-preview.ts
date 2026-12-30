@@ -56,14 +56,18 @@ const partsText = (content: readonly { type?: string; text?: string }[], separat
   content.flatMap((part) => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])).join(separator);
 
 /** The chat title from the start of the root log, or absent when its opening is not in the cap. */
-export function readDirectResumeTitle(filePath: string): string | undefined {
+export function readDirectResumeTitle(filePath: string, byteLimit = TITLE_CAP_BYTES): string | undefined {
   const messages: ChatTitleMessage[] = [];
-  scanTurnStarts(filePath, (fact) => {
-    for (const content of loggedUserMessages(fact)) {
-      messages.push({ text: partsText(content, ''), hasImage: content.some((part) => part.type === 'image') });
-    }
-    return messages.length >= CHAT_TITLE_MESSAGES;
-  });
+  scanTurnStarts(
+    filePath,
+    (fact) => {
+      for (const content of loggedUserMessages(fact)) {
+        messages.push({ text: partsText(content, ''), hasImage: content.some((part) => part.type === 'image') });
+      }
+      return messages.length >= CHAT_TITLE_MESSAGES;
+    },
+    byteLimit,
+  );
   return chatTitle(messages, SHORT_TITLE_MAX);
 }
 
@@ -115,13 +119,17 @@ function readFirstPrompt(filePath: string): string | undefined {
 }
 
 /** Visits each `turn_started` fact from the start of a log, within the cap, until `visit` returns true. */
-function scanTurnStarts(filePath: string, visit: (fact: LoggedTurnStart) => boolean): void {
+function scanTurnStarts(
+  filePath: string,
+  visit: (fact: LoggedTurnStart) => boolean,
+  byteLimit = TITLE_CAP_BYTES,
+): void {
   const fd = openSync(filePath, 'r');
   try {
     let pending = Buffer.alloc(0);
     let position = 0;
-    while (position < TITLE_CAP_BYTES) {
-      const want = Math.min(64 * 1024, TITLE_CAP_BYTES - position);
+    while (position < byteLimit) {
+      const want = Math.min(64 * 1024, byteLimit - position);
       const chunk = Buffer.alloc(want);
       const n = readSync(fd, chunk, 0, want, position);
       if (n <= 0) return;
@@ -136,7 +144,7 @@ function scanTurnStarts(filePath: string, visit: (fact: LoggedTurnStart) => bool
         start = end + 1;
       }
       pending = pending.subarray(start);
-      if (pending.length >= TITLE_CAP_BYTES) return;
+      if (pending.length >= byteLimit) return;
     }
   } finally {
     closeSync(fd);

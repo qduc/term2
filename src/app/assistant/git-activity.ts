@@ -44,13 +44,38 @@ export async function gitActivity(folder: string) {
   };
 
   try {
-    const location = await git('rev-parse', '--show-toplevel', '--is-inside-work-tree', '--symbolic-full-name', 'HEAD');
-    const [root, inside, ref, end, ...extra] = location.split('\n');
-    if (inside !== 'true' || !isAbsolute(root) || unsafe.test(root) || end !== '' || extra.length) return;
+    const location = await git(
+      'rev-parse',
+      '--show-toplevel',
+      '--path-format=absolute',
+      '--git-common-dir',
+      '--is-inside-work-tree',
+      '--symbolic-full-name',
+      'HEAD',
+    );
+    const [root, common, inside, ref, end, ...extra] = location.split('\n');
+    if (
+      inside !== 'true' ||
+      !isAbsolute(root) ||
+      !isAbsolute(common) ||
+      unsafe.test(root) ||
+      unsafe.test(common) ||
+      end !== '' ||
+      extra.length
+    )
+      return;
     const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : undefined;
 
     // Use plumbing to avoid log's configurable signature verification, decorations, notes and patches.
-    const history = await git('rev-list', '--no-commit-header', '--format=%ct%x00%s', '-3', 'HEAD', '--');
+    const history = await git(
+      'rev-list',
+      '--no-commit-header',
+      '--format=%ct%x00%s',
+      '--no-merges',
+      '-3',
+      'HEAD',
+      '--',
+    );
     const commits: { daysAgo: number; subject: string }[] = [];
     const now = Date.now();
     for (const line of history.split('\n')) {
@@ -60,7 +85,12 @@ export async function gitActivity(folder: string) {
         commits.push({ daysAgo: Math.floor(age / day), subject: subject.slice(0, 120) });
       }
     }
-    return { root, branch: branch && branch.length <= 120 && safeActivityText(branch) ? branch : undefined, commits };
+    return {
+      root,
+      common,
+      branch: branch && branch.length <= 120 && safeActivityText(branch) ? branch : undefined,
+      commits,
+    };
   } catch {
     // Missing Git, unavailable or unborn HEAD, unsafe ownership, timeouts and excessive output are all optional.
     return undefined;

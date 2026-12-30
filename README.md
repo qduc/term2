@@ -111,25 +111,29 @@ chats, even when your regular Term2 model changes. To change it later, run
 `term2 --assistant --onboard`. If you haven't configured a model yet, the
 terminal walks you through provider setup.
 
-The first time you open the assistant without a prompt, it can catch up on
-recent work and ask one question about what's missing. Type `preview` to see
-the activity first. Only if you say yes does Term2 send project names, recent
-local session titles, Git branches, commit subjects and ages to your chosen
-model. Titles can quote your messages. This uses one request at your usual rate.
+Term2 looks locally for projects you recently worked on. Press Enter to go
+straight to chat, or type `preview` to see what it found. If you say yes,
+Term2 sends up to ten projects’ names, recent local session titles, Git
+branches, commit subjects and ages to your chosen model in one tool-free
+request at your usual rate. Titles can quote your messages.
 
-You can also describe your work in your own words or press Enter to skip.
-If there's no activity or usable model, Term2 goes straight to that question.
-You can also switch models during a chat with `/model`.
+The assistant suggests a next step or asks about a missing detail. Reply
+directly in chat. For example, “Checkout already shipped. Help me get
+refunds ready for Friday.” Your reply becomes part of the shared conversation.
+The tentative summary and matching local paths are kept in private
+`desk/WORK.json` for terminal and Connect chats. They grant no extra access.
 
-If you reply, Term2 remembers your answer, the assistant's tentative read and
-the matching local paths in private `desk/WORK.json`. These details are shared
-with your assistant across terminal and Connect chats and grant no extra access.
-Run `term2 --assistant --onboard` to revisit them. At the question, Enter
-keeps your existing details and `-` clears them. Earlier chat history stays intact.
+Run `term2 --assistant --catch-up` to review projects with new or changed
+activity and continue the same chat. If the visible clues haven't changed,
+Term2 skips the model request.
+Use `term2 --assistant --onboard` to update saved details without sending
+a chat message. You can type your own focus instead of sharing activity.
+Enter keeps your details and `-` clears them. Earlier chat history stays intact.
 
 ```bash
 term2 --assistant --home                  # Print the local Git home
-term2 --assistant --onboard               # Choose your assistant model and revisit projects
+term2 --assistant --catch-up              # Pick up recent work in the shared chat
+term2 --assistant --onboard               # Change your model or saved priorities
 term2 --assistant --add api ./api HEAD    # Add an isolated worktree
 term2 --assistant --status                # Show projects and local changes
 term2 --assistant --once "What needs my attention?"

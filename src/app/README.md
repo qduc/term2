@@ -485,19 +485,25 @@ before the terminal probe and releases it before chat starts. Prompted runs,
 `assistant/choose-model.ts` suggests a configured model with billing guidance.
 The user can accept it or search with the existing model picker. Existing
 users without a saved choice get just the model question on regular startup.
-The session layer reads bounded
-resume titles for up to twelve recent local sessions in the selected store.
-`assistant/introduction.ts` checks the current directory and recent workspaces
-(eight folders total) for local Git activity. The lookback is 30 days. It
-groups by repository and keeps up to two titles and three HEAD commit subjects
-per project. Titles may include text from user messages.
+The session layer considers the latest 64 local log files in the selected
+store over 30 days. It samples up to two bounded titles per eligible folder
+(16 folders, 128 KiB per title read). `assistant/introduction.ts` also checks
+the working directory. It groups linked checkouts by Git common directory,
+prefers repeated recent sessions and keeps the representative checkout's own
+branch and one non-merge commit subject. Only ten projects reach the preview.
+Titles can quote user messages.
 
-Only an explicit yes sends this previewable activity to the configured model
-in a single tool-free request. Project IDs map to local paths on this machine.
-Missing credentials, no evidence and inference failures all allow a free-form
-introduction. The model's question and matching folders remain guesses, kept
-separate from the user's reply. Enter skips or preserves existing details,
-and cancellation writes nothing.
+Only explicit consent sends this activity in a single tool-free request.
+Project IDs map locally to at most two matching paths. The bare launcher
+prints the question and hands input to the shared chat. It never sends
+a synthetic user turn. Skipping, missing activity or inference failure leads
+straight to chat. `--catch-up` repeats this flow with the saved model and
+preserves the user's own focus and folders. Local fingerprints of each
+checkout, branch, titles and commit subject suppress unchanged projects on
+repeat catch-ups. They stay out of the prompt. Standalone `--onboard` can
+revisit all recent projects or record a focus without
+running a task. A manual replacement drops the previous inference. Enter
+keeps prior details and cancellation writes nothing.
 
 `assistant/work-context.ts` publishes the answers in ignored `desk/WORK.json`.
 When local project instructions are enabled, the main assistant reads this as

@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { SessionStartedFact } from './facts.js';
+import { parseDirectSessionRotation } from './session-rotation.js';
 import { readDirectResumeTitle } from './listing/index.js';
 import { directLogNames, directLogPath, discoverDirectLogs, readDirectLogHeaderLine } from './log/rolling-log.js';
 
@@ -37,31 +38,52 @@ function readRootFact(directory: string, rootId: string) {
   return fact;
 }
 
-/** Bounded local resume previews for the assistant. No full history replay. */
-export function recentLocalActivity(directory: string) {
+/** Sample a busy workspace only twice so quieter projects still get a turn. */
+export function recentLocalActivity(directory: string, eligible: (folder: string) => boolean) {
   const recent = directLogNames(directory)
     .map((name) => ({
       id: name.slice(0, -6),
       mtime: statSync(resolve(directory, name), { throwIfNoEntry: false })?.mtimeMs ?? 0,
     }))
     .sort((a, b) => b.mtime - a.mtime)
-    .slice(0, 24);
-  const sessions: { folder: string; daysAgo: number; title?: string }[] = [];
+    .slice(0, 64);
+  const folders = new Map<string, { daysAgo: number; title?: string }[]>();
+  const seen = new Set<string>();
+  const now = Date.now();
   for (const { id, mtime } of recent) {
-    const age = Date.now() - mtime;
-    if (age < 0) continue;
-    if (age > 30 * 86400000 || sessions.length === 12) break;
+    const daysAgo = Math.floor((now - mtime) / 86_400_000);
+    if (daysAgo < 0) continue;
+    if (daysAgo >= 30) break;
     try {
-      const fact = readRootFact(directory, id);
-      if (!fact.binding && fact.workspaceIdentity?.target === 'local' && fact.workspaceIdentity.root === fact.workspace)
-        sessions.push({
-          folder: fact.workspace,
-          daysAgo: Math.floor(age / 86400000),
-          title: readDirectResumeTitle(directLogPath(directory, id)),
-        });
+      const line = readDirectLogHeaderLine(directLogPath(directory, id));
+      if (!line) continue;
+      const header = JSON.parse(line.toString('utf8')).fact;
+      let root = id;
+      if (header?.type === 'session_rotated') {
+        const rotation = parseDirectSessionRotation(header);
+        if (rotation.sessionId !== id) continue;
+        root = rotation.logicalSessionId;
+      }
+      if (seen.has(root)) continue;
+      const fact: SessionStartedFact = root === id ? header : readRootFact(directory, root);
+      if (
+        fact?.type !== 'session_started' ||
+        fact.id !== root ||
+        fact.binding ||
+        fact.workspaceIdentity?.target !== 'local' ||
+        fact.workspaceIdentity.root !== fact.workspace
+      )
+        continue;
+      seen.add(root);
+      const folder = fact.workspace;
+      const sessions = folders.get(folder) ?? [];
+      if (sessions.length >= 2 || (!sessions.length && (folders.size >= 16 || !eligible(folder)))) continue;
+      const title = readDirectResumeTitle(directLogPath(directory, root), 128 * 1024);
+      sessions.push({ daysAgo, title });
+      folders.set(folder, sessions);
     } catch {
-      /* Not a readable root. */
+      // A missing or unreadable session must not hide other projects.
     }
   }
-  return sessions;
+  return folders;
 }

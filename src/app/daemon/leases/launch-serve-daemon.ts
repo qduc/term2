@@ -28,7 +28,8 @@ const DEFAULT_SERVE_AUDIENCE = 'term2-gateway';
  * stay on the in-process path until a minor bump exposes them (worth-revisiting item 10).
  */
 export function serveDaemonFallbackReason(args: ServeArgs): string | null {
-  if (args.desk) return 'a dedicated desk uses its own gateway and conversation store';
+  if (args.desk && !process.env.TERM2_ASSISTANT_DESK)
+    return 'a dedicated desk uses its own gateway and conversation store';
   if (args.issuer !== DEFAULT_SERVE_ISSUER || args.audience !== DEFAULT_SERVE_AUDIENCE)
     return 'a custom --issuer or --audience is not available through the term2 daemon yet';
   return daemonUnavailableReason(
@@ -112,6 +113,7 @@ export async function launchServeOverDaemon(args: ServeArgs): Promise<number> {
   let exitCode = 0;
   try {
     const started = await rpc.request<{ leaseId: string; stateDir: string; endpoint: string }>('daemon.serve.start', {
+      ...(args.desk ? { desk: args.desk } : {}),
       stateDir,
       localOwnerUserId: args.localOwnerUserId,
       allowWrite: args.allowWrite,

@@ -337,6 +337,7 @@ async function runInteractive(
 
   const sessionContext = new SessionContextService();
   const settings = createSettingsService({
+    ...(process.env.TERM2_ASSISTANT_DESK ? { startupWrites: false } : {}),
     env: buildEnvOverrides(),
     cli: cliSettingsOverrides(options) as AppSettingsOptions['cli'],
     loggingServiceOptions: { sessionContextService: sessionContext },

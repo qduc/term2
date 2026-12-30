@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import { createTestChildEnv } from '../helpers/terminal-e2e.js';
+import { createWorld, removeWorld, type World } from '../helpers/loopback-chat-world.js';
 
 /**
  * Automatic context compaction through the built CLI, against a loopback chat-completions provider.
@@ -45,14 +46,14 @@ const humanTexts = (request: Request): string[] =>
     .map(text)
     .filter((t) => Object.values(PROMPTS).some((prompt) => t.includes(prompt)));
 
-let root = '';
+let world: World | undefined;
 let server: http.Server | undefined;
 afterEach(async () => {
   server?.closeAllConnections();
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
   server = undefined;
-  if (root) fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  root = '';
+  removeWorld(world);
+  world = undefined;
 });
 
 function sse(frames: object[]): string {
@@ -73,13 +74,14 @@ async function converse(options: {
   /** Run charlie in a third launch, resuming the log. */
   resume?: boolean;
   resumeStatus?: number;
+  sharedDesk?: boolean;
 }) {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'term2-auto-compact-')));
-  const home = path.join(root, 'home');
-  const workspace = path.join(root, 'workspace');
-  const conversations = path.join(root, 'conversations');
-  const scratch = path.join(root, 'scratch', 'term2-nodejs');
-  for (const dir of [home, workspace, conversations, scratch]) fs.mkdirSync(dir, { recursive: true });
+  world = createWorld('term2-auto-compact');
+  const { root, home, workspace, scratch } = world;
+  const conversations = options.sharedDesk
+    ? path.join(root, 'desk-' + createHash('sha256').update(workspace).digest('hex'), 'conversations')
+    : world.conversations;
+  fs.mkdirSync(conversations, { recursive: true });
   // Large enough that replacing it with a summary shrinks the request; a summary that does not is discarded.
   fs.writeFileSync(path.join(workspace, 'one.txt'), `${ONE_FILE}\n${'filler filler filler filler\n'.repeat(600)}`);
   fs.writeFileSync(path.join(workspace, 'two.txt'), `${TWO_FILE}\n`);
@@ -176,6 +178,9 @@ async function converse(options: {
     TERM2_CONFIG_DIR: path.join(home, '.term2'),
     TERM2_CACHE_DIR: path.join(home, '.cache', 'term2'),
     TERM2_CONVERSATIONS_DIR: conversations,
+    ...(options.sharedDesk
+      ? { TERM2_DAEMON_MODE: '1', TERM2_ASSISTANT_DESK: workspace, TERM2_ASSISTANT_MODEL: 'mockprov/mock-alpha' }
+      : {}),
     DISABLE_LOGGING: '1',
     // The scratch root is separate from the workspace so file approvals are not skewed by an inherited TMPDIR.
     TMPDIR: scratch,
@@ -228,12 +233,13 @@ async function converse(options: {
   expect(logName).toHaveLength(1);
   const id = logName[0]!.replace(/\.jsonl$/, '');
   const beforeBravo = mark();
-  const second = await launch(['--resume', id, PROMPTS.bravo]);
+  const resumeArgs = options.sharedDesk ? [] : ['--resume', id];
+  const second = await launch([...resumeArgs, PROMPTS.bravo]);
   if (options.overflow === 'always') expect(second.status).not.toBe(0);
   else expect(second.status, second.stderr).toBe(0);
   const bravoRequests = requests.slice(beforeBravo);
   const beforeCharlie = mark();
-  const third = options.resume ? await launch(['--resume', id, PROMPTS.charlie]) : undefined;
+  const third = options.resume ? await launch([...resumeArgs, PROMPTS.charlie]) : undefined;
   if (third) expect(third.status, third.stderr).toBe(options.resumeStatus ?? 0);
   expect(logs()).toEqual(logName);
 
@@ -282,6 +288,24 @@ const conflictingSettings = {
 };
 
 describe('automatic context compaction', () => {
+  it.skipIf(process.platform === 'win32')(
+    'continues a shared desk across launches and compacts in place',
+    { timeout: 60_000 },
+    async () => {
+      const run = await converse({
+        sharedDesk: true,
+        usage: 400,
+        bravoFinalUsage: 61_000,
+        resume: true,
+        settings: { agent: { contextCompaction: { enabled: false, compactThresholdTokens: 60_000 } } },
+      });
+      expect(run.charlieRequests.map((r) => r.kind)).toEqual(['summary', 'main']);
+      expect(JSON.stringify(run.charlieRequests[1]!.body.messages)).toContain(SUMMARY_MARKER);
+      expect(compactionReplacements(run)).toHaveLength(1);
+      expect(run.third?.stdout).toContain(CHARLIE_REPLY);
+    },
+  );
+
   it('uses the last completed main usage on resume', { timeout: 60_000 }, async () => {
     const run = await converse({
       usage: 400,

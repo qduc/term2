@@ -468,13 +468,22 @@ catalog notifications target the new runtime.
 
 The optional `term2 --server --desk <directory>` mode gives Connect a separate
 computer registration and web chat store per canonical directory. Its launcher
-passes `serve --desk <absolute-path> --state-dir <dedicated-path>`. Only the
-in-process host implements this contract. It admits one static directory
+passes `serve --desk <absolute-path> --state-dir <dedicated-path>`. It admits one static directory
 grant, omits the host grant, saved folders and workspace administration,
 and retains sandbox and approval checks. `--desk-model provider/model` sets
 the new chat default and medium reasoning in memory. Local provider accounts
 and settings remain shared. This is a separate workspace, not OS isolation.
 Use foreground mode. The standard installed service runs the normal gateway.
+
+The assistant launcher sets `TERM2_ASSISTANT_DESK` to the canonical directory,
+`TERM2_ASSISTANT_MODEL` to the provider/model and `TERM2_CONVERSATIONS_DIR`
+to the desk's dedicated conversations directory for both terminal and web.
+This combination requires the same local daemon on both surfaces. Its
+`daemon.serve.start` lease requires a matching `desk` and state directory.
+Ordinary launches and web chat creation serialize selection of the latest
+desk conversation, respecting web deletions. The desk uses automatic context
+compaction and skips rollover reminders. Settings overrides are in memory.
+Standalone `--server --desk` without this environment remains in-process.
 
 Daemon mode is the default (D017). `daemonModeEnabled()` in
 `src/app/daemon/host-mode/daemon-mode.ts` is false for `--in-process` (stripped

@@ -5,6 +5,7 @@
  * - Per-provider `models.list` with independent refresh and favorites/nicknames projection.
  */
 import { createHash } from 'node:crypto';
+import type { DeskConversation } from './launches/desk-conversation.js';
 import { getProfileMetadata } from '../../config/profiles/active-profile.js';
 import { decodeStoredCustomProviderConfigs } from '../../config/settings/custom-provider-normalization.js';
 import { SENSITIVE_SETTING_KEYS, SETTING_KEYS } from '../../config/settings/settings-schema.js';
@@ -68,6 +69,7 @@ function sanitizeSettingProjectionValue(key: string, value: unknown): unknown {
 }
 
 export type DaemonV11Deps = {
+  readonly desk?: DeskConversation;
   readonly app: DirectApplication;
   /** The store the daemon serves, where a log that is not listed may still exist unreadable. */
   readonly conversationsDir: string;
@@ -468,7 +470,33 @@ export function createDaemonV11Port(
     },
   };
   return {
-    launchSession: (principal, params, connection) => launchDaemonSession(fullDeps, principal, params, connection),
+    launchSession: async (principal, params, connection) => {
+      if (!deps.desk) {
+        return launchDaemonSession(fullDeps, principal, params, connection);
+      }
+      requireLocalCaller(principal);
+      if (
+        'ssh' in params ||
+        params.clientMode === 'acp' ||
+        ('cwd' in params ? canonicalizeLocalCwd(params.cwd) : await deps.resolveWorkspaceRoot(params.workspaceId)) !==
+          deps.desk.root
+      ) {
+        throw new ClientApiRpcError('forbidden', 'This daemon serves only its local assistant workspace.');
+      }
+      const launch = (id?: string) =>
+        launchDaemonSession(
+          fullDeps,
+          principal,
+          {
+            ...params,
+            ...('cwd' in params ? { cwd: deps.desk!.root } : {}),
+            requireSandbox: true,
+            ...(id ? { selection: { kind: 'resume' as const, sessionId: id } } : {}),
+          },
+          connection,
+        );
+      return params.selection.kind === 'new' ? deps.desk.open(deps.app, launch) : launch();
+    },
     canonicalizeCwd: (principal, cwd) => {
       requireLocalCaller(principal);
       return canonicalizeLocalCwd(cwd);

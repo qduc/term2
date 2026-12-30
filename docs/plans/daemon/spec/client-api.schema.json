@@ -2451,6 +2451,11 @@
     "daemonServeStartParams": {
       "type": "object",
       "properties": {
+        "desk": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1F\\x7F]+$"
+        },
         "stateDir": {
           "type": "string",
           "minLength": 1,

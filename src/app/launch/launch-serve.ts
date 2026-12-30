@@ -188,6 +188,10 @@ function serverAuthority(grants: DirectWorkspaceAuthority, directory: string, ow
 
 export async function launchServe({ args, selection }: ServeRequest): Promise<number> {
   if (shouldLaunchServeOverDaemon(args)) return launchServeOverDaemon(args);
+  if (args.desk && process.env.TERM2_ASSISTANT_DESK) {
+    process.stderr.write('A shared assistant needs the local Term2 daemon.\n');
+    return 1;
+  }
   const fallback = daemonModeEnabled() ? serveDaemonFallbackReason(args) : null;
   if (fallback) process.stderr.write(`term2 serve: running in-process: ${fallback}\n`);
   let stateDir: string;

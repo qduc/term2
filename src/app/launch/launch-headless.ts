@@ -192,6 +192,7 @@ export function runDirectHeadlessOnHost(request: DirectHeadlessRequest): DirectH
       }
       if (!fallback) return result;
     }
+    if (process.env.TERM2_ASSISTANT_DESK) throw new Error('A shared assistant needs the local Term2 daemon.');
     let application: DirectApplication | null = null;
     let target: DirectSessionTarget | null = null;
     let mcp: DirectMcp | undefined;

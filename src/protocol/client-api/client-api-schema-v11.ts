@@ -178,6 +178,7 @@ const McpLoginParamsV11Schema = z.strictObject({
 
 /** Local operator `term2 serve` HTTP/BFF listener lease (`transport-unix.md` §5, capability `local_leases`). */
 const DaemonServeStartParamsSchema = z.strictObject({
+  desk: ControlFreeString.optional(),
   stateDir: ControlFreeString,
   localOwnerUserId: ControlFreeString,
   allowWrite: z.boolean(),

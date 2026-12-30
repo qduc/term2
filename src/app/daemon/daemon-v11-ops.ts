@@ -70,6 +70,7 @@ function sanitizeSettingProjectionValue(key: string, value: unknown): unknown {
 
 export type DaemonV11Deps = {
   readonly desk?: DeskConversation;
+  readonly deskShared?: () => boolean;
   readonly app: DirectApplication;
   /** The store the daemon serves, where a log that is not listed may still exist unreadable. */
   readonly conversationsDir: string;
@@ -104,6 +105,14 @@ async function launchDaemonSession(
   }
   // Each launch sees settings.json as it is now, as each in-process run reads it at start.
   deps.productSettings.reloadIfChangedOnDisk();
+
+  // Only an explicit local sandbox-off choice can grant host access. A shared
+  // desk has one tool surface for both clients, even for terminal launches.
+  if (deps.desk) {
+    const sandbox = params.sandboxEnabled ?? deps.productSettings.get('sandbox.enabled');
+    const requireSandbox = params.requireSandbox === true || deps.deskShared?.() !== false || sandbox !== false;
+    params = { ...params, requireSandbox, sandboxEnabled: requireSandbox };
+  }
 
   const root = 'cwd' in params ? canonicalizeLocalCwd(params.cwd) : await deps.resolveWorkspaceRoot(params.workspaceId);
   const workspaceId = deps.localWorkspaceIdForRoot(root);
@@ -490,7 +499,6 @@ export function createDaemonV11Port(
           {
             ...params,
             ...('cwd' in params ? { cwd: deps.desk!.root } : {}),
-            requireSandbox: true,
             ...(id ? { selection: { kind: 'resume' as const, sessionId: id } } : {}),
           },
           connection,

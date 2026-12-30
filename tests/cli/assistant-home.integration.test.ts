@@ -10,6 +10,7 @@ import {
   removeWorld,
   runCli,
   startLoopbackProvider,
+  toolResults,
   writeWorldSettings,
   type World,
 } from '../helpers/loopback-chat-world.js';
@@ -19,6 +20,42 @@ afterEach(() => {
   removeWorld(world);
   world = undefined;
 });
+
+it.skipIf(process.platform === 'win32')(
+  'honors the local shell sandbox choice on first assistant launch and explicit retry after resume',
+  async () => {
+    const w = (world = createWorld('term2-desk-shell'));
+    const config = path.join(w.home, '.config', 'gh');
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(path.join(config, 'hosts.yml'), 'disposable-login');
+    const command = 'cat "$HOME/.config/gh/hosts.yml"';
+    const provider = await startLoopbackProvider({
+      turns: [
+        { call: { tool: 'shell', args: { command } } },
+        { text: 'Checked.' },
+        { call: { tool: 'shell', args: { command, sandbox: 'unsandboxed' } } },
+        { text: 'Retried.' },
+        { call: { tool: 'shell', args: { command, sandbox: 'unsandboxed' } } },
+        { text: 'Blocked.' },
+      ],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, { sandbox: { enabled: false }, shell: { autoApproveMode: 'always' } });
+      for (const prompt of ['Check the fixture.', 'Retry outside the sandbox.']) {
+        const result = await runCli(w, integrationCliPath(), ['--assistant', '--once', prompt]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(toolResults(provider.requests().at(-1)!).at(-1)?.text).toContain('disposable-login');
+      }
+      w.env.SANDBOX_ENABLED = 'true';
+      const locked = await runCli(w, integrationCliPath(), ['--assistant', '--once', 'Retry after tightening.']);
+      expect(locked.status, locked.stderr).toBe(0);
+      expect(toolResults(provider.requests().at(-1)!).at(-1)?.text).toContain('explicit outside-sandbox grant');
+    } finally {
+      await provider.close();
+    }
+  },
+  30_000,
+);
 
 it.skipIf(process.platform === 'win32')(
   'opens the actual assistant chat after model selection and leaves discovery to that conversation',

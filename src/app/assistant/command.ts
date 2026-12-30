@@ -17,6 +17,10 @@ const help = `Usage: term2 --assistant [prompt]
   --models                 Refresh and print model routing and billing estimates
   --server [--port PORT] [--name NAME]   Serve this assistant separately through Connect
   --logout-connect         Forget only this assistant's registration
+
+Local shell commands use your sandbox and approval settings. With the sandbox
+off they run as your OS user. Start the assistant server first to share a
+sandboxed session with Connect.
 `;
 
 export async function runAssistant(
@@ -93,7 +97,6 @@ export async function runAssistant(
             clientMode: 'interactive',
             selection: { kind: 'new' },
             model,
-            requireSandbox: true,
           });
         } finally {
           await host.dispose();

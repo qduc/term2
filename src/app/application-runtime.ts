@@ -215,7 +215,6 @@ export function createDirectRuntimes(
         settings.set('agent.sessionRollover.enabled', false, { persist: false });
         settings.set('agent.contextCompaction.enabled', true, { persist: false });
         settings.set('agent.contextCompaction.mode', 'auto', { persist: false });
-        settings.set('sandbox.enabled', true, { persist: false });
       }
       // Before anything is registered for this session: the probe is the only wait here.
       const sandboxAvailable = await probeSessionSandbox(context.workspace, settings.get('sandbox.enabled') !== false);

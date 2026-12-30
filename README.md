@@ -122,6 +122,16 @@ work. As in any Term2 chat, tool results can go to your chosen model and
 normal access and approval rules apply. The assistant's session browser stays
 within its workspace. Existing setup notes remain available as background.
 
+The local assistant follows your Term2 shell sandbox and approval settings.
+With the sandbox disabled, commands can use your existing GitHub CLI login
+and access files outside the desk as your OS user. Approval mode `always`
+can allow commands without prompting. The sandbox is on by default.
+
+While the assistant server runs, both clients use a sandboxed shell. If you
+have an unsandboxed terminal open, close it first, start the server, then
+reopen the terminal. To return to local shell access, stop the server and
+reopen the assistant. The conversation stays the same.
+
 In the assistant terminal, `/clear` starts a fresh working context in the same
 chat. An open Connect client follows along. The active model reviews the
 current conversation text, available text summaries and previous handoff

@@ -104,7 +104,15 @@ export class DaemonServeLeaseManager {
     this.#sessionRoots.set(sessionId, root);
   }
 
+  get deskShared(): boolean {
+    return this.#leases.size > 0 || this.#closingLeases.size > 0;
+  }
+
   recordSessionPosture(sessionId: string, posture: LiveSessionPosture): void {
+    // A lease can start while a local launch is preparing its tools.
+    if (this.deps.desk && posture.allowUnsandboxed && this.deskShared) {
+      throw new ClientApiRpcError('busy', 'The assistant server started during launch. Reopen the assistant.');
+    }
     this.#liveSessionPosture.set(sessionId, posture);
   }
 
@@ -242,6 +250,12 @@ export class DaemonServeLeaseManager {
     }
     const stateDir = prepareServeStateDir(params.stateDir);
     const desk = this.deps.desk;
+    if (desk && [...this.#liveSessionPosture.values()].some((posture) => posture.allowUnsandboxed)) {
+      throw new ClientApiRpcError(
+        'busy',
+        'Close the unsandboxed assistant first, start the server, then reopen the terminal to share the sandboxed conversation.',
+      );
+    }
     if (params.desk !== desk?.root || (desk && path.join(stateDir, 'conversations') !== this.deps.conversationsDir)) {
       throw new ClientApiRpcError('forbidden', 'The requested workspace does not match this assistant daemon.');
     }

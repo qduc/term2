@@ -544,6 +544,16 @@ desk conversation, respecting web deletions. The desk uses automatic context
 compaction and skips rollover reminders. Settings overrides are in memory.
 Standalone `--server --desk` without this environment remains in-process.
 
+For a local assistant launch, the daemon resolves the sandbox setting on
+each launch. Only a local launch with the sandbox explicitly disabled and
+no active or closing assistant server lease can use the host shell. The
+approval mode is independent. A launch without a local policy, including
+a web reopen, requires a sandbox. Shared sessions reject live attempts to
+disable it. Lease start checks for existing host-capable sessions and
+registration of a local tool surface checks for a racing lease. Neither
+client can share an unsandboxed runtime. The same conversation can be
+reopened under a different policy after clients disconnect.
+
 Daemon mode is the default (D017). `daemonModeEnabled()` in
 `src/app/daemon/host-mode/daemon-mode.ts` is false for `--in-process` (stripped
 by `takeInProcessFlag` in `cli.ts`, which sets `TERM2_IN_PROCESS=1` so `/restart`

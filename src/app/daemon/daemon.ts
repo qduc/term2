@@ -214,12 +214,21 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       authorizeModel: (next, previous) => activeServeLeases.authorizeModel(next, previous),
       ...(desk ? { persistSessionConfiguration: false } : {}),
       sessionPolicy: (sessionId, { binding }) => {
-        if (binding) return { supervised: false };
-        policyForSession(sessionId);
-        return {
-          ...(isAcpSession(sessionId) ? acp().sessionPolicy : {}),
-          supervised: launches.modeOf(sessionId).flags?.supervised === true,
-        };
+        if (binding && !desk) return { supervised: false };
+        const { flags, isAcp } = launchMode(sessionId, policyForSession(sessionId));
+        const supervised = !binding && flags?.supervised === true;
+        // A web reopen can have no local launch, or follow an interrupted one.
+        if (desk && (activeServeLeases.deskShared || flags?.requireSandbox !== false)) {
+          return {
+            requireSandbox: true,
+            supervised,
+            refuseSetting(key, value) {
+              if (key === 'sandbox.enabled' && value !== true)
+                throw new Error('This assistant session requires a sandbox. Reopen locally with the server stopped.');
+            },
+          };
+        }
+        return { ...(isAcp ? acp().sessionPolicy : {}), supervised };
       },
       prepareSurface: async (sessionId, ctx) => {
         const serve = await activeServeLeases.prepareServeSurface(sessionId, ctx);
@@ -233,7 +242,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         if (serveSurface) return serveSurface;
         const policy = policyForSession(sessionId);
         const { flags, isHeadless, isAcp } = launchMode(sessionId, policy);
-        const allowUnsandboxed = !desk && !flags?.requireSandbox && !isAcp;
+        const allowUnsandboxed = !isAcp && !(flags?.requireSandbox ?? !!desk);
         activeServeLeases.recordSessionPosture(sessionId, {
           workspaceAccess: ctx?.workspace.access ?? 'read_write',
           allowUnsandboxed,
@@ -379,10 +388,10 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       app: localOwnerApp,
       launches,
       saved: product.service,
-      requireSandbox: !!desk,
+      sandboxWithoutLaunch: !!desk,
     });
     const baseV11Port = createDaemonV11Port({
-      ...(desk ? { desk } : {}),
+      ...(desk ? { desk, deskShared: () => activeServeLeases.deskShared } : {}),
       app: localOwnerApp,
       conversationsDir: paths.conversationsDir,
       sessionIndex,

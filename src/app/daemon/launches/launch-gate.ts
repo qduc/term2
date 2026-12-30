@@ -95,7 +95,7 @@ function loosening(): ClientApiRpcError {
 export type DaemonLaunchGate = ReturnType<typeof createDaemonLaunchGate>;
 
 export function createDaemonLaunchGate(deps: {
-  readonly requireSandbox?: boolean;
+  readonly sandboxWithoutLaunch?: boolean;
   readonly app: DirectApplication;
   readonly launches: DaemonLaunchPolicies;
   /** The saved settings a freshly opened session reads. */
@@ -111,7 +111,7 @@ export function createDaemonLaunchGate(deps: {
     return {
       headless: policy?.mode === 'headless' || flags?.clientMode === 'headless',
       autoApprove: policy?.mode === 'headless' && policy.autoApprove,
-      requireSandbox: flags?.requireSandbox === true || deps.requireSandbox === true,
+      requireSandbox: flags?.requireSandbox ?? deps.sandboxWithoutLaunch ?? false,
       approvalMode: settings.getDynamic(APPROVAL_MODE),
       sandbox: settings.getDynamic(SANDBOX),
       escapeReview: settings.getDynamic(ESCAPE_REVIEW),

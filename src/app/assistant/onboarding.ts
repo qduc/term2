@@ -1,77 +1,38 @@
-import fs from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
-import { resolveConversationsDirectory } from '../daemon/store-paths.js';
-import { recentLocalFolders } from '../../session/session-start.js';
+import { prepareIntroduction } from './introduction.js';
 import { readWorkContext, saveWorkContext } from './work-context.js';
 
-const unsafe = /[\p{Cc}\p{Cf}]/u;
 const display = (folder: string) =>
   folder.startsWith(homedir() + path.sep) ? '~' + folder.slice(homedir().length) : folder;
 
-/** Local suggestions only. Never walk the user's home or load prior message bodies. */
-function suggestions(desk: string) {
-  const choices = new Set<string>();
-  function offer(folder: unknown) {
-    if (typeof folder !== 'string' || !path.isAbsolute(folder) || unsafe.test(folder) || folder.length > 1024) return;
-    if (
-      folder === homedir() ||
-      folder === path.parse(folder).root ||
-      folder === desk ||
-      folder.startsWith(desk + path.sep)
-    )
-      return;
-    if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) choices.add(folder);
+async function catchUp(desk: string, ask: (label: string) => Promise<string>, signal: AbortSignal) {
+  const intro = await prepareIntroduction(desk).catch(() => undefined);
+  signal.throwIfAborted();
+  if (!intro) return;
+  console.log('I can catch up from your recent Term2 titles, project names, Git branches and commit subjects.');
+  console.log(
+    'Titles can quote your messages. Type “preview” to see what I’d send to ' + intro.label + ' in one request.',
+  );
+  let answer = await ask('Want me to take a look? [y/N] ');
+  while (answer.toLowerCase() === 'preview') {
+    console.log(intro.preview());
+    answer = await ask('Send this activity? [y/N] ');
   }
-  let cwd = process.cwd();
-  for (let dir = cwd; dir !== homedir() && dir !== path.dirname(dir); dir = path.dirname(dir)) {
-    const git = path.join(dir, '.git');
-    if (
-      fs.existsSync(path.join(git, 'HEAD')) ||
-      (fs.existsSync(git) && fs.lstatSync(git, { throwIfNoEntry: false })?.isFile())
-    ) {
-      cwd = dir;
-      break;
-    }
-  }
-  offer(cwd);
+  if (!/^y(es)?$/i.test(answer)) return;
+  console.log('Catching up…');
   try {
-    for (const folder of recentLocalFolders(resolveConversationsDirectory())) {
-      if (choices.size >= 4) break;
-      try {
-        offer(folder);
-      } catch {
-        /* Ignore unreadable or removed workspaces. */
-      }
-    }
+    return await intro.introduce(signal);
   } catch {
-    /* Fresh installations have no conversation store. */
+    signal.throwIfAborted();
+    console.log('I couldn’t make sense of that activity this time. We can start with your own words.');
+    return undefined;
   }
-  return [...choices];
 }
 
-function resolveFolders(answer: string, choices: string[]) {
-  const folders = new Set<string>();
-  const entries = /^\d+(?:\s+\d+)+$/.test(answer) ? answer.split(/\s+/) : answer.split(',');
-  for (const token of entries) {
-    const item = token.trim();
-    if (!item || unsafe.test(item)) return;
-    const selected = /^\d+$/.test(item) ? choices[Number(item) - 1] : item;
-    if (!selected) return;
-    try {
-      const folder = fs.realpathSync(selected.startsWith('~/') ? path.join(homedir(), selected.slice(2)) : selected);
-      if (unsafe.test(folder) || folder.length > 1024 || !fs.statSync(folder).isDirectory()) return;
-      folders.add(folder);
-    } catch {
-      return;
-    }
-  }
-  return folders.size <= 8 ? [...folders] : undefined;
-}
-
-/** Own stdin before the terminal probe. No provider calls, grants or Git operations here. */
+/** Own stdin before the terminal probe. The introduction cannot use tools or grant access. */
 export async function onboard(desk: string, explicit: boolean): Promise<boolean> {
   if (!stdin.isTTY || !stdout.isTTY) {
     if (explicit) throw new Error('Run term2 --assistant --onboard in an interactive terminal.');
@@ -92,40 +53,35 @@ export async function onboard(desk: string, explicit: boolean): Promise<boolean>
   lines.on('close', () => cancel.abort());
   const ask = async (label: string) => (await lines.question(label, { signal: cancel.signal })).trim();
   try {
-    console.log(previous ? '\nUpdate your assistant' : '\nHi! I can help you keep track of your projects.');
-    console.log('I’ll save your answers locally and share them with your assistant model.');
+    console.log(
+      previous ? '\nLet’s update what I know about your work.' : '\nHi! I can help you keep track of your projects.',
+    );
+    if (previous?.focus) console.log('Last time you said “' + previous.focus + '”');
+    const inferred = await catchUp(desk, ask, cancel.signal);
+    cancel.signal.throwIfAborted();
+    const folders = previous?.folders ?? [];
+    const paths = [...new Set([...folders, ...(inferred?.folders ?? [])])];
+    console.log(
+      '\nIf you reply, I’ll remember this for our terminal and Connect chats.' +
+        (paths.length ? ' That includes these folders.' : ''),
+    );
+    if (paths.length) console.log(paths.map(display).join(', '));
     console.log(
       previous
-        ? 'Enter keeps an answer. Type - to clear it.'
-        : 'Press Enter to skip. You can come back with term2 --assistant --onboard.',
+        ? 'Enter keeps your existing details. Type - to clear them.'
+        : 'Press Enter to skip. You can tell me as we go.',
     );
-    if (previous?.focus) console.log('\nCurrent focus  ' + previous.focus);
-    let focus = await ask('\nWhat are you working on? ');
-    while (unsafe.test(focus) || focus.length > 500) focus = await ask('Try one line of up to 500 characters. ');
-    if (!previous && !focus) {
-      saveWorkContext(desk, { focus: '', folders: [] }, undefined);
-      console.log('Skipped. You can tell me as we go.');
-      return true;
-    }
-    const choices = suggestions(desk);
-    console.log('\nWhere can I find your work?');
-    if (previous?.folders.length) console.log('Currently saved  ' + previous.folders.map(display).join(', '));
-    if (choices.length) console.log('Your current folder and recent Term2 projects');
-    choices.forEach((folder, i) => console.log('  ' + (i + 1) + '  ' + display(folder)));
-    console.log('Saving a path doesn’t change files or grant access.');
-    let folders;
-    do {
-      const answer = await ask(
-        choices.length
-          ? 'Numbers or paths, separated by commas (optional) › '
-          : 'Folder paths, separated by commas (optional) › ',
-      );
-      folders = !answer ? previous?.folders ?? [] : answer === '-' ? [] : resolveFolders(answer, choices);
-      if (!folders) console.log('Try up to eight existing folders, or press Enter to continue.');
-    } while (!folders);
-    saveWorkContext(desk, { focus: focus === '-' ? '' : focus || previous?.focus || '', folders }, previous);
-    console.log('Saved. You can update this anytime with term2 --assistant --onboard.');
-    if (!explicit) console.log('Use /model in chat to choose a different model.');
+    console.log(
+      '\n' + (inferred?.opening ?? 'What would you like my help with? Include a project or folder if it helps.'),
+    );
+    let focus = await ask('› ');
+    while (/[\p{Cc}\p{Cf}]/u.test(focus) || focus.length > 500)
+      focus = await ask('Try one line of up to 500 characters. ');
+    cancel.signal.throwIfAborted();
+    if (!focus && previous) return true;
+    const answers = focus && focus !== '-' ? { focus, folders, inferred } : { focus: '', folders: [] };
+    saveWorkContext(desk, answers, previous);
+    if (answers.focus) console.log('Got it. You can update this anytime with term2 --assistant --onboard.');
     return true;
   } catch (error) {
     if (!cancel.signal.aborted) throw error;

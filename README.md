@@ -103,20 +103,25 @@ a goal and the projects involved. It resumes one conversation, automatically
 summarizes older turns and keeps a short project handoff. Ordinary Term2 chats
 stay separate. The assistant uses your Term2 providers, model and reasoning settings.
 
-The first time you open the assistant without a prompt, tell it what you're
-working on and pick folders by number or enter local paths. Press Enter to skip.
-Setup uses no model calls. If you haven't configured a model, the terminal
-guides you through choosing a provider and model. Switch later with `/model`.
+The first time you open the assistant without a prompt, it can catch up on
+recent work and ask one question about what's missing. Type `preview` to see
+the activity first. Only if you say yes does Term2 send project names, recent
+local session titles, Git branches, commit subjects and ages to your configured
+model. Titles can quote your messages. This uses one request at your usual rate.
 
-Term2 saves your answers in the assistant's private `desk/WORK.json` and
-includes them in the assistant's context across terminal and Connect chats.
-Only selected paths are saved. They grant no extra access. Run
-`term2 --assistant --onboard` to update your answers. Enter keeps an answer
-and `-` clears it. Changes don't erase earlier chat history.
+You can also describe your work in your own words or press Enter to skip.
+If there's no activity or usable model, Term2 goes straight to that question.
+You can choose a model in chat with `/model`.
+
+If you reply, Term2 remembers your answer, the assistant's tentative read and
+the matching local paths in private `desk/WORK.json`. These details are shared
+with your assistant across terminal and Connect chats and grant no extra access.
+Run `term2 --assistant --onboard` to revisit them. At the question, Enter
+keeps your existing details and `-` clears them. Earlier chat history stays intact.
 
 ```bash
 term2 --assistant --home                  # Print the local Git home
-term2 --assistant --onboard               # Update your focus and folders
+term2 --assistant --onboard               # Catch up on your projects again
 term2 --assistant --add api ./api HEAD    # Add an isolated worktree
 term2 --assistant --status                # Show projects and local changes
 term2 --assistant --once "What needs my attention?"

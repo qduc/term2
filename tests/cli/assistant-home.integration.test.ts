@@ -20,60 +20,84 @@ afterEach(() => {
 });
 
 it.skipIf(process.platform === 'win32')(
-  'offers recent projects locally and shares only the chosen work with the assistant',
+  'uses only approved previews for a conversational introduction and remembers the reply in assistant chats',
   async () => {
     const w = (world = createWorld('term2-intro'));
+    const opening = 'You seem to be planning an orchard launch. What’s the deadline?';
     const provider = await startLoopbackProvider({
       turns: [
-        { text: 'ordinary reply' },
+        { text: 'private ordinary reply' },
+        { text: JSON.stringify({ opening, projects: ['p0', '/untrusted/model/path'] }) },
         { text: 'assistant reply' },
+        { text: 'invalid JSON' },
         { text: 'follow-up' },
         { text: 'ordinary again' },
       ],
     });
     try {
       writeWorldSettings(w, provider.baseUrl);
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: w.outside, env: w.env });
+      git('init', '-q', '-b', 'feature/harvest');
+      for (const subject of ['Prepare harvest forecast', 'password=private-canary']) {
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', subject);
+      }
       const ask = async (assistant: boolean) => {
         const reply = await runCli(
           w,
           integrationCliPath(),
-          [...(assistant ? ['--assistant', '--once'] : []), 'What is my current focus?'],
+          [
+            ...(assistant ? ['--assistant', '--once'] : []),
+            'Plan orchard launch. ' + 'Details '.repeat(30) + 'private prompt tail',
+          ],
           { cwd: w.outside },
         );
         expect(reply.status, reply.stderr).toBe(0);
       };
       await ask(false);
-      const intro = async (focus: string, selection: string) => {
+      const intro = async (consent: boolean, expected: string, focus: string) => {
         const terminal = spawnTerminal('node', [integrationCliPath(), '--assistant', '--onboard'], {
           cwd: w.workspace,
           env: w.env,
         });
         try {
-          await terminal.waitForOutput('What are you working on?');
+          await terminal.waitForOutput('Want me to take a look?');
+          // submit-ok: This readline prompt runs before TUI startup, with no idle generation or composer.
+          terminal.write('preview\r');
+          await terminal.waitForOutput('Send this activity?');
+          expect(terminal.getVisibleOutput()).toContain('Prepare harvest forecast');
+          terminal.write(consent ? 'yes\r' : 'n\r');
+          await terminal.waitForOutput(expected);
           terminal.write(focus + '\r');
-          await terminal.waitForOutput('Numbers or paths');
-          expect(terminal.getVisibleOutput()).toContain(w.workspace);
-          expect(terminal.getVisibleOutput()).toContain(w.outside);
-          terminal.write(selection + '\r');
           expect((await terminal.waitForExit()).exitCode).toBe(0);
+          // absence-ok: The introduction process has exited; its entire preview is in the captured transcript.
+          expect(terminal.getOutput()).not.toContain('private-canary');
         } finally {
           terminal.dispose();
         }
       };
-      await intro('Prepare the orchard launch', '2');
+      await intro(false, 'What would you like my help with?', '');
       expect(provider.requests()).toHaveLength(1);
+      await intro(true, 'What’s the deadline?', 'By mid September');
+      expect(provider.requests()).toHaveLength(2);
+      const request = provider.requests()[1];
+      expect(request.tools ?? []).toHaveLength(0);
+      const sent = JSON.stringify(request.messages);
+      for (const clue of ['Plan orchard launch', 'feature/harvest', 'Prepare harvest forecast'])
+        expect(sent).toContain(clue);
+      for (const secret of [w.root, 'private-canary', 'private ordinary reply', 'private prompt tail'])
+        expect(sent).not.toContain(secret);
       await ask(true);
-      const request = JSON.stringify(provider.requests()[1].messages);
-      expect(request).toContain('Prepare the orchard launch');
-      expect(request).toContain(w.outside);
-      expect(request).not.toContain(w.workspace);
-      await intro('Organize the harvest', '');
+      const context = JSON.stringify(provider.requests()[2].messages);
+      expect(context).toContain(opening);
+      expect(context).toContain('By mid September');
+      expect(context).toContain(w.outside);
+      expect(context).not.toContain('/untrusted/model/path');
+      expect(context).not.toContain('Prepare harvest forecast');
+      await intro(true, 'What would you like my help with?', 'Organize the harvest');
       await ask(true);
-      const revised = JSON.stringify(provider.requests()[2].messages);
-      expect(revised).toContain('Organize the harvest');
-      expect(revised).toContain(w.outside);
+      expect(JSON.stringify(provider.requests()[4].messages)).toContain('Organize the harvest');
       await ask(false);
-      expect(JSON.stringify(provider.requests()[3].messages)).not.toContain('Organize the harvest');
+      expect(JSON.stringify(provider.requests()[5].messages)).not.toContain('Organize the harvest');
     } finally {
       await provider.close();
     }

@@ -477,10 +477,19 @@ file. Git identity and a remote are unnecessary. No commits are automated.
 On the first bare interactive launch, `assistant/onboarding.ts` owns stdin
 before the terminal probe and releases it before chat starts. Prompted runs,
 `--once`, management commands and Connect startup never wait for the introduction.
-`--onboard` runs just the introduction. It offers the working folder or its
-repository and recent local workspaces from the selected conversation store.
-The session layer reads start headers only. The user chooses which paths to save.
-Skipping records empty answers, cancelling leaves any prior answers intact.
+`--onboard` runs just the introduction. The session layer reads bounded
+resume titles for up to twelve recent local sessions in the selected store.
+`assistant/introduction.ts` checks the current directory and recent workspaces
+(eight folders total) for local Git activity. The lookback is 30 days. It
+groups by repository and keeps up to two titles and three HEAD commit subjects
+per project. Titles may include text from user messages.
+
+Only an explicit yes sends this previewable activity to the configured model
+in a single tool-free request. Project IDs map to local paths on this machine.
+Missing credentials, no evidence and inference failures all allow a free-form
+introduction. The model's question and matching folders remain guesses, kept
+separate from the user's reply. Enter skips or preserves existing details,
+and cancellation writes nothing.
 
 `assistant/work-context.ts` publishes the answers in ignored `desk/WORK.json`.
 When local project instructions are enabled, the main assistant reads this as

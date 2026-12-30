@@ -17,13 +17,17 @@ function modelId(value: unknown): string[] {
   return typeof value === 'string' && /^[\w.-]+\/[\w./:@+-]+$/.test(value) ? [value] : [];
 }
 
-// Only project model identifiers. Account data, custom endpoints and conversations stay out of the desk.
-export function refreshGuide(desk: string): string {
-  const settings = createSettingsService({
+export function assistantSettings() {
+  return createSettingsService({
     settingsDir: process.env.TERM2_SETTINGS_DIR?.trim() || undefined,
     env: buildEnvOverrides(),
     startupWrites: false,
   });
+}
+
+// Only project model identifiers. Account data, custom endpoints and conversations stay out of the desk.
+export function refreshGuide(desk: string): string {
+  const settings = assistantSettings();
   const lines = [header, '', 'Local defaults and routing. A resumed conversation can use a different model.'];
   const models = new Set<string>();
   for (const key of [

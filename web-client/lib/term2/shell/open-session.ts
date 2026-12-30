@@ -122,7 +122,7 @@ export class OpenSession {
   #unsubscribe: (() => void) | null = null;
   #started = false;
   readonly #listeners = new Set<() => void>();
-  readonly #admitting = new Set<string>();
+  readonly #admitting = new Set<string | Term2SessionStore>();
 
   constructor(deps: { chatTitled(sessionId: string, firstLine: string): void }) {
     this.#chatTitled = deps.chatTitled;
@@ -225,6 +225,11 @@ export class OpenSession {
 
   async submit(clientRequestId: string, text: string, options?: MessageSubmitOptions, first = false): Promise<SubmitOutcome> {
     const id = this.#sessionId;
+    const owner = this.#store;
+    const remote = isRemoteShell();
+    // A new remote attachment reconciles its own admission receipts. A delayed
+    // response from a previous visit must neither block nor unlock this one.
+    const admissionKey = remote ? owner : id;
     const hasAttachments = Boolean(options?.attachments && options.attachments.length > 0);
     if (
       !id ||
@@ -232,16 +237,14 @@ export class OpenSession {
       // Local drafts can send before the stream opens. Remote drafts wait below.
       (!first && (this.#currentView().sessionId !== id || !canSubmitSessionMessage(this.#currentView().status) ||
         this.#currentView().pendingInteraction !== null)) ||
-      this.#admitting.has(id)
+      !admissionKey || this.#admitting.has(admissionKey)
     ) {
       return 'refused';
     }
-    const owner = this.#store;
-    const remote = isRemoteShell();
     const admitted = () => this.#currentView().session?.admissions.some(
       (entry) => entry.clientRequestId === clientRequestId && entry.kind !== 'rejected',
     );
-    this.#admitting.add(id);
+    this.#admitting.add(admissionKey);
     this.feedback.set((current) =>
       current.submitError?.sessionId === id ? { ...current, submitError: null } : current,
     );
@@ -295,7 +298,7 @@ export class OpenSession {
       }));
       return 'refused';
     } finally {
-      this.#admitting.delete(id);
+      this.#admitting.delete(admissionKey);
     }
   }
 

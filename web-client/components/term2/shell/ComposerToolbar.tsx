@@ -41,6 +41,10 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   const armedSkill = useShellState((s) => s.composer.armedSkill);
   const hasContent = useShellState((s) => Boolean(s.composer.input.trim()) || s.composer.attachments.length > 0);
   const isGoalCommand = useShellState((s) => goalCommandText(s.composer.input) !== null);
+  // A remote answer can arrive through the stream before the submit receipt.
+  // The machine still owns that send. Keep the next draft editable and Stop live.
+  const awaitingReceipt = useShellState((s) => s.remote && s.sending !== null);
+  const sending = awaitingReceipt && !isGoalCommand;
   const f = useChatFacts(
     (facts) => ({
       isDraft: facts.isDraft,
@@ -237,6 +241,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               variant="outline"
               size="xs"
               onClick={() => void ops.send('follow_up')}
+              disabled={awaitingReceipt}
               title="Queue message for after this turn (Alt+Enter)"
               className="rounded-full"
             >
@@ -246,6 +251,7 @@ export const ComposerToolbar = memo(function ComposerToolbar({
               type="button"
               size="xs"
               onClick={() => void ops.send('steer')}
+              disabled={awaitingReceipt}
               title="Steer the active turn immediately (Enter)"
               className="rounded-full"
             >
@@ -270,12 +276,13 @@ export const ComposerToolbar = memo(function ComposerToolbar({
             type="button"
             size="icon"
             aria-label={f.starting ? 'Starting chat…' : isGoalCommand ? 'Set goal' : 'Send message'}
-            title={isGoalCommand ? 'Set goal (Enter)' : 'Send (Enter) · new line (Shift+Enter)'}
+            aria-busy={sending || undefined}
+            title={sending ? 'Waiting for your computer to confirm the message' : isGoalCommand ? 'Set goal (Enter)' : 'Send (Enter) · new line (Shift+Enter)'}
             className="rounded-full"
-            disabled={f.composerDisabled || (f.sendBlocked && !isGoalCommand) || !hasContent}
+            disabled={f.composerDisabled || sending || (f.sendBlocked && !isGoalCommand) || !hasContent}
             onClick={() => void ops.send()}
           >
-            {f.starting ? <LoaderCircle className="animate-spin" /> : <ArrowUp strokeWidth={2.25} />}
+            {f.starting || sending ? <LoaderCircle className="animate-spin" /> : <ArrowUp strokeWidth={2.25} />}
           </Button>
         )}
       </div>

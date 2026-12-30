@@ -11,7 +11,7 @@
 import { resolveImageRefs } from './image-refs';
 import { isRemoteShell } from '../transport';
 import { openAgentEvents } from '../api/agent-events';
-import type { AgentMessage, AgentViewFrame } from '../../../src/shared/contracts/remote-agent';
+import type { AgentViewFrame } from '../../../src/shared/contracts/remote-agent';
 import type { AgentPresentation } from './present';
 import { term2Client, Term2ApiError } from '../api/term2';
 import { emptyWireSnapshot, isSubscriptionProvider, reduceWireEvent, type WireEvent, type WireSnapshot } from './generated/wire-fold.js';

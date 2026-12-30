@@ -134,7 +134,13 @@ never opens an arbitrary file or follows a path to a saved artifact.
 Edits, rewinds and full local history remain workstation operations. The
 phone can send a new message, stop a running turn, answer an offered request
 and inspect selected details. A first remote send waits for a readable
-view. If delivery is uncertain, switching chats and returning in the same
+view. The answer can appear before the send receipt arrives. While the
+receipt is pending, keep the next draft editable and disable new sends
+from that attachment. A fresh attachment that sees the accepted request
+can continue immediately. A delayed receipt cannot clear newer text,
+attachments or a different skill selected for the next message.
+
+If delivery is uncertain, switching chats and returning in the same
 page preserves the message and its request ID. Retrying checks for admission
 and uses the same ID. Returning it to the composer makes it editable and a
 future send is a new request. A steer for an ended turn cannot be retried

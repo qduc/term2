@@ -55,12 +55,12 @@ const LEFT_SCREEN: Pick<ShellState, 'composer' | 'notices' | 'sending' | 'pinned
 
 function afterSubmit(composer: ShellState['composer'], message: OutgoingMessage) {
   if (!message.fromComposer) return composer;
-  // Leave text and images added while the request was in flight in the next draft.
+  // Leave text, images and a different skill chosen in flight in the next draft.
   return {
     ...composer,
     input: composer.input.trim() === message.text ? '' : composer.input,
     attachments: composer.attachments.filter((image) => !message.attachments?.some((sent) => sent.id === image.id)),
-    armedSkill: null,
+    armedSkill: composer.armedSkill === message.skill ? null : composer.armedSkill,
     historyIndex: null,
   };
 }

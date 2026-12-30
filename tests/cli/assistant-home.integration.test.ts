@@ -164,21 +164,33 @@ it.skipIf(process.platform === 'win32')(
       } finally {
         terminal.dispose();
       }
-      const again = path.join(w.root, 'second-idle');
-      const resumed = spawnTerminal('node', [cli, '--assistant', '--catch-up'], {
-        cwd: w.workspace,
-        env: { ...w.env, [HARNESS_IDLE_ENV]: again },
-      });
-      try {
-        await resumed.waitForOutput('I found no new activity to share');
-        await waitForHarnessIdleGeneration(again, { timeoutMs: 15000 });
-        expect(provider.requests()).toHaveLength(3);
-      } finally {
-        resumed.dispose();
-      }
+      const reopen = async (name: string, expectOffer: boolean) => {
+        const again = path.join(w.root, name);
+        const resumed = spawnTerminal('node', [cli, '--assistant'], {
+          cwd: w.workspace,
+          env: { ...w.env, [HARNESS_IDLE_ENV]: again },
+        });
+        try {
+          if (expectOffer) {
+            await resumed.waitForOutput('Type yes to catch up');
+            resumed.write('\r');
+          }
+          await waitForHarnessIdleGeneration(again, { timeoutMs: 15000 });
+          expect(provider.requests()).toHaveLength(3);
+        } finally {
+          resumed.dispose();
+        }
+      };
+      await reopen('unchanged', false);
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: w.outside, env: w.env });
+      git('init', '-q', '-b', 'refunds');
+      git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', 'Refunds');
+      await reopen('changed', true);
+      await reopen('dismissed', false);
       const resume = await runCli(w, cli, ['--assistant', '--once', 'What matters next?']);
       expect(resume.status, resume.stderr).toBe(0);
       expect(JSON.stringify(provider.requests()[3].messages)).toContain(correction);
+      expect(JSON.stringify(provider.requests()[3].messages)).toContain(opening);
     } finally {
       await provider.close();
     }

@@ -478,7 +478,7 @@ The local desk’s main prompt in `agent.ts` names the assistant Term2 Assistant
 unless the user has chosen another name. The identity stays with the desk when
 the model changes and applies to existing homes without rewriting `AGENTS.md`.
 
-On the first bare interactive launch, `assistant/onboarding.ts` owns stdin
+On bare interactive launches, `assistant/onboarding.ts` owns stdin
 before the terminal probe and releases it before chat starts. Prompted runs,
 `--once`, management commands and Connect startup never wait for the introduction.
 `--onboard` repeats the model choice and introduction. Before any inference,
@@ -497,8 +497,9 @@ Only explicit consent sends this activity in a single tool-free request.
 Project IDs map locally to at most two matching paths. The bare launcher
 prints the question and hands input to the shared chat. It never sends
 a synthetic user turn. Skipping, missing activity or inference failure leads
-straight to chat. `--catch-up` repeats this flow with the saved model and
-preserves the user's own focus and folders. Local fingerprints of each
+straight to chat. Once a user has an inferred summary, bare launches check
+for changes with the saved model selection. Dismissing an offer updates only
+the local fingerprints and keeps the previous summary. Fingerprints of each
 checkout, branch, titles and commit subject suppress unchanged projects on
 repeat catch-ups. They stay out of the prompt. Standalone `--onboard` can
 revisit all recent projects or record a focus without

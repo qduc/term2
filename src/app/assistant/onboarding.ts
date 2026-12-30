@@ -41,7 +41,12 @@ async function introduce(
       }
       answer = await ask('Send this activity? Type yes or press Enter to skip. › ');
     }
-    if (skip.test(answer)) return keep;
+    if (skip.test(answer)) {
+      // Dismiss this batch without replacing the previous summary or asking again on reopen.
+      if (!explicit && previous?.inferred)
+        return { ...previous, inferred: { ...previous.inferred, activityKeys: intro.activityKeys } };
+      return keep;
+    }
     try {
       console.log('Catching up…');
       inferred = await intro.introduce(signal, explicit);
@@ -71,17 +76,16 @@ async function editFocus(answer: string, previous: WorkContext | undefined, ask:
 }
 
 /** Own stdin before the terminal probe. The introduction cannot use tools or grant access. */
-export async function onboard(desk: string, action?: '--onboard' | '--catch-up'): Promise<boolean> {
-  const explicit = action === '--onboard';
+export async function onboard(desk: string, explicit: boolean): Promise<boolean> {
   if (!stdin.isTTY || !stdout.isTTY) {
-    if (action) throw new Error('Run term2 --assistant ' + action + ' in an interactive terminal.');
+    if (explicit) throw new Error('Run term2 --assistant --onboard in an interactive terminal.');
     return true;
   }
   let previous;
   try {
     previous = readWorkContext(desk);
   } catch (error) {
-    if (action) throw error;
+    if (explicit) throw error;
     console.error('Couldn’t load your work details. Run term2 --assistant --onboard to check them.');
     return true;
   }
@@ -92,7 +96,7 @@ export async function onboard(desk: string, action?: '--onboard' | '--catch-up')
     if (model && (!prior || modelName(prior) !== modelName(model))) saveAssistantModel(desk, model, prior);
     return true;
   };
-  if (previous && !action) return remember();
+  if (previous && !explicit && !previous.inferred) return remember();
   const lines = createInterface({ input: stdin, output: stdout });
   const cancel = new AbortController();
   lines.on('SIGINT', () => cancel.abort());
@@ -105,12 +109,7 @@ export async function onboard(desk: string, action?: '--onboard' | '--catch-up')
         )
       : undefined;
     cancel.signal.throwIfAborted();
-    if (!intro && action === '--catch-up')
-      console.log(
-        model
-          ? 'I found no new activity to share. Let’s continue in chat.'
-          : 'Choose a model in chat first, then try catching up again.',
-      );
+    if (!intro && !explicit && previous) return remember();
     const answers = await introduce(intro, ask, cancel.signal, explicit, previous);
     cancel.signal.throwIfAborted();
     if (answers) saveWorkContext(desk, answers, previous);

@@ -123,16 +123,17 @@ refunds ready for Friday.” Your reply becomes part of the shared conversation.
 The tentative summary and matching local paths are kept in private
 `desk/WORK.json` for terminal and Connect chats. They grant no extra access.
 
-Run `term2 --assistant --catch-up` to review projects with new or changed
-activity and continue the same chat. If the visible clues haven't changed,
-Term2 skips the model request.
+After you use catch-up, opening `term2 --assistant` again offers to review
+only new or changed activity. Press Enter to dismiss those changes.
+If nothing has changed, you go straight to the same chat.
+
 Use `term2 --assistant --onboard` to update saved details without sending
 a chat message. You can type your own focus instead of sharing activity.
 Enter keeps your details and `-` clears them. Earlier chat history stays intact.
 
 ```bash
 term2 --assistant --home                  # Print the local Git home
-term2 --assistant --catch-up              # Pick up recent work in the shared chat
+term2 --assistant                         # Pick up recent work in the shared chat
 term2 --assistant --onboard               # Change your model or saved priorities
 term2 --assistant --add api ./api HEAD    # Add an isolated worktree
 term2 --assistant --status                # Show projects and local changes

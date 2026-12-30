@@ -102,6 +102,7 @@ export async function prepareIntroduction(desk: string, model: ModelSelection, p
   return {
     label,
     overview,
+    activityKeys,
     preview() {
       const when = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago');
       return data

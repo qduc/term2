@@ -197,6 +197,11 @@ jobs:
   ci:
     needs: update
     if: needs.update.outputs.changed == 'true'
+    # ci.yml requests these; a called workflow cannot elevate the caller's token.
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.update.outputs.head }}

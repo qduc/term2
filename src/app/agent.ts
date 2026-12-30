@@ -354,6 +354,11 @@ export const getAgentDefinition = (
   }
 
   const cwd = executionContext?.getCwd() || process.cwd();
+  const assistantDesk = cwd === process.env.TERM2_ASSISTANT_DESK && !executionContext?.isRemote();
+  const name = assistantDesk ? 'Term2 Assistant' : 'Terminal Assistant';
+  if (assistantDesk) {
+    prompt = `You are ${name}, the user's personal assistant for coordinating projects and coding agents. Use this name unless the user gives you another. Your name stays the same across models. Identify the underlying model or provider separately when asked.\n\n${prompt}`;
+  }
   const sendEnvironment = environmentEnabled && deps.promptSelection?.environment !== false;
   const sendProjectInstructions = projectInstructionsEnabled && deps.promptSelection?.projectInstructions !== false;
   const date = promptDate();
@@ -364,7 +369,7 @@ export const getAgentDefinition = (
       : [];
   let agentsInstructions = sendProjectInstructions ? deps.projectInstructions ?? getAgentsInstructions(cwd, local) : '';
   const sources: PromptSource[] = [...local];
-  if (local.length && cwd === process.env.TERM2_ASSISTANT_DESK) {
+  if (local.length && assistantDesk) {
     const work = workContextSource(cwd);
     sources.push(work);
     if (work.initial) agentsInstructions += `\n\n${work.name}:\n${work.initial}`;
@@ -742,7 +747,7 @@ export const getAgentDefinition = (
           }${deps.getGoal ? renderDurableGoalContext(deps.getGoal()) : ''}`
       : undefined;
   return {
-    name: 'Terminal Assistant',
+    name,
     promptRefresh: createPromptRefresh(sources),
     resolvePersonalContext: () => memoryCapability.resolvePersonalContext?.() ?? '',
     memoryContextEnabled:

@@ -474,6 +474,10 @@ notes in `desk/NOTES.md` and isolated checkouts in `desk/projects/`.
 The default ignore rules exclude everything except the instructions and ignore
 file. Git identity and a remote are unnecessary. No commits are automated.
 
+The local desk’s main prompt in `agent.ts` names the assistant Term2 Assistant
+unless the user has chosen another name. The identity stays with the desk when
+the model changes and applies to existing homes without rewriting `AGENTS.md`.
+
 On the first bare interactive launch, `assistant/onboarding.ts` owns stdin
 before the terminal probe and releases it before chat starts. Prompted runs,
 `--once`, management commands and Connect startup never wait for the introduction.

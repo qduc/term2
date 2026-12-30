@@ -206,6 +206,9 @@ it.skipIf(process.platform === 'win32')(
       expect(requests[1].model).toBe('favorite');
       expect(requests[2].model).toBe('mock-alpha');
       expect(JSON.stringify(requests[0].messages)).toContain('## Continuity');
+      expect(JSON.stringify(requests[0].messages)).toContain('You are Term2 Assistant');
+      expect(JSON.stringify(requests[1].messages)).toContain('You are Term2 Assistant');
+      expect(JSON.stringify(requests[2].messages)).not.toContain('You are Term2 Assistant');
       expect(JSON.stringify(requests[1].messages)).toContain('callisto');
       expect(JSON.stringify(requests[2].messages)).not.toContain('callisto');
       expect(fs.readdirSync(w.conversations).filter((f) => f.endsWith('.jsonl'))).toHaveLength(1);

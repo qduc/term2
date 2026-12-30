@@ -17,7 +17,7 @@ import type { PrivateRoute } from './server-routes.js';
 import { ServerInteractions } from './server-interactions.js';
 import { agentDetailStream, agentViewStream } from './remote/agent-stream.js';
 import { handleSessionRoute } from './server-session.js';
-import { projectServerSession, sessionListItem } from './server-projection.js';
+import { deriveSnapshotSummary, projectServerSession, sessionListItem } from './server-projection.js';
 import { DIRECT_WIRE_V2, agentWireV2EventStream, directEventStream, directWireV2EventStream } from './server-sse.js';
 import { AGENT_WIRE_V2_RUNTIME_AVAILABLE, encodeAgentWireV2 } from './server-wire-v2.js';
 import { mapServerError, publicError, ServerHttpError, unavailable } from './server-errors.js';
@@ -162,6 +162,9 @@ function createDirectServerHandler(
         return await createSession(dependencies, input, principal, route, interactions);
       if (route.purpose === 'session_list') return await listSessions(dependencies, input, principal);
       if (!claims.sessionId) return publicError(400, 'protocol_conflict', 'session assertion is incomplete');
+      if (route.purpose === 'session_delete') return await deleteWebSession(dependencies, input, principal);
+      if (dependencies.webHistoryTombstones?.has(claims.sessionId))
+        return publicError(404, 'not_found', 'session not found');
       return await withSession(dependencies, input, principal, route, interactions);
     } catch (error) {
       return mapServerError(error);
@@ -228,12 +231,53 @@ function sessionListEvents(
   const view = input.url.searchParams.get('view');
   if (view !== null && view !== 'agent') return publicError(400, 'validation_error', 'session list view is invalid');
   return sessionListEventStream(dependencies.sessionIndex, principal, {
+    tombstones: dependencies.webHistoryTombstones,
     agentView: view === 'agent',
     ...(workspaceId ? { workspaceId } : {}),
     ...(limit !== undefined ? { limit } : {}),
     daemonId,
     negotiatedVersion,
   });
+}
+async function deleteWebSession(
+  dependencies: ServerHostDependencies,
+  input: ServerRequest,
+  principal: Principal,
+): Promise<ServerResult> {
+  const tombstones = dependencies.webHistoryTombstones;
+  const index = dependencies.sessionIndex;
+  const workspaces = dependencies.workspaces;
+  if (!tombstones || !index || !workspaces) return unavailable('web history deletion');
+  if (!input.body || typeof input.body !== 'object' || Array.isArray(input.body) || Object.keys(input.body).length)
+    return publicError(400, 'validation_error', 'an empty JSON object is required');
+  const id = input.claims.sessionId!;
+  const workspaceId = input.claims.workspaceId;
+  const item = await index.get(principal, id);
+  if (!workspaceId || !item || item.workspaceId !== workspaceId)
+    return publicError(404, 'not_found', 'session not found');
+  const connection = await dependencies.host.connect(principal, id);
+  try {
+    const grant = await workspaces.resolveGrant(principal, workspaceId);
+    if (grant.workspaceId !== workspaceId || grant.access !== 'read_write')
+      return publicError(403, 'workspace_forbidden', 'workspace write access is required');
+    if (!connection.cut) return unavailable('current session activity');
+    const snapshot = connection.cut().snapshot;
+    if (snapshot.sessionId !== id) return publicError(400, 'protocol_conflict', 'logical session ID is required');
+    const summary = deriveSnapshotSummary(snapshot);
+    if (
+      summary.status === 'running' ||
+      summary.status === 'awaiting_interaction' ||
+      summary.activeBackgroundTaskCount > 0 ||
+      snapshot.activeTurnId !== null ||
+      snapshot.queue.length > 0 ||
+      (snapshot.reviewingApprovals?.length ?? 0) > 0
+    )
+      return publicError(409, 'session_busy', 'Stop active work before deleting this conversation');
+    tombstones.add(id);
+    return { status: 200, body: { sessionId: id, deleted: true } };
+  } finally {
+    connection.close();
+  }
 }
 async function createSession(
   dependencies: ServerHostDependencies,
@@ -408,6 +452,7 @@ async function listSessions(
     const limit = Math.max(1, Math.min(100, requestedLimit));
     const cursor = input.url.searchParams.get('cursor') ?? undefined;
     const page = await dependencies.sessionIndex.list(principal, {
+      ...(dependencies.webHistoryTombstones ? { hidden: dependencies.webHistoryTombstones } : {}),
       limit,
       ...(cursor ? { cursor } : {}),
       ...(workspaceId ? { workspaceId } : {}),
@@ -432,6 +477,7 @@ async function listSessions(
   do {
     const page = await dependencies.host.listSessions(principal, cursor);
     for (const session of page.sessions) {
+      if (dependencies.webHistoryTombstones?.has(session.id)) continue;
       let connection: DirectConnection | undefined;
       try {
         connection = await dependencies.host.connect(principal, session.id);

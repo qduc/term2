@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Folder, Monitor, Plus, Search, Server, SquarePen, X } from 'lucide-react';
+import { ChevronRight, Folder, Monitor, Plus, Search, Server, SquarePen, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
 import { chatActivityAt, compareChats } from '../../lib/term2/chat-order';
 import type { SessionListItem, WorkspaceAlias } from '../../lib/term2/types';
@@ -85,6 +86,7 @@ function ChatRow({
   meta,
   indent,
   onSelect,
+  onDelete,
 }: {
   entry: Entry;
   active: boolean;
@@ -92,19 +94,20 @@ function ChatRow({
   meta: 'folder' | 'time';
   indent?: boolean;
   onSelect: (id: string) => void;
+  onDelete: (entry: Entry) => void;
 }) {
   const { session, title, folderName } = entry;
   const when = relativeTime(chatActivityAt(session));
   const showFolder = meta === 'folder' && Boolean(folderName);
   return (
-    <li>
+    <li className="group/chat relative flex items-center">
       <button
         type="button"
         aria-current={active ? 'page' : undefined}
         aria-label={`${title}, ${folderName ? `${folderName}, ` : ''}${when}`}
         title={`${title} · ${session.status.replace('_', ' ')} · ${when}`}
         className={cn(
-          'flex w-full items-center gap-2 rounded-control py-1.5 pr-2 text-left text-ui transition-colors',
+          'flex min-w-0 flex-1 items-center gap-2 rounded-control py-1.5 pr-2 text-left text-ui transition-colors',
           indent ? 'pl-8' : 'pl-2.5',
           active
             ? 'bg-selected font-medium text-foreground'
@@ -123,6 +126,17 @@ function ChatRow({
           </span>
         )}
       </button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label={`Delete chat: ${title}`}
+        title={`Delete chat: ${title}`}
+        onClick={() => onDelete(entry)}
+        className="shrink-0 text-muted-foreground [@media(hover:hover)]:opacity-0 focus-visible:opacity-100 group-hover/chat:opacity-100"
+      >
+        <Trash2 aria-hidden />
+      </Button>
     </li>
   );
 }
@@ -135,6 +149,7 @@ export function SessionList({
   sessions,
   selected,
   onSelect,
+  onDelete,
   onCreate,
   onAddFolder,
   onSavedFolderChanged,
@@ -154,6 +169,7 @@ export function SessionList({
   sessions: SessionListItem[];
   selected: string | null;
   onSelect: (id: string) => void;
+  onDelete: (id: string) => Promise<void>;
   /** Starts a chat in the given folder. */
   onCreate: (workspaceId: string) => void;
   onAddFolder?: () => void;
@@ -179,6 +195,15 @@ export function SessionList({
   /** A request to show a folder: switch to Folders, expand it and scroll it into view. A new `seq` repeats it. */
   reveal?: { workspaceId: string; seq: number } | null;
 }) {
+  const listRef = useRef<HTMLElement>(null);
+  const deleteTriggerRef = useRef<HTMLElement | null>(null);
+  const [deleting, setDeleting] = useState<Entry | null>(null);
+  const requestDelete = (entry: Entry) => {
+    deleteTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDeleting(entry);
+  };
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<(typeof VIEWS)[number]>('Recent');
@@ -364,7 +389,7 @@ export function SessionList({
     : [];
 
   return (
-    <section aria-label="Chats and folders" className="flex min-h-0 flex-1 flex-col">
+    <section ref={listRef} tabIndex={-1} aria-label="Chats and folders" className="flex min-h-0 flex-1 flex-col">
       <div className="mx-1 mb-2 flex h-8 shrink-0 items-center gap-1">
         {sessions.length > 1 && searchOpen ? (
           <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control bg-muted pl-2.5 pr-1 text-ui transition-colors focus-within:bg-background focus-within:ring-1 focus-within:ring-ring">
@@ -492,6 +517,7 @@ export function SessionList({
                     active={selected === entry.session.id}
                     meta="folder"
                     onSelect={onSelect}
+                    onDelete={requestDelete}
                   />
                 ))}
               </ul>
@@ -510,6 +536,7 @@ export function SessionList({
                     active={selected === entry.session.id}
                     meta="folder"
                     onSelect={onSelect}
+                    onDelete={requestDelete}
                   />
                 ))}
               </ul>
@@ -615,6 +642,7 @@ export function SessionList({
                                 meta="time"
                                 indent
                                 onSelect={onSelect}
+                                onDelete={requestDelete}
                               />
                             ))
                           )}
@@ -649,6 +677,35 @@ export function SessionList({
           </button>
         )}
       </div>
+      <AlertDialog open={deleting !== null} onOpenChange={(open) => {
+        if (!open && !deleteBusy) { setDeleting(null); setDeleteError(null); }
+      }}>
+        <AlertDialogContent onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const trigger = deleteTriggerRef.current;
+          (trigger?.isConnected ? trigger : listRef.current)?.focus();
+        }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{deleting?.title}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the chat from web history. Its original log remains available in the terminal.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError && <p role="alert" className="text-ui text-destructive">{deleteError}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={deleteBusy} onClick={(event) => {
+              event.preventDefault();
+              if (!deleting || deleteBusy) return;
+              setDeleteBusy(true);
+              setDeleteError(null);
+              void onDelete(deleting.session.id).then(() => setDeleting(null)).catch((error: unknown) => {
+                setDeleteError(error instanceof Error ? error.message : 'Could not delete this chat. Please try again.');
+              }).finally(() => setDeleteBusy(false));
+            }}>{deleteBusy ? 'Deleting…' : 'Delete chat'}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

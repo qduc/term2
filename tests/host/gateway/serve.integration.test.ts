@@ -49,6 +49,7 @@ const PRIVATE_ROUTES: readonly [AssertionPurpose, string, string][] = [
   ['model_list', 'GET', '/models'],
   ['session_create', 'POST', '/sessions'],
   ['session_read', 'POST', '/sessions/SESSION'],
+  ['session_delete', 'POST', '/sessions/SESSION/delete'],
   ['message_submit', 'POST', '/sessions/SESSION/messages'],
   ['command_invoke', 'POST', '/sessions/SESSION/commands'],
   ['interaction_resolve', 'POST', '/sessions/SESSION/interactions/turn-1:approval:1'],
@@ -1033,6 +1034,11 @@ describe('term2 serve (child process)', () => {
     expect(writeTools.length, JSON.stringify(requests.map((request) => request.tools))).toBeGreaterThan(0);
     expect(readOnlyTools.every((name) => readWriteTools.includes(name))).toBe(true);
     expect(await allowsWrite(sessionId)).toBe(false);
+    const denied = await call('POST', `/sessions/${sessionId}/delete`, {}, 'session_delete', {
+      workspaceId,
+      sessionId,
+    });
+    expect(denied.status).toBe(403);
 
     // Widening is allowed because this server was started with --allow-write. It closes the
     // live session, which reopens still read-only; a new session gets write tools.
@@ -1074,6 +1080,18 @@ describe('term2 serve (child process)', () => {
     expect(
       (await ok('GET', '/sessions', undefined, 'session_list')).sessions.map((item: any) => item.id).sort(),
     ).toEqual([sessionId, readSessionId, newSessionId].sort());
+
+    const retained = path.join(stateDir, 'conversations', `${newSessionId}.jsonl`);
+    const beforeDelete = fs.readFileSync(retained);
+    const binding = { workspaceId, sessionId: newSessionId };
+    expect(await ok('POST', `/sessions/${newSessionId}/delete`, {}, 'session_delete', binding)).toEqual({
+      sessionId: newSessionId,
+      deleted: true,
+    });
+    expect(fs.readFileSync(retained).equals(beforeDelete)).toBe(true);
+    expect(
+      (await ok('GET', '/sessions', undefined, 'session_list')).sessions.map((item: any) => item.id).sort(),
+    ).toEqual([sessionId, readSessionId].sort());
 
     // Removal: the grant leaves the list and the file, and its sessions no longer open.
     // The two sessions that just ran are live; listing may have opened the first one too.

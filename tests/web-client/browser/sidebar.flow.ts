@@ -15,6 +15,66 @@ const png = Buffer.from(
   'base64',
 );
 
+test('deleting a chat requires confirmation, refuses running work and survives reload', async ({ page, launch }) => {
+  const app = await launch({
+    scripts: {
+      'Keep this chat': [{ text: 'Original answer.' }],
+      'Discard this chat': [{ text: 'Temporary answer.', holdBefore: 'working' }],
+    },
+  });
+  await openDraftChat(page, app);
+  await send(page, 'Keep this chat');
+  await expect(page.getByText('Original answer.', { exact: true })).toBeVisible();
+  const list = page.getByRole('region', { name: 'Chats and folders' });
+  await list.getByRole('button', { name: 'New chat in flow-workspace' }).click();
+  await send(page, 'Discard this chat');
+  await app.model.held('working');
+  const current = page.url();
+  const id = new URL(current).searchParams.get('agentSession');
+  expect(id).toBeTruthy();
+  try {
+    const busy = await page.request.post(app.origin + '/api/agent/sessions/' + id + '/delete', {
+      headers: { origin: app.origin },
+      data: {},
+    });
+    expect(busy.status(), await busy.text()).toBe(409);
+  } finally {
+    app.model.release('working');
+  }
+  await expect(page.getByText('Temporary answer.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  const other = await page.context().newPage();
+  await other.goto(current);
+  await expect(other.getByText('Temporary answer.', { exact: true })).toBeVisible();
+  const endpoint = app.origin + '/api/agent/sessions/' + id;
+  const invalid = await page.request.post(endpoint + '/delete', {
+    headers: { origin: app.origin },
+    data: { force: true },
+  });
+  expect(invalid.status()).toBe(400);
+  const remove = list.getByRole('button', { name: 'Delete chat: Discard this chat', exact: true });
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Discard this chat');
+  await page.keyboard.press('Escape');
+  await expect(remove).toBeFocused();
+  await expect(page).toHaveURL(current);
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Delete chat', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).not.toHaveURL(current);
+  await expect(remove).toHaveCount(0);
+  await expect(other).not.toHaveURL(current);
+  await expect(other.getByText('Temporary answer.', { exact: true })).toHaveCount(0);
+  await other.close();
+  expect((await page.request.get(endpoint + '?format=agent-wire-v2')).status()).toBe(404);
+  await page.reload();
+  await list.getByRole('button', { name: /^Keep this chat,/ }).click();
+  await expect(page.getByText('Original answer.', { exact: true })).toBeVisible();
+  await expect(list.getByRole('button', { name: /^Discard this chat,/ })).toHaveCount(0);
+});
+
 test('both sidebars resize and remember their widths', async ({ page, launch }) => {
   const app = await launch({ scripts: { 'resize panels': [{ text: 'Ready.' }] } });
   await openDraftChat(page, app);

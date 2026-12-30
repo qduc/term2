@@ -70,7 +70,10 @@ export function createShellRuntime(options: {
     open: (signal) => term2Client.openSessionListEvents(undefined, signal),
     onSnapshot: (sessions, nextCursor) => data.applySnapshot(sessions, nextCursor),
     onUpsert: (item) => data.upsertSession(item),
-    onRemove: (sessionId) => data.removeSession(sessionId),
+    onRemove: (sessionId, reason) => {
+      data.removeSession(sessionId);
+      if (reason === 'deleted' && state.openChat === sessionId) dispatch({type:'DRAFT_DISCARDED'});
+    },
   });
   const prefs = createBrowserPrefs();
   const drafts = createComposerDrafts(authUserId);

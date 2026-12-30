@@ -300,6 +300,20 @@ Session configuration discovery may include `editedFrom`, the immediate parent
 session ID, when the caller can access that parent. Existing message editing
 continues to use `edit-retry` and starts a new turn.
 
+## Deleting a chat from web history
+
+The web client posts an empty JSON object to `/api/agent/sessions/:sessionId/delete`.
+The gateway signs a `session_delete` assertion bound to the workspace and logical
+conversation. Connect allows the same empty request. The host requires a visible
+session and write access. Running work, pending interactions, background tasks
+and queued input block deletion with HTTP 409.
+
+Success returns `{ sessionId, deleted: true }`. Each serve state directory keeps
+its own `web-history-deleted` markers. Web listings exclude those IDs before
+pagination. Subscribers receive `session.list.remove` with reason `deleted`.
+Subsequent web reads and writes for those IDs return 404. The terminal retains
+the original log. This operation does not erase data or revoke workspace access.
+
 ## Storage and operator setup
 
 The direct HTTP launcher uses its own state directory and preserves old gateway

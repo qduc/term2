@@ -13,6 +13,7 @@ import { accessSync, constants, realpathSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { createWebHistoryTombstones } from '../serve-session-index.js';
 import type { DirectHostLifecycleEvent, Principal } from '../../../host/in-process-direct-types.js';
 import { createDirectServerHost, createServerAuthentication } from '../../../host/server.js';
 import { SqliteReplayLedger } from '../../../host/server-auth.js';
@@ -350,6 +351,7 @@ export class DaemonServeLeaseManager {
           host: scopedHost,
           workspaces,
           sessionIndex: scopedIndex,
+          webHistoryTombstones: createWebHistoryTombstones(path.join(stateDir, 'web-history-deleted')),
           mutations: this.deps.mutations,
           daemonId: this.deps.daemonId,
           models: (refresh, provider) => configuration.listModels(refresh, provider),

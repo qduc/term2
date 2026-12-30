@@ -39,6 +39,7 @@ type ImageSource = Pick<ImageAttachmentPayload, 'mediaType'> & { readonly data?:
 export interface ShellOperations {
   reloadLists(): Promise<void>;
   createNewChat(workspaceOverride?: string): void;
+  deleteChat(id: string): Promise<void>;
   selectChat(id: string): void;
   folderSelected(folder: SelectedTerm2Workspace): void;
   savedFolderChanged(change: SavedFolderChange): Promise<void>;
@@ -180,6 +181,12 @@ export function createShellOperations(runtime: {
       dispatch({ type: 'NEW_DRAFT', workspaceId: targetWorkspace });
       if (window.innerWidth < 768) dispatch({ type: 'SIDEBAR_SET', open: false });
       window.setTimeout(focusComposerIfIdle, 50);
+    },
+
+    async deleteChat(id) {
+      await data.deleteSession(id);
+      data.removeSession(id);
+      if (store.get().openChat === id) dispatch({ type: 'DRAFT_DISCARDED' });
     },
 
     selectChat(id) {

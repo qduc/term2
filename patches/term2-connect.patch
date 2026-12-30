@@ -835,3 +835,11 @@ index f56f1a8..ed40316 100644
  export function permit(req: RequestFrame) {
    if (
      typeof req.path !== 'string' ||
+@@ -31,6 +39,7 @@ export function permit(req: RequestFrame) {
+     return false;
+   }
+   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
++  if (new RegExp(`^${session}/delete$`).test(req.path)) return Object.keys(data).length === 0;
+   if (config.test(path))
+     return Object.keys(data).every((k) =>
+       ['clientRequestId', 'expectedRevision', 'admission', 'modelSelection', 'reasoningEffort'].includes(k)

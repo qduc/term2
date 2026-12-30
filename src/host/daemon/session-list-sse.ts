@@ -18,6 +18,7 @@ const MAX_REMEMBERED_AGENT_ROWS = 500;
 export type SessionListSseOptions = {
   readonly workspaceId?: string;
   readonly limit?: number;
+  readonly tombstones?: import('../server-contracts.js').ServerHostDependencies['webHistoryTombstones'];
   readonly agentView?: boolean;
   readonly daemonId?: string;
   readonly negotiatedVersion?: string;
@@ -202,6 +203,7 @@ export function sessionListEventStream(
             principal,
             {
               ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
+              ...(options.tombstones ? { hidden: options.tombstones } : {}),
               ...(options.limit !== undefined ? { limit: options.limit } : {}),
             },
             handleEvent,

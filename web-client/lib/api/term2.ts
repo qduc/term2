@@ -755,6 +755,9 @@ export const term2Client = {
       signal,
     );
   },
+  deleteSession(sessionId: string, signal?: AbortSignal) {
+    return postJson(`/agent/sessions/${encodeURIComponent(id(sessionId))}/delete`, {}, () => undefined, signal);
+  },
   listSessions(limit = 20, cursor?: string | null, workspaceId?: string | null, signal?: AbortSignal) {
     return getJson(`/agent/sessions${query(limit, cursor, workspaceId)}`, validateSessionPage, signal);
   },

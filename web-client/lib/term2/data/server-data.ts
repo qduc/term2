@@ -121,6 +121,7 @@ export interface ServerData {
   loadMoreChatsForWorkspace(workspaceId: string): Promise<void>;
   applySnapshot(sessions: readonly SessionListItem[], nextCursor: string | null): void;
   upsertSession(session: SessionListItem): void;
+  deleteSession(sessionId: string): Promise<void>;
   removeSession(sessionId: string): void;
   chatCreated(projection: SessionProjection): void;
   chatTitled(sessionId: string, firstLine: string): void;
@@ -384,6 +385,9 @@ export function createServerData(options: { modelControlEnabled: boolean }): Ser
         sessions: sortCanonical([session, ...current.sessions.filter((item) => item.id !== session.id)]),
         nextCursor: current.nextCursor,
       }));
+    },
+    async deleteSession(sessionId) {
+      await client.deleteSession(sessionId);
     },
     removeSession(sessionId) {
       chats.update((current) => ({

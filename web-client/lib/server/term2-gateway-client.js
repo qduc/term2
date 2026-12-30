@@ -40,6 +40,7 @@ export const ASSERTION_PURPOSES = Object.freeze([
   'session_list',
   'session_create',
   'session_read',
+  'session_delete',
   'message_submit',
   'interaction_resolve',
   'command_invoke',

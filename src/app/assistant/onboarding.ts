@@ -3,13 +3,22 @@ import path from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { prepareIntroduction } from './introduction.js';
+import type { ModelSelection } from '../../config/settings/model-selection.js';
+import { assistantModel, modelName, saveAssistantModel } from './model-choice.js';
+import { chooseAssistantModel } from './choose-model.js';
 import { readWorkContext, saveWorkContext } from './work-context.js';
 
 const display = (folder: string) =>
   folder.startsWith(homedir() + path.sep) ? '~' + folder.slice(homedir().length) : folder;
 
-async function catchUp(desk: string, ask: (label: string) => Promise<string>, signal: AbortSignal) {
-  const intro = await prepareIntroduction(desk).catch(() => undefined);
+async function catchUp(
+  desk: string,
+  ask: (label: string) => Promise<string>,
+  signal: AbortSignal,
+  model?: ModelSelection,
+) {
+  if (!model) return;
+  const intro = await prepareIntroduction(desk, model).catch(() => undefined);
   signal.throwIfAborted();
   if (!intro) return;
   console.log('I can catch up from your recent Term2 titles, project names, Git branches and commit subjects.');
@@ -46,7 +55,14 @@ export async function onboard(desk: string, explicit: boolean): Promise<boolean>
     console.error('Couldn’t load your work details. Run term2 --assistant --onboard to check them.');
     return true;
   }
-  if (previous && !explicit) return true;
+  const prior = assistantModel(desk);
+  const model = process.env.TERM2_ASSISTANT_MODEL || (prior && !explicit) ? prior : await chooseAssistantModel(prior);
+  if (model === null) return false;
+  const remember = () => {
+    if (model && (!prior || modelName(prior) !== modelName(model))) saveAssistantModel(desk, model, prior);
+    return true;
+  };
+  if (previous && !explicit) return remember();
   const lines = createInterface({ input: stdin, output: stdout });
   const cancel = new AbortController();
   lines.on('SIGINT', () => cancel.abort());
@@ -57,7 +73,7 @@ export async function onboard(desk: string, explicit: boolean): Promise<boolean>
       previous ? '\nLet’s update what I know about your work.' : '\nHi! I can help you keep track of your projects.',
     );
     if (previous?.focus) console.log('Last time you said “' + previous.focus + '”');
-    const inferred = await catchUp(desk, ask, cancel.signal);
+    const inferred = await catchUp(desk, ask, cancel.signal, model);
     cancel.signal.throwIfAborted();
     const folders = previous?.folders ?? [];
     const paths = [...new Set([...folders, ...(inferred?.folders ?? [])])];
@@ -78,11 +94,11 @@ export async function onboard(desk: string, explicit: boolean): Promise<boolean>
     while (/[\p{Cc}\p{Cf}]/u.test(focus) || focus.length > 500)
       focus = await ask('Try one line of up to 500 characters. ');
     cancel.signal.throwIfAborted();
-    if (!focus && previous) return true;
+    if (!focus && previous) return remember();
     const answers = focus && focus !== '-' ? { focus, folders, inferred } : { focus: '', folders: [] };
     saveWorkContext(desk, answers, previous);
     if (answers.focus) console.log('Got it. You can update this anytime with term2 --assistant --onboard.');
-    return true;
+    return remember();
   } catch (error) {
     if (!cancel.signal.aborted) throw error;
     console.log('\nCancelled. Your answers were not saved.');

@@ -167,6 +167,12 @@ async function applyModelOverrides(
   pickerEligible: boolean,
 ): Promise<string | DirectCommandConfiguration> {
   let overrides: DirectCommandConfiguration = {};
+  const desk = process.env.TERM2_ASSISTANT_DESK;
+  if (desk && options.model === null) {
+    const { assistantModel } = await import('./assistant/model-choice.js');
+    const model = assistantModel(desk);
+    if (model) settings.set('agent.modelSelection', model, { persist: false });
+  }
   const reasoning = options.reasoning?.trim() || undefined;
   if (reasoning !== undefined && !(VALID_REASONING_EFFORTS as readonly string[]).includes(reasoning)) {
     return `Error: Unknown reasoning effort "${reasoning}". Valid efforts: ${VALID_REASONING_EFFORTS.join(', ')}.`;

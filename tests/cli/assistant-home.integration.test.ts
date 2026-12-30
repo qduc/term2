@@ -25,6 +25,7 @@ it.skipIf(process.platform === 'win32')(
     const w = (world = createWorld('term2-intro'));
     const opening = 'You seem to be planning an orchard launch. What’s the deadline?';
     const provider = await startLoopbackProvider({
+      models: ['mock-alpha', 'mock-beta'],
       turns: [
         { text: 'private ordinary reply' },
         { text: JSON.stringify({ opening, projects: ['p0', '/untrusted/model/path'] }) },
@@ -35,7 +36,14 @@ it.skipIf(process.platform === 'win32')(
       ],
     });
     try {
-      writeWorldSettings(w, provider.baseUrl);
+      writeWorldSettings(w, provider.baseUrl, {
+        agent: {
+          smartModel: [
+            { provider: 'claude', model: 'external' },
+            { provider: 'mockprov', model: 'mock-beta' },
+          ],
+        },
+      });
       const git = (...args: string[]) => execFileSync('git', args, { cwd: w.outside, env: w.env });
       git('init', '-q', '-b', 'feature/harvest');
       for (const subject of ['Prepare harvest forecast', 'password=private-canary']) {
@@ -60,6 +68,9 @@ it.skipIf(process.platform === 'win32')(
           env: w.env,
         });
         try {
+          await terminal.waitForOutput('type a model name to search');
+          expect(terminal.getVisibleOutput()).toContain('mockprov/mock-beta');
+          terminal.write('\r');
           await terminal.waitForOutput('Want me to take a look?');
           // submit-ok: This readline prompt runs before TUI startup, with no idle generation or composer.
           terminal.write('preview\r');
@@ -80,6 +91,7 @@ it.skipIf(process.platform === 'win32')(
       await intro(true, 'What’s the deadline?', 'By mid September');
       expect(provider.requests()).toHaveLength(2);
       const request = provider.requests()[1];
+      expect(request.model).toBe('mock-beta');
       expect(request.tools ?? []).toHaveLength(0);
       const sent = JSON.stringify(request.messages);
       for (const clue of ['Plan orchard launch', 'feature/harvest', 'Prepare harvest forecast'])
@@ -88,6 +100,7 @@ it.skipIf(process.platform === 'win32')(
         expect(sent).not.toContain(secret);
       await ask(true);
       const context = JSON.stringify(provider.requests()[2].messages);
+      expect(provider.requests()[2].model).toBe('mock-beta');
       expect(context).toContain(opening);
       expect(context).toContain('By mid September');
       expect(context).toContain(w.outside);
@@ -97,6 +110,7 @@ it.skipIf(process.platform === 'win32')(
       await ask(true);
       expect(JSON.stringify(provider.requests()[4].messages)).toContain('Organize the harvest');
       await ask(false);
+      expect(provider.requests()[5].model).toBe('mock-alpha');
       expect(JSON.stringify(provider.requests()[5].messages)).not.toContain('Organize the harvest');
     } finally {
       await provider.close();
@@ -155,28 +169,49 @@ it('initializes one private Git home and keeps edits and project worktrees acros
 }, 30000);
 
 it.skipIf(process.platform === 'win32')(
-  'uses the configured provider and resumes the assistant independently of ordinary chats',
+  'switches a running assistant to a favorite without changing ordinary chats or losing the thread',
   async () => {
     const w = (world = createWorld('term2-home-chat'));
     const provider = await startLoopbackProvider({
+      models: ['mock-alpha', 'favorite'],
       turns: [{ text: 'first response' }, { text: 'second response' }, { text: 'regular response' }],
     });
     try {
       writeWorldSettings(w, provider.baseUrl, { agent: { favoriteModels: ['mockprov/favorite'] } });
-      for (const prompt of ['save the project name callisto', 'what is the name?']) {
+      const askAssistant = async (prompt: string) => {
         const r = await runCli(w, integrationCliPath(), ['--assistant', '--once', prompt]);
         expect(r.status, r.stderr).toBe(0);
+      };
+      await askAssistant('save the project name callisto');
+      const terminal = spawnTerminal('node', [integrationCliPath(), '--assistant', '--onboard'], {
+        cwd: w.workspace,
+        env: w.env,
+      });
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        expect(terminal.getVisibleOutput()).toContain('mockprov/favorite');
+        terminal.write('\r');
+        await terminal.waitForOutput('What would you like my help with?');
+        terminal.write('\r');
+        expect((await terminal.waitForExit()).exitCode).toBe(0);
+      } finally {
+        terminal.dispose();
       }
+      expect(provider.requests()).toHaveLength(1);
+      await askAssistant('what is the name?');
       const regular = await runCli(w, integrationCliPath(), ['ordinary chat']);
       expect(regular.status, regular.stderr).toBe(0);
       const requests = provider.requests();
       expect(requests[0].model).toBe('mock-alpha');
+      expect(requests[1].model).toBe('favorite');
+      expect(requests[2].model).toBe('mock-alpha');
       expect(JSON.stringify(requests[0].messages)).toContain('## Continuity');
       expect(JSON.stringify(requests[1].messages)).toContain('callisto');
       expect(JSON.stringify(requests[2].messages)).not.toContain('callisto');
       expect(fs.readdirSync(w.conversations).filter((f) => f.endsWith('.jsonl'))).toHaveLength(1);
       const models = await runCli(w, integrationCliPath(), ['--assistant', '--models']);
-      expect(models.stdout).toContain('mockprov/favorite');
+      expect(models.stdout).toContain('Assistant model: mockprov/favorite');
+      expect(models.stdout).toContain('favoriteModels: mockprov/favorite');
       expect(models.stdout).not.toContain('test-key');
       expect(models.stdout).not.toContain(provider.baseUrl);
     } finally {

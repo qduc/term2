@@ -6,6 +6,8 @@ import { decodeStoredCustomProviderConfigs } from '../../config/settings/custom-
 import { getModelPricing } from '../../model/cost/pricing.js';
 import { isSubscriptionProvider } from '../../model/cost/subscription-providers.js';
 import { createSettingsService } from '../settings/settings.js';
+import { assistantModel, modelName, parseChoice } from './model-choice.js';
+import type { ModelSelection } from '../../config/settings/model-selection.js';
 
 const header = '# Term2 model guide (generated)';
 
@@ -25,11 +27,29 @@ export function assistantSettings() {
   });
 }
 
+export function billingLabel(settings: ReturnType<typeof assistantSettings>, { provider, model }: ModelSelection) {
+  const custom = decodeStoredCustomProviderConfigs(settings.getDynamic('providers')).some(
+    (item) => item.id === provider,
+  );
+  if (!custom) {
+    if (isSubscriptionProvider(provider)) return 'subscription allowance';
+    const rate = getModelPricing(provider, model, 'standard');
+    if (rate.found && !rate.pricedFromProvider)
+      return `PAYG estimate per million tokens, USD ${rate.price.inputPerMTok} input and ${rate.price.outputPerMTok} output`;
+  }
+  return 'billing unknown';
+}
+
 // Only project model identifiers. Account data, custom endpoints and conversations stay out of the desk.
 export function refreshGuide(desk: string): string {
   const settings = assistantSettings();
   const lines = [header, '', 'Local defaults and routing. A resumed conversation can use a different model.'];
   const models = new Set<string>();
+  const choice = assistantModel(desk);
+  if (choice) {
+    lines.push('Assistant model: ' + modelName(choice));
+    models.add(modelName(choice));
+  }
   for (const key of [
     'modelSelection',
     'favoriteModels',
@@ -43,21 +63,13 @@ export function refreshGuide(desk: string): string {
     if (ids.length) lines.push(key + ': ' + ids.join(', '));
     ids.forEach((id) => models.add(id));
   }
-  const custom = new Set(decodeStoredCustomProviderConfigs(settings.getDynamic('providers')).map((item) => item.id));
   lines.push(
     '',
     'Standard catalog estimates in USD per million tokens. Check quotas, plan fees and overages separately.',
   );
   for (const id of models) {
-    const [provider, ...model] = id.split('/');
-    let billing = 'billing unknown';
-    if (!custom.has(provider)) {
-      const rate = getModelPricing(provider, model.join('/'), 'standard');
-      if (isSubscriptionProvider(provider)) billing = 'subscription allowance';
-      else if (rate.found && !rate.pricedFromProvider)
-        billing = `PAYG reference, input ${rate.price.inputPerMTok}, output ${rate.price.outputPerMTok}`;
-    }
-    lines.push(id + ': ' + billing);
+    const model = parseChoice(id);
+    lines.push(id + ': ' + (model ? billingLabel(settings, model) : 'external agent'));
   }
   const text = lines.join('\n') + '\n';
   const file = path.join(desk, 'MODELS.md');

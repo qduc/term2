@@ -477,7 +477,11 @@ file. Git identity and a remote are unnecessary. No commits are automated.
 On the first bare interactive launch, `assistant/onboarding.ts` owns stdin
 before the terminal probe and releases it before chat starts. Prompted runs,
 `--once`, management commands and Connect startup never wait for the introduction.
-`--onboard` runs just the introduction. The session layer reads bounded
+`--onboard` repeats the model choice and introduction. Before any inference,
+`assistant/choose-model.ts` suggests a configured model with billing guidance.
+The user can accept it or search with the existing model picker. Existing
+users without a saved choice get just the model question on regular startup.
+The session layer reads bounded
 resume titles for up to twelve recent local sessions in the selected store.
 `assistant/introduction.ts` checks the current directory and recent workspaces
 (eight folders total) for local Git activity. The lookback is 30 days. It
@@ -518,8 +522,13 @@ Use foreground mode. The standard installed service runs the normal gateway.
 
 The assistant launcher sets `TERM2_ASSISTANT_DESK` to the canonical directory
 and `TERM2_CONVERSATIONS_DIR` to the desk's dedicated conversations directory
-for both terminal and web. New chats follow the customer's settings. External
-launchers can explicitly override the model with `TERM2_ASSISTANT_MODEL`.
+for both terminal and web. The private `assistant-model` file beside the
+desk holds only a provider/model identifier. Terminal launches pass it to
+the shared daemon in memory, including on resume. New web chats read the
+same choice. When a conversation exists, `--onboard` uses the idle-only
+launch gate to apply the choice without sending a message. Until a choice
+is saved, unattended runs keep their usual Term2 defaults. External launchers
+can explicitly override the model with `TERM2_ASSISTANT_MODEL`.
 This combination requires the same local daemon on both surfaces. Its
 `daemon.serve.start` lease requires a matching `desk` and state directory.
 Ordinary launches and web chat creation serialize selection of the latest

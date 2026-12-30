@@ -40,6 +40,7 @@ import { createDaemonMcp } from './daemon-mcp.js';
 import { applyDaemonSetGoal, createDaemonWorkspaceDiscovery, readDaemonSessionQuota } from './daemon-session-ops.js';
 import { createDaemonV11Port } from './daemon-v11-ops.js';
 import { assistantDesk } from './launches/desk-conversation.js';
+import { assistantModel } from '../assistant/model-choice.js';
 import { createLocalWorkspaceRoots, localWorkspaceIdForRoot } from './launches/local-workspace-roots.js';
 import { createDaemonLaunchGate } from './launches/launch-gate.js';
 import { DaemonLaunchPolicies } from './launches/launch-policies.js';
@@ -202,7 +203,8 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       selection,
       resolveDefaultModel: async () => {
         const saved = await configuration.currentModelSelection();
-        const launch = launches.launchModel();
+        const launch =
+          launches.launchModel() ?? (desk && assistantModel(desk.root, effectiveEnv.TERM2_ASSISTANT_MODEL));
         if (!launch) return saved;
         // The creation model takes the same serve-lease model lock the follow-up configure used to apply
         // (launch against the saved default); creating with it would otherwise make that configure a no-op.
@@ -210,6 +212,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         return launch;
       },
       authorizeModel: (next, previous) => activeServeLeases.authorizeModel(next, previous),
+      ...(desk ? { persistSessionConfiguration: false } : {}),
       sessionPolicy: (sessionId, { binding }) => {
         if (binding) return { supervised: false };
         policyForSession(sessionId);

@@ -6,11 +6,12 @@ import { UsageError } from '../cli-args.js';
 import { assistantHome } from './home.js';
 import { runPortfolio } from './portfolio.js';
 import { refreshGuide } from './model-guide.js';
+import { assistantModel } from './model-choice.js';
 
 const help = `Usage: term2 --assistant [prompt]
   --once PROMPT            Send one request in the same conversation
   --home                   Initialize the private Git repository and print its path
-  --onboard                Introduce yourself or update your work and folders
+  --onboard                Choose your assistant model and catch up on projects
   --add NAME REPO [REF]    Create a worktree from a trusted local repository
   --status | --check       Show the project board or check it against Git
   --models                 Refresh and print model routing and billing estimates
@@ -54,7 +55,6 @@ export async function runAssistant(
   if (!args.length || action === '--onboard') {
     const { onboard } = await import('./onboarding.js');
     if (!(await onboard(desk, action === '--onboard'))) return 130;
-    if (action === '--onboard') return 0;
   }
   if (action === '--home') {
     console.log(path.dirname(desk));
@@ -70,6 +70,43 @@ export async function runAssistant(
   process.env.TERM2_ASSISTANT_DESK = desk;
   process.env.TERM2_CONVERSATIONS_DIR = path.join(envPaths('term2').log, id, 'conversations');
   process.chdir(desk);
+  if (action === '--onboard') {
+    const model = assistantModel(desk);
+    const conversationsDir = process.env.TERM2_CONVERSATIONS_DIR;
+    const { directLogNames } = await import('../../session/log/rolling-log.js');
+    if (model && directLogNames(conversationsDir).length) {
+      // Apply through the same idle-only launch gate as the terminal. A Connect
+      // client may already have the shared conversation open in a warm daemon.
+      const { connectRemoteDirectHost } = await import('../daemon/connect-daemon-host.js');
+      try {
+        const { host } = await connectRemoteDirectHost({
+          clientKind: 'tui',
+          checkLaunchEnvironment: true,
+          protocolVersion: '1.1',
+          minSupportedVersion: '1.1',
+          env: process.env,
+          conversationsDir,
+        });
+        try {
+          await host.launchSession({
+            cwd: desk,
+            clientMode: 'interactive',
+            selection: { kind: 'new' },
+            model,
+            requireSandbox: true,
+          });
+        } finally {
+          await host.dispose();
+        }
+      } catch (error) {
+        throw new Error(
+          'Assistant preference saved. Could not update the open conversation. Reopen term2 --assistant when idle. ' +
+            (error instanceof Error ? error.message : ''),
+        );
+      }
+    }
+    return 0;
+  }
   if (action === '--server') {
     return launch([action, '--desk', desk, ...serverArgs]);
   }

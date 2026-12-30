@@ -101,17 +101,25 @@ Hosted providers receive the conversation context and tool results for your requ
 On Linux and macOS, run `term2 --assistant` from any folder. Give the assistant
 a goal and the projects involved. It resumes one conversation, automatically
 summarizes older turns and keeps a short project handoff. Ordinary Term2 chats
-stay separate. The assistant uses your Term2 providers, model and reasoning settings.
+stay separate. The assistant uses your Term2 providers and reasoning settings.
+
+On your first interactive launch without a prompt, Term2 suggests a model for the
+assistant. It looks at your smart models, favorites, balanced models and default,
+preferring a subscription when available. Press Enter to accept or type a name
+to search. The choice stays with the assistant across terminal and Connect
+chats, even when your regular Term2 model changes. To change it later, run
+`term2 --assistant --onboard`. If you haven't configured a model yet, the
+terminal walks you through provider setup.
 
 The first time you open the assistant without a prompt, it can catch up on
 recent work and ask one question about what's missing. Type `preview` to see
 the activity first. Only if you say yes does Term2 send project names, recent
-local session titles, Git branches, commit subjects and ages to your configured
+local session titles, Git branches, commit subjects and ages to your chosen
 model. Titles can quote your messages. This uses one request at your usual rate.
 
 You can also describe your work in your own words or press Enter to skip.
 If there's no activity or usable model, Term2 goes straight to that question.
-You can choose a model in chat with `/model`.
+You can also switch models during a chat with `/model`.
 
 If you reply, Term2 remembers your answer, the assistant's tentative read and
 the matching local paths in private `desk/WORK.json`. These details are shared
@@ -121,7 +129,7 @@ keeps your existing details and `-` clears them. Earlier chat history stays inta
 
 ```bash
 term2 --assistant --home                  # Print the local Git home
-term2 --assistant --onboard               # Catch up on your projects again
+term2 --assistant --onboard               # Choose your assistant model and revisit projects
 term2 --assistant --add api ./api HEAD    # Add an isolated worktree
 term2 --assistant --status                # Show projects and local changes
 term2 --assistant --once "What needs my attention?"

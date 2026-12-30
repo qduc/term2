@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { createProviderRegistry } from '../../model/provider.js';
-import { hasProviderCredentials, isProviderDisabled } from '../../model/provider-credentials.js';
+import type { ModelSelection } from '../../config/settings/model-selection.js';
 import { recentLocalActivity } from '../../session/session-start.js';
 import { resolveConversationsDirectory } from '../daemon/store-paths.js';
 import { toolFreeModel } from '../lib/tool-free-model.js';
@@ -72,17 +72,10 @@ const response = z.object({
   projects: z.array(z.string()).max(8),
 });
 
-export async function prepareIntroduction(desk: string) {
+export async function prepareIntroduction(desk: string, model: ModelSelection) {
   const settings = assistantSettings();
-  const model = settings.get('agent.modelSelection');
+  settings.set('agent.modelSelection', model, { persist: false });
   const label = model.provider + '/' + model.model;
-  if (
-    settings.getSource('agent.modelSelection') === 'default' ||
-    !safeActivityText(label) ||
-    isProviderDisabled(settings, model.provider) ||
-    !hasProviderCredentials(settings, model.provider)
-  )
-    return;
   const projects = await collect(desk);
   if (!projects.size) return;
   const roots = [...projects.keys()];

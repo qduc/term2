@@ -103,6 +103,15 @@ async function gateway(mode: 'approval' | 'question' | 'redacted' | 'oversized' 
       const index = step++;
       const tool = mode === 'approval' ? tools[index] : index === 0 && mode !== 'rewind' ? action : undefined;
       if (tool === read) yield { type: 'item', item: { type: 'reasoning', id: 'plan' as ItemId, summary: reasoning } };
+      if (tool === read)
+        yield {
+          type: 'item',
+          item: {
+            type: 'assistant_message',
+            id: 'intermediate' as ItemId,
+            content: [{ type: 'text', text: 'PRIVATE_INTERMEDIATE_CANARY' }],
+          },
+        };
       yield {
         type: 'item',
         item: tool

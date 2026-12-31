@@ -61,7 +61,11 @@ Sample tool activity separately. Read individual details by explicit action.
 Keep tool arguments, bodies, scratch paths, reasoning, provider traces, image
 bytes and background transcripts out of the default activity feed. A command
 requiring approval is a deliberate disclosure to its decision maker. User
-prompts and final answers can themselves quote files or output.
+prompts and public messages can themselves quote files or output.
+
+Publish accepted Assistant `tell_user` messages immediately, retaining the same
+row on settlement and reconnect. Never infer delivery from tool inputs or draft
+text. Ordinary model messages and older unmarked history remain final-only.
 
 The sidebar observes changes a person can act on. It does not need every
 change of log position. Keep authorization changes, removals and liveness
@@ -125,7 +129,7 @@ No tool polling runs while the browser is away.
 
 | Section | Selection |
 | --- | --- |
-| Conversation | At most eight recent turns and 24 visible messages in the current segment. Up to 4 KiB per prompt and 64 KiB per completed answer within 96 KiB of UTF-8 text, newest first for space allocation. An earlier-history notice and individual detail links mark omissions. |
+| Conversation | At most eight recent turns and 24 visible messages in the current segment. Up to 4 KiB per prompt and 64 KiB per public assistant message within 96 KiB of UTF-8 text, newest first for space allocation. An earlier-history notice and individual detail links mark omissions. |
 | State | Model, active turn, timing, status, the latest 16 admission receipts, first eight queued previews of up to 256 characters, recent outcomes and sanitized errors. Token counts travel separately. |
 | Activity | Foreground tool counts and current tool, active background work, pending decision count and a reference to the steps. Completed answers keep a step reference for later inspection. |
 | Decision | One answerable HTTP interaction, at most 24 KiB serialized. Check the complete approval arguments and all question prompts, options and descriptions. If no pending request can be represented safely, direct the person to the workstation. |

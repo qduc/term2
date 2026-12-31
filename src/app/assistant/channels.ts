@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ItemId, ModelEvent, ModelRegistry } from '../../model/index.js';
+import { ASSISTANT_DELIVERY_PREFIX } from '../../shared/assistant-delivery.js';
 import type { DirectToolDefinition } from '../../tools/types.js';
 
 const message = z.object({ message: z.string().trim().min(1).max(32_000) }).strict();
@@ -79,7 +80,7 @@ export function withChannels(models: ModelRegistry): ModelRegistry {
                 type: 'item',
                 item: {
                   type: 'assistant_message',
-                  id: `item_${randomUUID()}` as ItemId,
+                  id: `${ASSISTANT_DELIVERY_PREFIX}${randomUUID()}` as ItemId,
                   content: [{ type: 'text', text }],
                 },
               };

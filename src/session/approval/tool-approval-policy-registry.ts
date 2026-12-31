@@ -91,7 +91,7 @@ export interface ToolApprovalDecisionOptions {
   readonly confirmSandboxedShell?: (command: string) => boolean;
 }
 
-const shellEscapeCwds = new WeakMap<object, string>();
+const shellEscapes = new WeakMap<object, { cwd: string; command: string; background: boolean }>();
 
 export function buildQuestionInteractionRequest(definition: AnyToolDefinition, input: unknown): ToolInteractionRequest {
   return {
@@ -138,6 +138,44 @@ function isShellEscapeRequest(
   );
 }
 
+/** Both root and scripted calls must consume their own grant before launching. */
+export function prepareShellEscape(name: string, input: unknown, options: ToolApprovalDecisionOptions) {
+  if (!isShellEscapeRequest(name, input, options)) return;
+  if (isDockerApproval(name, input, options))
+    return { kind: 'deny' as const, reason: 'Outside-sandbox requests cannot include Docker host control.' };
+  const cwd = options.shellEscapeCwd!();
+  shellEscapes.set(input, { cwd, command: input.command, background: !!input.background });
+  const mode = input.background ? ' in the background' : '';
+  return {
+    kind: 'ask' as const,
+    summary: `Run shell command${mode} outside sandbox once`,
+    detail: `Run outside sandbox once${mode} in ${cwd}: ${input.command}`,
+    risk: 'high' as const,
+    grants: ['unsandboxed-once'],
+  };
+}
+
+export function consumeShellEscape(
+  name: string,
+  input: unknown,
+  grant: string | undefined,
+  options: ToolApprovalDecisionOptions,
+) {
+  if (!isShellEscapeRequest(name, input, options)) return;
+  const approved = shellEscapes.get(input);
+  shellEscapes.delete(input);
+  if (
+    grant === 'unsandboxed-once' &&
+    approved &&
+    approved.cwd === options.shellEscapeCwd?.() &&
+    approved.command === input.command &&
+    approved.background === !!input.background &&
+    !isDockerApproval(name, input, options)
+  )
+    return approved.cwd;
+  return undefined;
+}
+
 /**
  * Evaluate whether a parsed tool call needs human approval, a question prompt,
  * denial, or can proceed directly (preserving approval floors and bypass rules).
@@ -162,25 +200,9 @@ export async function evaluateToolApproval(
   if (definition.name === 'ask_user') {
     return { kind: 'question', request: buildQuestionInteractionRequest(definition, input) };
   }
-  const dockerRequest = isDockerApproval(definition.name, input, options);
+  const escape = prepareShellEscape(definition.name, input, options);
+  if (escape) return escape;
   const docker = isDockerApprovalRequired(definition.name, input, context, options);
-  if (isShellEscapeRequest(definition.name, input, options)) {
-    if (input.background || dockerRequest) {
-      return {
-        kind: 'deny',
-        reason: 'Outside-sandbox requests require a foreground shell without Docker host control.',
-      };
-    }
-    const cwd = options.shellEscapeCwd!();
-    shellEscapeCwds.set(input, cwd);
-    return {
-      kind: 'ask',
-      summary: 'Run shell command outside sandbox once',
-      detail: `Run outside sandbox once in ${cwd}: ${input.command}`,
-      risk: 'high',
-      grants: ['unsandboxed-once'],
-    };
-  }
   if (options.shellEscapeCwd && options.sandboxedShellFastPath && definition.name === 'shell' && !docker) {
     if (
       input !== null &&
@@ -231,14 +253,8 @@ export function applyExecutionApprovalGrant(
 ): { readonly ok: true; readonly escapeCwd?: string } | { readonly ok: false; readonly error: string } {
   const grant = context.approvalGrant;
   if (isShellEscapeRequest(definition.name, input, options)) {
-    const escapeCwd = shellEscapeCwds.get(input);
-    shellEscapeCwds.delete(input);
-    if (
-      grant !== 'unsandboxed-once' ||
-      escapeCwd === undefined ||
-      escapeCwd !== options.shellEscapeCwd?.() ||
-      isDockerApproval(definition.name, input, options)
-    ) {
+    const escapeCwd = consumeShellEscape(definition.name, input, grant, options);
+    if (escapeCwd === undefined) {
       return {
         ok: false,
         error: 'An explicit outside-sandbox grant for the current working directory is required.',

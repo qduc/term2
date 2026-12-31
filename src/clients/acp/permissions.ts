@@ -44,13 +44,11 @@ export async function requestPermission(input: {
   const escape =
     input.client.supportsShellEscape === true &&
     interaction.toolName === 'shell' &&
-    !interaction.parentExecutionId &&
     !interaction.taskId &&
     interaction.input !== null &&
     typeof interaction.input === 'object' &&
     'sandbox' in interaction.input &&
     interaction.input.sandbox === 'unsandboxed' &&
-    !('background' in interaction.input && interaction.input.background) &&
     interaction.supportedGrants.includes('unsandboxed-once');
   const grants = escape ? ['unsandboxed-once' as const] : interaction.supportedGrants.filter((grant) => GRANTS[grant]);
   const options: acp.PermissionOption[] = escape

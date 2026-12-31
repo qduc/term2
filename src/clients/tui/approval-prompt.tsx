@@ -124,6 +124,7 @@ type ShellArgs = {
 };
 
 type ShellApprovalArgs = ShellArgs & {
+  background?: boolean;
   sandbox?: 'default' | 'unsandboxed';
 };
 
@@ -173,6 +174,7 @@ function parseShellApprovalArgs(input: unknown): ShellApprovalArgs | null {
   return {
     ...(command !== undefined ? { command } : {}),
     ...(commands !== undefined ? { commands } : {}),
+    ...(record.background === true ? { background: true } : {}),
     ...(record.sandbox !== undefined ? { sandbox: record.sandbox as 'default' | 'unsandboxed' } : {}),
     ...(record.cwd !== undefined ? { cwd: record.cwd as string } : {}),
     ...(record.timeout_ms !== undefined ? { timeout_ms: record.timeout_ms as number } : {}),
@@ -448,26 +450,17 @@ const ApprovalPrompt: FC<Props> = ({
   const askUserOptionLabels = askUserOptions.map((option) => option.label);
   const hasMultipleQuestions = questionsList.length > 1;
 
-  const isUnsandboxedShellApproval = React.useMemo(() => {
-    if (approval.toolName !== 'shell') {
-      return false;
-    }
-
+  const unsandboxedShell = React.useMemo(() => {
+    if (approval.toolName !== 'shell') return null;
     const parsedArgsText = parseShellApprovalArgs(approval.argumentsText);
-    if (parsedArgsText?.sandbox === 'unsandboxed') {
-      return true;
-    }
+    if (parsedArgsText?.sandbox === 'unsandboxed') return parsedArgsText;
 
     const rawInterruption =
       typeof approval.rawInterruption === 'object' && approval.rawInterruption !== null
         ? (approval.rawInterruption as Record<string, unknown>)
         : undefined;
     const parsedRaw = parseShellApprovalArgs(rawInterruption?.arguments);
-    if (parsedRaw?.sandbox === 'unsandboxed') {
-      return true;
-    }
-
-    return false;
+    return parsedRaw?.sandbox === 'unsandboxed' ? parsedRaw : null;
   }, [approval.argumentsText, approval.rawInterruption, approval.toolName]);
 
   // The producer resolves Docker host control (summary/presentation); approval-host sets the flag.
@@ -1021,8 +1014,10 @@ const ApprovalPrompt: FC<Props> = ({
               ? ' is requesting permission to edit a file outside the workspace with '
               : isFolderReadApproval
               ? ' wants to read outside the workspace with '
-              : isUnsandboxedShellApproval
-              ? ' wants to run in unsandboxed mode: '
+              : unsandboxedShell
+              ? unsandboxedShell.background
+                ? ' wants to run unsandboxed in the background: '
+                : ' wants to run in unsandboxed mode: '
               : ' wants to run: '}
             <Text bold>{approval.toolName}</Text>
           </>

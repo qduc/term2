@@ -6,6 +6,10 @@ import { resolveSessionId } from '../session/session-identity.js';
 export type NestedApprovalPolicyResult = 'auto_approve' | 'prompt' | 'unknown' | 'error' | 'interceptor_denied';
 export type NestedApprovalDecision = { readonly answer: string; readonly rejectionReason?: string };
 
+type ScriptEscape =
+  | { kind: 'deny'; reason: string }
+  | { kind: 'ask'; summary: string; detail: string; grant: (answer: string) => object };
+
 export type NestedApprovalRequest = {
   readonly requestId: string;
   readonly sessionId: string;
@@ -16,6 +20,7 @@ export type NestedApprovalRequest = {
   readonly preparedArguments: unknown;
   readonly authorityContext: unknown;
   readonly approval: PendingApproval;
+  readonly escape?: { summary: string; detail: string };
   readonly signal: AbortSignal;
   readonly revalidate: () => Promise<NestedApprovalPolicyResult>;
   readonly revalidateAuthority?: () => Promise<boolean> | boolean;
@@ -53,7 +58,10 @@ export class NestedApprovalOwner {
   #closed = false;
   #observer: ((snapshot: NestedApprovalSnapshot | null) => void) | null = null;
 
-  constructor(private readonly sessionId?: SessionIdSource) {}
+  constructor(
+    private readonly sessionId?: SessionIdSource,
+    readonly prepareEscape?: (name: string, input: unknown) => ScriptEscape | undefined,
+  ) {}
 
   bindGraph(graphIdentity: object): void {
     this.#graphIdentity = graphIdentity;
@@ -87,6 +95,7 @@ export class NestedApprovalOwner {
       preparedArguments: cloneSnapshotValue(request.preparedArguments),
       authorityContext: cloneSnapshotValue(request.authorityContext),
       approval: cloneSnapshotValue(request.approval),
+      ...(request.escape ? { escape: request.escape } : {}),
     };
   }
 
@@ -152,10 +161,12 @@ export class NestedApprovalOwner {
 
   async #finishDecision(requestId: string, entry: Entry, decision: NestedApprovalDecision): Promise<void> {
     if (
-      decision.answer !== 'y' &&
-      !decision.answer.startsWith('allow-') &&
-      !decision.answer.startsWith('docker-') &&
-      !(entry.request.approval.deniedRead && isDeniedReadApproveAnswer(decision.answer))
+      entry.request.escape
+        ? decision.answer !== 'unsandboxed-once'
+        : decision.answer !== 'y' &&
+          !decision.answer.startsWith('allow-') &&
+          !decision.answer.startsWith('docker-') &&
+          !(entry.request.approval.deniedRead && isDeniedReadApproveAnswer(decision.answer))
     ) {
       this.#settle(requestId, denial(decision.rejectionReason));
       return;

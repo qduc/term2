@@ -278,11 +278,21 @@ function approvalChoices(interaction: WireInteraction): Choice[] {
     ...(interaction.toolName === 'sandbox_network_access' || interaction.supportedGrants.includes('unsandboxed-once')
       ? []
       : [{ id: 'approve', label: 'Allow' }]),
-    ...interaction.supportedGrants.map((grant) => ({ id: grant, label: grantLabel(grant) })),
+    ...interaction.supportedGrants.map((grant) => ({ id: grant, label: grantLabel(grant, interaction) })),
     { id: 'reject', label: 'Reject' },
   ];
 }
-function grantLabel(grant: string): string {
+function grantLabel(grant: string, { toolName, input }: WireInteraction): string {
+  // Redaction or truncation can make the displayed arguments impossible to parse.
+  if (
+    grant === 'unsandboxed-once' &&
+    toolName === 'shell' &&
+    input &&
+    typeof input === 'object' &&
+    'background' in input &&
+    input.background === true
+  )
+    return 'Run unsandboxed once in background';
   const labels: Record<string, string> = {
     'network-allow-once': 'Allow once',
     'allow-project': 'Allow for project',

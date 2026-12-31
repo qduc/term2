@@ -65,7 +65,7 @@ export type ToolSurfaceOptions = {
    * without `true` a read session offers no shell (fail closed). Rebuilds reuse the session's value.
    */
   readonly sandboxAvailable?: boolean;
-  /** Require a distinct one-time grant for foreground shell escape. */
+  /** Require a distinct one-time grant before launching an outside-sandbox shell. */
   readonly shellEscapeApproval?: boolean;
   /** Keep the normal shell approval policy when escape grants are enabled. */
   readonly preserveSandboxedShellApproval?: boolean;

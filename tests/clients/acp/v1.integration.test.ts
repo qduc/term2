@@ -1152,10 +1152,11 @@ describe.concurrent('ACP v1 built CLI compatibility for Air', () => {
             sessionId,
             prompt: [{ type: 'text', text: 'Run the workspace check and the requested outside write.' }],
           });
-          expect(permissions).toHaveLength(2);
-          expect(new Set(permissions.map(({ toolCall }) => toolCall.toolCallId)).size).toBe(2);
+          expect(permissions).toHaveLength(3);
+          expect(new Set(permissions.map(({ toolCall }) => toolCall.toolCallId)).size).toBe(3);
           for (const { toolCall, options } of permissions) {
-            expect(toolCall.title).toContain(`Run outside sandbox once in ${workspace}: ${command}`);
+            const mode = toolCall === permissions[2]!.toolCall ? ' in the background' : '';
+            expect(toolCall.title).toContain(`Run outside sandbox once${mode} in ${workspace}: ${command}`);
             expect(toolCall.title).toContain('Not reviewed automatically');
             expect(toolCall.rawInput).toMatchObject({ command, sandbox: 'unsandboxed' });
             expect(options.map(({ optionId, kind }) => [optionId, kind])).toEqual([
@@ -1166,7 +1167,7 @@ describe.concurrent('ACP v1 built CLI compatibility for Air', () => {
           expect(JSON.stringify(requests[2].messages.at(-1))).toMatch(
             /sandbox|operation not permitted|permission denied|read-only file system/i,
           );
-          expect(JSON.stringify(requests.at(-1).messages.at(-1))).toContain('require a foreground shell');
+          expect(permissions[2]!.toolCall.rawInput).toMatchObject({ background: true });
           const inside = path.join(workspace, 'inside.txt');
           const contents = await readFile(inside, 'utf8').catch((error: NodeJS.ErrnoException) => {
             if (error.code !== 'ENOENT' || process.env.TERM2_ACP_REQUIRE_SHELL_SUCCESS === '1') throw error;

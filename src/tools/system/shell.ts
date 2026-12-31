@@ -904,8 +904,8 @@ export function createShellToolDefinition(deps: {
       if (sandbox === 'unsandboxed' && !allowUnsandboxed) {
         if (escapeCwd === undefined) {
           return 'Error: This session cannot run this command outside the sandbox without an explicit outside-sandbox grant. Command not executed.';
-        } else if (background || escapeCwd !== cwd) {
-          return 'Error: Outside-sandbox approval does not match this foreground command directory.';
+        } else if (escapeCwd !== cwd) {
+          return 'Error: Outside-sandbox approval does not match this command directory.';
         }
       }
       const sessionId = getConversationSessionId(_context);

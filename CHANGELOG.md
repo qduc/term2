@@ -1,3 +1,15 @@
+## [2.17.1] - 2026-12-31
+
+### Features
+
+- Start `term2 assistant` to continue the same conversation in the terminal and Connect. Follow work in chat, open activity details, and recover requests that went unanswered after a disconnect.
+- Use `--web`, `--lan` or `--remote` with `term2` or `term2 assistant`. For a headless prompt, use `--prompt` instead of bare text. `-p` selects the provider.
+
+### Fixes
+
+- Background shell commands now use the same one-time unsandboxed approval as foreground commands, including calls through `run_code`. The approval button identifies background launches even when command text is redacted.
+- The terminal now waits for confirmation before showing changes to the queue, clearing a conversation or cancelling an approval.
+
 ## [2.16.0] - 2026-12-30
 
 ### Features

@@ -484,7 +484,7 @@ jobs:
           key: ${{ steps.web-build.outputs.cache-primary-key }}
       - name: Stage the web launcher for the cached build
         if: steps.web-build.outputs.cache-hit == 'true'
-        run: install -m 755 scripts/start-web.mjs dist/web.js
+        run: node scripts/build-web.mjs --launchers-only
       # The browser build is tied to the Playwright version, not to the whole lockfile.
       - name: Read the locked Playwright version
         id: playwright

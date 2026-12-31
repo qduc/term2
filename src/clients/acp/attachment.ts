@@ -278,10 +278,6 @@ export class AcpAttachment {
       await this.syncTitle();
       this.foregroundTurnId = event.payload.snapshot.activeTurnId;
       const snapshot = event.payload.snapshot;
-      for (const terminal of [...(snapshot.turnResults ?? []), ...(snapshot.terminal ? [snapshot.terminal] : [])]) {
-        if (this.active?.turnId === terminal.turnId) this.active.resolve(terminalOutcome(terminal));
-        if (this.closeWaiter?.turnId === terminal.turnId) this.closeWaiter.resolve();
-      }
       const pending = new Set([
         ...snapshot.pendingInteractions.map((interaction) => interaction.requestId),
         ...(snapshot.pendingBudgets ?? []).map((request) => request.requestId),
@@ -297,6 +293,15 @@ export class AcpAttachment {
     }
     if (!nested && event.type === 'snapshot') await this.syncBranches(event.payload.snapshot.branches);
     for (const update of renderer.event(event)) await (this.active?.emit ?? this.emit.bind(this))(update);
+    // Like turn_ended, a terminal snapshot completes only after its transcript has
+    // been sent. Otherwise idle (and a following resume) can overtake its messages.
+    if (!nested && event.type === 'snapshot') {
+      const { turnResults, terminal } = event.payload.snapshot;
+      for (const result of [...(turnResults ?? []), ...(terminal ? [terminal] : [])]) {
+        if (this.active?.turnId === result.turnId) this.active.resolve(terminalOutcome(result));
+        if (this.closeWaiter?.turnId === result.turnId) this.closeWaiter.resolve();
+      }
+    }
     if (event.type === 'interaction_opened') {
       this.openPermission(event.payload.interaction);
     }

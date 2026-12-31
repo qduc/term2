@@ -195,8 +195,7 @@ test('four maximum-size images reach the model', async ({ page, launch }) => {
   await expectNoRunningTurn(page);
   await turns(page).first().getByRole('button', { name: 'Edit message' }).click();
   await page.getByRole('textbox', { name: 'Edit message' }).fill('four edited images');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByText('four edited images received', { exact: true })).toBeVisible();
+  await expectEditedReply(page, page.getByRole('button', { name: 'Send', exact: true }), 'four edited images received');
   expect(JSON.stringify(app.model.turn('four edited images')).split(image.toString('base64'))).toHaveLength(5);
   const eventBytes = [...streams.values()]
     .filter((entry) => entry.url.includes('/events?'))
@@ -252,14 +251,22 @@ test('editing an earlier image message preserves its bytes in the model input an
   expect(app.model.unscripted()).toEqual([]);
 });
 
-/**
- * A retry refreshes the event stream, and the view is briefly empty while it reconnects. "No running turn" also
- * holds for that empty view, so wait for the turn itself before recording the transcript.
- */
-async function transcriptAfterRetry(page: Page): Promise<string[]> {
-  let recorded: string[] = [];
-  await expect.poll(async () => (recorded = await transcript(page)).length).toBe(1);
-  return recorded;
+// The old reply can be identical, and an empty reconnecting view looks idle.
+// Require a new turn with usable actions, not merely another copy of its text.
+async function expectEditedReply(page: Page, action: Locator, reply: string): Promise<void> {
+  const turn = turns(page);
+  const original = await turn.getAttribute('data-turn-id');
+  expect(original).toBeTruthy();
+  await action.click();
+  await expect
+    .poll(async () => {
+      const ids = await turn.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-turn-id')));
+      return ids.length === 1 && !!ids[0] && ids[0] !== original;
+    })
+    .toBe(true);
+  await expect(turn.getByText(reply, { exact: true })).toBeVisible();
+  await expect(turn.getByRole('button', { name: 'Retry reply' })).toBeEnabled();
+  await expectNoRunningTurn(page);
 }
 
 test('retry preserves literal [image] text and attached image bytes', async ({ page, launch }) => {
@@ -270,14 +277,12 @@ test('retry preserves literal [image] text and attached image bytes', async ({ p
   await send(page, '[image]');
   await expect(page.getByText('image reply', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
-  await turns(page).first().getByRole('button', { name: 'Retry reply' }).click();
+  await expectEditedReply(page, turns(page).first().getByRole('button', { name: 'Retry reply' }), 'image reply');
   await expect.poll(() => app.model.turn('[image]').length).toBe(2);
-  await expect(page.getByText('image reply', { exact: true })).toBeVisible();
-  await expectNoRunningTurn(page);
   const requests = app.model.turn('[image]');
   expect(requests).toHaveLength(2);
   expect(JSON.stringify(requests[1])).toContain(png.toString('base64'));
-  await expectSameTranscriptAfterReload(page, await transcriptAfterRetry(page));
+  await expectSameTranscriptAfterReload(page, await transcript(page));
 });
 
 test('an image-only message can be retried without introducing placeholder text', async ({ page, launch }) => {
@@ -288,14 +293,12 @@ test('an image-only message can be retried without introducing placeholder text'
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByText('image reply', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
-  await turns(page).first().getByRole('button', { name: 'Retry reply' }).click();
+  await expectEditedReply(page, turns(page).first().getByRole('button', { name: 'Retry reply' }), 'image reply');
   await expect.poll(() => app.model.turn('').length).toBe(2);
-  await expect(page.getByText('image reply', { exact: true })).toBeVisible();
-  await expectNoRunningTurn(page);
   expect(app.model.turn('')).toHaveLength(2);
   expect(JSON.stringify(app.model.turn('')[1])).toContain(png.toString('base64'));
   expect(app.model.unscripted()).toEqual([]);
-  await expectSameTranscriptAfterReload(page, await transcriptAfterRetry(page));
+  await expectSameTranscriptAfterReload(page, await transcript(page));
 });
 
 for (const accepted of [false, true]) {

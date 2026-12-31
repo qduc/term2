@@ -35,7 +35,10 @@ describe('provider black-box harness', () => {
           env: { TERM2_HARNESS_HTTP_URL: `http://127.0.0.1:${address.port}` },
         });
         await child.waitForVisibleOutput('ready');
-        const arrived = child.waitForState(() => requests === 1, 1_000);
+        // Require another evaluation after observing the arrival: the single
+        // last-chance check at the deadline cannot satisfy both observations.
+        let observations = 0;
+        const arrived = child.waitForState(() => requests === 1 && ++observations === 2, 1_000);
         await child.write('\n');
         await arrived;
         expect(requests).toBe(1);

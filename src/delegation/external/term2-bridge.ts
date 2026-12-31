@@ -136,7 +136,8 @@ export async function openTerm2Bridge(options: {
       answer({ id: call.id, ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   };
-  const reader = lineReader(MAX_LINE, {
+  const reader = lineReader(framing.length, MAX_LINE, {
+    closed: () => closed,
     line: (line) => {
       // Nothing a line does may reach the process: an exception here would be an uncaught one in Term2.
       try {
@@ -219,20 +220,36 @@ function parseCall(line: string, secret: Buffer): Call | undefined {
  * `started` true once per line) and discarded up to its newline. Held pieces are copied, so none pins a larger chunk.
  */
 function lineReader(
+  min: number,
   max: number,
-  sink: { line(line: Buffer): void; dropped(bytes: number, started: boolean): void },
+  sink: { closed(): boolean; line(line: Buffer): void; dropped(bytes: number, started: boolean): void },
 ): { push(chunk: Buffer): void; drain(budget: number): boolean } {
   const pending: Buffer[] = [];
+  let offset = 0;
   let held: Buffer[] = [];
   let length = 0;
   let discarding = false;
   return {
     push: (chunk) => void pending.push(chunk),
     drain(budget) {
-      while (pending.length && budget > 0) {
+      // Closing the FIFO does not discard the rest of an already buffered chunk.
+      while (pending.length && budget > 0 && !sink.closed()) {
         const chunk = pending[0]!;
-        const end = chunk.indexOf(0x0a);
-        const piece = end === -1 ? chunk : chunk.subarray(0, end);
+        const start = offset;
+        const end = chunk.indexOf(0x0a, start);
+        offset = end + 1;
+        if (end === -1 || offset === chunk.length) {
+          pending.shift();
+          offset = 0;
+        }
+        // Charge even an empty line against the turn, but don't allocate Buffer views
+        // or arrays for a flood of lines too short to contain the protocol framing.
+        if (end !== -1 && !discarding && length === 0 && end - start < min) {
+          sink.dropped(end - start, true);
+          budget -= 1;
+          continue;
+        }
+        const piece = chunk.subarray(start, end === -1 ? chunk.length : end);
         if (discarding) sink.dropped(piece.length, false);
         else if (length + piece.length > max) {
           sink.dropped(length + piece.length, true);
@@ -241,7 +258,6 @@ function lineReader(
           discarding = true;
         }
         if (end === -1) {
-          pending.shift();
           if (!discarding && piece.length) {
             held.push(Buffer.from(piece));
             length += piece.length;
@@ -249,8 +265,6 @@ function lineReader(
           budget -= 1;
           continue;
         }
-        if (end + 1 < chunk.length) pending[0] = chunk.subarray(end + 1);
-        else pending.shift();
         const line = discarding ? undefined : held.length ? Buffer.concat([...held, piece]) : piece;
         held = [];
         length = 0;

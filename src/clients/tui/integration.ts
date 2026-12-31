@@ -358,6 +358,8 @@ export interface TuiProviderMenu {
 }
 
 export interface TuiIntegration {
+  /** Keep the shared assistant's logical session and connected clients on /clear. */
+  readonly assistantDesk?: boolean;
   /** The legacy menus' data access. Without it the composer opens no menus. */
   readonly menus?: TuiMenus;
   /** Run an explicit user shell command in the selected workspace, without a model turn. */

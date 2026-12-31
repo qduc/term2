@@ -30,6 +30,8 @@ if (argv.includes('--help') || argv.includes('-h')) {
         ? [
             '  --origin <url>             Coordinator for first-time registration',
             '  --name <machine>           Machine name for first-time registration',
+            '  --desk <directory>         First option only. Separate registration, chats and one fixed folder',
+            '  --desk-model <provider/model>  Right after --desk <directory>. Start chats with medium effort',
             '',
             'Remote access is optional. Keep the terminal open while using the foreground server.',
             'Background service (Linux/macOS): term2 --server install|status|stop|uninstall',
@@ -210,6 +212,7 @@ try {
   const serveArgs = [
     cli,
     'serve',
+    ...(personal ? (await import('./personal-server.mjs')).deskArgs : []),
     ...(tls ? ['--listen', '127.0.0.1:0', '--tls-cert', tls.certPath, '--tls-key', tls.keyPath] : ['--socket', socket]),
     '--local-owner',
     owner,

@@ -37,7 +37,7 @@ import { useQueueSelection } from './queue-selection.js';
 import { useInterruptConfirm } from './interrupt-confirm.js';
 import { useGoalClosedNotice } from './goal-closed-notice.js';
 import { directSlashCommand, listRewindTargets, submitText, WireCommandFailure } from './commands.js';
-import { compactTracker } from './commands.js';
+import { clearAssistant, compactTracker } from './commands.js';
 export function TuiSession({
   connection,
   header,
@@ -298,6 +298,8 @@ export function TuiSession({
         }
       } else if (/^\/bridge(?:\s|$)/.test(command)) {
         setNotice(await runBridgeCommand(integration, command));
+      } else if (command.trim() === '/clear' && integration.assistantDesk) {
+        setNotice(await clearAssistant(connection, setNotice, state.historyCut));
       } else if (command.trim() === '/clear') {
         const failure = await replaceSession(connection, switchSession, resetHooks);
         if (failure !== null) {

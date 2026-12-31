@@ -59,6 +59,7 @@ export type Command =
   | (SessionCommand & { readonly kind: 'interactive'; readonly prompt: string | null })
   | { readonly kind: 'serve'; readonly args: ServeArgs }
   | { readonly kind: 'personal-server'; readonly argv: readonly string[] }
+  | { readonly kind: 'assistant'; readonly argv: readonly string[] }
   | { readonly kind: 'acp'; readonly args: AcpArgs }
   | { readonly kind: 'daemon'; readonly args: DaemonCliArgs }
   | { readonly kind: 'control'; readonly valid: boolean; readonly argv: readonly string[] }
@@ -249,9 +250,14 @@ export const helpText = (): string => `
     $ term2 doctor antigravity [--no-live]   binary, version, containment, profile, login and network (a PONG run)
     $ term2 doctor claude [--no-live]        binary, version, login, containment, session and network (a PONG run)
 
+  Personal assistant
+    $ term2 --assistant [prompt]     Continue your assistant in its private workspace
+    $ term2 --assistant --help       Projects, model guide and Connect
+
   Personal remote control (packaged web build)
     $ term2 --login-connect [--name <machine>] [--origin <coordinator>]
     $ term2 --server [--port <port>] [--read-only] [--name <machine>] [--origin <coordinator>]
+    $ term2 --server --desk <directory> [--desk-model <provider/model>] [--port <port>]
       Start the local UI. On first interactive use, choose whether to enable remote access.
     $ term2 --server install|status|stop|uninstall   Manage an optional per-user persistent server
     $ term2 --logout-connect                        Disconnect and forget this host credential
@@ -408,6 +414,7 @@ function parseSubcommand(name: string, rest: readonly string[], globalFlagsSeen:
 
 /** Pure: parses argv into one command. Throws on usage errors with the current CLI's messages where they apply. */
 export function parseCommandLine(argv: readonly string[]): Command {
+  if (argv[0] === '--assistant') return { kind: 'assistant', argv: argv.slice(1) };
   if (['--server', '--login-connect', '--logout-connect'].includes(argv[0] ?? '')) {
     return { kind: 'personal-server', argv };
   }

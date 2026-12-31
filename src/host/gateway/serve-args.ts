@@ -17,6 +17,8 @@ export type ServeTransport = ServeSocketTransport | ServeTlsTransport;
 export type ServeBffKey = { kid: string; pemPath: string };
 
 export type ServeArgs = {
+  desk?: string;
+  deskModel?: { provider: string; model: string };
   stateDir: string;
   transport: ServeTransport;
   localOwnerUserId: string;
@@ -30,6 +32,8 @@ export type ServeArgs = {
 export type ServeArgsResult = { ok: true; args: ServeArgs } | { ok: false; error: string };
 
 const VALUE_FLAGS = new Set([
+  '--desk',
+  '--desk-model',
   '--state-dir',
   '--socket',
   '--listen',
@@ -55,6 +59,8 @@ export function defaultServeStateDir(options: { homeDir?: string; env?: NodeJS.P
 
 export function parseServeArgs(argv: readonly string[], defaults: { stateDir?: string } = {}): ServeArgsResult {
   let stateDir = defaults.stateDir ?? defaultServeStateDir();
+  let desk: string | undefined;
+  let deskModel: ServeArgs['deskModel'];
   let socketPath: string | undefined;
   let listen: string | undefined;
   let tlsCert: string | undefined;
@@ -78,7 +84,14 @@ export function parseServeArgs(argv: readonly string[], defaults: { stateDir?: s
       }
       index += 1;
       if (token === '--state-dir') stateDir = value;
-      else if (token === '--socket') socketPath = value;
+      else if (token === '--desk') {
+        if (desk || !path.isAbsolute(value)) return { ok: false, error: 'expected one absolute --desk directory' };
+        desk = value;
+      } else if (token === '--desk-model') {
+        const match = /^([\w.-]+)\/([\w./:@+-]+)$/.exec(value);
+        if (!match || deskModel) return { ok: false, error: 'expected one --desk-model provider/model' };
+        deskModel = { provider: match[1]!, model: match[2]! };
+      } else if (token === '--socket') socketPath = value;
       else if (token === '--listen') listen = value;
       else if (token === '--tls-cert') tlsCert = value;
       else if (token === '--tls-key') tlsKey = value;
@@ -103,6 +116,9 @@ export function parseServeArgs(argv: readonly string[], defaults: { stateDir?: s
     }
   }
 
+  if (deskModel && !desk) return { ok: false, error: '--desk-model requires --desk' };
+  if (desk && stateDir === defaultServeStateDir())
+    return { ok: false, error: '--desk requires a dedicated --state-dir' };
   if (!localOwner || !localOwner.trim()) {
     return { ok: false, error: '--local-owner <userId> is required' };
   }
@@ -140,6 +156,8 @@ export function parseServeArgs(argv: readonly string[], defaults: { stateDir?: s
   return {
     ok: true,
     args: {
+      ...(desk ? { desk } : {}),
+      ...(deskModel ? { deskModel } : {}),
       stateDir,
       transport,
       localOwnerUserId: localOwner.trim(),

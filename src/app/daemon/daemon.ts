@@ -39,6 +39,8 @@ import { buildEnvOverrides } from '../../config/settings/settings-env.js';
 import { createDaemonMcp } from './daemon-mcp.js';
 import { applyDaemonSetGoal, createDaemonWorkspaceDiscovery, readDaemonSessionQuota } from './daemon-session-ops.js';
 import { createDaemonV11Port } from './daemon-v11-ops.js';
+import { assistantDesk } from './launches/desk-conversation.js';
+import { assistantModel } from '../assistant/model-choice.js';
 import { createLocalWorkspaceRoots, localWorkspaceIdForRoot } from './launches/local-workspace-roots.js';
 import { createDaemonLaunchGate } from './launches/launch-gate.js';
 import { DaemonLaunchPolicies } from './launches/launch-policies.js';
@@ -138,6 +140,12 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       startupWrites: false,
     });
     const settings = product.service;
+    const desk = assistantDesk(effectiveEnv, paths.conversationsDir);
+    if (desk && effectiveEnv.TERM2_ASSISTANT_MODEL) {
+      const [provider, ...model] = effectiveEnv.TERM2_ASSISTANT_MODEL.split('/');
+      if (!provider || !model.join('/')) throw new Error('Shared assistant model is missing');
+      settings.set('agent.modelSelection', { provider, model: model.join('/') }, { persist: false });
+    }
     const selection = { settings, logger: settings.getLoggingService(), sessionContext };
     const capabilities = {
       sessionBrowser: true,
@@ -158,6 +166,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
     );
     const mutations = new GlobalMutationCoordinator();
     const activeServeLeases = new DaemonServeLeaseManager({
+      ...(desk ? { desk } : {}),
       daemonId,
       conversationsDir: paths.conversationsDir,
       product,
@@ -194,7 +203,8 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       selection,
       resolveDefaultModel: async () => {
         const saved = await configuration.currentModelSelection();
-        const launch = launches.launchModel();
+        const launch =
+          launches.launchModel() ?? (desk && assistantModel(desk.root, effectiveEnv.TERM2_ASSISTANT_MODEL));
         if (!launch) return saved;
         // The creation model takes the same serve-lease model lock the follow-up configure used to apply
         // (launch against the saved default); creating with it would otherwise make that configure a no-op.
@@ -202,13 +212,25 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         return launch;
       },
       authorizeModel: (next, previous) => activeServeLeases.authorizeModel(next, previous),
+      ...(desk ? { persistSessionConfiguration: false } : {}),
       sessionPolicy: (sessionId, { binding }) => {
-        if (binding) return { supervised: false };
-        policyForSession(sessionId);
-        return {
-          ...(isAcpSession(sessionId) ? acp().sessionPolicy : {}),
-          supervised: launches.modeOf(sessionId).flags?.supervised === true,
-        };
+        if (binding && !desk) return { supervised: false };
+        const { flags, isAcp } = launchMode(sessionId, policyForSession(sessionId));
+        const supervised = !binding && flags?.supervised === true;
+        // A web reopen can have no local launch, or follow an interrupted one.
+        if (desk) {
+          const requireSandbox = activeServeLeases.deskShared || flags?.requireSandbox !== false;
+          return {
+            requireSandbox,
+            supervised,
+            refuseSetting(key, value) {
+              // A terminal may have been open before the server started.
+              if (key === 'sandbox.enabled' && value !== true && (requireSandbox || activeServeLeases.deskShared))
+                throw new Error('This assistant session requires a sandbox. Reopen locally with the server stopped.');
+            },
+          };
+        }
+        return { ...(isAcp ? acp().sessionPolicy : {}), supervised };
       },
       prepareSurface: async (sessionId, ctx) => {
         const serve = await activeServeLeases.prepareServeSurface(sessionId, ctx);
@@ -222,7 +244,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         if (serveSurface) return serveSurface;
         const policy = policyForSession(sessionId);
         const { flags, isHeadless, isAcp } = launchMode(sessionId, policy);
-        const allowUnsandboxed = !flags?.requireSandbox && !isAcp;
+        const allowUnsandboxed = !isAcp && (desk ? ctx?.requireSandbox === false : !flags?.requireSandbox);
         activeServeLeases.recordSessionPosture(sessionId, {
           workspaceAccess: ctx?.workspace.access ?? 'read_write',
           allowUnsandboxed,
@@ -364,8 +386,14 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       return shutdownPromise;
     };
 
-    const launchGate = createDaemonLaunchGate({ app: localOwnerApp, launches, saved: product.service });
+    const launchGate = createDaemonLaunchGate({
+      app: localOwnerApp,
+      launches,
+      saved: product.service,
+      ...(desk ? { deskShared: () => activeServeLeases.deskShared } : {}),
+    });
     const baseV11Port = createDaemonV11Port({
+      ...(desk ? { desk, deskShared: () => activeServeLeases.deskShared } : {}),
       app: localOwnerApp,
       conversationsDir: paths.conversationsDir,
       sessionIndex,

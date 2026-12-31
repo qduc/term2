@@ -482,6 +482,7 @@ export async function launchTui(request: InteractiveRequest, terminal: Interacti
       }
     }
     if (!useDaemon) {
+      if (process.env.TERM2_ASSISTANT_DESK) throw new Error('A shared assistant needs the local Term2 daemon.');
       const target = await openDirectSessionTarget(request.ssh, request.lite, new AbortController().signal);
       let mcp: DirectMcp | undefined;
       try {

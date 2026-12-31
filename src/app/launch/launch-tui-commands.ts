@@ -330,6 +330,7 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
   };
 
   return {
+    assistantDesk: !remote && !!process.env.TERM2_ASSISTANT_DESK,
     printUsage: () => printUsage(latest()),
     async command(connection, input) {
       const [name, ...rest] = input.trim().slice(1).split(/\s+/);

@@ -96,6 +96,75 @@ See the [ACP reference](https://qduc.github.io/term2/reference/acp-v2/).
 
 Hosted providers receive the conversation context and tool results for your requests, and their billing and account limits apply.
 
+## Assistant mode
+
+On Linux and macOS, run `term2 --assistant` from any folder. Give the assistant
+a goal or just say hello. It resumes one conversation, automatically
+summarizes older turns and keeps a short project handoff. Ordinary Term2 chats
+stay separate. The assistant uses your Term2 providers and reasoning settings.
+
+On your first interactive launch without a prompt, Term2 suggests a model for the
+assistant. It looks at your smart models, favorites, balanced models and default,
+preferring a subscription when available. Press Enter to accept or type a name
+to search. The choice stays with the assistant across terminal and Connect
+chats, even when your regular Term2 model changes. To change it later, run
+`term2 --assistant --onboard`. If you haven't configured a model yet, the
+terminal walks you through provider setup.
+
+After model selection you're in the shared conversation. The assistant acts
+as your chief of staff. It can investigate what needs attention using its
+available tools and ask about priorities it can't infer. Give it a task and
+it can get straight to work. You can correct it in the same chat, for example
+“Checkout shipped. Refunds are the priority for Friday.”
+
+Opening chat alone makes no discovery request. Your first message starts the
+work. As in any Term2 chat, tool results can go to your chosen model and
+normal access and approval rules apply. The assistant's session browser stays
+within its workspace. Existing setup notes remain available as background.
+
+The local assistant follows your Term2 shell sandbox and approval settings.
+With the sandbox disabled, commands can use your existing GitHub CLI login
+and access files outside the desk as your OS user. Approval mode `always`
+can allow commands without prompting. The sandbox is on by default.
+
+While the assistant server runs, both clients use a sandboxed shell. If you
+have an unsandboxed terminal open, close it first, start the server, then
+reopen the terminal. To return to local shell access, stop the server and
+reopen the assistant. The conversation stays the same.
+
+In the assistant terminal, `/clear` starts a fresh working context in the same
+chat. An open Connect client follows along. The active model reviews the
+current conversation text, available text summaries and previous handoff
+and decides what to keep in private `desk/HANDOFF.json`. This uses a separate
+tool-free request at your usual rate when there is text to review. If the
+review or save fails, your conversation stays in place.
+
+The handoff is background for future turns when project instructions are
+enabled. Earlier messages remain in history. Clearing context does not
+erase data, cancel background work or change your goal.
+
+```bash
+term2 --assistant --home                  # Print the local Git home
+term2 --assistant                         # Pick up recent work in the shared chat
+term2 --assistant --onboard               # Change your assistant model
+term2 --assistant --add api ./api HEAD    # Add an isolated worktree
+term2 --assistant --status                # Show projects and local changes
+term2 --assistant --once "What needs my attention?"
+term2 --assistant --server                # Optional Connect access on port 3001
+```
+
+First use requires Git and creates `assistant/` under Term2's data directory.
+There is no remote or automatic publication. Customize `desk/AGENTS.md` there.
+Project checkouts, notes, status and the generated model guide are ignored by
+the home repo. Use trusted source repositories for `--add` because Git can run
+checkout hooks. The source repository gains a branch and worktree registration.
+
+The assistant uses the local daemon. The optional server has its own Connect
+registration. Pairing it gives that account access to the assistant conversation,
+including terminal messages, and the desk workspace while the server runs.
+Choose `--server --name NAME` for another computer. Use
+`term2 --assistant --logout-connect` to forget its local registration.
+
 ## Common commands
 
 Type `/` to browse commands, or type a name to narrow the list.

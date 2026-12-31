@@ -261,9 +261,7 @@ export function createDirectTuiSettings(backend: TuiBackend, latest: () => WireS
         connection,
         () => settings.set('sandbox.enabled', enabled, { persist: false }),
         () => settings.set('sandbox.enabled', !enabled, { persist: false }),
-        `Shell sandbox mode ${
-          enabled ? 'enabled' : 'disabled'
-        } (preference only; direct sandbox execution is unavailable).`,
+        `Shell sandbox mode ${enabled ? 'enabled' : 'disabled'}.`,
         'sandbox.enabled',
       );
     },

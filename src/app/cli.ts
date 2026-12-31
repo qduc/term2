@@ -167,6 +167,12 @@ async function applyModelOverrides(
   pickerEligible: boolean,
 ): Promise<string | DirectCommandConfiguration> {
   let overrides: DirectCommandConfiguration = {};
+  const desk = process.env.TERM2_ASSISTANT_DESK;
+  if (desk && options.model === null) {
+    const { assistantModel } = await import('./assistant/model-choice.js');
+    const model = assistantModel(desk);
+    if (model) settings.set('agent.modelSelection', model, { persist: false });
+  }
   const reasoning = options.reasoning?.trim() || undefined;
   if (reasoning !== undefined && !(VALID_REASONING_EFFORTS as readonly string[]).includes(reasoning)) {
     return `Error: Unknown reasoning effort "${reasoning}". Valid efforts: ${VALID_REASONING_EFFORTS.join(', ')}.`;
@@ -337,6 +343,7 @@ async function runInteractive(
 
   const sessionContext = new SessionContextService();
   const settings = createSettingsService({
+    ...(process.env.TERM2_ASSISTANT_DESK ? { startupWrites: false } : {}),
     env: buildEnvOverrides(),
     cli: cliSettingsOverrides(options) as AppSettingsOptions['cli'],
     loggingServiceOptions: { sessionContextService: sessionContext },
@@ -405,6 +412,8 @@ async function main(args: readonly string[]): Promise<number> {
   if (inProcess) process.env['TERM2_IN_PROCESS'] = '1';
   const command: Command = parseCommandLine(argv);
   switch (command.kind) {
+    case 'assistant':
+      return (await import('./assistant/command.js')).runAssistant(command.argv, main);
     case 'personal-server': {
       const entry = new URL('../../personal-server.mjs', import.meta.url);
       const server = await import(entry.href);

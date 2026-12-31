@@ -51,6 +51,10 @@ export type DirectPreparedRollover = {
 export type DirectRolloverPreparer = (
   request: DirectRolloverRequest | undefined,
   signal: AbortSignal,
+  context: {
+    readonly history: readonly import('../model/index.js').Item[];
+    readonly models: import('../model/index.js').ModelRegistry;
+  },
 ) => Promise<DirectPreparedRollover | Extract<DirectCommandOutcome, { kind: 'rejected' }>>;
 
 /** Decode only data; reopening never invokes a rollover callback or restarts a task. */

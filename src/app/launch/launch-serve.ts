@@ -188,6 +188,10 @@ function serverAuthority(grants: DirectWorkspaceAuthority, directory: string, ow
 
 export async function launchServe({ args, selection }: ServeRequest): Promise<number> {
   if (shouldLaunchServeOverDaemon(args)) return launchServeOverDaemon(args);
+  if (args.desk && process.env.TERM2_ASSISTANT_DESK) {
+    process.stderr.write('A shared assistant needs the local Term2 daemon.\n');
+    return 1;
+  }
   const fallback = daemonModeEnabled() ? serveDaemonFallbackReason(args) : null;
   if (fallback) process.stderr.write(`term2 serve: running in-process: ${fallback}\n`);
   let stateDir: string;
@@ -211,7 +215,7 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
     await warnIfSandboxUnavailable('serve', (line) => process.stderr.write(`${line}\n`));
 
     // Grants and globals live here, in this state directory, and never in a conversation.
-    const hostRoot = realpathSync(homedir());
+    const hostRoot = args.desk ?? realpathSync(homedir());
     const hostWritable =
       args.allowWrite &&
       (() => {
@@ -224,19 +228,26 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
       })();
     const grants = new DirectWorkspaceAuthority({
       allowWrite: args.allowWrite,
-      stateDirectory: stateDir,
+      // The desk is a directory grant, never the unsandboxed machine grant.
+      // Do not load saved aliases or enable folder administration in this mode.
+      ...(args.desk ? {} : { stateDirectory: stateDir }),
       staticGrants: [
         {
-          workspaceId: 'host',
+          workspaceId: args.desk ? 'desk' : 'host',
           ownerUserId: args.localOwnerUserId,
-          label: 'This machine (~)',
+          label: args.desk ? 'Assistant' : 'This machine (~)',
           root: hostRoot,
           access: hostWritable ? 'read_write' : 'read',
-          kind: 'host',
+          kind: args.desk ? 'directory' : 'host',
         },
       ],
     });
-    const product = createDirectProductPorts();
+    const product = createDirectProductPorts(args.desk ? { startupWrites: false } : {});
+    if (args.deskModel) {
+      for (const settings of [selection.settings, product.service]) {
+        settings.set('agent.modelSelection', args.deskModel, { persist: false });
+      }
+    }
     const capabilities = {
       sessionBrowser: true,
       rollover: true,
@@ -314,10 +325,18 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
     });
     lifecycleObserver.current = sessionIndexBundle.observeLifecycle;
     await sessionIndexBundle.index.seed();
+    const { workspaces } = sessionIndexBundle;
     const transport = createDirectServerHost(
       {
         host: app.host,
-        workspaces: sessionIndexBundle.workspaces,
+        workspaces: args.desk
+          ? {
+              list: workspaces.list,
+              resolveGrant: workspaces.resolveGrant,
+              resolveWorkspaceById: workspaces.resolveWorkspaceById,
+              listFiles: workspaces.listFiles,
+            }
+          : workspaces,
         sessionIndex: sessionIndexBundle.index,
         webHistoryTombstones: createWebHistoryTombstones(path.join(stateDir, 'web-history-deleted')),
         models: (refresh, provider) => configuration.listModels(refresh, provider),
@@ -326,7 +345,7 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
           if (workspaceId && grants.kindOf(workspaceId) === 'ssh') return [];
           const cwd = workspaceId
             ? grants.resolveWorkspace(principal, grants.resolveGrant(principal, workspaceId)).workspace.root
-            : homedir();
+            : args.desk ?? homedir();
           return app.skills(cwd).map((skill) => ({
             name: skill.name,
             description: skill.description,

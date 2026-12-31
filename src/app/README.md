@@ -464,7 +464,104 @@ operations before `app.close`; `shutdown` then closes managers. Host
 A reopened session replaces the old entry in `createDirectMcpRefresh` so later
 catalog notifications target the new runtime.
 
+## Assistant home
+
+`term2 --assistant` enters through `assistant/command.ts`. It initializes a
+local Git repo at `envPaths('term2').data/assistant`. `--home` prints the path.
+`assistant/home.ts` seeds missing files without replacing edits. Keep customer
+instructions in `desk/AGENTS.md`, handoffs in `desk/STATUS.md`, user-requested
+notes in `desk/NOTES.md` and isolated checkouts in `desk/projects/`.
+The default ignore rules exclude everything except the instructions and ignore
+file. Git identity and a remote are unnecessary. No commits are automated.
+
+The local desk’s main prompt in `agent.ts` names the assistant Term2 Assistant
+unless the user has chosen another name. The identity stays with the desk when
+the model changes and applies to existing homes without rewriting `AGENTS.md`.
+
+On the first bare interactive launch, `assistant/choose-model.ts` suggests a
+configured model with billing guidance. The user can accept it or search
+with the existing picker. `--onboard` revisits only that choice. Prompted
+runs, `--once`, other management commands and Connect startup skip the picker.
+
+The main desk prompt gives the assistant its chief-of-staff role on both
+surfaces, including in existing homes. Discovery belongs to normal turns
+with the user's chosen model, tools, session scope and approval policy.
+The launcher does not scan other workspaces, submit a starter message or
+make a separate inference request. The first message can be a greeting,
+a request for a briefing or a concrete task.
+
+Earlier versions saved setup answers in ignored `desk/WORK.json`.
+`assistant/work-context.ts` still reads them as background when local project
+instructions are enabled, through the same prompt refresh mechanism as
+AGENTS.md. It omits activity fingerprints. The launcher leaves the file alone.
+Saved answers grant no workspace access and never change model selection.
+
+The desk TUI sends an idle, revision-checked native rollover for `/clear`.
+It keeps the logical conversation, so connected clients see the same
+`session_rotated` event. Ordinary terminals continue to reset to a new session.
+For a manual desk rollover, `application-runtime.ts` calls `assistant/handoff.ts`
+under command ownership before preparing the next prompt. The active model
+gets the previous handoff, retained text messages and readable summaries.
+The review has isolated affinity and no tools. The model may choose an empty
+memory. Malformed output, provider errors and concurrent handoff edits reject
+the command. The private file is replaced atomically before rotation. If
+preparing or committing the rotation then fails, the checkpoint may already
+be saved while the old context remains. A successful rotation starts with
+empty provider history and the new handoff as project background.
+
+`--add NAME REPO [REF]` resolves the local source relative to the caller before
+changing directories. It adds a worktree on `assistant/NAME` and records its base
+in the board. A failed registration leaves the checkout intact. `--status` and
+`--check` return 0 for clean, 1 for drift and 2 for invalid state.
+`--models` refreshes and prints `desk/MODELS.md`. The launcher also refreshes
+the generated guide before starting a chat or server. It projects local model
+choices and catalog estimates without copying endpoints, keys or chat history.
+
 ## Which host a launch uses
+
+The optional `term2 --server --desk <directory>` mode gives Connect a separate
+computer registration and web chat store per canonical directory. Its launcher
+passes `serve --desk <absolute-path> --state-dir <dedicated-path>`. It admits one static directory
+grant, omits the host grant, saved folders and workspace administration,
+and retains sandbox and approval checks. `--desk-model provider/model` sets
+the new chat model in memory. Local provider accounts
+and settings remain shared. This is a separate workspace, not OS isolation.
+Use foreground mode. The standard installed service runs the normal gateway.
+
+The assistant launcher sets `TERM2_ASSISTANT_DESK` to the canonical directory
+and `TERM2_CONVERSATIONS_DIR` to the desk's dedicated conversations directory
+for both terminal and web. The private `assistant-model` file beside the
+desk holds only a provider/model identifier. Terminal launches pass it to
+the shared daemon in memory, including on resume. New web chats read the
+same choice. When a conversation exists, `--onboard` uses the idle-only
+launch gate to apply the choice without sending a message. Until a choice
+is saved, unattended runs keep their usual Term2 defaults. External launchers
+can explicitly override the model with `TERM2_ASSISTANT_MODEL`.
+This combination requires the same local daemon on both surfaces. Its
+`daemon.serve.start` lease requires a matching `desk` and state directory.
+Ordinary launches and web chat creation serialize selection of the latest
+desk conversation, respecting web deletions. The desk uses automatic context
+compaction and skips rollover reminders. Settings overrides are in memory.
+Standalone `--server --desk` without this environment remains in-process.
+
+For a local assistant launch, the daemon resolves the sandbox setting on
+each launch. Only a local launch with the sandbox explicitly disabled and
+no active or closing assistant server lease can use the host shell. The
+approval mode is independent. A launch without a local policy, including
+a web reopen, requires a sandbox. Shared sessions reject live attempts to
+disable it. Lease start checks for existing host-capable sessions and
+registration of a local tool surface checks for a racing lease. Neither
+client can share an unsandboxed runtime. The same conversation can be
+reopened under a different policy after clients disconnect.
+
+Reattaching a terminal carries its last live sandbox setting, even when the
+saved preference differs. A local user can change it with `/sandbox`. While
+the sandbox is on, requesting an unsandboxed retry does not grant the
+assistant host access. A server lease or explicit isolation requirement
+also prevents changing that setting. Rebuilding the CLI without changing
+the package version leaves an existing daemon running its previous code.
+Check the assistant store's daemon startup time and live session settings
+when diagnosing a retry after an upgrade.
 
 Daemon mode is the default (D017). `daemonModeEnabled()` in
 `src/app/daemon/host-mode/daemon-mode.ts` is false for `--in-process` (stripped

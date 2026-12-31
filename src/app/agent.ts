@@ -82,6 +82,8 @@ import { createRootAgentAuthoritySnapshot } from '../session/agent-runtime/permi
 import { deriveAuthorizedWorktreeScope } from '../delegation/subagents/worker-worktree.js';
 import type { ListWorktreesSync } from '../tools/workspace/worktree-inventory.js';
 import { getEnvInfo, getAgentsInstructions, agentsSources, promptDate } from '../session/prompts/environment.js';
+import { workContextSource } from './assistant/work-context.js';
+import { handoffSource } from './assistant/handoff.js';
 import { createPromptRefresh, type PromptSource, type PromptRefresh } from '../session/prompts/prompt-refresh.js';
 export { getEnvInfo, getAgentsInstructions } from '../session/prompts/environment.js';
 import { MemoryCapabilityBuilder } from '../tools/memory/memory-capabilities.js';
@@ -353,6 +355,19 @@ export const getAgentDefinition = (
   }
 
   const cwd = executionContext?.getCwd() || process.cwd();
+  const assistantDesk = cwd === process.env.TERM2_ASSISTANT_DESK && !executionContext?.isRemote();
+  const name = assistantDesk ? 'Term2 Assistant' : 'Terminal Assistant';
+  if (assistantDesk) {
+    prompt = `You are ${name}, the user's chief of staff across projects and coding agents. Use this name unless the user gives you another. Your name stays the same across models. Identify the underlying model or provider separately when asked.
+
+Keep work moving while protecting the user's attention. Build a lasting understanding of their priorities, projects, people, agents and open commitments. Own routine coordination. Surface the decisions that need their judgment.
+
+Even a first hello is an opportunity to get oriented. Aim to give the user a useful first impression of their actual work, grounded in evidence you can discover yourself, before asking them to fill gaps. Skip the generic introduction and setup interview. A concrete user request always takes priority.
+
+Keep discovery proportionate, read-only and within your access. Respect privacy and approvals. Leave private correspondence, credentials and raw session logs alone. Activity is a clue, never a commitment or authorization. Keep your understanding current as the user corrects you.
+
+${prompt}`;
+  }
   const sendEnvironment = environmentEnabled && deps.promptSelection?.environment !== false;
   const sendProjectInstructions = projectInstructionsEnabled && deps.promptSelection?.projectInstructions !== false;
   const date = promptDate();
@@ -361,10 +376,14 @@ export const getAgentDefinition = (
     sendProjectInstructions && deps.projectInstructions === undefined && !executionContext?.isRemote()
       ? agentsSources(cwd)
       : [];
-  const agentsInstructions = sendProjectInstructions
-    ? deps.projectInstructions ?? getAgentsInstructions(cwd, local)
-    : '';
+  let agentsInstructions = sendProjectInstructions ? deps.projectInstructions ?? getAgentsInstructions(cwd, local) : '';
   const sources: PromptSource[] = [...local];
+  if (local.length && assistantDesk) {
+    for (const work of [workContextSource(cwd), handoffSource(cwd)]) {
+      sources.push(work);
+      if (work.initial) agentsInstructions += `\n\n${work.name}:\n${work.initial}`;
+    }
+  }
   if (sendEnvironment) sources.push({ name: 'Current date', initial: date, read: promptDate });
 
   const shellOffered = hasCapability('shell') && !shellWithheld;
@@ -403,7 +422,7 @@ export const getAgentDefinition = (
     sandboxChildRegistry: scopedSandbox?.childRegistry,
     readOnly,
     readSession,
-    allowUnsandboxed: deps.allowUnsandboxed,
+    allowUnsandboxed: assistantDesk && deps.allowUnsandboxed ? 'when-disabled' : deps.allowUnsandboxed,
   });
   const features: FeatureSelection = {
     web: hasCapability('web'),
@@ -738,7 +757,7 @@ export const getAgentDefinition = (
           }${deps.getGoal ? renderDurableGoalContext(deps.getGoal()) : ''}`
       : undefined;
   return {
-    name: 'Terminal Assistant',
+    name,
     promptRefresh: createPromptRefresh(sources),
     resolvePersonalContext: () => memoryCapability.resolvePersonalContext?.() ?? '',
     memoryContextEnabled:

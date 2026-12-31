@@ -1,0 +1,384 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { integrationCliPath } from '../helpers/integration-cli.js';
+import { spawnTerminal } from '../helpers/terminal-e2e.js';
+import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration, sendLine } from '../helpers/harness-waits.js';
+import {
+  createWorld,
+  removeWorld,
+  runCli,
+  startLoopbackProvider,
+  toolResults,
+  writeWorldSettings,
+  type World,
+} from '../helpers/loopback-chat-world.js';
+
+let world: World | undefined;
+afterEach(() => {
+  removeWorld(world);
+  world = undefined;
+});
+
+it.skipIf(process.platform === 'win32')(
+  'honors the local shell sandbox choice on first assistant launch and explicit retry after resume',
+  async () => {
+    const w = (world = createWorld('term2-desk-shell'));
+    const config = path.join(w.home, '.config', 'gh');
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(path.join(config, 'hosts.yml'), 'disposable-login');
+    const command = 'cat "$HOME/.config/gh/hosts.yml"';
+    const provider = await startLoopbackProvider({
+      turns: [
+        { call: { tool: 'shell', args: { command } } },
+        { text: 'Checked.' },
+        { call: { tool: 'shell', args: { command, sandbox: 'unsandboxed' } } },
+        { text: 'Retried.' },
+        { call: { tool: 'shell', args: { command, sandbox: 'unsandboxed' } } },
+        { text: 'Blocked.' },
+      ],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, { sandbox: { enabled: false }, shell: { autoApproveMode: 'always' } });
+      for (const prompt of ['Check the fixture.', 'Retry outside the sandbox.']) {
+        const result = await runCli(w, integrationCliPath(), ['--assistant', '--once', prompt]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(toolResults(provider.requests().at(-1)!).at(-1)?.text).toContain('disposable-login');
+      }
+      w.env.SANDBOX_ENABLED = 'true';
+      const locked = await runCli(w, integrationCliPath(), ['--assistant', '--once', 'Retry after tightening.']);
+      expect(locked.status, locked.stderr).toBe(0);
+      expect(toolResults(provider.requests().at(-1)!).at(-1)?.text).toContain('explicit outside-sandbox grant');
+    } finally {
+      await provider.close();
+    }
+  },
+  30_000,
+);
+
+it.skipIf(process.platform === 'win32')(
+  'lets a local assistant change a carried sandbox preference and tighten it again in the same terminal',
+  async () => {
+    const w = (world = createWorld('term2-desk-toggle'));
+    const probe = { call: { tool: 'shell', args: { command: 'echo fixture-ran', sandbox: 'unsandboxed' } } };
+    const provider = await startLoopbackProvider({
+      turns: [probe, { text: 'First.' }, probe, { text: 'Second.' }, probe, { text: 'Third.' }],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, { sandbox: { enabled: false }, shell: { autoApproveMode: 'always' } });
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [integrationCliPath(), '--assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, SANDBOX_ENABLED: 'true', [HARNESS_IDLE_ENV]: idle },
+      });
+      const submit = (text: string) => sendLine(terminal, idle, text, { timeoutMs: 15000 });
+      const lastResult = () => toolResults(provider.requests().at(-1)!).at(-1)?.text;
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        await submit('Check the inherited setting.');
+        expect(lastResult()).toContain('explicit outside-sandbox grant');
+        await submit('/sandbox ');
+        await submit('Retry locally.');
+        expect(lastResult()).toContain('fixture-ran');
+        await submit('/sandbox ');
+        await submit('Check again.');
+        expect(lastResult()).toContain('explicit outside-sandbox grant');
+      } finally {
+        terminal.dispose();
+      }
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
+
+it.skipIf(process.platform === 'win32')(
+  'opens the actual assistant chat after model selection and leaves discovery to that conversation',
+  async () => {
+    const w = (world = createWorld('term2-first-chat'));
+    const provider = await startLoopbackProvider({
+      models: ['mock-alpha', 'mock-beta'],
+      turns: [{ text: 'private ordinary reply' }, { text: 'Which launch matters most?' }, { text: 'Understood.' }],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, {
+        agent: { smartModel: [{ provider: 'mockprov', model: 'mock-beta' }] },
+      });
+      const cli = integrationCliPath();
+      const seed = await runCli(w, cli, ['Private orchard conversation'], { cwd: w.outside });
+      expect(seed.status, seed.stderr).toBe(0);
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: w.workspace, env: w.env });
+      git('init', '-q', '-b', 'feature/harvest');
+      git(
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.org',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'Private harvest forecast',
+      );
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [cli, '--assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
+      });
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        expect(terminal.getVisibleOutput()).toContain('mockprov/mock-beta');
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        expect(provider.requests()).toHaveLength(1);
+        await sendLine(terminal, idle, 'What needs my attention?', { timeoutMs: 15000 });
+        expect(provider.requests()).toHaveLength(2);
+        const request = provider.requests()[1];
+        expect(request.model).toBe('mock-beta');
+        expect(request.tools?.length).toBeGreaterThan(0);
+        const sent = JSON.stringify(request.messages);
+        expect(sent).toContain('chief of staff');
+        expect(sent).toContain('What needs my attention?');
+        for (const secret of [
+          'Private orchard conversation',
+          'private ordinary reply',
+          'feature/harvest',
+          'Private harvest forecast',
+        ])
+          expect(sent).not.toContain(secret);
+      } finally {
+        terminal.dispose();
+      }
+      const reply = await runCli(w, cli, ['--assistant', '--once', 'Lantern in September.']);
+      expect(reply.status, reply.stderr).toBe(0);
+      expect(JSON.stringify(provider.requests()[2].messages)).toContain('Which launch matters most?');
+      const home = await runCli(w, cli, ['--assistant', '--home']);
+      expect(home.status, home.stderr).toBe(0);
+      expect(fs.existsSync(path.join(home.stdout.trim(), 'desk', 'WORK.json'))).toBe(false);
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
+
+it.skipIf(process.platform === 'win32')(
+  'clears the shared desk only after the active model saves a handoff, with no extra turn on reopen',
+  async () => {
+    const w = (world = createWorld('term2-desk-clear'));
+    const memory = 'Lantern ships October 18.';
+    const provider = await startLoopbackProvider({
+      models: ['mock-alpha', 'mock-beta'],
+      turns: [
+        { text: 'Acknowledged the launch.' },
+        { text: 'invalid handoff' },
+        // Redacting this synthetic credential expands a valid 6000-character response beyond the read limit.
+        { text: JSON.stringify({ memory: 'a'.repeat(5982) + ' password=12345678' }) },
+        { text: JSON.stringify({ memory }) },
+        { text: 'New segment reply.' },
+        { text: 'Resumed.' },
+      ],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, { agent: { favoriteModels: ['mockprov/mock-beta'] } });
+      const cli = integrationCliPath();
+      const home = await runCli(w, cli, ['--assistant', '--home']);
+      expect(home.status, home.stderr).toBe(0);
+      const file = path.join(home.stdout.trim(), 'desk', 'HANDOFF.json');
+      const prior = JSON.stringify({ memory: 'Earlier launch plan.' });
+      fs.writeFileSync(file, prior);
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [cli, '--assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
+      });
+      const submit = (text: string) => sendLine(terminal, idle, text, { timeoutMs: 15000 });
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        await submit('Lantern on October 18. Scratch number 39402. password=fictional-example-1234');
+        await submit('/clear');
+        await terminal.waitForOutput('Context kept.');
+        expect(fs.readFileSync(file, 'utf8')).toBe(prior);
+        await submit('/clear');
+        expect(fs.readFileSync(file, 'utf8')).toBe(prior);
+        await submit('/clear');
+        await terminal.waitForOutput('Working context cleared.');
+        expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ memory });
+        for (const request of provider.requests().slice(1, 4)) {
+          expect(request.model).toBe('mock-beta');
+          expect(request.tools ?? []).toHaveLength(0);
+          const sent = JSON.stringify(request.messages);
+          expect(sent).toContain('Earlier launch plan.');
+          expect(sent).toContain('39402');
+          expect(sent).not.toContain('fictional-example-1234');
+          expect(sent).toContain('Acknowledged the launch.');
+        }
+        await submit('/clear');
+        expect(provider.requests()).toHaveLength(4);
+        await submit('What matters now?');
+      } finally {
+        terminal.dispose();
+      }
+      const resume = await runCli(w, cli, ['--assistant', '--once', 'Continue.']);
+      expect(resume.status, resume.stderr).toBe(0);
+      expect(provider.requests()).toHaveLength(6);
+      for (const request of provider.requests().slice(4)) {
+        const sent = JSON.stringify(request.messages);
+        expect(sent).toContain(memory);
+        expect(sent).toContain('What matters now?');
+        expect(sent).not.toContain('39402');
+        expect(sent).not.toContain('Earlier launch plan.');
+      }
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
+
+it('keeps earlier work context private to the desk and preserves custom instructions', async () => {
+  const w = (world = createWorld('term2-existing-desk'));
+  const provider = await startLoopbackProvider({ turns: [{ text: 'Ready.' }, { text: 'Hello.' }] });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const cli = integrationCliPath();
+    const home = await runCli(w, cli, ['--assistant', '--home']);
+    expect(home.status, home.stderr).toBe(0);
+    const desk = path.join(home.stdout.trim(), 'desk');
+    const file = path.join(desk, 'WORK.json');
+    const saved = JSON.stringify({
+      focus: 'Orchard launch in September',
+      folders: [w.outside],
+      inferred: { opening: 'Earlier guess', folders: [], activityKeys: ['a'.repeat(64)] },
+    });
+    fs.writeFileSync(file, saved);
+    fs.writeFileSync(path.join(desk, 'AGENTS.md'), 'My custom desk instructions');
+    const result = await runCli(w, cli, ['--assistant', '--once', 'What matters this week?']);
+    expect(result.status, result.stderr).toBe(0);
+    const sent = JSON.stringify(provider.requests()[0].messages);
+    for (const clue of [
+      'chief of staff',
+      'My custom desk instructions',
+      'Orchard launch in September',
+      'Earlier guess',
+    ])
+      expect(sent).toContain(clue);
+    expect(sent).not.toContain('activityKeys');
+    expect(fs.readFileSync(file, 'utf8')).toBe(saved);
+    const regular = await runCli(w, cli, ['Ordinary chat']);
+    expect(regular.status, regular.stderr).toBe(0);
+    const ordinary = JSON.stringify(provider.requests()[1].messages);
+    expect(ordinary).not.toContain('chief of staff');
+    expect(ordinary).not.toContain('Orchard launch in September');
+  } finally {
+    await provider.close();
+  }
+}, 30000);
+
+it('initializes one private Git home and keeps edits and project worktrees across launches', async () => {
+  const w = (world = createWorld('term2-home'));
+  const run = (...args: string[]) => runCli(w, integrationCliPath(), ['--assistant', ...args]);
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, env: w.env, encoding: 'utf8' }).trim();
+  const [first, second] = await Promise.all([run('--home'), run('--home')]);
+  expect(first.status, first.stderr).toBe(0);
+  expect(second.status, second.stderr).toBe(0);
+  expect(first.stdout).toEqual(second.stdout);
+  const root = first.stdout.trim();
+  expect(root.startsWith(w.home + path.sep)).toBe(true);
+  expect(fs.realpathSync(git(root, 'rev-parse', '--show-toplevel'))).toBe(root);
+  expect(git(root, 'remote')).toBe('');
+  const desk = path.join(root, 'desk');
+  const notes = path.join(desk, 'NOTES.md');
+  const guide = path.join(desk, 'AGENTS.md');
+  fs.writeFileSync(notes, 'personal note');
+  fs.writeFileSync(guide, 'custom manager');
+  fs.appendFileSync(path.join(desk, 'STATUS.md'), 'keep this decision\n');
+  git(w.workspace, 'init', '-q', '-b', 'main');
+  git(
+    w.workspace,
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'initial',
+  );
+  const added = await run('--add', 'demo', '.');
+  expect(added.status, added.stderr).toBe(0);
+  expect(git(w.workspace, 'branch', '--show-current')).toBe('main');
+  expect(git(path.join(desk, 'projects/demo'), 'branch', '--show-current')).toBe('assistant/demo');
+  expect((await run('--check')).status).toBe(0);
+  expect((await run('--status')).stdout).toContain('keep this decision');
+  expect(fs.readFileSync(notes, 'utf8')).toBe('personal note');
+  expect(fs.readFileSync(guide, 'utf8')).toBe('custom manager');
+  expect(git(root, 'status', '--porcelain', '--untracked-files=all').split('\n')).toEqual([
+    '?? .gitignore',
+    '?? desk/AGENTS.md',
+  ]);
+  fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'broken');
+  expect((await run('--home')).status).not.toBe(0);
+  expect(fs.readFileSync(notes, 'utf8')).toBe('personal note');
+}, 30000);
+
+it.skipIf(process.platform === 'win32')(
+  'switches a running assistant to a favorite without changing ordinary chats or losing the thread',
+  async () => {
+    const w = (world = createWorld('term2-home-chat'));
+    const provider = await startLoopbackProvider({
+      models: ['mock-alpha', 'favorite'],
+      turns: [{ text: 'first response' }, { text: 'second response' }, { text: 'regular response' }],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl, { agent: { favoriteModels: ['mockprov/favorite'] } });
+      const askAssistant = async (prompt: string) => {
+        const r = await runCli(w, integrationCliPath(), ['--assistant', '--once', prompt]);
+        expect(r.status, r.stderr).toBe(0);
+      };
+      await askAssistant('save the project name callisto');
+      const terminal = spawnTerminal('node', [integrationCliPath(), '--assistant', '--onboard'], {
+        cwd: w.workspace,
+        env: w.env,
+      });
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        expect(terminal.getVisibleOutput()).toContain('mockprov/favorite');
+        terminal.write('\r');
+        expect((await terminal.waitForExit()).exitCode).toBe(0);
+      } finally {
+        terminal.dispose();
+      }
+      expect(provider.requests()).toHaveLength(1);
+      await askAssistant('what is the name?');
+      const regular = await runCli(w, integrationCliPath(), ['ordinary chat']);
+      expect(regular.status, regular.stderr).toBe(0);
+      const requests = provider.requests();
+      expect(requests[0].model).toBe('mock-alpha');
+      expect(requests[1].model).toBe('favorite');
+      expect(requests[2].model).toBe('mock-alpha');
+      expect(JSON.stringify(requests[0].messages)).toContain('## Continuity');
+      expect(JSON.stringify(requests[0].messages)).toContain('You are Term2 Assistant');
+      expect(JSON.stringify(requests[1].messages)).toContain('You are Term2 Assistant');
+      expect(JSON.stringify(requests[2].messages)).not.toContain('You are Term2 Assistant');
+      expect(JSON.stringify(requests[1].messages)).toContain('callisto');
+      expect(JSON.stringify(requests[2].messages)).not.toContain('callisto');
+      expect(fs.readdirSync(w.conversations).filter((f) => f.endsWith('.jsonl'))).toHaveLength(1);
+      const models = await runCli(w, integrationCliPath(), ['--assistant', '--models']);
+      expect(models.stdout).toContain('Assistant model: mockprov/favorite');
+      expect(models.stdout).toContain('favoriteModels: mockprov/favorite');
+      expect(models.stdout).not.toContain('test-key');
+      expect(models.stdout).not.toContain(provider.baseUrl);
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);

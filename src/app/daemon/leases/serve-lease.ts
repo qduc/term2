@@ -8,6 +8,7 @@
  * local Unix connection and delivering pairing OTPs only to that connection.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { DeskConversation } from '../launches/desk-conversation.js';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
@@ -58,6 +59,7 @@ const DEFAULT_SERVE_AUDIENCE = 'term2-gateway';
 const PAIRING_OTP_TTL_MS = 5 * 60 * 1_000;
 
 export type DaemonServeLeaseDeps = {
+  readonly desk?: DeskConversation;
   readonly daemonId: string;
   readonly conversationsDir: string;
   readonly product: ReturnType<typeof createDirectProductPorts>;
@@ -102,7 +104,30 @@ export class DaemonServeLeaseManager {
     this.#sessionRoots.set(sessionId, root);
   }
 
+  get deskShared(): boolean {
+    return this.#leases.size > 0 || this.#closingLeases.size > 0;
+  }
+
+  // A local assistant can toggle its sandbox while open. Require both the
+  // requested setting and the tools enforcing it to agree before sharing.
+  #currentPosture(sessionId: string): LiveSessionPosture | undefined {
+    const posture = this.#liveSessionPosture.get(sessionId);
+    if (
+      this.deps.desk &&
+      posture?.allowUnsandboxed &&
+      this.#app?.liveSettings(sessionId)?.getDynamic('sandbox.enabled') === true &&
+      this.#app.enforcedSettings(sessionId)?.getDynamic('sandbox.enabled') === true
+    ) {
+      return { ...posture, allowUnsandboxed: false };
+    }
+    return posture;
+  }
+
   recordSessionPosture(sessionId: string, posture: LiveSessionPosture): void {
+    // A lease can start while a local launch is preparing its tools.
+    if (this.deps.desk && posture.allowUnsandboxed && this.deskShared) {
+      throw new ClientApiRpcError('busy', 'The assistant server started during launch. Reopen the assistant.');
+    }
     this.#liveSessionPosture.set(sessionId, posture);
   }
 
@@ -239,6 +264,16 @@ export class DaemonServeLeaseManager {
       throw new ClientApiRpcError('unavailable', 'Daemon application is not ready for serve leases.');
     }
     const stateDir = prepareServeStateDir(params.stateDir);
+    const desk = this.deps.desk;
+    if (desk && [...this.#liveSessionPosture.keys()].some((id) => this.#currentPosture(id)?.allowUnsandboxed)) {
+      throw new ClientApiRpcError(
+        'busy',
+        'Close the unsandboxed assistant first, start the server, then reopen the terminal to share the sandboxed conversation.',
+      );
+    }
+    if (params.desk !== desk?.root || (desk && path.join(stateDir, 'conversations') !== this.deps.conversationsDir)) {
+      throw new ClientApiRpcError('forbidden', 'The requested workspace does not match this assistant daemon.');
+    }
     for (const existing of this.#leases.values()) {
       if (!existing.stopped && existing.stateDir === stateDir) {
         const holder = readLockOwnerPid(path.join(stateDir, 'serve.lock.pid')) ?? process.pid;
@@ -263,7 +298,7 @@ export class DaemonServeLeaseManager {
     const leaseId = `srv_${randomUUID().replace(/-/g, '')}`;
 
     try {
-      const hostRoot = realpathSync(homedir());
+      const hostRoot = desk?.root ?? realpathSync(homedir());
       const hostWritable =
         params.allowWrite &&
         (() => {
@@ -276,15 +311,15 @@ export class DaemonServeLeaseManager {
         })();
       const grants = new DirectWorkspaceAuthority({
         allowWrite: params.allowWrite,
-        stateDirectory: stateDir,
+        ...(desk ? {} : { stateDirectory: stateDir }),
         staticGrants: [
           {
-            workspaceId: 'host',
+            workspaceId: desk ? 'desk' : 'host',
             ownerUserId: params.localOwnerUserId,
-            label: 'This machine (~)',
+            label: desk ? 'Assistant' : 'This machine (~)',
             root: hostRoot,
             access: hostWritable ? 'read_write' : 'read',
-            kind: 'host',
+            kind: desk ? 'directory' : 'host',
           },
         ],
       });
@@ -304,7 +339,7 @@ export class DaemonServeLeaseManager {
         allowUnboundLocal: true,
         ownerUserId: params.localOwnerUserId,
         allowWrite: params.allowWrite,
-        liveSessionPosture: (sessionId) => this.#liveSessionPosture.get(sessionId),
+        liveSessionPosture: (sessionId) => this.#currentPosture(sessionId),
       });
       ledger = new SqliteReplayLedger(path.join(stateDir, 'replay.sqlite'));
       const app = this.#app;
@@ -348,8 +383,23 @@ export class DaemonServeLeaseManager {
 
       transport = createDirectServerHost(
         {
-          host: scopedHost,
-          workspaces,
+          host: desk
+            ? {
+                ...scopedHost,
+                createSession: (caller, grant, options) =>
+                  desk.open(app, (id) =>
+                    id ? scopedHost.connect(caller, id) : scopedHost.createSession(caller, grant, options),
+                  ),
+              }
+            : scopedHost,
+          workspaces: desk
+            ? {
+                list: workspaces.list,
+                listFiles: workspaces.listFiles,
+                resolveGrant: workspaces.resolveGrant,
+                resolveWorkspaceById: workspaces.resolveWorkspaceById,
+              }
+            : workspaces,
           sessionIndex: scopedIndex,
           webHistoryTombstones: createWebHistoryTombstones(path.join(stateDir, 'web-history-deleted')),
           mutations: this.deps.mutations,
@@ -360,7 +410,7 @@ export class DaemonServeLeaseManager {
             if (workspaceId && grants.kindOf(workspaceId) === 'ssh') return [];
             const cwd = workspaceId
               ? grants.resolveWorkspace(caller, grants.resolveGrant(caller, workspaceId)).workspace.root
-              : homedir();
+              : desk?.root ?? homedir();
             return app.skills(cwd).map((skill) => ({
               name: skill.name,
               description: skill.description,

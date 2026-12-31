@@ -260,6 +260,10 @@ const TranscriptTurn = memo(function TranscriptTurn({
   const foldLeadingCompletions = Boolean(leadingCompletions?.length && turnStartsWithToolGroup(turn, displayMode));
 
   const interrupted = turn.status === 'failed' || turn.status === 'aborted';
+  // Only the host transcript confirms delivery. The optimistic send preview and queue do not.
+  const receivedId = messagesOnly && isLast && turn.status !== 'rejected' && turn.status !== 'pending'
+    ? turn.items?.findLast(item => item.kind === 'user')?.id ?? turn.userMessageId
+    : undefined;
   const floatingReplyActions = turn.backgroundProgress || followedByBackgroundWakeup;
   const replyActions =
     turn.text && turn.status !== 'streaming' ? (
@@ -319,6 +323,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           onCopy={() => copyTurn(`${turn.turnId}:user`, userRequest(turn.userText ?? ''))}
           disabled={commandDisabled}
           readOnly={readOnly}
+          received={!!receivedId && receivedId === turn.userMessageId}
           laterTurns={laterTurns}
           onResend={ops.resendFromTurn}
           historyCut={historyCut}
@@ -331,6 +336,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
           ))}
           <TurnTimeline
             messagesOnly={messagesOnly}
+            receivedId={receivedId}
             turn={turn}
             displayMode={displayMode}
             leadingCompletions={foldLeadingCompletions ? leadingCompletions : undefined}

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
-import type { ItemId, ModelEvent, ModelRegistry, ToolSpec } from '../../model/index.js';
+import type { ItemId, ModelEvent, ModelRegistry } from '../../model/index.js';
 import type { DirectToolDefinition } from '../../tools/types.js';
 
 // Only called after verifying that this is the local Assistant workspace.
@@ -20,13 +20,7 @@ export const tellUser: DirectToolDefinition<'tell_user'> = {
   formatCommandMessage: () => [],
 };
 
-const finish: ToolSpec = {
-  name: 'finish_silently',
-  description: 'End this turn without sending another message. Call alone. Background tasks keep running.',
-  inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
-};
-
-const policy = `Communication protocol: only tell_user sends text to the user. Use it for answers, meaningful progress, decisions and blockers. Do not narrate work or output private reasoning. Plain text is discarded. Use run_subagent for assignments and tools.send_message through run_code for agent communication when available. Use the normal approval mechanisms; a message is not approval. After delivering the answer, or when waiting for a worker notification, call finish_silently alone. Do not repeat messages.`;
+const policy = `Communication protocol: only tell_user sends text to the user. Use it for answers, meaningful progress, decisions and blockers. Do not narrate work or output private reasoning. Plain text is discarded. Use run_subagent for assignments and tools.send_message through run_code for agent communication when available. Use the normal approval mechanisms; a message is not approval. When done or waiting for a worker, stop calling tools. The turn ends silently. Do not repeat messages.`;
 
 /** Opt-in root model adapter. Keep auxiliary requests, workers, approval gates,
  * accounting and background notifications on the existing runtime. */
@@ -46,25 +40,19 @@ export function withChannels(models: ModelRegistry): ModelRegistry {
             {
               ...request,
               instructions: `${request.instructions}\n\n${policy}`,
-              tools: [...request.tools, finish],
               disableChaining: true,
             },
             signal,
             onDispatched,
           );
           const calls: Extract<ModelEvent, { type: 'item' }>[] = [];
-          let ending = false;
           for await (const event of events) {
             if (event.type === 'text_delta' || event.type === 'reasoning_delta') continue;
             if (event.type === 'item') {
               const { item } = event;
               if (item.type === 'assistant_message' || item.type === 'reasoning') continue;
               if (item.type === 'tool_call') {
-                if (item.toolName === finish.name) {
-                  if (ending || !z.object({}).strict().safeParse(item.input).success)
-                    throw new Error('Call finish_silently once with no arguments.');
-                  ending = true;
-                } else calls.push(event);
+                calls.push(event);
                 continue;
               }
             }
@@ -72,9 +60,6 @@ export function withChannels(models: ModelRegistry): ModelRegistry {
               yield event;
               continue;
             }
-            if (ending && calls.length) throw new Error('finish_silently must be called alone.');
-            if (!ending && !calls.length)
-              throw new Error('Assistant did not use a communication tool. No message sent.');
             if (event.stopReason === 'max_tokens' || event.stopReason === 'refusal') {
               throw new Error(`Assistant response ended with ${event.stopReason}. No message sent.`);
             }
@@ -95,7 +80,7 @@ export function withChannels(models: ModelRegistry): ModelRegistry {
               };
             }
             yield* calls;
-            yield { ...event, continuation: undefined, stopReason: ending ? 'end_turn' : 'tool_use' };
+            yield { ...event, continuation: undefined, stopReason: calls.length ? 'tool_use' : 'end_turn' };
           }
         },
       };

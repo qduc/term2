@@ -425,14 +425,13 @@ it('publishes only tell_user messages with --channels, continues work from the s
       {
         reasoning: 'private silent reasoning',
         text: 'private silent prose',
-        call: { tool: 'finish_silently', args: {} },
       },
       {
         reasoning: 'private resumed reasoning',
         text: 'private resumed prose',
         call: { tool: 'tell_user', args: { message: resumedMessage } },
       },
-      { call: { tool: 'finish_silently', args: {} } },
+      { text: 'private final prose' },
     ],
   });
   try {
@@ -464,12 +463,12 @@ it('publishes only tell_user messages with --channels, continues work from the s
       'private silent prose',
     ])
       expect(result.stdout).not.toContain(privateText);
-    // finish_silently ended the run: no further provider request in this invocation.
+    // A response without calls ends the turn without a further provider request.
     expect(provider.requests()).toHaveLength(2);
     const first = provider.requests()[0];
     const toolNames = first.tools?.map((tool) => tool.function.name) ?? [];
-    for (const name of ['tell_user', 'finish_silently', 'run_subagent', 'run_code', 'read_file'])
-      expect(toolNames).toContain(name);
+    expect(toolNames).not.toContain('finish_silently');
+    for (const name of ['tell_user', 'run_subagent', 'run_code', 'read_file']) expect(toolNames).toContain(name);
     expect(JSON.stringify(first.tools)).toContain('send_message');
     expect(first.tools?.find((tool) => tool.function.name === 'tell_user')?.function.parameters).toMatchObject({
       type: 'object',
@@ -500,11 +499,12 @@ it('publishes only tell_user messages with --channels, continues work from the s
     const resumedSent = JSON.stringify(resumedRequest.messages);
     expect(resumedSent).toContain('Check the prototype desk.');
     expect(resumedSent).toContain(tellMessage);
+    expect(resumedSent).not.toContain('private silent prose');
     expect(resumedSent).toContain(notesMarker);
     expect(resumedSent).toContain('Continue the prototype check.');
     const resumedToolNames = resumedRequest.tools?.map((tool) => tool.function.name) ?? [];
     expect(resumedToolNames).toContain('tell_user');
-    expect(resumedToolNames).toContain('finish_silently');
+    expect(resumedToolNames).not.toContain('finish_silently');
   } finally {
     await provider.close();
   }
@@ -523,7 +523,7 @@ it('keeps the explorer response on the agent channel until the Assistant reports
       },
       { text: 'explorer evidence: NOTES.md' },
       { call: { tool: 'tell_user', args: { message: 'Your notes are in NOTES.md.' } } },
-      { call: { tool: 'finish_silently', args: {} } },
+      { text: 'Done.' },
     ],
   });
   try {
@@ -548,15 +548,16 @@ it('keeps the explorer response on the agent channel until the Assistant reports
   }
 });
 
-it('fails closed when a channel model answers in plain text', async () => {
+it('goes idle successfully without publishing a plain-text response', async () => {
   const w = (world = createWorld('term2-channel-missing-tool'));
   const provider = await startLoopbackProvider({ turns: [{ text: 'unpublished answer' }] });
   try {
     writeWorldSettings(w, provider.baseUrl);
     const result = await runCli(w, integrationCliPath(), ['--assistant', '--channels', '--once', 'Hello']);
-    expect(result.status).not.toBe(0);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe('');
     expect(result.stdout + result.stderr).not.toContain('unpublished answer');
-    expect(result.stdout + result.stderr).toContain('No message sent');
+    expect(provider.requests()).toHaveLength(1);
   } finally {
     await provider.close();
   }

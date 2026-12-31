@@ -13,7 +13,7 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
         { reasoning: 'not a chat message', call: { tool: 'tell_user', args: { message: 'Checking the desk.' } } },
         { call: { tool: 'read_file', args: { path: 'NOTES.md' } }, hold: 'working' },
         { call: { tool: 'tell_user', args: { message: 'Desk checked.' } } },
-        { call: { tool: 'finish_silently', args: {} } },
+        { text: 'not a chat message' },
       ],
     },
   });

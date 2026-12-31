@@ -5,7 +5,6 @@
  * Sandbox isolation stays required (tools never run unsandboxed); approval mode
  * defaults to `off` (ask) and can be configured per session or via safe settings.
  */
-import { channelDesk } from '../assistant/channels.js';
 import { appendFile } from 'node:fs/promises';
 import {
   accessSync,
@@ -236,7 +235,7 @@ export async function launchServe({ args, selection }: ServeRequest): Promise<nu
         {
           workspaceId: args.desk ? 'desk' : 'host',
           ownerUserId: args.localOwnerUserId,
-          label: args.desk ? (channelDesk(hostRoot) ? 'Assistant desk' : 'Assistant') : 'This machine (~)',
+          label: args.desk ? 'Assistant' : 'This machine (~)',
           root: hostRoot,
           access: hostWritable ? 'read_write' : 'read',
           kind: args.desk ? 'directory' : 'host',

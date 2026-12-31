@@ -49,7 +49,7 @@ import { defaultInstructionText } from '../session/prompts/prompt-constructor.js
 import { contextMilestones, freehandReminders, runPolicy } from './application-policy.js';
 import { createDirectVerificationOperations } from './verifier.js';
 import { withGenerationGuard } from '../session/agent-runtime/generation-guard.js';
-import { channelDesk, withChannels } from './assistant/channels.js';
+import { withChannels } from './assistant/channels.js';
 import { createSessionSettings, inheritSessionSettings, type SettingRefusal } from './settings/settings.js';
 import { createNativeSessionBrowser } from './native-session-browser.js';
 import { nativeBrowserId } from './native-session-browser-store.js';
@@ -578,7 +578,7 @@ export function createDirectRuntimes(
       };
       return {
         deps: {
-          models: assistantDesk && channelDesk(context.workspace.root) ? withChannels(models) : models,
+          models: assistantDesk ? withChannels(models) : models,
           tools: runtime.tools,
           toolContext: runtime.toolContext,
           maxParallelToolCalls: runtime.maxParallelToolCalls,

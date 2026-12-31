@@ -1,11 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import path from 'node:path';
 import { z } from 'zod';
 import type { ItemId, ModelEvent, ModelRegistry } from '../../model/index.js';
 import type { DirectToolDefinition } from '../../tools/types.js';
-
-// Only called after verifying that this is the local Assistant workspace.
-export const channelDesk = (root: string) => path.basename(path.dirname(root)) === 'assistant-channels';
 
 const message = z.object({ message: z.string().trim().min(1).max(32_000) }).strict();
 
@@ -27,7 +23,7 @@ const policy = `Assistant desk communication:
 - For a file review give the worker read_file and list the required workspace-relative paths in agent_spec.permissions.filesystem.read. For supplied excerpts use agent_spec.context with tools: []. Do not broaden access to work around a denial.
 - Use tools.send_message through run_code for agent communication when available. Use normal approval mechanisms; a message is not approval.`;
 
-/** Opt-in root model adapter. Keep auxiliary requests, workers, approval gates,
+/** Assistant root model adapter. Keep auxiliary requests, workers, approval gates,
  * accounting and background notifications on the existing runtime. */
 export function withChannels(models: ModelRegistry): ModelRegistry {
   return {

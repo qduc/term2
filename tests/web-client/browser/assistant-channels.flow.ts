@@ -7,7 +7,7 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
 }) => {
   const prompt = 'Check the desk';
   const app = await launch({
-    channels: true,
+    assistant: true,
     scripts: {
       [prompt]: [
         { reasoning: 'not a chat message', call: { tool: 'tell_user', args: { message: 'Checking the desk.' } } },
@@ -66,7 +66,7 @@ test('the Assistant keeps a pending decision in chat across reload without expos
 }) => {
   const prompt = 'Check the local approval flow';
   const app = await launch({
-    channels: true,
+    assistant: true,
     scripts: {
       [prompt]: [
         {

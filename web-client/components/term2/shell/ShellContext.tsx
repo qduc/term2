@@ -93,7 +93,7 @@ export function useSessionView<T>(selector: (view: Term2SessionView) => T, isEqu
 
 export function useAssistantDesk() {
   return useStoreSelector(useShell().data.folders, ({ data }) =>
-    data.length === 1 && data[0]?.workspaceId === 'desk' && data[0]?.label === 'Assistant desk',
+    data.length === 1 && data[0]?.workspaceId === 'desk' && data[0]?.label === 'Assistant',
   );
 }
 

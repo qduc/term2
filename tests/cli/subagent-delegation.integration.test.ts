@@ -177,7 +177,7 @@ it('waits silently for a scoped background reviewer and delivers a distinct upda
     return text('Internal turn end.');
   });
   try {
-    const result = await runCli(['--assistant', '--channels', '--once', 'Review notes.']);
+    const result = await runCli(['--assistant', '--once', 'Review notes.']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe('Checking the notes.\n\nReview complete.\n');
     expect(result.stderr).not.toMatch(/\[tool\]|\[subagent:|Worker evidence/);

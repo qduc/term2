@@ -1,5 +1,6 @@
 'use client';
 
+import { useAssistantDesk } from './ShellContext';
 import { Target } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
@@ -167,7 +168,9 @@ export function EmptyChatCard() {
   const folderName = useChatFacts((f) => f.selectedWorkspaceInfo.displayName);
   const noTurns = useSessionView((v) => v.turns.length === 0);
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
+  const assistant = useAssistantDesk();
   if (firstSendPending || !sessionId || !noTurns) return null;
+  if (assistant) return <><DraftIntro /><StarterPrompts quiet /></>;
   return (
     <div className="rounded-card border border-border bg-muted p-5">
       <h2 className="text-body font-semibold text-foreground">
@@ -184,7 +187,19 @@ export function EmptyChatCard() {
   );
 }
 
+const ASSISTANT_PROMPTS = [
+  { label: 'Review priorities', prompt: 'Review my open commitments. What needs my attention first?' },
+  { label: 'Check on work', prompt: 'Check on delegated work and flag blockers or decisions for me.' },
+  { label: 'Plan a project', prompt: 'Help me plan the next steps for ' },
+];
+
 export function DraftIntro() {
+  if (useAssistantDesk()) return (
+    <div className="mx-auto mb-6 max-w-lg text-center">
+      <h2 className="text-2xl font-semibold tracking-tight">What should I take care of?</h2>
+      <p className="mt-2 text-ui text-muted-foreground">I’ll coordinate the work and bring decisions back to you.</p>
+    </div>
+  );
   return (
     <div className="mx-auto mb-5 max-w-[46rem] text-center">
       <h2 className="text-title font-semibold">What would you like to work on?</h2>
@@ -201,7 +216,7 @@ export function StarterPrompts({ quiet = false }: { quiet?: boolean }) {
   const hasText = useShellState((s) => Boolean(s.composer.input.trim()));
   return (
     <div className={`flex flex-wrap gap-1.5 ${quiet ? 'justify-center' : ''}`}>
-      {STARTER_PROMPTS.map(({ label, prompt }) => (
+      {(useAssistantDesk() ? ASSISTANT_PROMPTS : STARTER_PROMPTS).map(({ label, prompt }) => (
         <Button
           key={prompt}
           type="button"

@@ -81,8 +81,8 @@ function initRepository(home: string) {
 }
 
 /** The Git root is private to the launcher. Only its desk is served to Connect. */
-export function assistantHome() {
-  const home = path.join(envPaths('term2').data, 'assistant');
+export function assistantHome(channels = false) {
+  const home = path.join(envPaths('term2').data, channels ? 'assistant-channels' : 'assistant');
   if (!path.isAbsolute(home)) throw new Error('The Term2 data directory must be absolute.');
   directory(home);
   initRepository(home);

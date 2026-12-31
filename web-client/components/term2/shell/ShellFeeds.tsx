@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
-import { useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
+import { useAssistantDesk, useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 
 /**
  * Renders nothing. The only effects in the chat page that dispatch: each turns a prop, or a fact derived from the
@@ -39,6 +39,7 @@ export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId:
   // A ready landing page is a draft, not a setup step. Don't steal focus or navigate; NEW_DRAFT only sets up
   // local state here. Read the current state after the URL/user feeds above, which may have changed it this commit.
   const readyWorkspaceId = useChatFacts((f) => f.readyWorkspaceId);
+  const assistant = useAssistantDesk();
   // The landing draft's folder infers the last-used one from the conversation list, so the draft must
   // not be created before that list arrives: NEW_DRAFT pins the folder it is given.
   const chatsLoaded = useStoreSelector(shell.data.chats, (s) => s.loaded);
@@ -48,9 +49,12 @@ export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId:
     const current = shell.store.get();
     const workspaceId = shell.facts.get().readyWorkspaceId;
     if (!current.openChat && !current.draft && !current.pageError && !current.panels.dialog && workspaceId) {
-      dispatch({ type: 'NEW_DRAFT', workspaceId });
+      // The Assistant has a single conversation. Reopen it even without a deep link.
+      const deskChat = assistant && shell.data.chats.get().data.sessions.find(chat => chat.workspaceId === workspaceId);
+      if (deskChat) shell.ops.selectChat(deskChat.id);
+      else dispatch({ type: 'NEW_DRAFT', workspaceId });
     }
-  }, [initialSessionId, settingsOpen, landing, readyWorkspaceId, chatsLoaded, shell, dispatch]);
+  }, [initialSessionId, settingsOpen, landing, readyWorkspaceId, chatsLoaded, assistant, shell, dispatch]);
 
   // Once the stream has the first user message, retire the local preview after admission settles.
   const firstMessageVisible = useChatFacts((f) => f.firstMessageVisible);

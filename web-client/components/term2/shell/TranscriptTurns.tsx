@@ -1,5 +1,6 @@
 'use client';
 
+import { useAssistantDesk } from './ShellContext';
 import { Check, ChevronRight, Copy, History } from 'lucide-react';
 import { Fragment, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -31,6 +32,7 @@ function OpenedTranscript(position: TranscriptPosition) {
   const shell = useShell();
   const sessionId = useSessionView((v) => v.sessionId);
   const displayMode = useStoreSelector(shell.prefs, (p) => p.displayMode);
+  const assistant = useAssistantDesk();
   const hasSnapshot = useSessionView((v) => v.session !== undefined);
   const turns = useSessionView((v) => v.turns);
   const agent = useSessionView((v) => v.agent);
@@ -92,6 +94,8 @@ function OpenedTranscript(position: TranscriptPosition) {
               <TranscriptTurn
                 key={turn.turnId}
                 turn={turn}
+                displayMode={displayMode}
+                messagesOnly={assistant}
                 laterTurns={0}
                 isLast={false}
                 readOnly
@@ -143,11 +147,13 @@ function OpenedTranscript(position: TranscriptPosition) {
           : undefined;
         return (
           <Fragment key={turn.turnId}>
-            {aboveTurnCompletions?.map((notice) => (
+            {!assistant && aboveTurnCompletions?.map((notice) => (
               <CompletionNoticeCard key={notice.id} notice={notice} />
             ))}
             <TranscriptTurn
               turn={turn}
+              displayMode={displayMode}
+              messagesOnly={assistant}
               laterTurns={turns.length - 1 - turnIndex}
               readOnly={!!agent}
               isLast={turnIndex === turns.length - 1}
@@ -168,7 +174,7 @@ function OpenedTranscript(position: TranscriptPosition) {
           </Fragment>
         );
       })}
-      {!lastFoldedTail &&
+      {!assistant && !lastFoldedTail &&
         tailCompletions?.map((notice) => <CompletionNoticeCard key={notice.id} notice={notice} />)}
     </>
   );
@@ -209,6 +215,8 @@ function RolloverBriefCard({ text }: { text: string }) {
 
 const TranscriptTurn = memo(function TranscriptTurn({
   turn,
+  displayMode,
+  messagesOnly,
   laterTurns,
   isLast,
   readOnly = false,
@@ -220,6 +228,8 @@ const TranscriptTurn = memo(function TranscriptTurn({
   followedByBackgroundWakeup,
 }: {
   turn: Term2TurnView;
+  displayMode: 'concise' | 'standard';
+  messagesOnly: boolean;
   laterTurns: number;
   isLast: boolean;
   /** A turn of an earlier context: it can be read and copied, never retried or resent. */
@@ -246,7 +256,6 @@ const TranscriptTurn = memo(function TranscriptTurn({
     }),
     shallowEqual,
   );
-  const displayMode = useStoreSelector(shell.prefs, (p) => p.displayMode);
   const { retryDraft } = local;
   const foldLeadingCompletions = Boolean(leadingCompletions?.length && turnStartsWithToolGroup(turn, displayMode));
 
@@ -314,10 +323,11 @@ const TranscriptTurn = memo(function TranscriptTurn({
       )}
       <div className="relative min-w-0">
         <div className="min-w-0 space-y-4">
-          {!foldLeadingCompletions && leadingCompletions?.map((notice) => (
+          {!messagesOnly && !foldLeadingCompletions && leadingCompletions?.map((notice) => (
             <CompletionNoticeCard key={notice.id} notice={notice} />
           ))}
           <TurnTimeline
+            messagesOnly={messagesOnly}
             turn={turn}
             displayMode={displayMode}
             leadingCompletions={foldLeadingCompletions ? leadingCompletions : undefined}

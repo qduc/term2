@@ -293,6 +293,8 @@ function waitFor(predicate: () => boolean, timeoutMs: number, describe: () => st
 }
 
 export async function launchWebApp(options: {
+  /** Run the isolated local Assistant desk rather than the ordinary folder picker. */
+  readonly channels?: boolean;
   /** Connect's cross-repo flow enrolls this isolated HOME before launching the packaged --server. */
   readonly enroll?: (env: NodeJS.ProcessEnv) => Promise<void>;
   readonly scripts: Record<string, readonly ModelStep[]>;
@@ -336,7 +338,12 @@ export async function launchWebApp(options: {
       throw error;
     }
   }
-  const launcher = options.enroll ? [path.join(path.dirname(webLauncher), 'cli.js'), '--server'] : [webLauncher];
+  const cli = path.join(path.dirname(webLauncher), 'cli.js');
+  const launcher = options.channels
+    ? [cli, '--assistant', '--channels', '--server', '--port', '0']
+    : options.enroll
+    ? [cli, '--server']
+    : [webLauncher];
   const child = spawn(process.execPath, launcher, {
     cwd: world.workspace,
     env: { ...world.env, PORT: '0' },

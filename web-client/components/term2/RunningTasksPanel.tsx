@@ -207,6 +207,7 @@ export function RunningTasksPanel({
   onLoadBranch,
   onClose,
   onGoToQuestion,
+  assistant = false,
 }: {
   view: Term2SessionView;
   shown: RunningTask[];
@@ -215,6 +216,7 @@ export function RunningTasksPanel({
   onLoadBranch?: (taskId: string) => Promise<void>;
   onClose: () => void;
   onGoToQuestion: () => void;
+  assistant?: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
@@ -267,8 +269,8 @@ export function RunningTasksPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
-        <h2 className="text-ui font-medium text-foreground">Running</h2>
-        <span className="text-meta text-muted-foreground">{runningCount}</span>
+        <h2 className="text-ui font-medium text-foreground">{assistant ? 'Work activity' : 'Running'}</h2>
+        <span className="text-meta text-muted-foreground">{assistant ? `${runningCount} running` : runningCount}</span>
         <span className="flex-1" />
         <Button type="button" variant="ghost" size="icon-xs" aria-label="Close running tasks" onClick={onClose}>
           <X />
@@ -442,6 +444,18 @@ export function RunningTasksPanel({
             </article>
           );
         })}
+        {assistant && <section className="space-y-2 px-3.5 py-4">
+          <h3 className="text-meta font-medium text-muted-foreground">Recent actions</h3>
+          {view.turns.flatMap(turn => turn.commands).filter(cmd => cmd.toolName !== 'tell_user').slice(-30).reverse().map(cmd => (
+            <details key={cmd.callId} className="rounded-lg border border-border bg-card p-3 text-ui">
+              <summary className="cursor-pointer">
+                <span className="float-right text-meta text-muted-foreground">{cmd.status}</span>
+                {titleCase(cmd.toolName.replaceAll('_', ' '))}
+              </summary>
+              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-meta">{[cmd.argumentsText, cmd.error ?? cmd.output].filter(Boolean).join('\n')}</pre>
+            </details>
+          ))}
+        </section>}
       </div>
     </div>
   );

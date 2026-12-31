@@ -156,13 +156,19 @@ export type ScriptedTurn = {
   readonly reasoning?: string;
   /** A tool call that ends the response. */
   readonly call?: { readonly tool: string; readonly args: Record<string, unknown> };
+  /** Additional tool calls in the same response, after `call`, in order. */
+  readonly calls?: readonly { readonly tool: string; readonly args: Record<string, unknown> }[];
 };
 
 /** What the approval reviewer model answers when the CLI asks it about a tool call. */
 export type ReviewerVerdict = { readonly approve: boolean; readonly reasoning: string };
 
 export type WireMessage = { role: string; content?: unknown; tool_call_id?: string };
-export type WireRequest = { model?: string; messages: WireMessage[]; tools?: { function: { name: string } }[] };
+export type WireRequest = {
+  model?: string;
+  messages: WireMessage[];
+  tools?: { function: { name: string; description?: string; parameters?: unknown } }[];
+};
 
 export type LoopbackProvider = {
   readonly baseUrl: string;
@@ -184,27 +190,25 @@ function frameBody(turn: ScriptedTurn, n: number): unknown[] {
   for (const piece of turn.deltas ?? (turn.text !== undefined ? [turn.text] : [])) {
     frames.push({ id, choices: [{ delta: { role: 'assistant', content: piece } }] });
   }
-  if (turn.call) {
-    const { tool, args } = turn.call;
+  const calls = [...(turn.call ? [turn.call] : []), ...(turn.calls ?? [])];
+  if (calls.length) {
     frames.push({
       id,
       choices: [
         {
           delta: {
-            tool_calls: [
-              {
-                index: 0,
-                id: `call_${n}`,
-                type: 'function',
-                function: { name: tool, arguments: JSON.stringify(args) },
-              },
-            ],
+            tool_calls: calls.map((call, index) => ({
+              index,
+              id: index === 0 ? `call_${n}` : `call_${n}_${index}`,
+              type: 'function',
+              function: { name: call.tool, arguments: JSON.stringify(call.args) },
+            })),
           },
         },
       ],
     });
   }
-  frames.push({ id, choices: [{ delta: {}, finish_reason: turn.call ? 'tool_calls' : 'stop' }] });
+  frames.push({ id, choices: [{ delta: {}, finish_reason: calls.length ? 'tool_calls' : 'stop' }] });
   return frames;
 }
 

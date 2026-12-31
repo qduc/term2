@@ -408,3 +408,187 @@ it.skipIf(process.platform === 'win32')(
   },
   60000,
 );
+
+it('publishes only tell_user messages with --channels, continues work from the same response, finishes silently, and resumes the prototype conversation', async () => {
+  const w = (world = createWorld('term2-assistant-channels'));
+  const notesMarker = 'prototype desk notes marker';
+  const tellMessage = 'Prototype desk check noted for the user.';
+  const resumedMessage = 'Resumed prototype desk update for the user.';
+  const provider = await startLoopbackProvider({
+    turns: [
+      {
+        reasoning: 'private channel reasoning',
+        text: 'private channel prose',
+        call: { tool: 'tell_user', args: { message: tellMessage } },
+        calls: [{ tool: 'read_file', args: { path: 'NOTES.md' } }],
+      },
+      {
+        reasoning: 'private silent reasoning',
+        text: 'private silent prose',
+        call: { tool: 'finish_silently', args: {} },
+      },
+      {
+        reasoning: 'private resumed reasoning',
+        text: 'private resumed prose',
+        call: { tool: 'tell_user', args: { message: resumedMessage } },
+      },
+      { call: { tool: 'finish_silently', args: {} } },
+    ],
+  });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const cli = integrationCliPath();
+    const channelsHomeRun = await runCli(w, cli, ['--assistant', '--channels', '--home']);
+    expect(channelsHomeRun.status, channelsHomeRun.stderr).toBe(0);
+    const channelsHome = channelsHomeRun.stdout.trim();
+    expect(channelsHome.startsWith(w.home + path.sep)).toBe(true);
+    const normalHomeRun = await runCli(w, cli, ['--assistant', '--home']);
+    expect(normalHomeRun.status, normalHomeRun.stderr).toBe(0);
+    const normalHome = normalHomeRun.stdout.trim();
+    expect(channelsHome).not.toBe(normalHome);
+    const channelsHomeAgain = await runCli(w, cli, ['--assistant', '--channels', '--home']);
+    expect(channelsHomeAgain.stdout.trim()).toBe(channelsHome);
+    // The printed home may be the desk itself or its repository root; either way
+    // NOTES.md resolves to the desk the prototype --once run works in.
+    const deskOf = (home: string) => (fs.existsSync(path.join(home, 'NOTES.md')) ? home : path.join(home, 'desk'));
+    const prototypeDesk = deskOf(channelsHome);
+    fs.writeFileSync(path.join(prototypeDesk, 'NOTES.md'), `# Notes\n\n${notesMarker}\n`);
+
+    const result = await runCli(w, cli, ['--assistant', '--channels', '--once', 'Check the prototype desk.']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(tellMessage);
+    for (const privateText of [
+      'private channel reasoning',
+      'private channel prose',
+      'private silent reasoning',
+      'private silent prose',
+    ])
+      expect(result.stdout).not.toContain(privateText);
+    // finish_silently ended the run: no further provider request in this invocation.
+    expect(provider.requests()).toHaveLength(2);
+    const first = provider.requests()[0];
+    const toolNames = first.tools?.map((tool) => tool.function.name) ?? [];
+    for (const name of ['tell_user', 'finish_silently', 'run_subagent', 'run_code', 'read_file'])
+      expect(toolNames).toContain(name);
+    expect(JSON.stringify(first.tools)).toContain('send_message');
+    expect(first.tools?.find((tool) => tool.function.name === 'tell_user')?.function.parameters).toMatchObject({
+      type: 'object',
+      properties: { message: { type: 'string' } },
+      required: ['message'],
+    });
+    const finishParameters = (first.tools?.find((tool) => tool.function.name === 'finish_silently')?.function
+      .parameters ?? {}) as { properties?: unknown; required?: string[] };
+    expect(finishParameters.properties ?? {}).toEqual({});
+    expect(finishParameters.required ?? []).toEqual([]);
+    expect(JSON.stringify(first.messages)).toContain('Check the prototype desk.');
+    // Both calls from the single first response ran: the read_file result came back
+    // to the model in the next request, from the prototype desk's NOTES.md.
+    const results = toolResults(provider.requests()[1]);
+    expect(results).toHaveLength(2);
+    expect(results.map((entry) => entry.text).join('\n')).toContain(notesMarker);
+    expect(JSON.stringify(provider.requests()[1].messages)).toContain('Check the prototype desk.');
+    expect(fs.readFileSync(path.join(deskOf(normalHome), 'NOTES.md'), 'utf8')).not.toContain(notesMarker);
+
+    const resumed = await runCli(w, cli, ['--assistant', '--channels', '--once', 'Continue the prototype check.']);
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect(resumed.stdout).toContain(resumedMessage);
+    expect(resumed.stdout).not.toContain(tellMessage);
+    for (const privateText of ['private channel prose', 'private resumed reasoning', 'private resumed prose'])
+      expect(resumed.stdout).not.toContain(privateText);
+    expect(provider.requests()).toHaveLength(4);
+    const resumedRequest = provider.requests()[2];
+    const resumedSent = JSON.stringify(resumedRequest.messages);
+    expect(resumedSent).toContain('Check the prototype desk.');
+    expect(resumedSent).toContain(tellMessage);
+    expect(resumedSent).toContain(notesMarker);
+    expect(resumedSent).toContain('Continue the prototype check.');
+    const resumedToolNames = resumedRequest.tools?.map((tool) => tool.function.name) ?? [];
+    expect(resumedToolNames).toContain('tell_user');
+    expect(resumedToolNames).toContain('finish_silently');
+  } finally {
+    await provider.close();
+  }
+}, 30000);
+
+it('keeps the explorer response on the agent channel until the Assistant reports back', async () => {
+  const w = (world = createWorld('term2-channel-worker'));
+  const provider = await startLoopbackProvider({
+    turns: [
+      { call: { tool: 'tell_user', args: { message: 'I’ll ask an explorer.' } } },
+      {
+        call: {
+          tool: 'run_subagent',
+          args: { execution: 'foreground', role: 'explorer', task: 'Identify the notes file.' },
+        },
+      },
+      { text: 'explorer evidence: NOTES.md' },
+      { call: { tool: 'tell_user', args: { message: 'Your notes are in NOTES.md.' } } },
+      { call: { tool: 'finish_silently', args: {} } },
+    ],
+  });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const result = await runCli(w, integrationCliPath(), [
+      '--assistant',
+      '--channels',
+      '--once',
+      'Ask an explorer about notes.',
+    ]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('I’ll ask an explorer.');
+    expect(result.stdout).toContain('Your notes are in NOTES.md.');
+    expect(result.stdout).not.toContain('explorer evidence');
+    expect(provider.requests()).toHaveLength(5);
+    const childTools = provider.requests()[2].tools?.map((t) => t.function.name) ?? [];
+    expect(childTools).not.toContain('tell_user');
+    expect(childTools).not.toContain('finish_silently');
+    expect(JSON.stringify(provider.requests()[3].messages)).toContain('explorer evidence');
+  } finally {
+    await provider.close();
+  }
+});
+
+it('fails closed when a channel model answers in plain text', async () => {
+  const w = (world = createWorld('term2-channel-missing-tool'));
+  const provider = await startLoopbackProvider({ turns: [{ text: 'unpublished answer' }] });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const result = await runCli(w, integrationCliPath(), ['--assistant', '--channels', '--once', 'Hello']);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).not.toContain('unpublished answer');
+    expect(result.stdout + result.stderr).toContain('No message sent');
+  } finally {
+    await provider.close();
+  }
+});
+
+it('keeps normal Assistant unchanged: normal prose is published and channel tools are not exposed', async () => {
+  const w = (world = createWorld('term2-assistant-no-channels'));
+  const notesMarker = 'normal desk notes marker';
+  const provider = await startLoopbackProvider({
+    turns: [{ call: { tool: 'read_file', args: { path: 'NOTES.md' } } }, { text: 'Normal assistant reply.' }],
+  });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const cli = integrationCliPath();
+    const homeRun = await runCli(w, cli, ['--assistant', '--home']);
+    expect(homeRun.status, homeRun.stderr).toBe(0);
+    const desk = path.join(homeRun.stdout.trim(), 'desk');
+    fs.writeFileSync(path.join(desk, 'NOTES.md'), `# Notes\n\n${notesMarker}\n`);
+    const result = await runCli(w, cli, ['--assistant', '--once', 'Check the normal desk.']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('Normal assistant reply.');
+    expect(provider.requests()).toHaveLength(2);
+    const toolNames = provider.requests()[0].tools?.map((tool) => tool.function.name) ?? [];
+    for (const name of ['run_subagent', 'run_code', 'read_file']) expect(toolNames).toContain(name);
+    expect(toolNames).not.toContain('tell_user');
+    expect(toolNames).not.toContain('finish_silently');
+    expect(
+      toolResults(provider.requests()[1])
+        .map((entry) => entry.text)
+        .join('\n'),
+    ).toContain(notesMarker);
+  } finally {
+    await provider.close();
+  }
+}, 30000);

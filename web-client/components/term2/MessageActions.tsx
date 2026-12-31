@@ -35,14 +35,6 @@ export function UserBubble({ text, content }: { text: string; content?: readonly
   );
 }
 
-export function MessageReceipt() {
-  return (
-    <span role="status" className="inline-flex items-center gap-1 text-meta text-muted-foreground">
-      <Check aria-hidden className="size-3.5" />Received
-    </span>
-  );
-}
-
 /** A user message bubble with Copy and Edit; Edit swaps the bubble for an inline editor. */
 export function UserMessage({
   turnId,
@@ -52,7 +44,6 @@ export function UserMessage({
   onCopy,
   disabled,
   readOnly,
-  received,
   laterTurns,
   onResend,
   historyCut,
@@ -65,7 +56,6 @@ export function UserMessage({
   onCopy: () => void;
   disabled: boolean;
   readOnly?: boolean;
-  received?: boolean;
   /** Turns after this one, which sending an edit removes. */
   laterTurns: number;
   onResend: ResendFromTurn;
@@ -166,39 +156,36 @@ export function UserMessage({
   return (
     <div className="flex flex-col items-end gap-1">
       <UserBubble text={text} content={content} />
-      <div className="flex items-center gap-0.5">
-        <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          <Button
-            type="button"
-            aria-label="Copy message"
-            title="Copy message"
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground"
-            onClick={onCopy}
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          </Button>
-          {!readOnly && <Button
-            type="button"
-            aria-label="Edit message"
-            title="Edit message"
-            disabled={disabled}
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground"
-            onClick={() => {
-              setRemovedImages([]);
-              setDraft(skill?.request ?? original);
-              setError(null);
-              editRevision.current = historyCut();
-              setEditing(true);
-            }}
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </Button>}
-        </div>
-        {received && <MessageReceipt />}
+      <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+        <Button
+          type="button"
+          aria-label="Copy message"
+          title="Copy message"
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground"
+          onClick={onCopy}
+        >
+          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+        </Button>
+        {!readOnly && <Button
+          type="button"
+          aria-label="Edit message"
+          title="Edit message"
+          disabled={disabled}
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground"
+          onClick={() => {
+            setRemovedImages([]);
+            setDraft(skill?.request ?? original);
+            setError(null);
+            editRevision.current = historyCut();
+            setEditing(true);
+          }}
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </Button>}
       </div>
     </div>
   );

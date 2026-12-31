@@ -138,6 +138,8 @@ Run `term2 assistant --web` (default port 3001) and open the local address
 it prints. Use `term2 assistant` for the same desk in the terminal. Both
 continue your existing Assistant conversation and use its workspace.
 
+For quick questions, the Assistant answers directly. For longer requests,
+it’s instructed to tell you what it’ll do first, then get to work.
 The Assistant sends explicit messages with `tell_user`, can keep working or
 delegate after an update, and goes idle without sending anything when the
 model stops calling tools. A new message or worker notification can wake it.

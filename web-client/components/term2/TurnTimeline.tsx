@@ -5,7 +5,7 @@ import { Brain, ChevronRight, Info } from 'lucide-react';
 import type { Term2Command, Term2CompletionNotice, Term2TurnItem, Term2TurnView } from '../../lib/term2/types';
 import { Markdown } from './Markdown';
 import { CompletionNoticeCard, ToolGroup, type ToolGroupEntry } from './ToolGroup';
-import { MessageReceipt, UserBubble } from './MessageActions';
+import { UserContent } from './UserContent';
 import { useSmoothText } from './useSmoothText';
 
 export { CompletionNoticeCard };
@@ -237,7 +237,6 @@ function ReplyText({ text, streaming, replyStart }: { text: string; streaming: b
 
 export const TurnTimeline = memo(function TurnTimeline({
   messagesOnly = false,
-  receivedId,
   turn,
   displayMode,
   trailingCompletions,
@@ -247,7 +246,6 @@ export const TurnTimeline = memo(function TurnTimeline({
   displayMode: DisplayMode;
   trailingCompletions?: readonly Term2CompletionNotice[];
   messagesOnly?: boolean;
-  receivedId?: string;
   leadingCompletions?: readonly Term2CompletionNotice[];
 }) {
   const segments = buildSegments(turn, displayMode, trailingCompletions, leadingCompletions);
@@ -269,8 +267,9 @@ export const TurnTimeline = memo(function TurnTimeline({
         if (segment.kind === 'user') {
           return (
             <div key={`user:${segment.id}`} className="flex flex-col items-end gap-1">
-              <UserBubble text={segment.text} content={segment.content} />
-              {segment.id === receivedId && <MessageReceipt />}
+              <div className="max-w-[85%] rounded-card bg-muted px-4 py-2.5">
+                <UserContent text={segment.text} content={segment.content} />
+              </div>
             </div>
           );
         }

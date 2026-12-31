@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { expectNoRunningTurn, hold, send, test } from './flow-helpers.js';
+import { expectNoRunningTurn, send, test } from './flow-helpers.js';
 
 // Observe the compact Connect feed, not the local browser's full transcript.
 async function remoteMessages(page: Page, completedTools: number) {
@@ -119,7 +119,6 @@ test('a silent Assistant reply offers a draft without replaying work or replacin
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByText('Here is your answer.')).toBeVisible();
   await expectNoRunningTurn(page);
-  await expect(page.getByText('Received', { exact: true })).toHaveCount(1);
   await expect(button).toHaveCount(0);
   expect(app.model.turn(prompt)).toHaveLength(1);
 });
@@ -177,22 +176,12 @@ test('the Assistant keeps a pending decision in chat across reload without expos
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(app.origin);
-  const received = page.getByText('Received', { exact: true });
-  const delivery = await hold(page, (url, method) => method === 'POST' && url.pathname.endsWith('/messages'));
-  try {
-    await send(page, prompt);
-    await delivery.arrived;
-    await expect(received).toHaveCount(0);
-  } finally {
-    delivery.release();
-  }
+  await send(page, prompt);
   const working = page.getByRole('log', { name: 'Conversation' }).getByText('Working…', { exact: true });
   try {
     await app.model.held('before-approval');
-    await expect(received).toBeInViewport();
     await expect(working).toBeInViewport();
     await page.reload();
-    await expect(received).toBeInViewport();
     await expect(working).toBeInViewport();
   } finally {
     app.model.release('before-approval');

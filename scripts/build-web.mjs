@@ -10,6 +10,27 @@ const dist = path.join(root, 'dist');
 const output = path.join(dist, 'web-client', '.next');
 if (!existsSync(path.join(dist, 'cli.js'))) throw new Error('Run pnpm build before packing term2.');
 
+// CI caches only .next. Always stage the complete launcher and server modules from this checkout.
+const launcher = path.join(dist, 'web.js');
+copyFileSync(path.join(root, 'scripts/start-web.mjs'), launcher);
+copyFileSync(path.join(root, 'scripts/web-lan.mjs'), path.join(dist, 'web-lan.mjs'));
+copyFileSync(path.join(root, 'scripts/web-lan-ui.mjs'), path.join(dist, 'web-lan-ui.mjs'));
+chmodSync(launcher, 0o755);
+// Bundle only the pinned Connect host primitives, not its CLI, coordinator or database.
+await build({
+  entryPoints: {
+    'personal-server': path.join(root, 'scripts/personal-server.mjs'),
+    'connect-peer': path.join(root, 'node_modules/term2-connect/src/connector.ts'),
+  },
+  outdir: dist,
+  outExtension: { '.js': '.mjs' },
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  external: ['ws', '@roamhq/wrtc', 'env-paths', 'qrcode', './web.js'],
+});
+if (process.argv.includes('--launchers-only')) process.exit(0);
+
 // The browser's copy of the shared fold comes from src/protocol/fold/, not from web-client/ itself.
 execFileSync(process.execPath, [path.join(root, 'scripts/build-web-fold.mjs')], { stdio: 'inherit' });
 
@@ -34,22 +55,4 @@ mkdirSync(path.dirname(output), { recursive: true });
 cpSync(built, output, {
   recursive: true,
   filter: (file) => !buildOnly.has(path.relative(built, file).split(path.sep)[0]),
-});
-const launcher = path.join(dist, 'web.js');
-copyFileSync(path.join(root, 'scripts/start-web.mjs'), launcher);
-copyFileSync(path.join(root, 'scripts/web-lan.mjs'), path.join(dist, 'web-lan.mjs'));
-copyFileSync(path.join(root, 'scripts/web-lan-ui.mjs'), path.join(dist, 'web-lan-ui.mjs'));
-chmodSync(launcher, 0o755);
-// Bundle only the pinned Connect host primitives, not its CLI, coordinator or database.
-await build({
-  entryPoints: {
-    'personal-server': path.join(root, 'scripts/personal-server.mjs'),
-    'connect-peer': path.join(root, 'node_modules/term2-connect/src/connector.ts'),
-  },
-  outdir: dist,
-  outExtension: { '.js': '.mjs' },
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  external: ['ws', '@roamhq/wrtc', 'env-paths', 'qrcode', './web.js'],
 });

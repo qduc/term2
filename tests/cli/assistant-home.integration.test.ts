@@ -107,7 +107,12 @@ it.skipIf(process.platform === 'win32')(
     const w = (world = createWorld('term2-first-chat'));
     const provider = await startLoopbackProvider({
       models: ['mock-alpha', 'mock-beta'],
-      turns: [{ text: 'private ordinary reply' }, { text: 'Which launch matters most?' }, { text: 'Understood.' }],
+      turns: [
+        { text: 'private ordinary reply' },
+        { call: { tool: 'tell_user', args: { message: 'Which launch matters most?' } } },
+        { text: 'Idle.' },
+        { text: 'Understood.' },
+      ],
     });
     try {
       writeWorldSettings(w, provider.baseUrl, {
@@ -140,7 +145,8 @@ it.skipIf(process.platform === 'win32')(
         await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
         expect(provider.requests()).toHaveLength(1);
         await sendLine(terminal, idle, 'What needs my attention?', { timeoutMs: 15000 });
-        expect(provider.requests()).toHaveLength(2);
+        expect(provider.requests()).toHaveLength(3);
+        await terminal.waitForOutput('Which launch matters most?');
         const request = provider.requests()[1];
         expect(request.model).toBe('mock-beta');
         expect(request.tools?.length).toBeGreaterThan(0);
@@ -165,7 +171,7 @@ it.skipIf(process.platform === 'win32')(
       }
       const reply = await runCli(w, cli, ['--assistant', '--once', 'Lantern in September.']);
       expect(reply.status, reply.stderr).toBe(0);
-      expect(JSON.stringify(provider.requests()[2].messages)).toContain('Which launch matters most?');
+      expect(JSON.stringify(provider.requests()[3].messages)).toContain('Which launch matters most?');
       const home = await runCli(w, cli, ['--assistant', '--home']);
       expect(home.status, home.stderr).toBe(0);
       expect(fs.existsSync(path.join(home.stdout.trim(), 'desk', 'WORK.json'))).toBe(false);
@@ -184,7 +190,8 @@ it.skipIf(process.platform === 'win32')(
     const provider = await startLoopbackProvider({
       models: ['mock-alpha', 'mock-beta'],
       turns: [
-        { text: 'Acknowledged the launch.' },
+        { call: { tool: 'tell_user', args: { message: 'Acknowledged the launch.' } } },
+        { text: 'Idle.' },
         { text: 'invalid handoff' },
         // Redacting this synthetic credential expands a valid 6000-character response beyond the read limit.
         { text: JSON.stringify({ memory: 'a'.repeat(5982) + ' password=12345678' }) },
@@ -228,7 +235,7 @@ it.skipIf(process.platform === 'win32')(
         await clear('rolled_over');
         expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ memory });
         await terminal.waitForOutput('Working context cleared.');
-        for (const request of provider.requests().slice(1, 4)) {
+        for (const request of provider.requests().slice(2, 5)) {
           expect(request.model).toBe('mock-beta');
           expect(request.tools ?? []).toHaveLength(0);
           const sent = JSON.stringify(request.messages);
@@ -238,15 +245,15 @@ it.skipIf(process.platform === 'win32')(
           expect(sent).toContain('Acknowledged the launch.');
         }
         await clear('rolled_over');
-        expect(provider.requests()).toHaveLength(4);
+        expect(provider.requests()).toHaveLength(5);
         await submit('What matters now?');
       } finally {
         terminal.dispose();
       }
       const resume = await runCli(w, cli, ['--assistant', '--once', 'Continue.']);
       expect(resume.status, resume.stderr).toBe(0);
-      expect(provider.requests()).toHaveLength(6);
-      for (const request of provider.requests().slice(4)) {
+      expect(provider.requests()).toHaveLength(7);
+      for (const request of provider.requests().slice(5)) {
         const sent = JSON.stringify(request.messages);
         expect(sent).toContain(memory);
         expect(sent).toContain('What matters now?');
@@ -409,11 +416,11 @@ it.skipIf(process.platform === 'win32')(
   60000,
 );
 
-it('publishes only tell_user messages with --channels, continues work from the same response, finishes silently, and resumes the prototype conversation', async () => {
+it('publishes only tell_user messages by default, continues working, and resumes the same Assistant desk', async () => {
   const w = (world = createWorld('term2-assistant-channels'));
-  const notesMarker = 'prototype desk notes marker';
-  const tellMessage = 'Prototype desk check noted for the user.';
-  const resumedMessage = 'Resumed prototype desk update for the user.';
+  const notesMarker = 'Assistant desk notes marker';
+  const tellMessage = 'Assistant desk check noted for the user.';
+  const resumedMessage = 'Resumed Assistant desk update for the user.';
   const provider = await startLoopbackProvider({
     turns: [
       {
@@ -437,23 +444,13 @@ it('publishes only tell_user messages with --channels, continues work from the s
   try {
     writeWorldSettings(w, provider.baseUrl);
     const cli = integrationCliPath();
-    const channelsHomeRun = await runCli(w, cli, ['--assistant', '--channels', '--home']);
-    expect(channelsHomeRun.status, channelsHomeRun.stderr).toBe(0);
-    const channelsHome = channelsHomeRun.stdout.trim();
-    expect(channelsHome.startsWith(w.home + path.sep)).toBe(true);
-    const normalHomeRun = await runCli(w, cli, ['--assistant', '--home']);
-    expect(normalHomeRun.status, normalHomeRun.stderr).toBe(0);
-    const normalHome = normalHomeRun.stdout.trim();
-    expect(channelsHome).not.toBe(normalHome);
-    const channelsHomeAgain = await runCli(w, cli, ['--assistant', '--channels', '--home']);
-    expect(channelsHomeAgain.stdout.trim()).toBe(channelsHome);
-    // The printed home may be the desk itself or its repository root; either way
-    // NOTES.md resolves to the desk the prototype --once run works in.
-    const deskOf = (home: string) => (fs.existsSync(path.join(home, 'NOTES.md')) ? home : path.join(home, 'desk'));
-    const prototypeDesk = deskOf(channelsHome);
-    fs.writeFileSync(path.join(prototypeDesk, 'NOTES.md'), `# Notes\n\n${notesMarker}\n`);
+    const home = await runCli(w, cli, ['--assistant', '--home']);
+    expect(home.status, home.stderr).toBe(0);
+    expect(path.basename(home.stdout.trim())).toBe('assistant');
+    const notes = path.join(home.stdout.trim(), 'desk', 'NOTES.md');
+    fs.writeFileSync(notes, `# Notes\n\n${notesMarker}\n`);
 
-    const result = await runCli(w, cli, ['--assistant', '--channels', '--once', 'Check the prototype desk.']);
+    const result = await runCli(w, cli, ['--assistant', '--once', 'Check the Assistant desk.']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(tellMessage);
     for (const privateText of [
@@ -475,20 +472,16 @@ it('publishes only tell_user messages with --channels, continues work from the s
       properties: { message: { type: 'string' } },
       required: ['message'],
     });
-    const finishParameters = (first.tools?.find((tool) => tool.function.name === 'finish_silently')?.function
-      .parameters ?? {}) as { properties?: unknown; required?: string[] };
-    expect(finishParameters.properties ?? {}).toEqual({});
-    expect(finishParameters.required ?? []).toEqual([]);
-    expect(JSON.stringify(first.messages)).toContain('Check the prototype desk.');
+    expect(JSON.stringify(first.messages)).toContain('Check the Assistant desk.');
     // Both calls from the single first response ran: the read_file result came back
-    // to the model in the next request, from the prototype desk's NOTES.md.
+    // to the model in the next request, from the Assistant desk's NOTES.md.
     const results = toolResults(provider.requests()[1]);
     expect(results).toHaveLength(2);
     expect(results.map((entry) => entry.text).join('\n')).toContain(notesMarker);
-    expect(JSON.stringify(provider.requests()[1].messages)).toContain('Check the prototype desk.');
-    expect(fs.readFileSync(path.join(deskOf(normalHome), 'NOTES.md'), 'utf8')).not.toContain(notesMarker);
+    expect(JSON.stringify(provider.requests()[1].messages)).toContain('Check the Assistant desk.');
+    expect(fs.readFileSync(notes, 'utf8')).toContain(notesMarker);
 
-    const resumed = await runCli(w, cli, ['--assistant', '--channels', '--once', 'Continue the prototype check.']);
+    const resumed = await runCli(w, cli, ['--assistant', '--once', 'Continue the desk check.']);
     expect(resumed.status, resumed.stderr).toBe(0);
     expect(resumed.stdout).toContain(resumedMessage);
     expect(resumed.stdout).not.toContain(tellMessage);
@@ -497,11 +490,11 @@ it('publishes only tell_user messages with --channels, continues work from the s
     expect(provider.requests()).toHaveLength(4);
     const resumedRequest = provider.requests()[2];
     const resumedSent = JSON.stringify(resumedRequest.messages);
-    expect(resumedSent).toContain('Check the prototype desk.');
+    expect(resumedSent).toContain('Check the Assistant desk.');
     expect(resumedSent).toContain(tellMessage);
     expect(resumedSent).not.toContain('private silent prose');
     expect(resumedSent).toContain(notesMarker);
-    expect(resumedSent).toContain('Continue the prototype check.');
+    expect(resumedSent).toContain('Continue the desk check.');
     const resumedToolNames = resumedRequest.tools?.map((tool) => tool.function.name) ?? [];
     expect(resumedToolNames).toContain('tell_user');
     expect(resumedToolNames).not.toContain('finish_silently');
@@ -528,12 +521,7 @@ it('keeps the explorer response on the agent channel until the Assistant reports
   });
   try {
     writeWorldSettings(w, provider.baseUrl);
-    const result = await runCli(w, integrationCliPath(), [
-      '--assistant',
-      '--channels',
-      '--once',
-      'Ask an explorer about notes.',
-    ]);
+    const result = await runCli(w, integrationCliPath(), ['--assistant', '--once', 'Ask an explorer about notes.']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe('I’ll ask an explorer.\n\nYour notes are in NOTES.md.\n');
     expect(result.stderr).not.toMatch(/\[tool\]|\[subagent:|explorer evidence/);
@@ -561,7 +549,7 @@ it('separates messages delivered together and does not print their tool receipts
   });
   try {
     writeWorldSettings(w, provider.baseUrl);
-    const result = await runCli(w, integrationCliPath(), ['--assistant', '--channels', '--once', 'Status?']);
+    const result = await runCli(w, integrationCliPath(), ['--assistant', '--once', 'Status?']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe('Build succeeded.\n\nDeploy requires approval.\n');
     expect(result.stderr).not.toContain('tell_user');
@@ -575,7 +563,7 @@ it('goes idle successfully without publishing a plain-text response', async () =
   const provider = await startLoopbackProvider({ turns: [{ text: 'unpublished answer' }] });
   try {
     writeWorldSettings(w, provider.baseUrl);
-    const result = await runCli(w, integrationCliPath(), ['--assistant', '--channels', '--once', 'Hello']);
+    const result = await runCli(w, integrationCliPath(), ['--assistant', '--once', 'Hello']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe('');
     expect(result.stdout + result.stderr).not.toContain('unpublished answer');
@@ -585,7 +573,7 @@ it('goes idle successfully without publishing a plain-text response', async () =
   }
 });
 
-it('keeps normal Assistant unchanged: normal prose is published and channel tools are not exposed', async () => {
+it('keeps ordinary coding chats unchanged: normal prose is published and channel tools are not exposed', async () => {
   const w = (world = createWorld('term2-assistant-no-channels'));
   const notesMarker = 'normal desk notes marker';
   const provider = await startLoopbackProvider({
@@ -594,11 +582,8 @@ it('keeps normal Assistant unchanged: normal prose is published and channel tool
   try {
     writeWorldSettings(w, provider.baseUrl);
     const cli = integrationCliPath();
-    const homeRun = await runCli(w, cli, ['--assistant', '--home']);
-    expect(homeRun.status, homeRun.stderr).toBe(0);
-    const desk = path.join(homeRun.stdout.trim(), 'desk');
-    fs.writeFileSync(path.join(desk, 'NOTES.md'), `# Notes\n\n${notesMarker}\n`);
-    const result = await runCli(w, cli, ['--assistant', '--once', 'Check the normal desk.']);
+    fs.writeFileSync(path.join(w.workspace, 'NOTES.md'), `# Notes\n\n${notesMarker}\n`);
+    const result = await runCli(w, cli, ['Check the notes.']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('Normal assistant reply.');
     expect(provider.requests()).toHaveLength(2);

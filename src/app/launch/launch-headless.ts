@@ -10,7 +10,6 @@ import { runDirectHeadless } from '../../clients/headless/index.js';
 import { createDirectApplication, type DirectApplication } from '../application.js';
 import { openDirectSessionTarget, type DirectSessionTarget } from '../application-target.js';
 import type { DirectHeadlessHandle, DirectHeadlessRequest, DirectHeadlessResult } from './launch-types.js';
-import { channelDesk } from '../assistant/channels.js';
 import { displaySessionId } from '../../protocol/session-id.js';
 import { LOCAL_PRINCIPAL } from '../application-workspaces.js';
 import { connectRemoteDirectHost } from '../daemon/connect-daemon-host.js';
@@ -118,7 +117,7 @@ async function runHeadlessOverDaemon(
         autoApprove,
         ...(launched.profileMetadata ? { profileMetadata: launched.profileMetadata } : {}),
         backgroundWaitTimeoutMs: selection.settings.get('agent.backgroundWaitTimeoutMs'),
-        messagesOnly: !!process.env.TERM2_ASSISTANT_DESK && channelDesk(process.env.TERM2_ASSISTANT_DESK),
+        messagesOnly: root === process.env.TERM2_ASSISTANT_DESK,
         ...(request.showReasoning === undefined ? {} : { showReasoning: request.showReasoning }),
         ...(request.quiet === undefined ? {} : { quiet: request.quiet }),
         signal: stop.signal,

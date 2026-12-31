@@ -122,22 +122,19 @@ substantial coding tasks by default, then review and verify the results. It hand
 questions and quick fixes directly. You can ask it to do the work itself instead.
 This default does not change ordinary Term2 chats.
 
-**Opt-in Assistant prototype.** Run `term2 --assistant --channels --server`
-(default port 3002) and open the local address it prints. Use
-`term2 --assistant --channels` for the same desk in the terminal. This creates
-a separate conversation and workspace; omit `--channels` to return to your
-regular Assistant.
+Run `term2 --assistant --server` (default port 3001) and open the local address
+it prints. Use `term2 --assistant` for the same desk in the terminal. Both
+continue your existing Assistant conversation and use its workspace.
 
 The Assistant sends explicit messages with `tell_user`, can keep working or
 delegate after an update, and goes idle without sending anything when the
 model stops calling tools. A new message or worker notification can wake it.
 Open **Work** for delegated tasks and recent actions. Approvals stay in the
 conversation. Ordinary model prose is discarded, not stored as a scratchpad.
-This is a presentation and routing experiment, not an access boundary or an
-always-on scheduler. Tool inputs and results can still appear in activity and
-session history.
+This separation is not an access boundary. Tool inputs and results can still
+appear in activity and session history.
 
-For a one-off request, run `term2 --assistant --channels --once 'Review my open commitments'`.
+For a one-off request, run `term2 --assistant --once 'Review my open commitments'`.
 Only explicit messages go to standard output, separated by blank lines. A silent
 turn can succeed with empty output; check the exit status for errors. For a
 worker that must use a specific model, ask for a background review and name

@@ -156,7 +156,23 @@ async function converse(options: {
           return;
         }
         if (prompt === PROMPTS.alpha) response = reply(ALPHA_REPLY, 400);
-        else if (prompt === PROMPTS.charlie) response = reply(CHARLIE_REPLY, 400);
+        else if (prompt === PROMPTS.charlie && options.sharedDesk && seen === 1) {
+          response = frames(
+            {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_charlie',
+                  type: 'function',
+                  function: { name: 'tell_user', arguments: JSON.stringify({ message: CHARLIE_REPLY }) },
+                },
+              ],
+            },
+            'tool_calls',
+            400,
+          );
+        } else if (prompt === PROMPTS.charlie) response = reply(options.sharedDesk ? '' : CHARLIE_REPLY, 400);
         else if (seen === 1) response = read('one.txt', 400);
         else if (seen === 2) response = read('two.txt', options.usage);
         else response = reply(BRAVO_REPLY, options.bravoFinalUsage ?? 400);
@@ -299,7 +315,7 @@ describe('automatic context compaction', () => {
         resume: true,
         settings: { agent: { contextCompaction: { enabled: false, compactThresholdTokens: 60_000 } } },
       });
-      expect(run.charlieRequests.map((r) => r.kind)).toEqual(['summary', 'main']);
+      expect(run.charlieRequests.map((r) => r.kind)).toEqual(['summary', 'main', 'main']);
       expect(JSON.stringify(run.charlieRequests[1]!.body.messages)).toContain(SUMMARY_MARKER);
       expect(compactionReplacements(run)).toHaveLength(1);
       expect(run.third?.stdout).toContain(CHARLIE_REPLY);

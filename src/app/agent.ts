@@ -83,7 +83,7 @@ import { deriveAuthorizedWorktreeScope } from '../delegation/subagents/worker-wo
 import type { ListWorktreesSync } from '../tools/workspace/worktree-inventory.js';
 import { getEnvInfo, getAgentsInstructions, agentsSources, promptDate } from '../session/prompts/environment.js';
 import { workContextSource } from './assistant/work-context.js';
-import { channelDesk, tellUser } from './assistant/channels.js';
+import { tellUser } from './assistant/channels.js';
 import { handoffSource } from './assistant/handoff.js';
 import { createPromptRefresh, type PromptSource, type PromptRefresh } from '../session/prompts/prompt-refresh.js';
 export { getEnvInfo, getAgentsInstructions } from '../session/prompts/environment.js';
@@ -440,7 +440,7 @@ ${prompt}`;
       hasCapability('skills') && (!bareMode || (!shellOffered && !filesystemReadEnabled)) && Boolean(skillsService),
   };
   const tools: RegistryToolDefinition[] = [];
-  if (assistantDesk && channelDesk(cwd)) tools.push(tellUser);
+  if (assistantDesk) tools.push(tellUser);
   if (hasCapability('shell') && !shellWithheld)
     tools.push(
       bareMode ? presentBareShell(shellTool, { background: Boolean(rootBackgroundShellRegistry) }) : shellTool,

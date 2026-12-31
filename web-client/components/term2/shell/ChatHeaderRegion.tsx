@@ -27,7 +27,6 @@ export function ChatHeaderRegion() {
     <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-3 sm:gap-2 sm:px-6">
       <Orbit aria-hidden className="size-5 text-brand-text" />
       <h1 className="flex-1 text-ui font-semibold"><span className="hidden sm:inline">Term2 </span>Assistant</h1>
-      {streaming && !runningCount && <span role="status" className="text-meta text-muted-foreground">Working…</span>}
       {sessionId && <button type="button" aria-label={tasksPanelVisible ? 'Hide work activity' : 'Open work activity'}
         aria-describedby={runningCount ? 'assistant-task-status' : undefined}
         aria-expanded={tasksPanelVisible} onClick={() => dispatch({ type: 'TASKS_PANEL_TOGGLED' })}

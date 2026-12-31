@@ -109,8 +109,8 @@ export function ChatColumn() {
               <FirstMessagePreview />
               <SessionNotices />
               <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
-                {!assistant && <><LiveStatusLine /><RemoteActivity /></>}
-                {!assistant && <RunningTasksIndicator />}
+                <LiveStatusLine />
+                {!assistant && <><RemoteActivity /><RunningTasksIndicator /></>}
               </div>
               <PendingInteraction />
               <DiagnosticsDetails />

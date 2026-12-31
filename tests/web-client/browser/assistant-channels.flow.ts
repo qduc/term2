@@ -46,6 +46,7 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
   await send(page, prompt);
   try {
     await expect(page.getByText('Checking the desk.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('log').getByText('Working…', { exact: true })).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Stop agent turn' })).toBeVisible();
     expect(await remoteMessages(page)).toEqual([prompt, 'Checking the desk.']);
   } finally {
@@ -53,6 +54,7 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
   }
   await expect(page.getByText('Desk checked.', { exact: true })).toBeVisible();
   await expectNoRunningTurn(page);
+  await expect(page.getByText('Working…', { exact: true })).toHaveCount(0);
   expect(app.model.turn(prompt)).toHaveLength(4);
   await page.reload();
   await expect(page.getByText('Desk checked.', { exact: true })).toBeVisible();
@@ -93,6 +95,7 @@ test('the Assistant keeps a pending decision in chat across reload without expos
     scripts: {
       [prompt]: [
         {
+          hold: 'before-approval',
           call: {
             tool: 'shell',
             args: { command: 'echo desk-approval-check', description: 'Print a line', sandbox: 'unsandboxed' },
@@ -103,10 +106,21 @@ test('the Assistant keeps a pending decision in chat across reload without expos
       ],
     },
   });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(app.origin);
   await send(page, prompt);
+  const working = page.getByRole('log', { name: 'Conversation' }).getByText('Working…', { exact: true });
+  try {
+    await app.model.held('before-approval');
+    await expect(working).toBeInViewport();
+    await page.reload();
+    await expect(working).toBeInViewport();
+  } finally {
+    app.model.release('before-approval');
+  }
   const approval = page.getByRole('region', { name: 'Run this command?' });
   await expect(approval).toContainText('echo desk-approval-check');
+  await expect(working).toHaveCount(0);
   await page.reload();
   await expect(approval).toContainText('echo desk-approval-check');
   expect(app.model.turn(prompt)).toHaveLength(1);

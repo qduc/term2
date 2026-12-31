@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import {
   conversation,
@@ -546,6 +549,51 @@ test('a reply brings a reader who just sent into view, and leaves a reader who s
   await expectSameTranscriptAfterReload(page, await transcript(page));
   expect(app.model.unscripted()).toEqual([]);
 });
+
+for (const via of ['shell', 'run_code']) {
+  test(`background ${via} waits for its own outside-sandbox approval before launch`, async ({ page, launch }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'term2-bg-grant-'));
+    const marker = join(dir, 'effect');
+    const prompt = 'Run a background check';
+    const args = {
+      command: `printf checked > '${marker.replaceAll("'", "'\\''")}'; printf token=demo`,
+      sandbox: 'unsandboxed',
+      background: true,
+    };
+    const call =
+      via === 'shell'
+        ? { tool: via, args }
+        : {
+            tool: via,
+            args: { code: `return await tools.shell(${JSON.stringify(args)})`, description: 'Run a check' },
+          };
+    try {
+      const app = await launch({
+        scripts: {
+          [prompt]: [{ call }, { text: 'Started.' }],
+          'background-wakeup': [{ text: 'Finished.' }],
+        },
+      });
+      await openDraftChat(page, app);
+      await send(page, prompt);
+      const approval = page.getByRole('region', { name: /Run this command/ });
+      const approve = approval.getByRole('button', { name: 'Run unsandboxed once in background' });
+      await expect(approval).toContainText('printf checked');
+      await expect(approval).not.toContainText('token=demo');
+      await expect(approve).toBeVisible();
+      await page.reload();
+      await expect(approval).toContainText('printf checked');
+      await expect(approval).not.toContainText('token=demo');
+      await expect(approve).toBeVisible();
+      expect(existsSync(marker)).toBe(false);
+      await approve.click();
+      await expect.poll(() => existsSync(marker) && readFileSync(marker, 'utf8')).toBe('checked');
+      await expect(approval).toHaveCount(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 test('rejecting a waiting unsandboxed shell leaves no running tool row, before or after reload', async ({
   page,

@@ -287,6 +287,54 @@ describe('shell inside run_code through the wrapped tool graph', () => {
     expect(existsSync(join(rejected.cwd, 'denied.txt'))).toBe(false);
   });
 
+  it('does not transfer a foreground grant to a background job or reuse a spent background grant', async () => {
+    const h = await harness({ sandboxRunner: sandboxFixture().runner, restrictEscape: true, escapeApproval: true });
+    const shell = h.registry.get('shell')!;
+    const context = h.context(new AbortController().signal);
+    const marker = join(h.cwd, 'one-shot');
+    const input = shell.parse({ command: `printf once >> ${quote(marker)}`, sandbox: 'unsandboxed' });
+    const approved = { ...context, approvalGrant: 'unsandboxed-once' };
+    expect(await shell.approval!(input, context)).toMatchObject({ grants: ['unsandboxed-once'] });
+    Object.assign(input as object, { background: true });
+    expect((await shell.execute(input, approved)).isError).toBe(true);
+    expect(h.tasks.list()).toHaveLength(0);
+    expect(await shell.approval!(input, context)).toMatchObject({ grants: ['unsandboxed-once'] });
+    await shell.execute(input, approved);
+    expect((await shell.execute(input, approved)).isError).toBe(true);
+    expect(h.tasks.list()).toHaveLength(1);
+    h.tasks.releaseParent('test-turn');
+    await waitUntil(() => existsSync(marker) && h.tasks.list()[0]?.status === 'completed');
+    expect(await readFile(marker, 'utf8')).toBe('once');
+  });
+
+  it.each([false, true])('binds scripted escape to one command before launch (background=%s)', async (background) => {
+    const h = await harness({ sandboxRunner: sandboxFixture().runner, restrictEscape: true, escapeApproval: true });
+    const marker = join(h.cwd, 'approved.txt');
+    const command = `printf granted >> ${quote(marker)}`;
+    const script = `return await tools.shell(${JSON.stringify({ command, sandbox: 'unsandboxed', background })});`;
+    const first = h.run(script);
+    await waitUntil(h.isPending);
+    expect(h.seen[0]).toMatchObject({
+      toolName: 'shell',
+      grants: ['unsandboxed-once'],
+      input: { command, background },
+    });
+    expect(existsSync(marker)).toBe(false);
+    expect(h.tasks.list()).toHaveLength(0);
+    h.decide('unsandboxed-once');
+    await first;
+    await waitUntil(() => existsSync(marker));
+    const count = h.tasks.list().length;
+    for (const answer of ['y', 'reject']) {
+      const next = h.run(script);
+      await waitUntil(h.isPending);
+      h.decide(answer);
+      await next;
+      expect(h.tasks.list()).toHaveLength(count);
+    }
+    expect(await readFile(marker, 'utf8')).toBe('granted');
+  });
+
   it('reports missing sandbox dependencies and refuses to execute the command', async () => {
     let wrapped = false;
     const f = await harness({

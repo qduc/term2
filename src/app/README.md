@@ -45,12 +45,13 @@ after restoring session configuration. ACP sets both options. These overrides
 are in-memory policy and do not rewrite user preferences. ACP v1 can select
 another approval mode through the app's idle configuration scope. It rebuilds
 the session's approval policy while preserving its sandbox preference. The choice stays in the
-live runtime. In Ask and Assisted, a local foreground shell receives its
+live runtime. In Ask and Assisted, a local shell receives its
 invocation-scoped escape capability only after the distinct one-time grant.
 The web gateway also enables the distinct grant for local writable sessions;
 it retains the ordinary sandboxed-shell approval policy. Read sessions cannot
-escape. The scripted `run_code` child path does not offer this grant; it refuses
-an explicit escape instead of silently executing under a different sandbox.
+escape. Where supported, direct and scripted `run_code` shells request the same
+one-time grant before launch, bound to the command, working directory and
+foreground/background mode. Background jobs cannot prompt after launch.
 `persistSessionConfiguration:false` also keeps native configuration changes
 session-local; ACP opts out while the terminal UI retains saved defaults. The
 native generation's install step records settings through `SessionSettingsService`,

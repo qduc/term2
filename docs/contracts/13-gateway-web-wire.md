@@ -605,8 +605,9 @@ Rules, and why they are shaped this way:
   whatever `sandbox.enabled` says; `sandbox.enabled` governs only `read_write`
   sessions. A read session's `sandbox: "unsandboxed"` request is refused without
   executing the command, and a read session gets no Docker host control. A writable
-  local session may request a foreground shell escape via a distinct, cwd-bound
-  one-time grant, subject to the configured approval mode. Ordinary sandboxed shell
+  local session may request a foreground or background shell escape, directly or
+  through `run_code`, via a distinct one-time grant bound to the command, cwd and
+  launch mode, subject to the configured approval mode. Ordinary sandboxed shell
   commands retain their existing approval policy. Availability is probed once
   when the session's runtime is built and kept for that session. If the sandbox
   is unavailable (or the probe fails, or the folder is over SSH), the session

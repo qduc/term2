@@ -465,23 +465,6 @@ function withAbortSignal(context: unknown, signal: AbortSignal, extra: Record<st
     : { signal, ...extra };
 }
 
-function mergeAbortSignals(callerSignal: AbortSignal | undefined, hostSignal: AbortSignal): AbortSignal {
-  if (!callerSignal || callerSignal === hostSignal) return callerSignal ?? hostSignal;
-  const controller = new AbortController();
-  const abort = () => {
-    callerSignal.removeEventListener('abort', abort);
-    hostSignal.removeEventListener('abort', abort);
-    controller.abort();
-  };
-  if (callerSignal.aborted || hostSignal.aborted) {
-    controller.abort();
-    return controller.signal;
-  }
-  callerSignal.addEventListener('abort', abort, { once: true });
-  hostSignal.addEventListener('abort', abort, { once: true });
-  return controller.signal;
-}
-
 async function isParallelSafe(tool: AnyToolDefinition, params: unknown, context: unknown): Promise<boolean> {
   const declared = tool.parallelSafe;
   if (declared === undefined || declared === false) return false;
@@ -806,7 +789,8 @@ export function createRunCodeRuntime(options: RunCodeRuntimeOptions) {
       lane: (prepared) => (prepared.parallelSafe ? 'default' : 'serial'),
       invoke: async (prepared, callContext): Promise<CapabilityOutcome> => {
         const callId = `${bridgeRunId}:${callContext.callId}`;
-        const nestedContext = withAbortSignal(input.context, mergeAbortSignals(callerSignal, callContext.signal), {
+        const signal = callerSignal ? AbortSignal.any([callerSignal, callContext.signal]) : callContext.signal;
+        const nestedContext = withAbortSignal(input.context, signal, {
           scripted: true,
         }) as ToolInvocationContext;
         const revalidateAuthority = async () => {
@@ -833,11 +817,13 @@ export function createRunCodeRuntime(options: RunCodeRuntimeOptions) {
           ).kind;
         // The factory leaves scripted post-execute pauses to this owner, so
         // approval waits participate in the worker clock and cancellation.
-        const executePrepared = async () => {
+        const executePrepared = async (grant?: object) => {
           const details = { toolCall: { callId } };
           const executeAgain = async () => {
             if (nestedContext.signal?.aborted) throw new Error('Tool execution was cancelled.');
-            return prepared.tool.execute(prepared.params, nestedContext, details);
+            const invocation = grant ? { ...nestedContext, ...grant } : nestedContext;
+            grant = undefined;
+            return prepared.tool.execute(prepared.params, invocation, details);
           };
           const result = await executeAgain();
           const pause = prepared.tool.postExecutePause;
@@ -891,12 +877,19 @@ export function createRunCodeRuntime(options: RunCodeRuntimeOptions) {
           args: prepared.params,
           context: input.context,
         });
-        if (decision.kind !== 'auto_approve') {
-          if (decision.kind === 'prompt' && options.nestedApprovalOwner) {
+        const escape =
+          decision.kind === 'auto_approve' || decision.kind === 'prompt'
+            ? options.nestedApprovalOwner?.prepareEscape?.(prepared.tool.name, prepared.params)
+            : undefined;
+        if (escape?.kind === 'deny') return failed(escape.reason);
+        if (decision.kind !== 'auto_approve' || escape) {
+          if ((decision.kind === 'prompt' || escape) && options.nestedApprovalOwner) {
             tools.onWaiting?.(callContext);
             try {
+              let grant: object | undefined;
               const resolution = await options.nestedApprovalOwner.request({
                 requestId: callId,
+                ...(escape ? { escape: { summary: escape.summary, detail: escape.detail } } : {}),
                 sessionId: sessionId ?? 'unknown',
                 graphIdentity: options.graphIdentity ?? options.registry,
                 outerRunId: bridgeRunId,
@@ -929,6 +922,10 @@ export function createRunCodeRuntime(options: RunCodeRuntimeOptions) {
                 revalidate,
                 grant: (nestedDecision) => {
                   if (callContext.signal.aborted) throw new Error('Tool execution was not approved.');
+                  if (escape) {
+                    grant = escape.grant(nestedDecision.answer);
+                    return;
+                  }
                   const applied = applyApprovalGrant(
                     {
                       sessionId: sessionId ?? 'unknown',
@@ -947,7 +944,7 @@ export function createRunCodeRuntime(options: RunCodeRuntimeOptions) {
                 },
                 dispatch: async () => {
                   tools.onResumed?.(callContext);
-                  return executePrepared();
+                  return executePrepared(grant);
                 },
               });
               if (resolution.kind === 'approved') return settleResolved(prepared, resolution.result, callId);

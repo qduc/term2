@@ -7,6 +7,8 @@ import { isCancellationError, isHarnessInvariantError } from '../shared/lib/harn
 import { modelToolJsonSchema } from '../shared/lib/model-tool-json-schema.js';
 import {
   applyExecutionApprovalGrant,
+  consumeShellEscape,
+  prepareShellEscape,
   buildQuestionInteractionRequest,
   evaluateToolApproval,
   type ToolApprovalDecisionOptions,
@@ -129,6 +131,16 @@ function approvalAnswer(decision: InteractionDecision, snapshot: NestedApprovalS
 }
 
 function nestedInteraction(snapshot: NestedApprovalSnapshot) {
+  if (snapshot.escape)
+    return {
+      kind: 'approval' as const,
+      toolName: snapshot.toolName,
+      input: snapshot.preparedArguments,
+      sourceCallId: snapshot.nestedCallId,
+      ...snapshot.escape,
+      grants: ['unsandboxed-once'],
+      risk: 'high' as const,
+    };
   return {
     kind: 'approval' as const,
     toolName: snapshot.toolName,
@@ -160,7 +172,18 @@ async function withNestedApprovals(
   execute: () => Promise<unknown>,
 ): Promise<unknown> {
   if (definition.name !== 'run_code') return execute();
-  const owner = new NestedApprovalOwner(options.sessionId);
+  const owner = new NestedApprovalOwner(options.sessionId, (name, input) => {
+    const request = prepareShellEscape(name, input, options);
+    if (request?.kind !== 'ask') return request;
+    return {
+      ...request,
+      grant(answer) {
+        const cwd = consumeShellEscape(name, input, answer, options);
+        if (cwd === undefined) throw new Error('Outside-sandbox approval no longer matches this command.');
+        return { [APPROVED_SHELL_ESCAPE]: cwd };
+      },
+    };
+  });
   owners.add(owner);
   bindRunCodeNestedApprovalOwner([definition], owner);
   let failure: unknown;

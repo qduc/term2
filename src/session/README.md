@@ -208,12 +208,12 @@ settings migrate to `off` plus `showReview: true` before validation. Mode change
 preserve `sandbox.enabled`.
 
 The `bypass` route handles requests raised during execution, including scoped
-network access and supported ACP foreground sandbox escapes. It returns
+network access and supported ACP shell sandbox escapes. It returns
 `{ kind: 'bypassed', approved: true, grant? }`; settlement records the policy
 approval and uses the exact scoped grant (`unsandboxed-once` or
 `network-allow-once`) when offered. Questions and hard gates do not route to
-bypass: `propose_goal` is explicitly human-only. Unsupported background and
-Docker host-control escapes are rejected before this route. Existing tool
+bypass: `propose_goal` is explicitly human-only. Docker host-control
+escapes are rejected before this route. Existing tool
 approval checks can also bypass eligible calls before an interaction is needed.
 
 ### Unattended refusals

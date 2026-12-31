@@ -752,7 +752,7 @@ fs.createWriteStream = (filename, options) => {
         encoding: 'utf8',
       });
 
-      expect(help).toContain('$ term2 [options] [prompt...]');
+      expect(help).toContain('$ term2 [options] [--prompt <text>]');
       expect(help).toContain(
         '-m, --model <model>                  Model pattern or ID, supports provider/id and optional :<thinking>',
       );
@@ -1536,7 +1536,7 @@ fs.createWriteStream = (filename, options) => {
         );
         expect(status).toBe(1);
         expect(stderr).toContain('term2 needs an interactive terminal');
-        expect(stderr).toContain('term2 "<prompt>"');
+        expect(stderr).toContain('term2 --prompt "<prompt>"');
         expect(stderr).not.toContain('raw mode');
       } finally {
         fs.rmSync(tempHome, { recursive: true, force: true });
@@ -2153,7 +2153,7 @@ fs.createWriteStream = (filename, options) => {
           TERM2_CONVERSATIONS_DIR: conversationsDir,
           DISABLE_LOGGING: '1',
         });
-        const { status } = await spawnCli([cliPath(), 'explain this function'], childEnv);
+        const { status } = await spawnCli([cliPath(), '--prompt', 'explain this function'], childEnv);
 
         expect(status).toBe(0);
         expect(mock.capturedModels()).toEqual(['mock-alpha']);

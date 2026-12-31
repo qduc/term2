@@ -23,8 +23,7 @@
     "url": "https://github.com/qduc/term2/issues"
   },
   "bin": {
-    "term2": "dist/cli.js",
-    "term2-web": "dist/web.js"
+    "term2": "dist/cli.js"
   },
   "exports": {
     ".": {

@@ -547,7 +547,7 @@ it(
       await promisify(execFile)('node', [builtCli, ...args], { cwd: workspace, env, timeout: 30_000 });
       return requestBodies.at(-1);
     };
-    expect(await run('seed conversation')).toMatchObject({ model: 'mock-alpha', reasoning_effort: 'low' });
+    expect(await run('--prompt', 'seed conversation')).toMatchObject({ model: 'mock-alpha', reasoning_effort: 'low' });
     const sourceFile = fs.readdirSync(conversations).find((file) => file.endsWith('.jsonl'))!;
     const sourceId = sourceFile.slice(0, -6);
     expect(

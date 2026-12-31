@@ -14,7 +14,7 @@ Set a goal with `--goal` and term2 keeps working toward it across resumes and co
 
 ![term2 in the terminal tracing a one-cent invoice rounding bug to its cause, fixing it, adding a regression test and running the tests](docs/demo/terminal.gif)
 
-**In the browser** (`term2-web`), same approval mode: pick smart auto-approve, ask for a CSV export endpoint, and watch it write the code and tests.
+**In the browser** (`term2 --web`), same approval mode: pick smart auto-approve, ask for a CSV export endpoint, and watch it write the code and tests.
 
 ![term2 in the browser: smart auto-approve selected, a CSV export requested, tool activity, and the finished summary](docs/demo/web.gif)
 
@@ -29,7 +29,7 @@ Both runs use the same small invoicing API as a stand-in project, on a ChatGPT l
 - **Memory across sessions.** Persistent project memory is on by default and shared across a repo's worktrees.
 - **Runs that survive a bad network.** 2.9.0 retries dropped and cut-off model streams (6 retries by default, up from 2) and keeps only the retried answer.
 - **Leave it running.** `/detach` or closing the terminal leaves the session working in the background daemon, and prints how to rejoin.
-- **One session, three ways in.** Use the terminal UI, a local browser interface (`term2-web`), or an editor that speaks ACP, such as Zed or JetBrains Air. They share a background daemon, so a session started in the terminal also shows up in the browser, where you can read it and follow a running turn live. To continue or approve it, use the terminal.
+- **One session, three ways in.** Use the terminal UI, a local browser interface (`term2 --web`), or an editor that speaks ACP, such as Zed or JetBrains Air. They share a background daemon, so a session started in the terminal also shows up in the browser, where you can read it and follow a running turn live. To continue or approve it, use the terminal.
 - **Your model, your account.** Log in with ChatGPT/Codex or Grok, use an OpenAI or OpenRouter key, or add Anthropic, Gemini or a local endpoint (Ollama, llama.cpp). Switch with `/model`.
 - **Subagents and background tasks.** Explorer, worker and reviewer subagents, and background tasks you can follow or stop. Subagents can optionally run on [Claude Code or Antigravity](https://qduc.github.io/term2/modes/subagents/#run-subagents-on-claude-code-or-antigravity-optional).
 - **Sessions you can return to.** Resume or fork a saved conversation, run it headless from a script, or work on a remote project over SSH (experimental).
@@ -64,27 +64,39 @@ OpenRouter and Grok are built in. Anthropic, Gemini and local endpoints are adde
 
 Ask it to explain the project, fix a bug or build a feature. Valid workspace edits apply without a prompt, and shell commands ask first under the default settings. Review the diff before you commit.
 
-**Phone: [Term2 Connect](https://qduc.github.io/term2/remote/connect/) (preview).** Check `term2 --help` for `--server` (not in 2.7.0). On your computer, run:
+Choose coding or your Assistant, then choose where to use it:
+
+| Access | Coding | Assistant |
+| --- | --- | --- |
+| Terminal | `term2` | `term2 assistant` |
+| Browser on this machine | `term2 --web` | `term2 assistant --web` |
+| Paired device on your LAN | `term2 --lan` | `term2 assistant --lan` |
+| Term2 Connect | `term2 --remote` | `term2 assistant --remote` |
+| One request, then exit | `term2 --prompt "Review this change"` | `term2 assistant --prompt "Review my priorities"` |
+
+**Upgrading:** replace `term2-web` with `term2 --web` and `term2 "request"` with `term2 --prompt "request"`. Bare words are commands, not one-off requests. Use `term2 -- assistant` to send the literal word `assistant`. `-p` still selects a provider. Existing `--assistant`, `--once` (Assistant) and `--server` invocations remain supported.
+
+**Phone: [Term2 Connect](https://qduc.github.io/term2/remote/connect/) (preview).** On your computer, run:
 
 ```bash
-term2 --server
+term2 --remote
 ```
 
 1. Answer **y** for remote access. Sign in with GitHub and confirm the computer name and matching code. Only approve your own request: this account can control Term2 while the computer is connected.
 2. Add your project in the local browser interface. Keep the terminal open and the computer awake.
 3. Scan the QR code or [open Term2 Connect](https://connect.term2.dev/account) on your phone. Sign in with the same account and choose **Open**. Start a web chat, review approvals and follow progress from your phone.
 
-Press Enter instead of **y** on first run to stay local. Once registered, `--server` reconnects automatically. See the [phone guide](https://qduc.github.io/term2/remote/connect/) for screenshots, background startup, self-hosting and revocation.
+Press Enter instead of **y** on first run to stay local. Once registered, `--remote` reconnects automatically. See the [phone guide](https://qduc.github.io/term2/remote/connect/) for screenshots, background startup, self-hosting and revocation.
 
-**Browser.** `term2-web` starts the web interface and its private gateway together:
+**Browser.** `term2 --web` starts the web interface and its private gateway together:
 
 ```bash
-term2-web
+term2 --web
 ```
 
 Open `http://127.0.0.1:3000`. It is local and single-user: pick a folder and grant it read-write or read-only, or start with `--read-only` to allow only read-only grants. Don't expose it to other people. See [web setup](https://qduc.github.io/term2/remote/web-gateway/).
 
-For your own phone or laptop on a trusted LAN, run `term2-web --lan`. Verify the HTTPS certificate fingerprint against the terminal, then scan the QR code or enter the six-digit code. Manage browsers in **Settings → Devices** on localhost. `--lan --no-tls` uses unencrypted HTTP, including for pairing. `--lan --no-auth` skips pairing and grants owner access to **anyone who can reach the listener**.
+For your own phone or laptop on a trusted LAN, run `term2 --lan`. Verify the HTTPS certificate fingerprint against the terminal, then scan the QR code or enter the six-digit code. Manage browsers in **Settings → Devices** on localhost. `--lan --no-tls` uses unencrypted HTTP, including for pairing. `--lan --no-auth` skips pairing and grants owner access to **anyone who can reach the listener**.
 
 **Editor.** Point an ACP client at:
 
@@ -98,7 +110,7 @@ Hosted providers receive the conversation context and tool results for your requ
 
 ## Assistant mode
 
-On Linux and macOS, run `term2 --assistant` from any folder. Give the assistant
+On Linux and macOS, run `term2 assistant` from any folder. Give the assistant
 a goal or just say hello. It resumes one conversation, automatically
 summarizes older turns and keeps a short project handoff. Ordinary Term2 chats
 stay separate. The assistant uses your Term2 providers and reasoning settings.
@@ -108,7 +120,7 @@ assistant. It looks at your smart models, favorites, balanced models and default
 preferring a subscription when available. Press Enter to accept or type a name
 to search. The choice stays with the assistant across terminal and Connect
 chats, even when your regular Term2 model changes. To change it later, run
-`term2 --assistant --onboard`. If you haven't configured a model yet, the
+`term2 assistant --onboard`. If you haven't configured a model yet, the
 terminal walks you through provider setup.
 
 After model selection you're in the shared conversation. The assistant acts
@@ -122,8 +134,8 @@ substantial coding tasks by default, then review and verify the results. It hand
 questions and quick fixes directly. You can ask it to do the work itself instead.
 This default does not change ordinary Term2 chats.
 
-Run `term2 --assistant --server` (default port 3001) and open the local address
-it prints. Use `term2 --assistant` for the same desk in the terminal. Both
+Run `term2 assistant --web` (default port 3001) and open the local address
+it prints. Use `term2 assistant` for the same desk in the terminal. Both
 continue your existing Assistant conversation and use its workspace.
 
 The Assistant sends explicit messages with `tell_user`, can keep working or
@@ -134,7 +146,7 @@ conversation. Ordinary model prose is discarded, not stored as a scratchpad.
 This separation is not an access boundary. Tool inputs and results can still
 appear in activity and session history.
 
-For a one-off request, run `term2 --assistant --once 'Review my open commitments'`.
+For a one-off request, run `term2 assistant --prompt 'Review my open commitments'`.
 Only explicit messages go to standard output, separated by blank lines. A silent
 turn can succeed with empty output; check the exit status for errors. For a
 worker that must use a specific model, ask for a background review and name
@@ -167,13 +179,15 @@ enabled. Earlier messages remain in history. Clearing context does not
 erase data, cancel background work or change your goal.
 
 ```bash
-term2 --assistant --home                  # Print the local Git home
-term2 --assistant                         # Pick up recent work in the shared chat
-term2 --assistant --onboard               # Change your assistant model
-term2 --assistant --add api ./api HEAD    # Add an isolated worktree
-term2 --assistant --status                # Show projects and local changes
-term2 --assistant --once "What needs my attention?"
-term2 --assistant --server                # Optional Connect access on port 3001
+term2 assistant --home                  # Print the local Git home
+term2 assistant                         # Pick up recent work in the shared chat
+term2 assistant --onboard               # Change your assistant model
+term2 assistant --add api ./api HEAD    # Add an isolated worktree
+term2 assistant --status                # Show projects and local changes
+term2 assistant --prompt "What needs my attention?"
+term2 assistant --web                   # Local browser on port 3001
+term2 assistant --lan                   # HTTPS and device pairing on your LAN
+term2 assistant --remote                # Optional Connect access on port 3001
 ```
 
 First use requires Git and creates `assistant/` under Term2's data directory.
@@ -185,8 +199,8 @@ checkout hooks. The source repository gains a branch and worktree registration.
 The assistant uses the local daemon. The optional server has its own Connect
 registration. Pairing it gives that account access to the assistant conversation,
 including terminal messages, and the desk workspace while the server runs.
-Choose `--server --name NAME` for another computer. Use
-`term2 --assistant --logout-connect` to forget its local registration.
+Choose `--remote --name NAME` for another computer. Use
+`term2 assistant --logout-connect` to forget its local registration.
 
 ## Common commands
 
@@ -200,9 +214,9 @@ Type `/` to browse commands, or type a name to narrow the list.
 | Resume a conversation       | `term2 --resume`; `term2 --resume ls` lists saved sessions    |
 | Try another approach        | `term2 --resume <session-id> --fork`                          |
 | Work over SSH               | `term2 --ssh user@host --remote-dir /path/to/project`         |
-| Ask a one-off question      | `term2 "Explain the difference between a merge and a rebase"` |
+| Ask a one-off question      | `term2 --prompt "Explain the difference between a merge and a rebase"` |
 
-A prompt on the command line runs non-interactively and never asks: anything that would wait for a person is refused. See the [scripting guide](https://qduc.github.io/term2/using-term2/non-interactive/), including the [migration notes for 1.x](https://qduc.github.io/term2/using-term2/non-interactive/#upgrading-from-1x).
+`--prompt` runs non-interactively and never asks: anything that would wait for a person is refused. See the [scripting guide](https://qduc.github.io/term2/using-term2/non-interactive/), including the [migration notes for 1.x](https://qduc.github.io/term2/using-term2/non-interactive/#upgrading-from-1x).
 
 On supported platforms, sessions default to a per-user background daemon that starts on first use and exits after ten idle minutes. `term2 daemon status` and `term2 daemon stop` manage it; `--in-process` skips it. See the [daemon reference](docs/reference/local-daemon.md).
 

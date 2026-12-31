@@ -42,13 +42,13 @@ Start with the symptom that matches what you see. If you need a configuration fi
 
 ### 4. Non-Interactive Tool Execution Fails
 
-**Symptom**: Running `term2 "do something that writes a file"` outputs text but makes no modifications.
+**Symptom**: Running `term2 --prompt "do something that writes a file"` outputs text but makes no modifications.
 
 **Explanation**: A headless run never asks. Without flags, only work that needs no approval runs (edits inside the workspace, sandboxed shell commands); anything else is refused. With the sandbox off, most shell commands need approval. For a refusal, check stderr or the JSON event `approval_rejected`. The process can still exit with code 0.
 
 **Fix**: Pass `--auto-approve` to let the approval reviewer decide, or `--approval-mode always` to skip review:
 ```bash
-term2 --auto-approve "Fix the typo in README.md"
+term2 --auto-approve --prompt "Fix the typo in README.md"
 ```
 
 ### 5. Web Gateway Port or Socket Conflicts
@@ -88,11 +88,11 @@ Start with the [phone setup guide](/term2/remote/connect/). If a step fails:
 
 | Symptom | What to check |
 | :--- | :--- |
-| `--server` is unknown | Check `term2 --version` and `term2 --help`. Version 2.7.0 predates Connect. |
+| `--remote` is unknown | Check `term2 --version` and `term2 --help`. Older builds may use `--server` instead. |
 | No browser opened or the code expired | Open the printed account URL and enter the eight-character code. If five minutes have passed, stop the foreground server and start it again for a fresh code. Don't approve a code you didn't request. |
-| **My machines** is empty | Check the account ID on both devices and use the same service address. If you chose local only, restart `term2 --server` and answer **y**. |
+| **My machines** is empty | Check the account ID on both devices and use the same service address. If you chose local only, restart `term2 --remote` and answer **y**. |
 | The name is taken | Choose a unique name with `--name` during registration. Don't remove another computer unless you intend to revoke it. |
-| **Offline** or no **Open** button | Wake the computer. Check for **Remote online** in the foreground terminal or check `term2 --server status` for a background service. `term2-web` alone doesn't connect. |
+| **Offline** or no **Open** button | Wake the computer. Check for **Remote online** in the foreground terminal or check `term2 --remote status` for a background service. `term2 --web` alone doesn't connect. |
 | **Online** but chat won't connect | Online means the computer reached Connect. Choose **Test connection** on the account page. Some networks block WebRTC. Encrypted fallback depends on both the server version and the coordinator settings. If all available paths fail, try another network and choose **Retry**. |
 | **Relay busy** | The relay reached a traffic or connection limit. Allow at least 30 seconds before retrying. Check chat history before resending a message. |
 | A reply disappeared after a disconnect | Reopen the chat and check its history before resending. A task can keep running on the computer while your browser is disconnected. |

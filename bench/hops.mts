@@ -127,7 +127,7 @@ process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
   if (done) queueMicrotask(done);
   return true;
 }) as typeof write;
-process.argv = [process.execPath, path.join(repo, 'src/app/cli.ts'), 'hello'];
+process.argv = [process.execPath, path.join(repo, 'src/app/cli.ts'), '--prompt', 'hello'];
 
 let code: number;
 hook.enable();

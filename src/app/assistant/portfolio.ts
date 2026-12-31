@@ -90,7 +90,7 @@ function check(desk: string, show: boolean): number {
   const root = join(desk, 'projects');
   if (show) {
     console.log(text.trimEnd());
-    if (!projects.size) console.log('No projects yet. Use term2 --assistant --add NAME REPO [REF].');
+    if (!projects.size) console.log('No projects yet. Use term2 assistant --add NAME REPO [REF].');
   }
   let result = 0;
   for (const name of [...new Set([...projects.keys(), ...readdirSync(root)])].sort()) {
@@ -142,7 +142,7 @@ export function runPortfolio(desk: string, args: readonly string[]): number {
     if (args.length === 1 && (action === '--status' || action === '--check')) return check(desk, action === '--status');
     throw new Error('Use --add NAME REPO [REF], --status or --check');
   } catch (error) {
-    console.error('term2 --assistant:', error instanceof Error ? error.message : String(error));
+    console.error('term2 assistant:', error instanceof Error ? error.message : String(error));
     return 2;
   }
 }

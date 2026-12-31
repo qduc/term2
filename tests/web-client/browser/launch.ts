@@ -340,10 +340,12 @@ export async function launchWebApp(options: {
   }
   const cli = path.join(path.dirname(webLauncher), 'cli.js');
   const launcher = options.assistant
-    ? [cli, '--assistant', '--server', '--port', '0']
+    ? [cli, 'assistant', '--web', '--port', '0']
     : options.enroll
-    ? [cli, '--server']
-    : [webLauncher];
+    ? [cli, '--remote']
+    : process.env.TERM2_WEB_FLOW_LAUNCHER
+    ? [webLauncher]
+    : [cli, '--web'];
   const child = spawn(process.execPath, launcher, {
     cwd: world.workspace,
     env: { ...world.env, PORT: '0' },

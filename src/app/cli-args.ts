@@ -90,6 +90,7 @@ const opt = (names: string[], suffix: string, help: string, refusal?: string, va
 
 // Order follows the current CLI's Options section (source/cli.tsx).
 const FLAGS: readonly Flag[] = [
+  opt(['--prompt'], ' <text>', 'Run one prompt non-interactively', undefined, 'required'),
   opt(['-i', '--interactive'], '', 'Open the TUI and submit the positional prompt as its first input'),
   opt(['-m', '--model'], ' <model>', 'Model pattern or ID, supports provider/id and optional :<thinking>'),
   opt(['-p', '--provider'], ' <provider>', 'Override the configured provider (e.g. openai, openrouter)'),
@@ -177,20 +178,24 @@ export const helpText = (): string => `
 
   Everyday usage
     $ term2
-    $ term2 "explain this function"
+    $ term2 --prompt "explain this function"
+    $ term2 assistant
+    $ term2 assistant --lan
     $ term2 --resume
     $ term2 --resume <conversation-id>
-    $ term2 --resume <conversation-id> "Follow-up prompt"
+    $ term2 --resume <conversation-id> --prompt "Follow-up prompt"
     $ term2 --help
     $ term2 discord --help  (explicit sends, local approvals)
 
   Usage
-    $ term2 [options] [prompt...]
+    $ term2 [options] [--prompt <text>]
+    $ term2 [assistant] [--web | --lan [IPv4] | --remote] [--port <port>]
     $ term2 [options] --resume [conversation-id|ls]
 
   In a chat, type / to see available commands.
 
   Options
+        --prompt <text>                  Run once and exit; use -- before a literal prompt
     -i, --interactive                    Open the TUI and submit the positional prompt as its first input
     -m, --model <model>                  Model pattern or ID, supports provider/id and optional :<thinking>
     -p, --provider <provider>            Override the configured provider (e.g. openai, openrouter)
@@ -250,16 +255,22 @@ export const helpText = (): string => `
     $ term2 doctor antigravity [--no-live]   binary, version, containment, profile, login and network (a PONG run)
     $ term2 doctor claude [--no-live]        binary, version, login, containment, session and network (a PONG run)
 
+  Access (coding or assistant)
+    --web       Local browser only (coding: 3000, assistant: 3001)
+    --lan       Local browser and paired devices on your private network (HTTPS)
+    --remote    Local browser and optional remote access through Term2 Connect
+
   Personal assistant
-    $ term2 --assistant [prompt]     Continue your assistant in its private workspace
-    $ term2 --assistant --help       Projects, model guide and Connect
+    $ term2 assistant                  Continue your assistant in its private workspace
+    $ term2 assistant --prompt "Review my priorities"
+    $ term2 assistant --help           Projects, model guide and Connect
 
   Personal remote control (packaged web build)
     $ term2 --login-connect [--name <machine>] [--origin <coordinator>]
-    $ term2 --server [--port <port>] [--read-only] [--name <machine>] [--origin <coordinator>]
-    $ term2 --server --desk <directory> [--desk-model <provider/model>] [--port <port>]
+    $ term2 --remote [--port <port>] [--read-only] [--name <machine>] [--origin <coordinator>]
+    $ term2 --remote --desk <directory> [--desk-model <provider/model>] [--port <port>]
       Start the local UI. On first interactive use, choose whether to enable remote access.
-    $ term2 --server install|status|stop|uninstall   Manage an optional per-user persistent server
+    $ term2 --remote install|status|stop|uninstall   Manage an optional per-user persistent server
     $ term2 --logout-connect                        Disconnect and forget this host credential
 
   Gateway launcher (term2 serve)
@@ -412,10 +423,33 @@ function parseSubcommand(name: string, rest: readonly string[], globalFlagsSeen:
   return { kind: 'discord', argv: rest };
 }
 
+/** Only normalize the leading access option. Never rewrite a prompt or an option value. */
+export function accessArgs(args: readonly string[]): readonly string[] | undefined {
+  const [mode, ...rest] = args;
+  switch (mode) {
+    case '--browser':
+    case '--web':
+      return ['--web', ...rest];
+    case '--wifi':
+    case '--lan':
+      return ['--web', '--lan', ...rest];
+    case '--connect':
+    case '--remote':
+    case '--server':
+      return ['--server', ...rest];
+    case '--network':
+      throw new UsageError('Use --lan for your private network or --remote for Term2 Connect.');
+    default:
+      return undefined;
+  }
+}
+
 /** Pure: parses argv into one command. Throws on usage errors with the current CLI's messages where they apply. */
 export function parseCommandLine(argv: readonly string[]): Command {
-  if (argv[0] === '--assistant') return { kind: 'assistant', argv: argv.slice(1) };
-  if (['--server', '--login-connect', '--logout-connect'].includes(argv[0] ?? '')) {
+  if (argv[0] === 'assistant' || argv[0] === '--assistant') return { kind: 'assistant', argv: argv.slice(1) };
+  const access = accessArgs(argv);
+  if (access) return { kind: 'personal-server', argv: access };
+  if (['--login-connect', '--logout-connect'].includes(argv[0] ?? '')) {
     return { kind: 'personal-server', argv };
   }
   const positional: string[] = [];
@@ -452,6 +486,7 @@ export function parseCommandLine(argv: readonly string[]): Command {
         }
       }
       if (longName(flag) === '--resume' && raw.has('--resume')) throw new Error('--resume may only be specified once');
+      if (name === '--prompt' && raw.has(name)) throw new UsageError('--prompt may only be specified once');
       raw.set(longName(flag), value);
       continue;
     }
@@ -463,6 +498,8 @@ export function parseCommandLine(argv: readonly string[]): Command {
 
   if (raw.has('--help')) return { kind: 'help' };
   if (raw.has('--version')) return { kind: 'version' };
+  if (raw.has('--prompt') && (raw.has('--list-models') || raw.has('--grok-login') || raw.has('--codex-login')))
+    throw new UsageError('--prompt cannot be combined with model listing or login.');
   if (raw.has('--grok-login')) return { kind: 'login', provider: 'grok' };
   if (raw.has('--codex-login')) return { kind: 'login', provider: 'codex' };
   if (raw.has('--refresh') && !raw.has('--list-models'))
@@ -475,19 +512,28 @@ export function parseCommandLine(argv: readonly string[]): Command {
     return { kind: 'list-models', search: positional[0]?.trim() || null, refresh: raw.has('--refresh') };
   }
 
-  const prompt = positional.length > 0 ? positional.join(' ').trim() : null;
+  const explicit = textOf(raw, '--prompt');
+  if (explicit !== null && (positional.length || raw.has('--interactive') || !explicit.trim()))
+    throw new UsageError(
+      'Use --prompt "your request" by itself for a one-off request, or -i "your request" for the terminal.',
+    );
+  const prompt = explicit ?? (positional.length > 0 ? positional.join(' ').trim() : null);
   // An explicit empty prompt (`term2 ""`) shows help, unless a resume is requested.
   if (prompt === '' && !raw.has('--resume')) return { kind: 'help' };
 
   const options = buildSessionOptions(raw);
   const resume = textOf(raw, '--resume');
   if (resume === 'ls' || resume === 'list') {
-    if (positional.length > 0) throw new Error('--resume ls does not accept a prompt.');
+    if (prompt !== null) throw new Error('--resume ls does not accept a prompt.');
     if (options.fork) throw new Error('--fork cannot be combined with --resume ls.');
     return { kind: 'list-conversations', options };
   }
   if (prompt === null || raw.has('--interactive'))
     return { kind: 'interactive', prompt: prompt || null, options, refused: refusalFor(raw, 'interactive') };
+  if (!raw.size && argv[0] !== '--')
+    throw new UsageError(
+      'Unknown command. Use term2 --prompt "your request" to run once, or term2 assistant for your Assistant.',
+    );
   return { kind: 'headless', prompt, options, refused: refusalFor(raw, 'headless') };
 }
 

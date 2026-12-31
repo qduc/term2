@@ -6,10 +6,10 @@ background. Register this machine interactively first with `term2 --login-connec
 the service does not perform interactive registration. Installation is opt-in:
 
 ```text
-term2 --server install
-term2 --server status
-term2 --server stop
-term2 --server uninstall
+term2 --remote install
+term2 --remote status
+term2 --remote stop
+term2 --remote uninstall
 ```
 
 Install starts the service and configures it to start with the user manager.

@@ -30,7 +30,7 @@ items are stable and depended on by old conversation logs; they are not unfinish
 | Item | Reached by | Tier | Reason |
 | --- | --- | --- | --- |
 | Interactive TUI | `term2` | Core | The primary surface. |
-| Headless run | `term2 "<prompt>"`, `--json`, `-q`, `--show-reasoning` | Core | Scripts and the release smoke check depend on it. |
+| Headless run | `term2 --prompt "<prompt>"`, `--json`, `-q`, `--show-reasoning` | Core | Scripts and the release smoke check depend on it. |
 | Help and version | `-h`, `-v` | Core | First thing a broken install is asked. |
 | Model, provider and effort flags | `-m`, `-p`, `-r` | Core | Needed to start any session on a chosen model. |
 | Approval flags | `--auto-approve`, `--approval-mode`, `--show-review` | Core | They change what runs without a person. |

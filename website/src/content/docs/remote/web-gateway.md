@@ -5,29 +5,33 @@ description: Start the bundled local browser interface or run the private gatewa
 
 ## Personal remote control (preview)
 
-To use a web chat from your phone over the internet, follow the [Term2 Connect guide](/term2/remote/connect/). `term2 --server` starts the local interface and uses a saved registration if present. The `term2-web` launcher below stays local by default even when registered. Its optional LAN pairing is separate from Connect.
+To use a web chat from your phone over the internet, follow the [Term2 Connect guide](/term2/remote/connect/). `term2 --remote` starts the local interface and uses a saved registration if present. The `term2 --web` launcher below stays local by default even when registered. Its optional LAN pairing is separate from Connect.
+
+## Choose the workspace
+
+For your personal Assistant, run `term2 assistant --web` (default port 3001) or `term2 assistant --lan` for a paired device. Both open the Assistant's private workspace, not the project picker. Pair each browser separately for coding and Assistant. Assistant requires HTTPS and pairing on the LAN.
 
 ## Start the browser interface
 
 Install or update `@qduc/term2`, then run:
 
 ```bash
-term2-web
+term2 --web
 ```
 
-Open `http://127.0.0.1:3000`. The command starts both the browser app and its private gateway; you don't need a checkout, a separate build, or a pairing code. Press `Ctrl+C` to stop both. If port 3000 is already taken, run `term2-web --port 3001` (or `PORT=3001 term2-web`).
+Open `http://127.0.0.1:3000`. The command starts both the browser app and its private gateway; you don't need a checkout, a separate build, or a pairing code. Press `Ctrl+C` to stop both. If port 3000 is already taken, run `term2 --web --port 3001` (or `PORT=3001 term2 --web`).
 
 On your first visit, select **Connect**, then sign in with ChatGPT, use an API key, or connect a local or custom server. Choose a model and select **Continue setup**. Select **Browse** to choose a folder and confirm access; Term2 opens a draft for that folder. You can type a question before setup is complete, but you need a usable model to send it. A suggested question fills the draft without sending. Use the left sidebar to switch folders, start multiple chats in the same folder, or return to an earlier chat.
 
-The web app uses the same saved settings and provider credentials as the CLI. If you already set up a provider there, don't enter the key again. Start `term2-web` from the same shell environment if your CLI gets its credentials from environment variables. If a chat needs an API key that hasn't been configured, it will point you to **Settings**.
+The web app uses the same saved settings and provider credentials as the CLI. If you already set up a provider there, don't enter the key again. Start `term2 --web` from the same shell environment if your CLI gets its credentials from environment variables. If a chat needs an API key that hasn't been configured, it will point you to **Settings**.
 
 This is a single-user interface bound to loopback by default. You can pick a folder the user running Term2 can read and grant it read-and-write or read-only access. Approval mode controls which actions ask for approval. To allow only read-only grants, pass `--read-only`:
 
 ```bash
-term2-web --read-only
+term2 --web --read-only
 ```
 
-Unlike `term2-web`, a separately run `term2 serve` gateway stays read-only unless you pass `--allow-write`.
+Unlike `term2 --web`, a separately run `term2 serve` gateway stays read-only unless you pass `--allow-write`.
 
 In a writable session, a direct foreground shell call can request a one-time escape from the shell sandbox. The configured approval mode governs that request; an approved command can access files outside the selected folder. Read-only sessions cannot grant a shell escape.
 
@@ -35,7 +39,7 @@ The gateway stays private: the launcher uses a temporary Unix socket on macOS an
 
 ## Pair your own devices on a trusted LAN
 
-Run `term2-web --lan` to add an HTTPS listener while keeping the local HTTP address. If several private IPv4 addresses are available, choose one explicitly, for example `term2-web --lan 192.168.1.10 --port 3001`. The port applies to both addresses. Do not forward it to the internet.
+Run `term2 --lan` to add an HTTPS listener while keeping the local HTTP address. If several private IPv4 addresses are available, choose one explicitly, for example `term2 --lan 192.168.1.10 --port 3001`. The port applies to both addresses. Do not forward it to the internet.
 
 1. Scan the terminal QR code or open the printed LAN URL on your device. The QR code contains the pairing secret; keep the terminal output private.
 2. The certificate is self-signed. Before accepting a browser warning, compare the certificate's SHA-256 fingerprint with the terminal. If you can't verify it, don't continue.
@@ -53,11 +57,11 @@ The certificate, private key and hashed device tokens live under `~/.term2/web-l
 
 | Command | LAN transport | Access |
 | --- | --- | --- |
-| `term2-web --lan` | HTTPS (generated certificate) | Pairing |
-| `term2-web --lan --cert chain.pem --key key.pem` | HTTPS (your certificate) | Pairing |
-| `term2-web --lan --no-tls` | HTTP | Pairing |
-| `term2-web --lan --no-auth` | HTTPS | Unrestricted |
-| `term2-web --lan --no-auth --no-tls` | HTTP | Unrestricted |
+| `term2 --lan` | HTTPS (generated certificate) | Pairing |
+| `term2 --lan --cert chain.pem --key key.pem` | HTTPS (your certificate) | Pairing |
+| `term2 --lan --no-tls` | HTTP | Pairing |
+| `term2 --lan --no-auth` | HTTPS | Unrestricted |
+| `term2 --lan --no-auth --no-tls` | HTTP | Unrestricted |
 
 Supply both PEM files together. The certificate must include the selected LAN IP as an IP subject alternative name, and the browser must trust its issuer to avoid a warning.
 

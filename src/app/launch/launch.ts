@@ -1,7 +1,8 @@
 /** Dispatch for the direct executable's modes. Each mode loads only when chosen, so ACP's stdout and a headless start stay light. */
 import type { DirectLaunchRequest } from './launch-types.js';
 
-export const INTERACTIVE_TERMINAL_REQUIRED = 'term2 needs an interactive terminal; for one-shot use: term2 "<prompt>"';
+export const INTERACTIVE_TERMINAL_REQUIRED =
+  'term2 needs an interactive terminal; for one-shot use: term2 --prompt "<prompt>"';
 
 /** The headless runner, loaded only for a headless run: a static re-export initialized it for every mode. */
 export async function loadDirectHeadless(): Promise<typeof import('./launch-headless.js').runDirectHeadlessOnHost> {

@@ -3,16 +3,33 @@ title: CLI Flags Reference
 description: Command-line flags for term2 and term2 serve.
 ---
 
+## Choose a workspace and interface
+
+| Interface | Coding in your project | Personal Assistant |
+| --- | --- | --- |
+| Terminal | `term2` | `term2 assistant` |
+| [Local browser](/term2/remote/web-gateway/) | `term2 --web` | `term2 assistant --web` |
+| Paired browser on a private network | `term2 --lan` | `term2 assistant --lan` |
+| [Term2 Connect](/term2/remote/connect/) | `term2 --remote` | `term2 assistant --remote` |
+| [One request](/term2/using-term2/non-interactive/) | `term2 --prompt "Review this diff"` | `term2 assistant --prompt "Review my priorities"` |
+
+Put the access flag directly after `term2` or `term2 assistant`. `--browser`, `--wifi`, and `--connect` are aliases for `--web`, `--lan`, and `--remote`, respectively. Choose either LAN pairing or Connect, not both.
+
+**Upgrading:** Replace `term2-web` with `term2 --web` and `term2 "request"` with `term2 --prompt "request"`. `--assistant` and `--server` still work as aliases for `assistant` and `--remote`.
+
 ## Interactive & Non-Interactive CLI (`term2`)
 
 ```
 Usage:
-  $ term2 [options] [prompt...]
+  $ term2 [options]
+  $ term2 [options] -i "initial message"
+  $ term2 [options] --prompt "request"
   $ term2 [options] --resume [conversation-id|ls]
 ```
 
 | Flag | Alias | Type | Default | Description |
 | :--- | :---: | :--- | :--- | :--- |
+| `--prompt` | — | String | — | Send one request and exit. `-p` selects a provider. |
 | `--interactive` | `-i` | Boolean | `false` | Open the TUI and submit the positional prompt as its first input. |
 | `--lite` | `-l` | Boolean | `false` | Start in the Bare profile. |
 | `--profile <name>` | — | String | Saved profile (Bare on fresh settings) | Select a profile. `standard`, `full` and `lite` resolve to Bare. |
@@ -73,23 +90,23 @@ See [sandbox network access](/term2/safety/sandbox/) for platform details and th
 
 ---
 
-## Term2 Connect (`term2 --server`)
+## Term2 Connect (`term2 --remote`)
 
 Put the command first. These commands manage [personal remote access](/term2/remote/connect/), not the private `term2 serve` gateway.
 
 | Command | Effect |
 | :--- | :--- |
-| `term2 --server` | Start the local browser interface and connect if already registered. On first interactive use, prompt for remote access (default: no). |
+| `term2 --remote` | Start the local browser interface and connect if already registered. On first interactive use, prompt for remote access (default: no). |
 | `term2 --login-connect` | Register this computer with a five-minute confirmation code, then exit without starting a server. |
 | `term2 --logout-connect` | Disconnect remote access and forget the local registration. Use **Remove** on the account page to revoke it there too. |
-| `term2 --server install` | Start a registered computer's per-user service and enable startup at login on Linux (systemd) or macOS. Uses defaults, including read-write access. |
-| `term2 --server status` | Show the service manager's status, not the status of a foreground server or a browser connection. |
-| `term2 --server stop` | Stop the service without removing its definition. |
-| `term2 --server uninstall` | Stop and remove the service, keeping the registration. |
+| `term2 --remote install` | Start a registered computer's per-user service and enable startup at login on Linux (systemd) or macOS. Uses defaults, including read-write access. |
+| `term2 --remote status` | Show the service manager's status, not the status of a foreground server or a browser connection. |
+| `term2 --remote stop` | Stop the service without removing its definition. |
+| `term2 --remote uninstall` | Stop and remove the service, keeping the registration. |
 
-For first registration with `--server` or `--login-connect`, use `--name <machine>` to override the hostname and `--origin <url>` to override `https://connect.term2.dev`. Names must start with a letter or digit and use 1–48 ASCII letters, digits, hyphens or underscores. The origin must be HTTPS or `http://127.0.0.1:PORT` for local testing.
+For first registration with `--remote` or `--login-connect`, use `--name <machine>` to override the hostname and `--origin <url>` to override `https://connect.term2.dev`. Names must start with a letter or digit and use 1–48 ASCII letters, digits, hyphens or underscores. The origin must be HTTPS or `http://127.0.0.1:PORT` for local testing.
 
-Foreground `--server` also accepts `--port <port>` (overrides `PORT`, default 3000) and `--read-only` for folder access. Service commands don't accept these flags. Use `term2-web` for a local-only launch that ignores Connect registration.
+Foreground `--remote` also accepts `--port <port>` (overrides `PORT`, default 3000) and `--read-only` for folder access. Service commands don't accept these flags. Use `term2 --web` for a local-only launch that ignores Connect registration.
 
 ## Web Gateway Launcher (`term2 serve`)
 

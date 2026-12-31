@@ -71,7 +71,7 @@ try {
   if (has('--record')) await record(cli);
   else {
     if (!installedEntry || has('--web')) {
-      await smokeWeb(join(dirname(cli), installedEntry ? 'web.js' : 'term2-web'));
+      await smokeWeb(cli);
     }
     await replayAll(cli);
     if (has('--sandbox-shell')) await smokeSandboxedShell(cli);
@@ -278,16 +278,16 @@ function cliVersion(cli: string): string {
 async function smokeWeb(bin: string): Promise<void> {
   const env = { ...isolatedEnv(), PORT: '0' };
   mkdirSync(env.HOME!, { recursive: true });
-  const [command, args] = cliInvocation(bin, []);
+  const [command, args] = cliInvocation(bin, ['--web']);
   const child = spawn(command, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
     const origin = await new Promise<string>((resolve, reject) => {
-      deadline = setTimeout(() => reject(new Error('term2-web did not become ready')), 20_000);
+      deadline = setTimeout(() => reject(new Error('term2 --web did not become ready')), 20_000);
       child.once('error', reject);
-      void closed.then((code) => reject(new Error(`term2-web exited with code ${code}`)));
+      void closed.then((code) => reject(new Error(`term2 --web exited with code ${code}`)));
       child.stderr.on('data', (chunk) => (output += chunk));
       child.stdout.on('data', (chunk) => {
         output += chunk;
@@ -315,7 +315,7 @@ async function smokeWeb(bin: string): Promise<void> {
       }).once('error', reject);
     });
     if (foreignHostStatus !== 403) throw new Error(`Non-local Host was not refused (${foreignHostStatus})`);
-    console.log('[release-smoke] packaged term2-web served HTML, JavaScript and a signed gateway request');
+    console.log('[release-smoke] packaged term2 --web served HTML, JavaScript and a signed gateway request');
   } catch (error) {
     throw new Error(`Packaged web smoke failed: ${error}\n${output}`, { cause: error });
   } finally {
@@ -466,7 +466,7 @@ async function runTurn(
     { mode: 0o600 },
   );
   const approvalArgs = options.approvalMode ? ['--approval-mode', options.approvalMode] : ['--auto-approve'];
-  const [command, args] = cliInvocation(cli, [...approvalArgs, '-q', options.prompt ?? PROMPT]);
+  const [command, args] = cliInvocation(cli, [...approvalArgs, '-q', '--prompt', options.prompt ?? PROMPT]);
   const child = spawn(command, args, {
     cwd: workspace,
     env,

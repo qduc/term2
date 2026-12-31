@@ -3,18 +3,18 @@ title: Non-Interactive Mode
 description: Using term2 in scripts, automated pipelines, and CI/CD.
 ---
 
-When you provide a prompt argument on the command line, term2 executes non-interactively without launching the terminal UI:
+Use `--prompt` to send one request and exit without opening the terminal UI:
 
 ```bash
-term2 [options] [prompt...]
+term2 [options] --prompt "request"
 ```
 
 ## Basic Non-Interactive Queries
 
-Pass a prompt as a command-line argument.
+Quote the request as one argument. Bare words are reserved for commands: `term2 assistant` opens your Assistant, while `term2 --prompt "assistant"` sends that word to a coding session. Use `term2 -- --remote` to send a literal flag. For an interactive session with an initial message, use `term2 -i "request"`.
 
 ```bash
-term2 "Explain the purpose of package.json in this project"
+term2 --prompt "Explain the purpose of package.json in this project"
 ```
 
 A non-interactive run never asks: whatever would wait for a person is refused with a reason, and the model continues. The approval mode decides how much runs without asking:
@@ -36,7 +36,7 @@ In 1.4, leaving out `--auto-approve` disabled tools. Starting in 2.0, leaving it
 To let the approval reviewer decide requests beyond the workspace and the sandbox, pass `--auto-approve`:
 
 ```bash
-term2 --auto-approve "Run pnpm typecheck and fix any trivial lint errors"
+term2 --auto-approve --prompt "Run pnpm typecheck and fix any trivial lint errors"
 ```
 
 ## Output Formatting & Scripting
@@ -46,7 +46,7 @@ term2 --auto-approve "Run pnpm typecheck and fix any trivial lint errors"
 Use `-q` to suppress non-error diagnostics on stderr.
 
 ```bash
-SUMMARY=$(term2 -q "Explain what a TODO comment is")
+SUMMARY=$(term2 -q --prompt "Explain what a TODO comment is")
 ```
 
 ### JSON Mode (`--json`)
@@ -54,7 +54,7 @@ SUMMARY=$(term2 -q "Explain what a TODO comment is")
 Use `--json` to write one JSON event per line to stdout.
 
 ```bash
-term2 --json "Explain common authentication security risks"
+term2 --json --prompt "Explain common authentication security risks"
 ```
 
 The conversation event stream can emit these `type` values: `approval_required`, `background_check_in_due`, `background_shell_completed`, `background_shell_output`, `background_shell_started`, `codex_rate_limits`, `command_message`, `context_compaction_completed`, `context_compaction_failed`, `context_compaction_started`, `cost_update`, `error`, `final`, `reasoning_delta`, `retry`, `retry_exhausted`, `subagent_approval_required`, `subagent_command_message`, `subagent_completed`, `subagent_interrupted`, `subagent_question`, `subagent_retry`, `subagent_started`, `subagent_streaming_text`, `subagent_streaming_tool`, `subagent_text_turn`, `subagent_tool_started`, `subagent_transferred`, `subagent_usage_update`, `text_delta`, `tool_call_streaming_delta`, `tool_dispatched`, `tool_recovery`, `tool_started`, `usage_update`, and `user_message_consumed_for_abort`. Non-interactive JSON also emits `approval_rejected` for a refusal and `completed` after success.
@@ -70,7 +70,7 @@ Summary measurement does not change the run outcome. If measurement fails, the r
 Stream thinking/reasoning deltas from reasoning-capable models (e.g. o1, o3, Grok, Claude with thinking) to standard error:
 
 ```bash
-term2 --show-reasoning "Solve this mathematical recurrence relation"
+term2 --show-reasoning --prompt "Solve this mathematical recurrence relation"
 ```
 
 ## Pauses and Exit Codes

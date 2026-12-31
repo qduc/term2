@@ -71,11 +71,15 @@ async function runWithPausedStdout(then: 'read' | 'close'): Promise<PausedRun> {
     prepare: prepareProject(address.port),
   });
   const cwd = join(lease.root, 'project');
-  const child = spawn(process.execPath, [testCliPath(join(process.cwd(), 'dist/cli.js')), '--json', 'Say it.'], {
-    cwd,
-    env: lease.env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child = spawn(
+    process.execPath,
+    [testCliPath(join(process.cwd(), 'dist/cli.js')), '--json', '--prompt', 'Say it.'],
+    {
+      cwd,
+      env: lease.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   const deadline = setTimeout(() => child.kill('SIGKILL'), 45_000);
   try {
     child.stdout.pause();
@@ -187,7 +191,7 @@ async function runUntilReaderLeaves(mode: 'json' | 'text'): Promise<{
   const lease = await createIsolatedWorkspaceLease({ prepare: prepareProject(address.port) });
   const cwd = join(lease.root, 'project');
   const cli = testCliPath(join(process.cwd(), 'dist/cli.js'));
-  const child = spawn(process.execPath, [cli, ...(mode === 'json' ? ['--json'] : []), 'Say it in lines.'], {
+  const child = spawn(process.execPath, [cli, ...(mode === 'json' ? ['--json'] : []), '--prompt', 'Say it in lines.'], {
     cwd,
     env: lease.env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -218,7 +222,7 @@ async function runUntilReaderLeaves(mode: 'json' | 'text'): Promise<{
     const requestsBeforeResume = bodies.length;
     const resumed = await lease.runCli({
       cwd,
-      args: [...(mode === 'json' ? ['--json'] : []), '--resume', 'last', 'Continue.'],
+      args: [...(mode === 'json' ? ['--json'] : []), '--resume', 'last', '--prompt', 'Continue.'],
       deadlineMs: 20_000,
     });
     return {

@@ -314,7 +314,7 @@ row(
   async () => {
     const s = await scenario(okScript('Hello there.'));
     try {
-      const r = await runCli(s, ['say hello']);
+      const r = await runCli(s, ['--prompt', 'say hello']);
       assert.equal(r.code, 0, r.stderr);
       assert.equal(r.stdout, 'Hello there.\n');
       assert.equal(r.stderr, '');
@@ -360,7 +360,7 @@ row(
 row('R2', 'follow-up after success: prior user is raw, notice only on the live request', async () => {
   const s = await scenario(okScript('Hello there.'));
   try {
-    const r = await runCli(s, ['say hello']);
+    const r = await runCli(s, ['--prompt', 'say hello']);
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stdout, 'Hello there.\n');
     assert.equal(r.stderr, '');
@@ -394,7 +394,7 @@ row('R2', 'follow-up after success: prior user is raw, notice only on the live r
 row('R3', 'HTTP 500: exact stderr, failed terminal, follow-up request is user, user', async () => {
   const s = await scenario(() => ({ status: 500, json: { error: { message: 'boom', type: 'server_error' } } }));
   try {
-    const r = await runCli(s, ['say hello']);
+    const r = await runCli(s, ['--prompt', 'say hello']);
     assert.equal(r.code, 1);
     assert.equal(r.stdout, '');
     assert.equal(r.stderr, 'error 500 boom\n');
@@ -425,7 +425,7 @@ row('R4', 'truncated stream: stdout exactly "partial", one error line, follow-up
     actions: [{ data: chunk({ role: 'assistant', content: 'partial' }) }, { wait: 100 }, { destroy: true }],
   }));
   try {
-    const r = await runCli(s, ['say hello']);
+    const r = await runCli(s, ['--prompt', 'say hello']);
     assert.equal(r.code, 1);
     assert.equal(r.stdout, 'partial');
     const lines = r.stderr.split('\n').filter(Boolean);
@@ -465,7 +465,7 @@ row(
     ]) {
       const s = await scenario(twoFrames);
       try {
-        const run = startCli(s, ['say hello']);
+        const run = startCli(s, ['--prompt', 'say hello']);
         try {
           await waitForOutput(run, 'alpha beta', `${signal}: both frames shown`);
         } catch (error) {
@@ -504,7 +504,7 @@ row(
       actions: [{ data: chunk({ role: 'assistant', content: 'alpha ' }) }, { hold: true }],
     }));
     try {
-      const run = startCli(s, ['say hello']);
+      const run = startCli(s, ['--prompt', 'say hello']);
       try {
         await waitForOutput(run, 'alpha', 'first frame shown');
       } catch (error) {
@@ -554,7 +554,7 @@ row(
 row('R7', 'torn final line: reads ignore it, next append truncates it, interior corruption throws', async () => {
   const s = await scenario(okScript('Hello there.'));
   try {
-    const r = await runCli(s, ['say hello']);
+    const r = await runCli(s, ['--prompt', 'say hello']);
     assert.equal(r.code, 0, r.stderr);
     const file = onlyFile(s.convDir);
     const clean = fs.readFileSync(file);
@@ -724,7 +724,7 @@ row(
 row('R9', 'headless denies an unapproved shell call without side effects and continues', async () => {
   const s = await scenario((n) => (n === 1 ? chunkedTool() : { actions: textActions('Tool denied.') }));
   try {
-    const r = await runCli(s, ['say hello']);
+    const r = await runCli(s, ['--prompt', 'say hello']);
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stdout, 'Tool denied.\n');
     assert.equal(fs.existsSync(path.join(s.workspace, 'made-by-tool.txt')), false, 'no tool effect');
@@ -758,7 +758,7 @@ row(
         fs.mkdirSync(s.convDir, { recursive: true });
         for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(s.convDir, name), content);
         const before = snapshot(s.convDir);
-        const r = await runCli(s, ['say hello']);
+        const r = await runCli(s, ['--prompt', 'say hello']);
         assert.notEqual(r.code, 0, `${label}: must refuse`);
         assert.equal(r.stdout, '', `${label}: no answer`);
         assert.equal(s.requests.length, 0, `${label}: no provider call`);
@@ -771,7 +771,7 @@ row(
     const empty = await scenario(okScript('Hello there.'));
     try {
       fs.mkdirSync(empty.convDir, { recursive: true });
-      const r = await runCli(empty, ['say hello']);
+      const r = await runCli(empty, ['--prompt', 'say hello']);
       assert.equal(r.code, 0, r.stderr);
       assert.equal(r.stdout, 'Hello there.\n');
     } finally {
@@ -780,10 +780,10 @@ row(
 
     const convOnly = await scenario(okScript('Hello there.'));
     try {
-      const first = await runCli(convOnly, ['say hello']);
+      const first = await runCli(convOnly, ['--prompt', 'say hello']);
       assert.equal(first.code, 0, first.stderr);
       const kept = snapshot(convOnly.convDir);
-      const second = await runCli(convOnly, ['say again']);
+      const second = await runCli(convOnly, ['--prompt', 'say again']);
       assert.equal(second.code, 0, second.stderr);
       assert.equal(convFiles(convOnly.convDir).length, 2);
       const after = new Map(snapshot(convOnly.convDir));
@@ -828,7 +828,7 @@ row('R11', 'directness: the real executable loads none of the forbidden modules'
       "import { register } from 'node:module';\nregister(new URL('./hook.mjs', import.meta.url));\n",
     );
     const loadedLog = path.join(hookDir, 'loaded.txt');
-    const r = await runCli(s, ['say hello'], {
+    const r = await runCli(s, ['--prompt', 'say hello'], {
       execArgv: ['--import', pathToFileURL(path.join(hookDir, 'register.mjs')).href],
       env: { HEADLESS_LOADED_LOG: loadedLog },
     });
@@ -860,11 +860,11 @@ row('R11', 'directness: the real executable loads none of the forbidden modules'
 row('R12', 'home guard from a fake HOME: prompt, auto-approve, lite and no-prompt cases', async () => {
   const s = await scenario(okScript('Hello there.'));
   try {
-    const plain = await runCli(s, ['say hello'], { cwd: s.home });
+    const plain = await runCli(s, ['--prompt', 'say hello'], { cwd: s.home });
     assert.equal(plain.code, 0, plain.stderr);
     assert.equal(plain.stdout, 'Hello there.\n');
     const before = s.requests.length;
-    const autoApprove = await runCli(s, ['--auto-approve', 'say hello'], { cwd: s.home });
+    const autoApprove = await runCli(s, ['--auto-approve', '--prompt', 'say hello'], { cwd: s.home });
     assert.equal(autoApprove.code, 1);
     assert.equal(autoApprove.stdout, '');
     assert.equal(
@@ -872,7 +872,7 @@ row('R12', 'home guard from a fake HOME: prompt, auto-approve, lite and no-promp
       'Headless startup refused from the home or root directory. Start in a project directory.\n',
     );
     assert.equal(s.requests.length, before, 'refused before any provider call');
-    const lite = await runCli(s, ['--lite', '--auto-approve', 'say hello'], { cwd: s.home });
+    const lite = await runCli(s, ['--lite', '--auto-approve', '--prompt', 'say hello'], { cwd: s.home });
     assert.equal(lite.code, 0, lite.stderr);
     assert.equal(lite.stdout, 'Hello there.\n');
     assert.equal(s.requests.length, before + 1, 'lite from home reaches the provider once');
@@ -921,7 +921,7 @@ row('R15', 'stalled stream: retried once, a second stall ends the turn as failed
   });
   const s = await scenario(stalled, { maxModelStreamIdleMs: 300, retryAttempts: 2 });
   try {
-    const r = await runCli(s, ['say hello']);
+    const r = await runCli(s, ['--prompt', 'say hello']);
     assert.equal(r.code, 1, r.stderr);
     assert.equal(r.stdout, 'partial\npartial', 'the abandoned line is ended before the retry prints');
     assert.equal(s.requests.length, 2, 'one retry, not one per configured attempt');
@@ -959,7 +959,7 @@ row('R16', 'no reply-length cap: a removed maxStreamOutputChars still in setting
     { maxStreamOutputChars: 8 },
   );
   try {
-    const r = await runCli(s, ['say hello']);
+    const r = await runCli(s, ['--prompt', 'say hello']);
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stdout, 'kept over the limit\n');
     const facts = readFacts(onlyFile(s.convDir));
@@ -986,7 +986,7 @@ row('R17', 'late signal: a signal after the durable result never replaces its ex
       const signal = attempt % 2 ? 'SIGINT' : 'SIGTERM';
       const s = await scenario(script);
       try {
-        const run = startCli(s, ['say hello']);
+        const run = startCli(s, ['--prompt', 'say hello']);
         let sent = false;
         run.child[stream].on('data', () => {
           if (sent || !(stream === 'stdout' ? run.out() : run.err()).endsWith(mark)) return;
@@ -1008,7 +1008,7 @@ row('R17', 'late signal: a signal after the durable result never replaces its ex
 row('R18', 'environment overrides reach the request', async () => {
   const s = await scenario(okScript('Hello there.'));
   try {
-    const r = await runCli(s, ['say hello'], { env: { TERM2_SUPERVISED: '1' } });
+    const r = await runCli(s, ['--prompt', 'say hello'], { env: { TERM2_SUPERVISED: '1' } });
     assert.equal(r.code, 0, r.stderr);
     assert.equal(s.requests[0].max_tokens, 8192);
   } finally {
@@ -1046,7 +1046,7 @@ for (const [index, { configured, args, reject }] of [
       try {
         const settingsFile = path.join(s.home, '.local', 'state', 'term2-nodejs', 'settings.json');
         const savedSettings = fs.readFileSync(settingsFile);
-        const r = await runCli(s, [...args, 'select the configured profile']);
+        const r = await runCli(s, [...args, '--prompt', 'select the configured profile']);
         assert.equal(r.code, 1);
         assert.equal(r.stdout, '');
         assert.equal(r.stderr, `error Missing parent or Profile '${reject}'\n`);
@@ -1069,7 +1069,7 @@ for (const [index, { configured, args, reject }] of [
       fs.writeFileSync(path.join(s.workspace, 'AGENTS.md'), 'HEADLESS_PROFILE_CONTEXT_MARKER\n');
       const settingsFile = path.join(s.home, '.local', 'state', 'term2-nodejs', 'settings.json');
       const savedSettings = fs.readFileSync(settingsFile);
-      const r = await runCli(s, [...args, 'select the configured profile']);
+      const r = await runCli(s, [...args, '--prompt', 'select the configured profile']);
       assert.equal(r.code, 0, r.stderr);
       assert.equal(r.stdout, 'Profile selected.\n');
       assert.equal(r.stderr, '');

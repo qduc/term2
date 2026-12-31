@@ -174,7 +174,7 @@ async function runHeadless(
       },
     }),
   );
-  const child = spawn('node', [builtCli, ...args, 'Check the runtime'], {
+  const child = spawn('node', [builtCli, ...args, '--prompt', 'Check the runtime'], {
     cwd,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

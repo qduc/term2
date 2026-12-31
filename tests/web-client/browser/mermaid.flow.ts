@@ -44,6 +44,26 @@ test('a mermaid fence renders as a diagram with its source one click away', asyn
   await expect(diagram.locator('svg')).toHaveCount(1);
 });
 
+test('an incomplete streamed diagram recovers when the rest of the fence arrives', async ({ page, launch }) => {
+  const prompt = 'Stream a diagram';
+  const app = await launch({
+    scripts: {
+      [prompt]: [{ text: '```mermaid\nflowchart TD\n A[', hold: 'partial', afterHoldText: 'Begin] --> B[Done]\n```' }],
+    },
+  });
+  await openDraftChat(page, app);
+  await send(page, prompt);
+  const turn = turns(page).first();
+  await app.model.held('partial');
+  try {
+    await expect(turn.getByText('diagram failed to render — showing source')).toBeVisible();
+  } finally {
+    app.model.release('partial');
+  }
+  await expectNoRunningTurn(page);
+  await expect(diagramOf(turn).locator('svg')).toContainText('Done');
+});
+
 test('a mermaid fence that fails to parse stays on screen as source', async ({ page, launch }) => {
   const prompt = 'Draw a broken flow';
   const broken = 'flowchart TD\n  A --> B\n  this is not valid mermaid >>> (';

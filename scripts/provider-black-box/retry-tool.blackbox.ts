@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { createIsolatedWorkspaceLease, writePtyTextAndSubmit } from './provider-test-harness.js';
 import { sendLine } from '../../tests/helpers/harness-waits.js';
+import { readHarnessApprovalReady } from '../../src/shared/lib/harness-input-idle.js';
 
 it('retries from the last tool result without re-executing the tool', async () => {
   const requests: Record<string, unknown>[] = [];
@@ -71,21 +72,25 @@ it('retries from the last tool result without re-executing the tool', async () =
   });
   const message = (text: string) => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
   try {
-    const idle = await child.waitForIdleInput();
+    await child.waitForIdleInput();
     await sendLine(child, lease.paths.idlePath, '/retry-tool');
     await child.waitForVisibleOutput('No tool call to retry.');
     expect(requests).toHaveLength(0);
+    const idle = child.readIdleGeneration();
     // submit-ok: the turn opens the 'Allow this action?' prompt that the test answers with y
     await writePtyTextAndSubmit(child, 'ORIGINAL_RETRY_INPUT');
     await child.waitForState(() => requests.length === 1);
     complete(0, [call('retry-call')]);
     await child.waitForVisibleOutput('Allow this action?');
+    await child.waitForState(() => readHarnessApprovalReady(lease.paths.idlePath)?.callId === 'retry-call');
     await child.write('y');
     await child.waitForState(() => requests.length === 2);
     expect(await readFile(join(lease.root, 'retry-effects.txt'), 'utf8')).toBe('x');
     complete(1, [message('ANSWER_TO_REMOVE')]);
     await child.waitForVisibleOutput('ANSWER_TO_REMOVE');
-    const nextIdle = await child.waitForIdleInput({ after: idle });
+    await child.waitForIdleInput({ after: idle });
+    await child.waitForSettled();
+    const nextIdle = child.readIdleGeneration();
     // submit-ok: the fixture holds the retry response open; complete(2) finishes it after the submit
     await writePtyTextAndSubmit(child, '/retry-tool');
     await child.waitForState(() => requests.length === 3);

@@ -172,11 +172,10 @@ it('edits and retracts pending steering while one turn crosses two manual approv
     expect(await readFile(join(lease.root, 'approval-effects.txt'), 'utf8')).toBe('x');
     await child.write('y');
     await child.waitForState(() => requests.length === 3);
+    const beforeDone = child.readIdleGeneration();
     complete(2, [message('TWO_APPROVALS_DONE')]);
     await child.waitForVisibleOutput('TWO_APPROVALS_DONE');
-    await child.waitForIdleInput({ after: 1 });
-    // `after: 1` is satisfied by an earlier idle edge, so it does not show the turn ended in the TUI: a
-    // message sent now would still steer the finished turn. Settled is the TUI's applied state: no turn, queue at rest.
+    await child.waitForIdleInput({ after: beforeDone });
     await child.waitForSettled();
     expect(requests).toHaveLength(3);
     expect(

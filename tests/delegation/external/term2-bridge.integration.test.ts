@@ -186,7 +186,9 @@ describe('Term2 bridge', () => {
     client.write('{not json');
     client.write(call(secret, 3, 'term2_shell', { command: 'id' }));
     client.write(call(secret, 4, 'term2_search_session', { query: 'x'.repeat(70_000) }));
-    client.write(call(secret, 5, 'term2_search_session', { query: 'real' }));
+    // A single write spans multiple drain turns. The saved chunk offset must
+    // neither replay junk nor lose the first valid line after the short ones.
+    client.write('x\n\n'.repeat(300) + call(secret, 5, 'term2_search_session', { query: 'real' }));
     // Lines are read in order: once the last one is answered, every earlier one has been handled.
     await expect.poll(() => client.answers.some((answer) => answer['id'] === 5)).toBe(true);
     expect(client.answers.map((answer) => answer['id'])).toEqual([5]);
@@ -266,6 +268,19 @@ describe('Term2 bridge', () => {
     expect(after.result.content[0]!.text).toContain('Term2 closed the bridge for this run');
     expect(Date.now() - started).toBeLessThan(5_000);
   }, 60_000);
+
+  it('does not execute calls buffered behind the line that closes the bridge', async () => {
+    const { host, progress } = recordingHost();
+    const logs: string[] = [];
+    const { env } = await open(host, {
+      refusedLimits: { lines: 0, bytes: Infinity },
+      log: (message) => logs.push(message),
+    });
+    const client = rawClient(env);
+    client.write('x\n' + call(env['TERM2_BRIDGE_SECRET']!, 1, 'term2_report_progress', { message: 'late' }));
+    await expect.poll(() => logs.some((line) => line.startsWith('Term2 bridge closed'))).toBe(true);
+    expect(progress).toEqual([]);
+  });
 
   it('rate-limits a flood: a burst is served, the rest are refused without reaching the session', async () => {
     const { host, searches } = recordingHost();

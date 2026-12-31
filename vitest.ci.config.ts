@@ -12,8 +12,7 @@ import provider from './vitest.provider-black-box.config.js';
 const configs: Record<string, UserConfig> = { guards, integration, e2e, provider };
 const plan: { tier: string; files: string[] }[] = JSON.parse(process.env.TERM2_CI_PLAN!);
 
-// Project values override the root one, and Vitest rejects projects in one
-// queue that disagree, so every project gets the CI value explicitly.
+// Project values override the root one, so set each queue's worker count explicitly.
 const maxWorkers = Number(process.env.TERM2_CI_MAX_WORKERS);
 if (!Number.isInteger(maxWorkers) || maxWorkers < 1) throw new Error('Expected a positive CI worker count');
 
@@ -33,18 +32,36 @@ class LongestFirstSequencer extends BaseSequencer {
   }
 }
 
-// One queue per runner. Retain each tier's setup, deadlines and file isolation.
+// The bridge measures worst-case event-loop latency and the loopback provider
+// deliberately uses a one-second idle window. Don't run either alongside builds,
+// CLI workers or each other: scheduler starvation is indistinguishable from a stall.
+const latencySensitive = new Set([
+  'tests/delegation/external/term2-bridge.integration.test.ts',
+  'tests/cli/network-recovery.integration.test.ts',
+]);
+
+// Retain each tier's setup, deadlines and file isolation.
 // Override include explicitly: Vite's extends merge concatenates include arrays,
 // which would run each complete tier instead of the assigned inventory.
 export default defineConfig({
   test: {
     maxWorkers,
     sequence: { sequencer: LongestFirstSequencer },
-    projects: plan
-      .filter(({ files }) => files.length)
-      .map(({ tier, files }) => ({
-        ...configs[tier],
-        test: { ...configs[tier].test, name: tier, include: files, maxWorkers },
-      })),
+    projects: plan.flatMap(({ tier, files }) => {
+      const config = configs[tier];
+      const regular = files.filter((file) => !latencySensitive.has(file));
+      const timing = files.filter((file) => latencySensitive.has(file));
+      return [
+        { name: tier, include: regular, maxWorkers },
+        {
+          name: `${tier}-timing`,
+          include: timing,
+          maxWorkers: 1,
+          sequence: { ...config.test?.sequence, groupOrder: 1 },
+        },
+      ]
+        .filter(({ include }) => include.length > 0)
+        .map((queue) => ({ ...config, test: { ...config.test, ...queue } }));
+    }),
   },
 });

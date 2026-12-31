@@ -12,7 +12,7 @@ function loadMermaid(): Promise<typeof import('mermaid').default> {
   return mermaidModule;
 }
 
-type DiagramState = 'rendering' | 'ready' | 'failed';
+type DiagramState = 'rendering' | 'ready' | { failedCode: string };
 
 /**
  * Renders a ```mermaid fence as a diagram: the picture by default, its source one click away,
@@ -25,7 +25,9 @@ export function MermaidBlock({ code }: { code: string }) {
   const holder = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<DiagramState>('rendering');
   const [showSource, setShowSource] = useState(false);
-  const failed = state === 'failed';
+  // A partial streamed fence can fail to parse. Only that revision failed;
+  // a later chunk must mount a fresh diagram unless the reader chose Source.
+  const failed = typeof state === 'object' && state.failedCode === code;
   const source = showSource || failed;
 
   useEffect(() => {
@@ -51,7 +53,7 @@ export function MermaidBlock({ code }: { code: string }) {
         await instance.ready;
         if (!cancelled) setState('ready');
       } catch {
-        if (!cancelled) setState('failed');
+        if (!cancelled) setState({ failedCode: code });
       }
     })();
     return () => {

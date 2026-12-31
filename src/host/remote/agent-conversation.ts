@@ -56,6 +56,11 @@ function answerId(turnId: string) {
   return `answer:${turnId}`;
 }
 
+// A delivery is conversation, not work. Never offer its raw call as a detail.
+function isWork(tool: WireTool) {
+  return tool.toolName !== 'tell_user';
+}
+
 /** The outcome log is immutable, but a rewind can remove a turn or just its answer.
  * Only a still-visible, accepted assistant message can supply the recorded answer. */
 function retainedResults(snapshot: WireSnapshot) {
@@ -109,7 +114,7 @@ export function agentConversation(snapshot: WireSnapshot) {
     const { turnId, outcome, finalText } = result;
     if (outcome !== 'completed' || result.retried || !finalText) continue;
     const rows = byTurn.get(turnId) ?? [];
-    const steps = snapshot.tools.some((tool) => tool.turnId === turnId)
+    const steps = snapshot.tools.some((tool) => tool.turnId === turnId && isWork(tool))
       ? reference(snapshot.sessionId, 'steps', turnId)
       : undefined;
     // Settlement can name the last delivery. Keep its position and ID, even for repeated text.
@@ -156,7 +161,7 @@ export function agentActivity(snapshot: WireSnapshot, turnId: string | null): Ag
   let currentTool: string | undefined;
   let hasSteps = false;
   for (const tool of snapshot.tools) {
-    if (tool.turnId !== turnId) continue;
+    if (tool.turnId !== turnId || !isWork(tool)) continue;
     hasSteps = true;
     if (tool.status === 'completed') {
       completed++;
@@ -223,10 +228,11 @@ export function agentDetail(snapshot: WireSnapshot, ref: string, offset: number)
       return textPage('Answer', result.finalText, offset);
   }
   for (const tool of snapshot.tools) {
+    if (!isWork(tool)) continue;
     if (reference(sessionId, 'steps', tool.turnId) === ref)
       return stepsPage(
         snapshot,
-        snapshot.tools.filter((item) => item.turnId === tool.turnId),
+        snapshot.tools.filter((item) => item.turnId === tool.turnId && isWork(item)),
         offset,
       );
     if (stepReference(sessionId, tool) === ref) {

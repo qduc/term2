@@ -103,7 +103,7 @@ export function AgentDetailButton({ sessionId, target, label, title }: {
   );
 }
 
-export function RemoteActivity() {
+export function RemoteActivity({ emptyText }: { emptyText?: string }) {
   const activity = useSessionView((v) => v.agent?.activity);
   const sessionId = useSessionView((v) => v.sessionId);
   if (!activity) return null;
@@ -115,7 +115,7 @@ export function RemoteActivity() {
     background ? `${background} in background` : null,
     pending > 1 ? `${pending} decisions waiting` : null,
   ].filter(Boolean);
-  if (!facts.length && !steps) return null;
+  if (!facts.length && !steps) return emptyText ?? null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 text-ui text-muted-foreground">
       {facts.length > 0 && <span className="inline-flex items-center gap-1.5"><ListChecks className="h-4 w-4 shrink-0" aria-hidden />{facts.join(' · ')}</span>}

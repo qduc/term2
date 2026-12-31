@@ -93,6 +93,30 @@ export function LiveStatusLine() {
   );
 }
 
+/** A silent handoff or worker wakeup isn't an unanswered user request. */
+export function AssistantNoReply() {
+  const shell = useShell();
+  const unanswered = useSessionView((v) => {
+    const last = v.turns.at(-1);
+    return last?.status === 'completed' && !!last.userText && !last.rolloverBrief && !last.text.trim() &&
+      !last.backgroundProgress && !v.session?.activeTurnId && !v.pendingInteraction &&
+      (!v.agent || (v.agent.activity.turnId === last.turnId && !v.agent.activity.background));
+  });
+  const pending = useChatFacts((f) => f.firstSendPending);
+  const disabled = useChatFacts((f) => f.composerDisabled);
+  const hasDraft = useShellState((s) => !!s.composer.input);
+  if (!unanswered || pending) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-ui text-muted-foreground">
+      <span role="status">The Assistant finished without a reply.</span>
+      <Button type="button" variant="outline" size="sm" disabled={disabled || hasDraft}
+        onClick={() => shell.composer.current?.setText('Please answer my last message without repeating any work already done.')}>
+        Draft a retry
+      </Button>
+    </div>
+  );
+}
+
 /** Seconds since the server-reported start of the running turn, ticked locally. */
 function TurnElapsed({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now());

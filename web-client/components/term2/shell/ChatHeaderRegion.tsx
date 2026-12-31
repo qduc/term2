@@ -31,13 +31,13 @@ export function ChatHeaderRegion() {
       {sessionId && <button type="button" aria-label={tasksPanelVisible ? 'Hide work activity' : 'Open work activity'}
         aria-describedby={runningCount ? 'assistant-task-status' : undefined}
         aria-expanded={tasksPanelVisible} onClick={() => dispatch({ type: 'TASKS_PANEL_TOGGLED' })}
-        className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-ui hover:bg-muted aria-expanded:bg-muted">
+        className="flex items-center gap-1.5 rounded-control px-2 py-2 text-ui hover:bg-muted aria-expanded:bg-muted">
         <ListChecks aria-hidden className="size-4" />Work
         {!!runningCount && <span id="assistant-task-status" className={needsYouCount ? 'text-warning' : 'text-brand-text'}>
           {needsYouCount ? `${needsYouCount} ${needsYouCount === 1 ? 'needs' : 'need'} you` : <>{runningCount}<span className="sr-only"> running</span></>}
         </span>}
       </button>}
-      {localControlEnabled && <button type="button" aria-label="Settings" className="rounded-lg p-2 hover:bg-muted" onClick={() => openSettings()}>
+      {localControlEnabled && <button type="button" aria-label="Settings" className="rounded-control p-2 hover:bg-muted" onClick={() => openSettings()}>
         <Settings aria-hidden className="size-4" />
       </button>}
     </header>

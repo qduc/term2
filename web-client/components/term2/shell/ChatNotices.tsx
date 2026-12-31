@@ -196,7 +196,7 @@ const ASSISTANT_PROMPTS = [
 export function DraftIntro() {
   if (useAssistantDesk()) return (
     <div className="mx-auto mb-6 max-w-lg text-center">
-      <h2 className="text-2xl font-semibold tracking-tight">What should I take care of?</h2>
+      <h2 className="text-title font-semibold">What should I take care of?</h2>
       <p className="mt-2 text-ui text-muted-foreground">I’ll coordinate the work and bring decisions back to you.</p>
     </div>
   );

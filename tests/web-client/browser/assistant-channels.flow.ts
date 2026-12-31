@@ -1,5 +1,26 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { expectNoRunningTurn, send, test } from './flow-helpers.js';
+
+// Observe the compact Connect feed, not the local browser's full transcript.
+async function remoteMessages(page: Page) {
+  const frame = await page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const id = new URL(location.href).searchParams.get('agentSession');
+        const stream = new EventSource(`/api/agent/sessions/${id}/events?format=agent-view-v1`);
+        stream.onmessage = ({ data }) => {
+          stream.close();
+          resolve(data);
+        };
+        stream.onerror = () => {
+          stream.close();
+          reject(new Error('Could not read remote conversation'));
+        };
+      }),
+  );
+  expect(frame).not.toContain('not a chat message');
+  return JSON.parse(frame).conversation.changed.map((row: { text: string }) => row.text);
+}
 
 test('the Assistant desk delivers explicit updates before work ends and reloads only public messages', async ({
   page,
@@ -26,6 +47,7 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
   try {
     await expect(page.getByText('Checking the desk.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop agent turn' })).toBeVisible();
+    expect(await remoteMessages(page)).toEqual([prompt, 'Checking the desk.']);
   } finally {
     app.model.release('working');
   }
@@ -35,6 +57,7 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
   await page.reload();
   await expect(page.getByText('Desk checked.', { exact: true })).toBeVisible();
   await expect(page.getByText('Checking the desk.', { exact: true })).toBeVisible();
+  expect(await remoteMessages(page)).toEqual([prompt, 'Checking the desk.', 'Desk checked.']);
   await expect(page.getByRole('log', { name: 'Conversation' })).not.toContainText(
     /not a chat message|tell_user|finish_silently|NOTES\.md/,
   );

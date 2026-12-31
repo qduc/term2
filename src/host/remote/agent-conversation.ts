@@ -1,7 +1,8 @@
-/** The remote transcript consists of human input and settled answers. Detail references are stable
+/** The remote transcript includes human input, explicit deliveries and settled answers. References are stable
  * selectors scoped to the caller's authorized session, never paths or a source of authority. */
 import { createHash } from 'node:crypto';
-import type { WireSnapshot, WireTool } from '../../protocol/wire.js';
+import type { WireMessage, WireSnapshot, WireTool } from '../../protocol/wire.js';
+import { ASSISTANT_DELIVERY_PREFIX } from '../../shared/assistant-delivery.js';
 import type { AgentActivity, AgentDetail, AgentMessage, AgentStep } from '../../shared/contracts/remote-agent.js';
 import { activeTaskStatus } from '../../session/activity.js';
 import { userRequest } from '../../shared/types/user-turn.js';
@@ -30,12 +31,24 @@ function preview(text: string, bytes: number) {
   return encoded.toString('utf8', 0, end);
 }
 
-function* prompts(snapshot: WireSnapshot) {
+export function isDelivery(message: WireMessage) {
+  return (
+    message.role === 'assistant' &&
+    !message.draft &&
+    !message.presentation?.withdrawn &&
+    message.id.startsWith(ASSISTANT_DELIVERY_PREFIX)
+  );
+}
+
+function* publicMessages(snapshot: WireSnapshot): Generator<AgentMessage> {
   for (const message of snapshot.messages) {
-    if (message.role !== 'user' || !message.turnId || message.draft || message.presentation?.withdrawn) continue;
+    const { id, role, turnId, text } = message;
+    if (!turnId || message.draft || message.presentation?.withdrawn) continue;
+    if (isDelivery(message)) yield { id, role: 'assistant', turnId, text };
+    if (role !== 'user') continue;
     // A rollover briefing contains internal context, including possible tool history.
-    if (message.text.startsWith('# Continuation briefing\n\nPrevious session: `')) continue;
-    yield { id: message.id, turnId: message.turnId, text: userRequest(message.text) };
+    if (text.startsWith('# Continuation briefing\n\nPrevious session: `')) continue;
+    yield { id, role, turnId, text: userRequest(text) };
   }
 }
 
@@ -46,11 +59,11 @@ function answerId(turnId: string) {
 /** The outcome log is immutable, but a rewind can remove a turn or just its answer.
  * Only a still-visible, accepted assistant message can supply the recorded answer. */
 function retainedResults(snapshot: WireSnapshot) {
-  const visible = new Map<string, string | null>();
+  const visible = new Map<string, WireMessage | null>();
   for (const message of snapshot.messages) {
     if (!message.turnId || message.draft || message.presentation?.withdrawn) continue;
     if (!visible.has(message.turnId)) visible.set(message.turnId, null);
-    if (message.role === 'assistant') visible.set(message.turnId, message.text);
+    if (message.role === 'assistant') visible.set(message.turnId, message);
   }
   const results = snapshot.turnResults ?? [];
   // A retry reuses the preceding prompt and can fail before writing a message.
@@ -67,26 +80,29 @@ function retainedResults(snapshot: WireSnapshot) {
     visible.has(results[parent]!.turnId)
       ? latest
       : undefined;
-  return results
+  const settled = results
     .filter((result) => visible.has(result.turnId) || result === retry)
     .map((result) =>
-      !result.finalText || result.finalText === visible.get(result.turnId) ? result : { ...result, finalText: null },
+      !result.finalText || result.finalText === visible.get(result.turnId)?.text
+        ? result
+        : { ...result, finalText: null },
     );
+  return { settled, visible };
 }
 
 export function agentConversation(snapshot: WireSnapshot) {
-  const settled = retainedResults(snapshot);
+  const { settled, visible } = retainedResults(snapshot);
   const turnIds = new Set(settled.slice(-MAX_TURNS).map((result) => result.turnId));
   const current = snapshot.activeTurnId ?? snapshot.sessionFault?.turnId ?? snapshot.reopenedInterruption?.turnId;
   if (current) turnIds.add(current);
   if (turnIds.size > MAX_TURNS) turnIds.delete(turnIds.values().next().value!);
   const results = settled.filter((result) => turnIds.has(result.turnId));
   const byTurn = new Map<string, AgentMessage[]>();
-  for (const message of prompts(snapshot)) {
+  for (const message of publicMessages(snapshot)) {
     const turnId = message.turnId;
     if (!turnIds.has(turnId)) continue;
     const rows = byTurn.get(turnId) ?? [];
-    rows.push({ id: message.id, turnId, role: 'user', text: message.text });
+    rows.push(message);
     byTurn.set(turnId, rows);
   }
   for (const result of results) {
@@ -96,7 +112,11 @@ export function agentConversation(snapshot: WireSnapshot) {
     const steps = snapshot.tools.some((tool) => tool.turnId === turnId)
       ? reference(snapshot.sessionId, 'steps', turnId)
       : undefined;
-    rows.push({ id: answerId(turnId), turnId, role: 'assistant', text: finalText, steps });
+    // Settlement can name the last delivery. Keep its position and ID, even for repeated text.
+    const last = visible.get(turnId);
+    const index = rows.findIndex((row) => row.id === last?.id);
+    if (index >= 0) rows[index] = { ...rows[index]!, steps };
+    else rows.push({ id: answerId(turnId), turnId, role: 'assistant', text: finalText, steps });
     byTurn.set(turnId, rows);
   }
   const rows = [...turnIds].flatMap((turnId) => byTurn.get(turnId) ?? []);
@@ -189,10 +209,11 @@ function stepsPage(snapshot: WireSnapshot, tools: readonly WireTool[], offset: n
 /** A finite read of one selected public result. Never dereference an artifact or an arbitrary filename. */
 export function agentDetail(snapshot: WireSnapshot, ref: string, offset: number): AgentDetail | null {
   const { sessionId } = snapshot;
-  for (const message of prompts(snapshot)) {
-    if (reference(sessionId, 'user', message.id) === ref) return textPage('Your message', message.text, offset);
+  for (const message of publicMessages(snapshot)) {
+    if (reference(sessionId, message.role, message.id) === ref)
+      return textPage(message.role === 'user' ? 'Your message' : 'Answer', message.text, offset);
   }
-  for (const result of retainedResults(snapshot)) {
+  for (const result of retainedResults(snapshot).settled) {
     if (
       result.outcome === 'completed' &&
       !result.retried &&

@@ -3,13 +3,15 @@ import type { DirectConnection } from '../in-process-direct-types.js';
 import type { ServerResult } from '../server-contracts.js';
 import type { ServerInteractions } from '../server-interactions.js';
 import { eventStream } from '../server-sse.js';
-import { agentDetail } from './agent-conversation.js';
+import { agentDetail, isDelivery } from './agent-conversation.js';
 import { createAgentObservation } from './agent-observation.js';
 
 const ACTIVITY_INTERVAL_MS = 3000;
 
 function immediate(event: WireEvent): boolean {
   switch (event.type) {
+    case 'message':
+      return isDelivery(event.payload.message);
     case 'subagent':
       return immediate(event.payload.event);
     case 'snapshot':

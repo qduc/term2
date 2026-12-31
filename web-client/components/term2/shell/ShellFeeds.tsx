@@ -49,8 +49,10 @@ export function ShellFeeds({ initialSessionId, authUserId }: { initialSessionId:
     const current = shell.store.get();
     const workspaceId = shell.facts.get().readyWorkspaceId;
     if (!current.openChat && !current.draft && !current.pageError && !current.panels.dialog && workspaceId) {
-      // The Assistant has a single conversation. Reopen it even without a deep link.
-      const deskChat = assistant && shell.data.chats.get().data.sessions.find(chat => chat.workspaceId === workspaceId);
+      // Match the daemon's most recently updated desk, not sidebar order (last human message).
+      const deskChat = assistant && shell.data.chats.get().data.sessions
+        .filter(chat => chat.workspaceId === workspaceId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
       if (deskChat) shell.ops.selectChat(deskChat.id);
       else dispatch({ type: 'NEW_DRAFT', workspaceId });
     }

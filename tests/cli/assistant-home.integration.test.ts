@@ -535,14 +535,36 @@ it('keeps the explorer response on the agent channel until the Assistant reports
       'Ask an explorer about notes.',
     ]);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('I’ll ask an explorer.');
-    expect(result.stdout).toContain('Your notes are in NOTES.md.');
+    expect(result.stdout).toBe('I’ll ask an explorer.\n\nYour notes are in NOTES.md.\n');
+    expect(result.stderr).not.toMatch(/\[tool\]|\[subagent:|explorer evidence/);
     expect(result.stdout).not.toContain('explorer evidence');
     expect(provider.requests()).toHaveLength(5);
     const childTools = provider.requests()[2].tools?.map((t) => t.function.name) ?? [];
     expect(childTools).not.toContain('tell_user');
     expect(childTools).not.toContain('finish_silently');
     expect(JSON.stringify(provider.requests()[3].messages)).toContain('explorer evidence');
+  } finally {
+    await provider.close();
+  }
+});
+
+it('separates messages delivered together and does not print their tool receipts', async () => {
+  const w = (world = createWorld('term2-channel-batch'));
+  const provider = await startLoopbackProvider({
+    turns: [
+      {
+        call: { tool: 'tell_user', args: { message: 'Build succeeded.' } },
+        calls: [{ tool: 'tell_user', args: { message: 'Deploy requires approval.' } }],
+      },
+      { text: 'Not for delivery.' },
+    ],
+  });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const result = await runCli(w, integrationCliPath(), ['--assistant', '--channels', '--once', 'Status?']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe('Build succeeded.\n\nDeploy requires approval.\n');
+    expect(result.stderr).not.toContain('tell_user');
   } finally {
     await provider.close();
   }
@@ -555,7 +577,7 @@ it('goes idle successfully without publishing a plain-text response', async () =
     writeWorldSettings(w, provider.baseUrl);
     const result = await runCli(w, integrationCliPath(), ['--assistant', '--channels', '--once', 'Hello']);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe('');
+    expect(result.stdout).toBe('');
     expect(result.stdout + result.stderr).not.toContain('unpublished answer');
     expect(provider.requests()).toHaveLength(1);
   } finally {

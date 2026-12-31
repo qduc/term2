@@ -39,6 +39,15 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
   const io = options.io ?? { stdout: process.stdout, stderr: process.stderr };
   const output = options.output ?? 'plain';
   const quiet = options.quiet ?? false;
+  const messagesOnly = options.messagesOnly && output === 'plain';
+  // Keep the last visible message across worker wake-ups, not just within one turn.
+  let lastMessageId: string | undefined;
+  function writeText(id: string, text: string) {
+    if (!text) return;
+    if (messagesOnly && lastMessageId !== undefined && lastMessageId !== id) io.stdout.write('\n\n');
+    io.stdout.write(text);
+    lastMessageId = id;
+  }
   const reportedErrors = new Set<string>();
   const emittedCommandMessageIds = new Set<string>();
   const legacyRequestIds = new Map<string, string>();
@@ -160,8 +169,9 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
       completedText = terminalText;
     },
     finish(): string {
-      if (output === 'plain') io.stdout.write('\n');
-      else {
+      if (output === 'plain') {
+        if (!messagesOnly || lastMessageId !== undefined) io.stdout.write('\n');
+      } else {
         runSummary('completed');
         json({ type: 'completed', finalText: legacyCompletedText });
       }
@@ -193,7 +203,7 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
           {
             const fullText = (streamedTextByMessage.get(event.payload.messageId) ?? '') + event.payload.delta;
             streamedTextByMessage.set(event.payload.messageId, fullText);
-            if (output === 'plain') io.stdout.write(event.payload.delta);
+            if (output === 'plain') writeText(event.payload.messageId, event.payload.delta);
             else json(legacyTextDelta(event, fullText));
           }
           break;
@@ -256,14 +266,20 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
           const key = event.payload.replacesDraftId ?? message.id;
           const streamed = streamedByMessage.get(key) ?? 0;
           if (output === 'plain' && message.text.length > streamed) {
-            io.stdout.write(message.text.slice(streamed));
+            writeText(key, message.text.slice(streamed));
           }
           streamedByMessage.set(key, Math.max(streamed, message.text.length));
           break;
         }
         case 'tool_called':
           // Announce root calls before approval/dispatch; run_code children are not root diagnostics.
-          if (forTurn && output === 'plain' && !quiet && event.payload.tool.parentExecutionId === undefined)
+          if (
+            forTurn &&
+            output === 'plain' &&
+            !quiet &&
+            !messagesOnly &&
+            event.payload.tool.parentExecutionId === undefined
+          )
             io.stderr.write(toolStartLine(event.payload.tool));
           // The old tool_started boundary was the dispatched call, after its settled
           // request cost. Hold the real planned-call DTO until the matching physical
@@ -306,7 +322,7 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
               output,
               io,
               reportedErrors,
-              quiet,
+              quiet || !!messagesOnly,
             );
           }
           break;

@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { TaskControlAction, Term2SessionView, Term2TurnView } from '../../lib/term2/types';
-import { describeCommand } from './CommandCard';
+import { CommandCard, describeCommand } from './CommandCard';
 import { TurnTimeline } from './TurnTimeline';
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -39,7 +39,7 @@ const num = (value: unknown): number | undefined => (typeof value === 'number' &
  * Schedules only a single one-shot timeout for the next show/expiry boundary so live
  * tasks never force root shell re-renders every second.
  */
-export function useRunningTasks(view: Term2SessionView) {
+export function useRunningTasks(view: Term2SessionView, keepRecentAgents = false) {
   const settledAt = useRef(new Map<string, number>());
   const firstSeenAt = useRef(new Map<string, number>());
   const everShown = useRef(new Set<string>());
@@ -55,6 +55,7 @@ export function useRunningTasks(view: Term2SessionView) {
 
   const activeIds = new Set<string>();
   const shown: RunningTask[] = [];
+  const completedAgents: RunningTask[] = [];
   let nextWakeup: number | null = null;
   const scheduleWakeup = (at: number) => {
     if (nextWakeup === null || at < nextWakeup) nextWakeup = at;
@@ -88,6 +89,11 @@ export function useRunningTasks(view: Term2SessionView) {
       }
       everShown.current.add(id);
     } else {
+      // The Assistant has no inline agent cards. Keep recent results inspectable after reload.
+      if (keepRecentAgents && task.kind !== 'shell') {
+        completedAgents.push({ id, task, live, needsYou });
+        continue;
+      }
       // A fast foreground shell command that finished before ever being shown shouldn't
       // pop into the panel as a dimmed "Finished" card for the grace window.
       if (foregroundShell && !everShown.current.has(id)) continue;
@@ -121,6 +127,10 @@ export function useRunningTasks(view: Term2SessionView) {
     return () => window.clearTimeout(timer);
   }, [nextWakeup, tick]);
 
+  if (completedAgents.length) {
+    completedAgents.sort((a, b) => (num(b.task.completedAt) ?? 0) - (num(a.task.completedAt) ?? 0));
+    shown.push(...completedAgents.slice(0, 5));
+  }
   return {
     shown,
     runningCount: shown.filter((entry) => entry.live).length,
@@ -224,6 +234,8 @@ export function RunningTasksPanel({
   const [now, setNow] = useState(() => Date.now());
   const deferredBranchIds = new Set(view.session?.deferredBranchTaskIds ?? []);
   const runningCount = shown.filter((entry) => entry.live).length;
+  const recent = assistant ? view.turns.flatMap(turn => turn.commands)
+    .filter(command => command.toolName !== 'tell_user').slice(-30).reverse() : [];
   const actions = new Set(allowedActions ?? ['cancel', 'background']);
   const canBackground = actions.has('background');
   const canCheckIn = actions.has('check_in');
@@ -270,14 +282,20 @@ export function RunningTasksPanel({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
         <h2 className="text-ui font-medium text-foreground">{assistant ? 'Work activity' : 'Running'}</h2>
-        <span className="text-meta text-muted-foreground">{assistant ? `${runningCount} running` : runningCount}</span>
+        {(!assistant || runningCount > 0) && (
+          <span className="text-meta text-muted-foreground">{assistant ? `${runningCount} running` : runningCount}</span>
+        )}
         <span className="flex-1" />
-        <Button type="button" variant="ghost" size="icon-xs" aria-label="Close running tasks" onClick={onClose}>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label={assistant ? 'Close work activity' : 'Close running tasks'} onClick={onClose}>
           <X />
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {shown.length === 0 && <p className="px-3.5 py-3 text-ui text-muted-foreground">Nothing is running.</p>}
+        {!shown.length && !recent.length && (
+          <p className="px-3.5 py-3 text-ui text-muted-foreground">
+            {assistant ? 'Delegated tasks and recent actions will appear here.' : 'Nothing is running.'}
+          </p>
+        )}
         {shown.map(({ id, task, live, needsYou }) => {
           const shell = task.kind === 'shell';
           const background = task.mode === 'background';
@@ -295,7 +313,7 @@ export function RunningTasksPanel({
               className={cn(
                 'border-t px-3.5 py-3 transition-opacity',
                 needsYou && 'bg-warning-subtle',
-                !live && 'opacity-60',
+                !assistant && !live && 'opacity-60',
               )}
             >
               <div className="flex items-center gap-1.5 text-ui">
@@ -444,18 +462,12 @@ export function RunningTasksPanel({
             </article>
           );
         })}
-        {assistant && <section className="space-y-2 px-3.5 py-4">
-          <h3 className="text-meta font-medium text-muted-foreground">Recent actions</h3>
-          {view.turns.flatMap(turn => turn.commands).filter(cmd => cmd.toolName !== 'tell_user').slice(-30).reverse().map(cmd => (
-            <details key={cmd.callId} className="rounded-lg border border-border bg-card p-3 text-ui">
-              <summary className="cursor-pointer">
-                <span className="float-right text-meta text-muted-foreground">{cmd.status}</span>
-                {titleCase(cmd.toolName.replaceAll('_', ' '))}
-              </summary>
-              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-meta">{[cmd.argumentsText, cmd.error ?? cmd.output].filter(Boolean).join('\n')}</pre>
-            </details>
-          ))}
-        </section>}
+        {recent.length > 0 && (
+          <section className="border-t border-border px-1.5 py-4">
+            <h3 className="mb-2 px-2 text-meta font-medium text-muted-foreground">Recent actions</h3>
+            {recent.map(command => <CommandCard key={command.callId} command={command} />)}
+          </section>
+        )}
       </div>
     </div>
   );

@@ -38,19 +38,64 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
   await expect(page.getByRole('log', { name: 'Conversation' })).not.toContainText(
     /not a chat message|tell_user|finish_silently|NOTES\.md/,
   );
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByText('Desk checked.', { exact: true }).hover();
+  await page.getByRole('button', { name: 'Copy reply' }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('Checking the desk.\n\nDesk checked.');
   await page.getByRole('button', { name: 'Open work activity' }).click();
   const work = page.getByRole('complementary', { name: 'Work activity' });
-  await work
-    .getByText(/read file/i)
-    .first()
-    .click();
-  await expect(work).toContainText('NOTES.md');
+  const read = work.getByRole('article', { name: 'Tool read_file completed' });
+  await expect(read).toContainText('NOTES.md');
+  await read.getByRole('button').click();
+  await expect(read).toContainText('# Notes');
   await expect(work).not.toContainText('tell_user');
   await page.setViewportSize({ width: 390, height: 844 });
-  await work.getByRole('button', { name: 'Close running tasks' }).click();
+  await work.getByRole('button', { name: 'Close work activity' }).click();
   await expect(work).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
   await page.goto(app.origin);
   await expect(page.getByText('Desk checked.', { exact: true })).toBeVisible({ timeout: 3000 });
   expect(app.model.unscripted()).toEqual([]);
+});
+
+test('the Assistant keeps a pending decision in chat across reload without exposing tool receipts', async ({
+  page,
+  launch,
+}) => {
+  const prompt = 'Check the local approval flow';
+  const app = await launch({
+    channels: true,
+    scripts: {
+      [prompt]: [
+        {
+          call: {
+            tool: 'shell',
+            args: { command: 'echo desk-approval-check', description: 'Print a line', sandbox: 'unsandboxed' },
+          },
+        },
+        { call: { tool: 'tell_user', args: { message: 'The check finished.' } } },
+        { text: 'End of turn.' },
+      ],
+    },
+  });
+  await page.goto(app.origin);
+  await send(page, prompt);
+  const approval = page.getByRole('region', { name: 'Run this command?' });
+  await expect(approval).toContainText('echo desk-approval-check');
+  await page.reload();
+  await expect(approval).toContainText('echo desk-approval-check');
+  expect(app.model.turn(prompt)).toHaveLength(1);
+  await approval.getByRole('button', { name: 'Run unsandboxed once' }).click();
+  await expect(page.getByText('The check finished.', { exact: true })).toBeVisible();
+  await expectNoRunningTurn(page);
+  await expect(approval).toHaveCount(0);
+  await expect(page.getByRole('log', { name: 'Conversation' })).not.toContainText(
+    /tell_user|desk-approval-check|End of turn/,
+  );
+  expect(app.model.turn(prompt)[1]!.messages.at(-1)).toMatchObject({
+    role: 'tool',
+    content: expect.stringContaining('desk-approval-check'),
+  });
 });

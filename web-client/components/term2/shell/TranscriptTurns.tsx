@@ -279,7 +279,10 @@ const TranscriptTurn = memo(function TranscriptTurn({
           variant="ghost"
           size="icon-xs"
           className="text-muted-foreground"
-          onClick={() => copyTurn(turn.turnId, turn.text)}
+          onClick={() => {
+            const messages = messagesOnly && turn.items?.flatMap(item => item.kind === 'text' ? [item.text] : []);
+            copyTurn(turn.turnId, messages && messages.length ? messages.join('\n\n') : turn.text);
+          }}
         >
           {copiedReply ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
@@ -293,7 +296,7 @@ const TranscriptTurn = memo(function TranscriptTurn({
             historyCut={historyCut}
           />
         ) : null}
-        {!turn.backgroundProgress && turn.usage?.totalTokens ? (
+        {!messagesOnly && !turn.backgroundProgress && turn.usage?.totalTokens ? (
           <span className="text-meta tabular-nums">{turn.usage.totalTokens.toLocaleString()} tokens</span>
         ) : null}
       </div>

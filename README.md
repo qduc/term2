@@ -130,12 +130,18 @@ regular Assistant.
 
 The Assistant sends explicit messages with `tell_user`, can keep working or
 delegate after an update, and goes idle without sending anything when the
-model stops calling tools. A new message or worker notification can wake it. In the web
-view, open **Work** for tasks and recent actions. Approvals stay in the
+model stops calling tools. A new message or worker notification can wake it.
+Open **Work** for delegated tasks and recent actions. Approvals stay in the
 conversation. Ordinary model prose is discarded, not stored as a scratchpad.
 This is a presentation and routing experiment, not an access boundary or an
 always-on scheduler. Tool inputs and results can still appear in activity and
 session history.
+
+For a one-off request, run `term2 --assistant --channels --once 'Review my open commitments'`.
+Only explicit messages go to standard output, separated by blank lines. A silent
+turn can succeed with empty output; check the exit status for errors. For a
+worker that must use a specific model, ask for a background review and name
+the model and the files it needs. The worker's file scope still applies.
 
 Opening chat alone makes no discovery request. Your first message starts the
 work. As in any Term2 chat, tool results can go to your chosen model and

@@ -23,7 +23,7 @@ export function TasksPanelRegion() {
     <>
       <button
         type="button"
-        aria-label="Close running tasks"
+        aria-label={assistantWorkspace ? 'Dismiss work activity' : 'Close running tasks'}
         className="fixed inset-0 z-[60] bg-overlay lg:hidden"
         onClick={close}
       />

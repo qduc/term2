@@ -20,7 +20,12 @@ export const tellUser: DirectToolDefinition<'tell_user'> = {
   formatCommandMessage: () => [],
 };
 
-const policy = `Communication protocol: only tell_user sends text to the user. Use it for answers, meaningful progress, decisions and blockers. Do not narrate work or output private reasoning. Plain text is discarded. Use run_subagent for assignments and tools.send_message through run_code for agent communication when available. Use the normal approval mechanisms; a message is not approval. When done or waiting for a worker, stop calling tools. The turn ends silently. Do not repeat messages.`;
+const policy = `Assistant desk communication:
+- Only tell_user delivers messages. Answer a direct question with tell_user before going idle. Plain text is discarded, including ordinary final answers. Send meaningful progress, decisions and blockers, not tool narration or private reasoning. Do not repeat messages.
+- When done or waiting for a worker notification, stop calling tools. The turn ends silently. Worker completion wakes you automatically: do not run a wait command, a no-op, or a polling loop. On wake, report the outcome if the user is waiting for it.
+- Delegate with run_subagent. Foreground roles cannot pin a model. For a required provider/model use execution: background and agent_spec.model: {provider, model}, without a role. If unavailable, do not substitute another model.
+- For a file review give the worker read_file and list the required workspace-relative paths in agent_spec.permissions.filesystem.read. For supplied excerpts use agent_spec.context with tools: []. Do not broaden access to work around a denial.
+- Use tools.send_message through run_code for agent communication when available. Use normal approval mechanisms; a message is not approval.`;
 
 /** Opt-in root model adapter. Keep auxiliary requests, workers, approval gates,
  * accounting and background notifications on the existing runtime. */
@@ -63,12 +68,16 @@ export function withChannels(models: ModelRegistry): ModelRegistry {
             if (event.stopReason === 'max_tokens' || event.stopReason === 'refusal') {
               throw new Error(`Assistant response ended with ${event.stopReason}. No message sent.`);
             }
-            // Wait for the complete provider response before exposing any message.
+            // The wire has one streaming draft per model step. Preserve the boundary
+            // between parallel sends in both the live draft and its accepted text.
+            const messages: string[] = [];
             for (const { item } of calls) {
               if (item.type !== 'tool_call' || item.toolName !== tellUser.name) continue;
               const parsed = message.safeParse(item.input);
-              if (!parsed.success) continue; // Native tool validation returns the error to the model.
-              const text = parsed.data.message;
+              if (parsed.success) messages.push(parsed.data.message); // Native validation reports invalid calls.
+            }
+            if (messages.length) {
+              const text = messages.join('\n\n');
               yield { type: 'text_delta', delta: text };
               yield {
                 type: 'item',

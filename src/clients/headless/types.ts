@@ -33,6 +33,8 @@ export type DirectHeadlessOptions = {
   readonly showReasoning?: boolean;
   /** Old `quiet`: suppress non-error stderr event lines; errors and verdicts still show. */
   readonly quiet?: boolean;
+  /** Separate explicit Assistant messages and omit tool chatter, but keep notices and errors. */
+  readonly messagesOnly?: boolean;
   readonly io?: HeadlessIo;
   /** Defaults to `{kind:'cli'}` so Session can attribute the submission. */
   readonly origin?: WireOrigin;

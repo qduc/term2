@@ -73,4 +73,4 @@ A fork (`term2 --resume <session-id> --fork`) creates a separate conversation; i
 
 ## Optional: open a web chat from your phone
 
-Term2 Connect is a separate preview path. Run `term2 --server` on your computer, choose remote access, and confirm the matching code. Add your project using the local browser interface. Then scan the account QR code and select **Open** on your phone. See [Term2 Connect (preview)](/term2/remote/connect/) for supported builds and screenshots.
+Term2 Connect is a separate preview path. Run `term2 --remote` on your computer, choose remote access, and confirm the matching code. Add your project using the local browser interface. Then scan the account QR code and select **Open** on your phone. See [Term2 Connect (preview)](/term2/remote/connect/) for supported builds and screenshots.

@@ -23,7 +23,7 @@ pnpm test path/to/tmp.test.ts      # run one temporary test
 pnpm test:integration              # cross-module and child-process journeys
 pnpm test:e2e                      # process-level: terminal UI smoke, build/rollback, fake-codex network
 pnpm test:provider-black-box       # built CLI against loopback provider fixtures (see `provider-testing`)
-pnpm test:web-browser              # Chromium against the built term2-web (see "Web browser flows")
+pnpm test:web-browser              # Chromium against the built term2 --web (see "Web browser flows")
 pnpm check:no-unit-tests           # what CI and the pre-commit hook run
 ```
 
@@ -169,7 +169,7 @@ requires the same transcript.
 - Build first, in this order: `pnpm build`, then `node scripts/build-web.mjs`. `pnpm build` replaces
   `dist/`, which removes `dist/web.js` and `dist/web-client`; the flows read the built page, so a web
   source change needs `build-web.mjs` again before it shows.
-- On macOS, if `term2-web` exits before readiness with `listen EINVAL` on a Unix socket path under
+- On macOS, if `term2 --web` exits before readiness with `listen EINVAL` on a Unix socket path under
   a long inherited scratch directory, run `TMPDIR=/tmp pnpm test:web-browser`. The fixture nests its
   isolated scratch directory under `TMPDIR`, and the shorter parent keeps the socket path in bounds.
 - A reload comparison that fails means the product shows two transcripts for one conversation. Report

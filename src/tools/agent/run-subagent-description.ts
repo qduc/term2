@@ -8,15 +8,18 @@ import type { ExternalExecutorId } from './run-subagent.js';
 export function getRunSubagentDescription(
   backgroundEnabled: boolean,
   externalExecutors?: readonly ExternalExecutorId[],
+  delegateFirst = false,
 ): string {
   return (
     'Delegate a bounded task to a subagent (agent_spec for a custom agent, role for a preset); it works in its own context and returns a summary. ' +
     (backgroundEnabled
       ? '"foreground" (explorer, librarian) returns the result now; "background" returns a handle and notifies on completion.\n\n'
       : 'It runs in the foreground and returns its result in this turn.\n\n') +
-    'Do the work yourself by default: investigate, implement and test in one loop, since results change the diagnosis. ' +
-    'Delegate only units that start independently, stand alone, and can be judged by shared criteria; give parallel runs the same inputs so reports compare. ' +
-    'Use a fresh reviewer for an independent check. Reports are claims: verify the key ones, resolve conflicts, and finish the work yourself.\n\n' +
+    (delegateFirst && backgroundEnabled
+      ? 'Use a background worker for substantial implementation by default. Give each worker a cohesive outcome and exclusive write ownership of its checkout. Verify the results and integrate them yourself.\n\n'
+      : 'Do the work yourself by default: investigate, implement and test in one loop, since results change the diagnosis. ' +
+        'Delegate only units that start independently, stand alone, and can be judged by shared criteria; give parallel runs the same inputs so reports compare. ' +
+        'Use a fresh reviewer for an independent check. Reports are claims: verify the key ones, resolve conflicts, and finish the work yourself.\n\n') +
     'The subagent cannot see this conversation. State one objective, ownership boundary and done condition, plus non-discoverable findings, constraints and acceptance criteria; skip the role, tool, environment, AGENTS.md and skills context it already has.\n' +
     '- explorer: evidence for one bounded question, breadth or depth; never diagnosis, recommendations, or your whole deliverable\n' +
     '- worker: one cohesive implementation unit\n' +

@@ -117,6 +117,11 @@ available tools and ask about priorities it can't infer. Give it a task and
 it can get straight to work. You can correct it in the same chat, for example
 “Checkout shipped. Refunds are the priority for Friday.”
 
+When background workers are available, the assistant is instructed to delegate
+substantial coding tasks by default, then review and verify the results. It handles
+questions and quick fixes directly. You can ask it to do the work itself instead.
+This default does not change ordinary Term2 chats.
+
 Opening chat alone makes no discovery request. Your first message starts the
 work. As in any Term2 chat, tool results can go to your chosen model and
 normal access and approval rules apply. The assistant's session browser stays

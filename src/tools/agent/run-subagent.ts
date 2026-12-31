@@ -140,6 +140,7 @@ export type RunSubagentParams =
     };
 
 export type RunSubagentToolCallbacks = {
+  delegateFirst?: boolean;
   runSubagent?: (
     params: ForegroundRunSubagentParams,
     context?: unknown,
@@ -365,6 +366,7 @@ export function createRunSubagentToolDefinition(
     description: getRunSubagentDescription(
       Boolean(resolvedCallbacks.runSubagentAsync),
       resolvedCallbacks.runSubagent ? resolvedCallbacks.externalExecutors : undefined,
+      resolvedCallbacks.delegateFirst,
     ),
     parameters,
     canonicalParameters: shapes.schema,

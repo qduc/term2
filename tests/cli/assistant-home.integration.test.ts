@@ -146,6 +146,12 @@ it.skipIf(process.platform === 'win32')(
         expect(request.tools?.length).toBeGreaterThan(0);
         const sent = JSON.stringify(request.messages);
         expect(sent).toContain('chief of staff');
+        expect(sent).toContain('Delegate substantial implementation to background workers by default');
+        const delegation = request.tools?.find((tool) => tool.function.name === 'run_subagent');
+        expect(delegation?.function).toMatchObject({
+          description: expect.stringContaining('Use a background worker for substantial implementation by default'),
+        });
+        expect(JSON.stringify(delegation)).not.toContain('Do the work yourself by default');
         expect(sent).toContain('What needs my attention?');
         for (const secret of [
           'Private orchard conversation',
@@ -277,6 +283,7 @@ it('keeps earlier work context private to the desk and preserves custom instruct
     for (const clue of [
       'chief of staff',
       'My custom desk instructions',
+      'Delegate substantial implementation to background workers by default',
       'Orchard launch in September',
       'Earlier guess',
     ])
@@ -287,6 +294,12 @@ it('keeps earlier work context private to the desk and preserves custom instruct
     expect(regular.status, regular.stderr).toBe(0);
     const ordinary = JSON.stringify(provider.requests()[1].messages);
     expect(ordinary).not.toContain('chief of staff');
+    expect(ordinary).not.toContain('Delegate substantial implementation');
+    expect(provider.requests()[1].tools?.find((tool) => tool.function.name === 'run_subagent')?.function).toMatchObject(
+      {
+        description: expect.stringContaining('Do the work yourself by default'),
+      },
+    );
     expect(ordinary).not.toContain('Orchard launch in September');
   } finally {
     await provider.close();

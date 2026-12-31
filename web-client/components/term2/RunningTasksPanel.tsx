@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { TaskControlAction, Term2SessionView, Term2TurnView } from '../../lib/term2/types';
 import { CommandCard, describeCommand } from './CommandCard';
+import { RemoteActivity } from './shell/RemoteActivity';
 import { TurnTimeline } from './TurnTimeline';
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -291,7 +292,11 @@ export function RunningTasksPanel({
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {!shown.length && !recent.length && (
+        {assistant && view.agent ? (
+          <div className="px-3.5 py-3 text-ui text-muted-foreground">
+            <RemoteActivity emptyText={view.session?.activeTurnId ? 'Working…' : 'No tools used in the latest turn.'} />
+          </div>
+        ) : !shown.length && !recent.length && (
           <p className="px-3.5 py-3 text-ui text-muted-foreground">
             {assistant ? 'Delegated tasks and recent actions will appear here.' : 'Nothing is running.'}
           </p>

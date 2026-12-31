@@ -7,7 +7,7 @@ import { RunningTasksIndicator } from './RunningTasksIndicator';
 import { RemoteConnection } from './RemoteConnection';
 import { EmptyChatCard, GoalBanner, ModelBlockedCard, SessionNotices } from './ChatNotices';
 import { useAssistantDesk, TranscriptViewProvider, useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
-import { DiagnosticsDetails, FirstMessagePreview, LiveStatusLine, PendingInteraction } from './TranscriptTail';
+import { AssistantNoReply, DiagnosticsDetails, FirstMessagePreview, LiveStatusLine, PendingInteraction } from './TranscriptTail';
 import { TranscriptPin, useTranscriptScroll } from './TranscriptScroll';
 import { TranscriptTurns } from './TranscriptTurns';
 import { RemoteActivity } from './RemoteActivity';
@@ -109,8 +109,9 @@ export function ChatColumn() {
               <FirstMessagePreview />
               <SessionNotices />
               <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
-                {!assistant && <><LiveStatusLine /><RemoteActivity /></>}
-                {!assistant && <RunningTasksIndicator />}
+                <LiveStatusLine />
+                {assistant && <AssistantNoReply />}
+                {!assistant && <><RemoteActivity /><RunningTasksIndicator /></>}
               </div>
               <PendingInteraction />
               <DiagnosticsDetails />

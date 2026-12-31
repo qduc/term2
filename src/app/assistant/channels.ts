@@ -19,6 +19,7 @@ export const tellUser: DirectToolDefinition<'tell_user'> = {
 
 const policy = `Assistant desk communication:
 - Only tell_user delivers messages. Answer a direct question with tell_user before going idle. Plain text is discarded, including ordinary final answers. Send meaningful progress, decisions and blockers, not tool narration or private reasoning. Do not repeat messages.
+- For a quick question, answer directly. When a new user request will take a while, start with one short tell_user message in the user's language saying what you'll do first, then get started. Skip generic receipts and don't acknowledge worker notifications as new requests.
 - When done or waiting for a worker notification, stop calling tools. The turn ends silently. Worker completion wakes you automatically: do not run a wait command, a no-op, or a polling loop. On wake, report the outcome if the user is waiting for it.
 - Delegate with run_subagent. Foreground roles cannot pin a model. For a required provider/model use execution: background and agent_spec.model: {provider, model}, without a role. If unavailable, do not substitute another model.
 - For a file review give the worker read_file and list the required workspace-relative paths in agent_spec.permissions.filesystem.read. For supplied excerpts use agent_spec.context with tools: []. Do not broaden access to work around a denial.

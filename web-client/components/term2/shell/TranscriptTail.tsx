@@ -11,7 +11,7 @@ import { UserBubble } from '../MessageActions';
 import { NativeEvidence } from '../NativeEvidence';
 import { SessionConfig } from '../SessionConfig';
 import { formatTokensPerSecond } from '../../../../src/shared/utils/streaming/streaming-speed-tracker';
-import { useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+import { useAssistantDesk, useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { useLiveStreamingSpeed } from './useLiveStreamingSpeed';
 
 /** A local receipt for Send, not a turn. The stream renders the actual message as soon as it arrives. */
@@ -34,6 +34,7 @@ export function FirstMessagePreview() {
  * always has text, so status changes swap words in a fixed slot instead of making the line come and go.
  */
 export function LiveStatusLine() {
+  const assistant = useAssistantDesk();
   const hasStreamingTurn = useChatFacts((f) => f.hasStreamingTurn);
   const liveStatus = useChatFacts((f) => f.liveStatus);
   const firstSendPending = useChatFacts((f) => f.firstSendPending);
@@ -63,7 +64,10 @@ export function LiveStatusLine() {
     </div>
   );
   // A new chat's first send owns the line until its turn streams, so Enter is answered at once.
-  const status = liveStatus ?? (firstSendPending ? 'Starting chat…' : null);
+  // The desk keeps tool names and model details in Work, not in the conversation.
+  const status = assistant
+    ? hasStreamingTurn ? 'Working…' : firstSendPending ? 'Sending…' : null
+    : liveStatus ?? (firstSendPending ? 'Starting chat…' : null);
   // Turn ids are per chat (`turn-1` repeats in every new chat), so the chat id is part of the identity.
   const turnKey = runningTurnId ? `${sessionId ?? ''}:${runningTurnId}` : null;
   const startedAtMs = runningTurnStartedAt ? Date.parse(runningTurnStartedAt) : Number.NaN;
@@ -79,13 +83,37 @@ export function LiveStatusLine() {
             className="t2-heartbeat h-2 w-2 shrink-0 rounded-full bg-brand ring-2 ring-ring"
           />
           <span className="t2-shimmer truncate">{status}</span>
-          {liveTps != null && liveTps > 0 && (
+          {!assistant && liveTps != null && liveTps > 0 && (
             <span className="shrink-0 tabular-nums text-muted-foreground">{formatTokensPerSecond(liveTps)}</span>
           )}
           {turnKey && Number.isFinite(startedAtMs) && <TurnElapsed key={turnKey} startedAt={startedAtMs} />}
         </>
       )}
     </p>
+  );
+}
+
+/** A silent handoff or worker wakeup isn't an unanswered user request. */
+export function AssistantNoReply() {
+  const shell = useShell();
+  const unanswered = useSessionView((v) => {
+    const last = v.turns.at(-1);
+    return last?.status === 'completed' && !!last.userText && !last.rolloverBrief && !last.text.trim() &&
+      !last.backgroundProgress && !v.session?.activeTurnId && !v.pendingInteraction &&
+      (!v.agent || (v.agent.activity.turnId === last.turnId && !v.agent.activity.background));
+  });
+  const pending = useChatFacts((f) => f.firstSendPending);
+  const disabled = useChatFacts((f) => f.composerDisabled);
+  const hasDraft = useShellState((s) => !!s.composer.input);
+  if (!unanswered || pending) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-ui text-muted-foreground">
+      <span role="status">The Assistant finished without a reply.</span>
+      <Button type="button" variant="outline" size="sm" disabled={disabled || hasDraft}
+        onClick={() => shell.composer.current?.setText('Please answer my last message without repeating any work already done.')}>
+        Draft a retry
+      </Button>
+    </div>
   );
 }
 

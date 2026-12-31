@@ -15,9 +15,10 @@ export function RunningTasksProvider({ children }: { children: ReactNode }) {
   const view = useSessionView((v) => v);
   const assistant = useAssistantDesk();
   const tasks = useRunningTasks(view, assistant);
+  const runningCount = assistant && view.agent ? view.agent.activity.background : tasks.runningCount;
   const counts = useMemo(
-    () => ({ runningCount: tasks.runningCount, needsYouCount: tasks.needsYouCount }),
-    [tasks.runningCount, tasks.needsYouCount],
+    () => ({ runningCount, needsYouCount: tasks.needsYouCount }),
+    [runningCount, tasks.needsYouCount],
   );
   return (
     <CountsContext.Provider value={counts}>

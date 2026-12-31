@@ -144,7 +144,7 @@ export function TuiSession({
     });
     if (entry) restoreDraft(entry, entry.cursor);
   };
-  const queue = useQueueSelection(state, connection, { edit: startQueueEdit, historyUp });
+  const queue = useQueueSelection(state, connection, client.awaitApplied, { edit: startQueueEdit, historyUp });
   // Menus call back into `submit`, which is declared below and changes every render.
   const submitRef = useRef<(input: string) => void>(() => undefined);
   const runCommand = useCallback((text: string) => submitRef.current(text), []);
@@ -269,7 +269,13 @@ export function TuiSession({
     let replaced = false; // /clear attached its replacement: this component is about to unmount
     try {
       if (editing) {
-        const notice = await submitQueueEdit(connection, clean, submittedImages, submission.submissionEpoch);
+        const notice = await submitQueueEdit(
+          connection,
+          client.awaitApplied,
+          clean,
+          submittedImages,
+          submission.submissionEpoch,
+        );
         if (notice) setNotice(notice);
         return;
       }
@@ -299,7 +305,7 @@ export function TuiSession({
       } else if (/^\/bridge(?:\s|$)/.test(command)) {
         setNotice(await runBridgeCommand(integration, command));
       } else if (command.trim() === '/clear' && integration.assistantDesk) {
-        setNotice(await clearAssistant(connection, setNotice, state.historyCut));
+        setNotice(await clearAssistant(connection, client.awaitApplied, setNotice, state.historyCut));
       } else if (command.trim() === '/clear') {
         const failure = await replaceSession(connection, switchSession, resetHooks);
         if (failure !== null) {
@@ -429,7 +435,13 @@ export function TuiSession({
           {...{ connection, cancelInput, setNotice, changeInput, replaceInput, editorValue: editor.value }}
           inputHandler={interactionInput}
           interrupt={approvalInterrupt}
-          onStopped={() => viewport.appendCommandOutput('Stopped', 'system')}
+          confirmStop={async (turnId) => {
+            const stopped = await client.awaitApplied(
+              (next) => !!next.turnResults?.some((turn) => turn.turnId === turnId && turn.outcome === 'cancelled'),
+            );
+            if (stopped) viewport.appendCommandOutput('Stopped', 'system');
+            else setNotice('Cancellation requested. Stop not confirmed.');
+          }}
           hide={setAnsweredId}
           panel={<TasksPanel {...{ state, connection }} manager={[taskOpen, setTaskOpen]} gap={!interactionActive} />}
         />

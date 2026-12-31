@@ -152,7 +152,7 @@ type HostProps = {
   readonly interrupt: MutableRefObject<(() => boolean) | null>;
   readonly cancelInput: (connection: TuiConnection, turnId?: string) => Promise<string>;
   readonly setNotice: (notice: string | null) => void;
-  readonly onStopped: () => void;
+  readonly confirmStop: (turnId: string) => Promise<void>;
   /** Legacy clears its pending approval as it answers; a failed answer brings the prompt back. */
   readonly hide: (requestId: string | null) => void;
   /** The session composer's draft. Legacy types the reason and the custom answer in that same composer. */
@@ -271,7 +271,7 @@ function Host({
   interrupt,
   cancelInput,
   setNotice,
-  onStopped,
+  confirmStop,
   hide,
   editorValue: text,
   changeInput,
@@ -309,12 +309,14 @@ function Host({
     });
   };
   const stop = () => {
-    if (pending.current) return;
+    if (pending.current || !activeTurnId) return;
     pending.current = true;
-    cancelInput(connection, activeTurnId ?? undefined).then((message) => {
-      setNotice(message);
-      onStopped();
-    }, fail);
+    void cancelInput(connection, activeTurnId)
+      .then((refusal) => (refusal ? setNotice(refusal) : confirmStop(activeTurnId)))
+      .catch(fail)
+      .finally(() => {
+        pending.current = false;
+      });
   };
   // Legacy clears the composer whenever it leaves a reason or answer entry.
   const leaveEntry = () => {
@@ -381,7 +383,8 @@ function Host({
     }
     if (entry === 'answer' && key.escape) leaveEntry();
     if (!entry && shortcuts && !consumed.current) {
-      if (input[0] === 'y') {
+      if (key.ctrl || key.meta) return;
+      if (input === 'y' || input === 'Y') {
         consumed.current = true;
         onApprove(isNetworkApproval ? 'network-allow-once' : approval.deniedRead ? 'allow-once' : undefined);
         return;

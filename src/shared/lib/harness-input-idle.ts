@@ -73,6 +73,9 @@ export function readHarnessIdleGeneration(path: string): number {
  * was idle with its queue settled there. Line 2 of the idle file; line 1 stays the idle generation.
  */
 export type HarnessAppliedState = {
+  readonly queueRevision?: number;
+  readonly rolloverId?: string;
+  readonly rolloverOutcome?: string;
   readonly seq: number;
   readonly settled: boolean;
   readonly acked: number;
@@ -91,6 +94,9 @@ export function readHarnessApplied(path: string): HarnessAppliedState | null {
           settled: parsed.settled,
           acked: Number.isInteger(parsed.acked) ? parsed.acked! : 0,
           handled: Number.isInteger(parsed.handled) ? parsed.handled! : 0,
+          ...(Number.isInteger(parsed.queueRevision) ? { queueRevision: parsed.queueRevision } : {}),
+          ...(typeof parsed.rolloverId === 'string' ? { rolloverId: parsed.rolloverId } : {}),
+          ...(typeof parsed.rolloverOutcome === 'string' ? { rolloverOutcome: parsed.rolloverOutcome } : {}),
         }
       : null;
   } catch {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DirectConnection, DirectReplayConnection } from '../../host/in-process-direct-types.js';
 import { DirectProtocolError } from '../../protocol/errors.js';
 import type { WireEvent, WireSnapshot } from '../../protocol/wire.js';
@@ -8,6 +8,47 @@ import { projectSnapshot } from './projection.js';
 import type { TuiState } from './state.js';
 
 type ClientConnection = DirectConnection | DirectReplayConnection;
+
+export type AwaitApplied = (matches: (state: WireSnapshot) => boolean) => Promise<boolean>;
+
+/** A wire reply can precede React committing the corresponding state. Check both
+ * orders, and release callers on disconnect or unmount without resending anything. */
+function useAppliedState(connection: ClientConnection, state: WireSnapshot, error: string | null): AwaitApplied {
+  const view = useRef<{ connection: ClientConnection; state: WireSnapshot } | null>(null);
+  const [listeners] = useState(() => new Set<() => void>());
+  useLayoutEffect(
+    () => () => {
+      view.current = null;
+      for (const check of listeners) check();
+    },
+    [listeners],
+  );
+  useLayoutEffect(() => {
+    view.current = error ? null : { connection, state };
+    for (const check of listeners) check();
+  }, [connection, listeners, state, error]);
+  return useCallback(
+    (matches) => {
+      if (view.current?.connection !== connection) return Promise.resolve(false);
+      if (matches(view.current.state)) return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        const finish = (applied: boolean) => {
+          clearTimeout(timer);
+          listeners.delete(check);
+          resolve(applied);
+        };
+        const check = () => {
+          if (view.current?.connection !== connection) finish(false);
+          else if (matches(view.current.state)) finish(true);
+        };
+        const timer = setTimeout(() => finish(false), 5000);
+        listeners.add(check);
+      });
+    },
+    [connection, listeners],
+  );
+}
+
 function initialSnapshot(connection: ClientConnection, retained?: WireSnapshot): WireSnapshot {
   if (connection.snapshot) return connection.snapshot;
   if (!retained || retained.sessionId !== connection.sessionId || retained.seq !== connection.replay.fromSeq) {
@@ -29,6 +70,7 @@ export function useClient(
   state: TuiState;
   error: string | null;
   historyRevision: number;
+  awaitApplied: AwaitApplied;
   turnsSettled: number;
   /** Last accepted seq applied to the rendered state, and whether the session is idle with its queue settled there. */
   seq: number;
@@ -156,8 +198,10 @@ export function useClient(
   // Viewport measurements update local React state. Keep their unchanged wire
   // input stable so those updates do not schedule another transcript render.
   const state = useMemo(() => projectSnapshot(visible.wire), [visible.wire]);
+  const awaitApplied = useAppliedState(connection, visible.wire, visible.error);
   return {
     state,
+    awaitApplied,
     error: visible.error,
     historyRevision: visible.historyRevision,
     turnsSettled: visible.turnsSettled,

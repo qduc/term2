@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { TuiConnection } from './integration.js';
+import type { AwaitApplied } from './use-client.js';
 import type {
   WireCommand,
   WireCommandReceipt,
@@ -367,18 +368,34 @@ export async function listRewindTargets(connection: TuiConnection) {
 /** Rotate the shared desk in place. Never retry or fall back to a separate session on failure. */
 export async function clearAssistant(
   connection: TuiConnection,
+  awaitApplied: AwaitApplied,
   notice: (text: string) => void,
   expectedRevision?: string,
 ) {
   notice('Reviewing what to remember before clearing…');
+  const commandId = randomUUID();
   const result = await sendNativeCommand(connection, {
     type: 'rollover',
-    commandId: randomUUID(),
+    commandId,
     expectedRevision,
     admission: 'idle',
   });
-  if (result.kind === 'finished' && result.receipt.outcome?.kind === 'rolled_over')
-    return 'Working context cleared. Your assistant memory is still available.';
+  // The rotation and finished receipt share one commit. command_started alone
+  // can still leave the notice anchored to history that is about to disappear.
+  const outcome = result.receipt?.outcome?.kind;
+  const applied =
+    outcome &&
+    (await awaitApplied(
+      (state) =>
+        !!state.commands?.some(
+          (receipt) => receipt.request.commandId === commandId && receipt.outcome?.kind === outcome,
+        ),
+    ));
+  if (result.kind === 'finished' && outcome === 'rolled_over') {
+    return applied
+      ? 'Working context cleared. Your assistant memory is still available.'
+      : 'Context cleared on the host. Reconnect to refresh this view.';
+  }
   if (result.kind === 'rejected') return 'Context kept. ' + result.message;
   return receiptNotice(result);
 }

@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WireSnapshot } from '../../protocol/wire.js';
 import { ackedCommandCount } from './commands.js';
+import type { TuiState } from './state.js';
 
 let lastIdle: boolean | null = null;
 let generation = 0;
@@ -47,6 +48,7 @@ export function useHarnessInput(
   value: string,
   mounted = true,
   client: {
+    readonly state?: Pick<TuiState, 'queueRevision' | 'commands'>;
     readonly turnsSettled: number;
     readonly seq: number;
     readonly settled: boolean;
@@ -65,7 +67,9 @@ export function useHarnessInput(
     submissionListeners.add(listener);
     return () => void submissionListeners.delete(listener);
   }, []);
-  const applied = { seq: client.seq, settled: client.settled, acked: ackedCommandCount() };
+  const { seq, settled } = client;
+  const { commands, queueRevision } = client.state ?? {};
+  const acked = ackedCommandCount();
   const seenSettled = useRef(turnsSettled);
   useEffect(() => {
     const path = process.env['TERM2_HARNESS_IDLE_PATH'];
@@ -90,7 +94,19 @@ export function useHarnessInput(
     }
     // Line 1 is the idle generation (what `readHarnessIdleGeneration` parses); line 2 is the applied seq, the settled flag
     // and the count of this client's own acknowledged commands. A change to either rewrites the file; only a bump advances the generation.
-    const state = JSON.stringify({ ...applied, handled: submissionsHandled });
+    const rollover = commands
+      ?.slice()
+      .reverse()
+      .find((item) => item.request.operation.kind === 'rollover');
+    const state = JSON.stringify({
+      seq,
+      settled,
+      acked,
+      handled: submissionsHandled,
+      queueRevision,
+      rolloverId: rollover?.request.commandId,
+      rolloverOutcome: rollover?.outcome?.kind,
+    });
     if (!bump && state === lastPublishedState) return;
     lastPublishedState = state;
     writeAtomically(path, `${generation}\n${state ? `${state}\n` : ''}`);
@@ -102,9 +118,11 @@ export function useHarnessInput(
     value,
     mounted,
     turnsSettled,
-    applied.seq,
-    applied.settled,
-    applied.acked,
+    seq,
+    settled,
+    acked,
+    queueRevision,
+    commands,
   ]);
 }
 

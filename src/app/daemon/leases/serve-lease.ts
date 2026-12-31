@@ -7,6 +7,7 @@
  * and ONE `SessionIndex`, while binding each listener's lifetime to the calling
  * local Unix connection and delivering pairing OTPs only to that connection.
  */
+import { channelDesk } from '../../assistant/channels.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DeskConversation } from '../launches/desk-conversation.js';
 import { randomUUID } from 'node:crypto';
@@ -316,7 +317,7 @@ export class DaemonServeLeaseManager {
           {
             workspaceId: desk ? 'desk' : 'host',
             ownerUserId: params.localOwnerUserId,
-            label: desk ? 'Assistant' : 'This machine (~)',
+            label: desk ? (channelDesk(hostRoot) ? 'Assistant desk' : 'Assistant') : 'This machine (~)',
             root: hostRoot,
             access: hostWritable ? 'read_write' : 'read',
             kind: desk ? 'directory' : 'host',

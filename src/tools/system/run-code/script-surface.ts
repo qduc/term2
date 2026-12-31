@@ -26,6 +26,7 @@ const PROHIBITED_TOOL_NAMES: readonly ProhibitedToolName[] = [
   TOOL_NAME_RUN_CODE,
   'ask_mentor',
   'session_rollover',
+  'tell_user',
   TOOL_NAME_GOAL_CHECK,
   'bash',
   'enter_worktree',

@@ -6,7 +6,7 @@ import { ChatHeaderRegion } from './ChatHeaderRegion';
 import { RunningTasksIndicator } from './RunningTasksIndicator';
 import { RemoteConnection } from './RemoteConnection';
 import { EmptyChatCard, GoalBanner, ModelBlockedCard, SessionNotices } from './ChatNotices';
-import { TranscriptViewProvider, useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
+import { useAssistantDesk, TranscriptViewProvider, useChatFacts, useSessionView, useShell, useShellEnv, useShellState } from './ShellContext';
 import { DiagnosticsDetails, FirstMessagePreview, LiveStatusLine, PendingInteraction } from './TranscriptTail';
 import { TranscriptPin, useTranscriptScroll } from './TranscriptScroll';
 import { TranscriptTurns } from './TranscriptTurns';
@@ -16,6 +16,7 @@ import { WelcomeChecklist } from './WelcomeChecklist';
 /** The chat column: header, status banner, the scrolling transcript and the dock with the message box. */
 export function ChatColumn() {
   const shell = useShell();
+  const assistant = useAssistantDesk();
   const { settingsOpen } = useShellEnv();
   const sidebarOpen = useShellState((s) => s.panels.sidebar);
   const sessionId = useChatFacts((f) => f.sessionId);
@@ -35,7 +36,7 @@ export function ChatColumn() {
   return (
     // Hidden, not unmounted, while settings is open so the chat keeps its draft and running stream.
     <div
-      className={`flex min-w-0 flex-1 flex-col lg:py-2 lg:pr-2 ${sidebarOpen === false ? 'lg:pl-2' : ''} ${
+      className={`flex min-w-0 flex-1 flex-col lg:py-2 lg:pr-2 ${assistant || sidebarOpen === false ? 'lg:pl-2' : ''} ${
         settingsOpen ? 'hidden!' : ''
       }`}
     >
@@ -94,7 +95,7 @@ export function ChatColumn() {
                   </a>
                 </p>
               )}
-              <WelcomeChecklist />
+              {!assistant && <WelcomeChecklist />}
               <GoalBanner />
               <ModelBlockedCard />
               {!previousView && (!sessionId || hasSnapshot) && <EmptyChatCard />}
@@ -108,9 +109,8 @@ export function ChatColumn() {
               <FirstMessagePreview />
               <SessionNotices />
               <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
-                <LiveStatusLine />
-                <RemoteActivity />
-                <RunningTasksIndicator />
+                {!assistant && <><LiveStatusLine /><RemoteActivity /></>}
+                {!assistant && <RunningTasksIndicator />}
               </div>
               <PendingInteraction />
               <DiagnosticsDetails />

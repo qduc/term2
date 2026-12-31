@@ -158,7 +158,7 @@ export function startNestedTurn<AppCtx = unknown>(
   request: NestedRunRequest,
   options: Pick<TurnSpec, 'turnId' | 'affinity'> & { readonly deps: TurnDeps<AppCtx> },
 ) {
-  if (request.toolNames.some((name) => ['goal_check', 'propose_goal', 'session_rollover'].includes(name)))
+  if (request.toolNames.some((name) => ['goal_check', 'propose_goal', 'session_rollover', 'tell_user'].includes(name)))
     throw new Error('Invalid child authority: root-only tool');
   return coreStartNestedTurn(request, {
     ...options,

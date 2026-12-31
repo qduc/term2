@@ -1,5 +1,6 @@
 'use client';
 
+import { useAssistantDesk } from './ShellContext';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { extractAtMention, goalCommandText } from '../../../lib/term2/composer-text';
@@ -21,6 +22,7 @@ import { useQuickActions } from './useQuickActions';
  */
 export const Composer = memo(function Composer() {
   const shell = useShell();
+  const assistant = useAssistantDesk();
   const { dispatch, ops } = shell;
   const input = useShellState((s) => s.composer.input);
   const historyIndex = useShellState((s) => s.composer.historyIndex);
@@ -332,7 +334,7 @@ export const Composer = memo(function Composer() {
             ? 'Starting chat…'
             : hasStreamingTurn
             ? 'Steer (Enter) or queue (Alt+Enter)'
-            : 'Ask about files… (@ files, / actions)'
+            : assistant ? 'Message your Assistant…' : 'Ask about files… (@ files, / actions)'
         }
       />
       <input

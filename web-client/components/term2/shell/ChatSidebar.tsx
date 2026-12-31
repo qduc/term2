@@ -6,7 +6,7 @@ import { openSettings } from '../../../lib/term2/navigation';
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import { shallowEqual } from '../../../lib/term2/store';
 import { SessionList } from '../SessionList';
-import { useAllowWrite, useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
+import { useAssistantDesk, useAllowWrite, useChatFacts, useShell, useShellEnv, useShellState } from './ShellContext';
 import { Wordmark } from './Wordmark';
 import { useSidebarResize } from './SidebarResize';
 
@@ -31,6 +31,7 @@ export function ChatSidebar({ uiVersion }: { uiVersion?: string }) {
   const sidebarReveal = useShellState((s) => s.sidebarReveal);
   const resize = useSidebarResize('left', 280);
 
+  if (useAssistantDesk()) return null;
   return (
     <aside
       style={resize.style}
@@ -133,7 +134,7 @@ export function SidebarScrim() {
   const { dispatch } = useShell();
   const { settingsOpen } = useShellEnv();
   const sidebarOpen = useShellState((s) => s.panels.sidebar);
-  if (!sidebarOpen || settingsOpen) return null;
+  if (useAssistantDesk() || !sidebarOpen || settingsOpen) return null;
   return (
     <button
       type="button"

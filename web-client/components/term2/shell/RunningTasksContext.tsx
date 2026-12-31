@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useRunningTasks } from '../RunningTasksPanel';
-import { useSessionView } from './ShellContext';
+import { useAssistantDesk, useSessionView } from './ShellContext';
 
 type RunningTasks = ReturnType<typeof useRunningTasks>;
 type Counts = { readonly runningCount: number; readonly needsYouCount: number };
@@ -13,7 +13,8 @@ const ShownContext = createContext<RunningTasks['shown']>([]);
 
 export function RunningTasksProvider({ children }: { children: ReactNode }) {
   const view = useSessionView((v) => v);
-  const tasks = useRunningTasks(view);
+  const assistant = useAssistantDesk();
+  const tasks = useRunningTasks(view, assistant);
   const counts = useMemo(
     () => ({ runningCount: tasks.runningCount, needsYouCount: tasks.needsYouCount }),
     [tasks.runningCount, tasks.needsYouCount],

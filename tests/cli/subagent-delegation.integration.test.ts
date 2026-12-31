@@ -107,7 +107,8 @@ async function startProvider(script: (seen: Seen, rootIndex: number) => Reply) {
 
 function runCli(args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const scratch = path.join(home, 'scratch', 'term2-nodejs');
-  const child = spawn('node', [cliPath(), '--profile', 'standard', ...args], {
+  const profile = args[0] === '--assistant' ? [] : ['--profile', 'standard'];
+  const child = spawn('node', [cliPath(), ...profile, ...args], {
     cwd: workspace,
     env: {
       ...createTestChildEnv({
@@ -145,6 +146,54 @@ const userText = (body: Body) =>
     .map((m) => contentText(m.content))
     .join('\n');
 const runSubagentCalls = (seen: Seen[]) => seen.filter((s) => s.root).flatMap((s) => toolResults(s.body)).length;
+
+it('waits silently for a scoped background reviewer and delivers a distinct update on wake', async () => {
+  const provider = await startProvider((entry, rootIndex) => {
+    if (!entry.root) {
+      if (!toolResults(entry.body).length)
+        return calls(
+          { name: 'read_file', args: { path: 'NOTES.md' } },
+          { name: 'read_file', args: { path: 'STATUS.md' } },
+        );
+      return text('Worker evidence: reviewed the notes.');
+    }
+    if (rootIndex === 1)
+      return calls(
+        { name: 'tell_user', args: { message: 'Checking the notes.' } },
+        {
+          name: 'run_subagent',
+          args: {
+            execution: 'background',
+            agent_spec: {
+              goal: 'Review NOTES.md only.',
+              tools: ['read_file'],
+              permissions: { filesystem: { read: ['NOTES.md'] } },
+              model: { provider: 'mockprov', model: 'mock-alpha' },
+            },
+          },
+        },
+      );
+    if (rootIndex === 3) return calls({ name: 'tell_user', args: { message: 'Review complete.' } });
+    return text('Internal turn end.');
+  });
+  try {
+    const result = await runCli(['--assistant', '--channels', '--once', 'Review notes.']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe('Checking the notes.\n\nReview complete.\n');
+    expect(result.stderr).not.toMatch(/\[tool\]|\[subagent:|Worker evidence/);
+    const roots = provider.seen.filter((s) => s.root);
+    expect(roots).toHaveLength(4);
+    expect(JSON.stringify(roots[2]!.body.messages)).toContain('Worker evidence');
+    const children = provider.seen.filter((s) => !s.root);
+    expect(children).toHaveLength(2);
+    const reads = toolResults(children[1]!.body).join('\n');
+    expect(reads).toContain('# Notes');
+    expect(reads).not.toContain('# Projects');
+    expect(reads).toContain('outside the allowed filesystem read scope');
+  } finally {
+    await provider.close();
+  }
+});
 
 it('runs a role call that also carries an agent_spec as that role, and says so in the result', async () => {
   const provider = await startProvider((entry, rootIndex) => {

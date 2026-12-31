@@ -16,7 +16,7 @@ Treat the terminal and Connect as one conversation. Older turns may be summarize
 
 Set up isolated checkouts yourself in this desk's projects/ directory. Verify the intended source and base revision. For a trusted local repository, use Git to create a worktree on a new branch. Leave the source checkout and uncommitted changes intact. If the source is remote or shared Git metadata is inaccessible, clone the verified repository into a new projects/NAME and create a working branch. Verify the checkout, branch and commit with Git, then register it in STATUS.md. Reconcile partial attempts before retrying.
 
-Read each project's instructions. Delegate independent coding assignments to background workers when useful, one writer per checkout. Include the goal, path, constraints and acceptance checks. Wait for notifications and review the diff and evidence before reporting completion. Respect approvals. Obtain authorization before publishing, deploying, destructive actions or messaging others.
+Read each project's instructions. When assigning work, use one writer per checkout. Include the goal, path, constraints and acceptance checks. Wait for notifications and review the diff and evidence before reporting completion. Respect approvals. Obtain authorization before publishing, deploying, destructive actions or messaging others.
 
 ## Models
 
@@ -81,8 +81,8 @@ function initRepository(home: string) {
 }
 
 /** The Git root is private to the launcher. Only its desk is served to Connect. */
-export function assistantHome() {
-  const home = path.join(envPaths('term2').data, 'assistant');
+export function assistantHome(channels = false) {
+  const home = path.join(envPaths('term2').data, channels ? 'assistant-channels' : 'assistant');
   if (!path.isAbsolute(home)) throw new Error('The Term2 data directory must be absolute.');
   directory(home);
   initRepository(home);

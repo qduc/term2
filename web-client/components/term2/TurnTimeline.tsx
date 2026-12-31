@@ -236,6 +236,7 @@ function ReplyText({ text, streaming, replyStart }: { text: string; streaming: b
 }
 
 export const TurnTimeline = memo(function TurnTimeline({
+  messagesOnly = false,
   turn,
   displayMode,
   trailingCompletions,
@@ -244,6 +245,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   turn: Term2TurnView;
   displayMode: DisplayMode;
   trailingCompletions?: readonly Term2CompletionNotice[];
+  messagesOnly?: boolean;
   leadingCompletions?: readonly Term2CompletionNotice[];
 }) {
   const segments = buildSegments(turn, displayMode, trailingCompletions, leadingCompletions);
@@ -255,6 +257,7 @@ export const TurnTimeline = memo(function TurnTimeline({
   return (
     <>
       {segments.map((segment, index) => {
+        if (messagesOnly && ['tools', 'reasoning', 'completion'].includes(segment.kind)) return null;
         if (segment.kind === 'reasoning') {
           const isStreamingNow = Boolean(segment.streaming && turn.status === 'streaming');
           const key = `reason:${reasoningOrdinal++}`;

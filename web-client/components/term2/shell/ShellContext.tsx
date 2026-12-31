@@ -91,6 +91,12 @@ export function useSessionView<T>(selector: (view: Term2SessionView) => T, isEqu
   return override ? selector(override) : current;
 }
 
+export function useAssistantDesk() {
+  return useStoreSelector(useShell().data.folders, ({ data }) =>
+    data.length === 1 && data[0]?.workspaceId === 'desk' && data[0]?.label === 'Assistant desk',
+  );
+}
+
 export function useChatFacts<T>(selector: (facts: ChatFacts) => T, isEqual?: (a: T, b: T) => boolean): T {
   return useStoreSelector(useShell().facts, selector, isEqual);
 }

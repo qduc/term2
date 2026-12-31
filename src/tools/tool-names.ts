@@ -31,6 +31,7 @@ export type ProhibitedToolName =
   | 'run_code'
   | 'ask_mentor'
   | 'session_rollover'
+  | 'tell_user'
   | 'goal_check'
   | 'bash'
   | 'enter_worktree'

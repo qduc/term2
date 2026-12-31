@@ -9,6 +9,7 @@ import { refreshGuide } from './model-guide.js';
 import { assistantModel } from './model-choice.js';
 
 const help = `Usage: term2 --assistant [prompt]
+  --channels [options]     Try explicit user messages in a separate prototype desk
   --once PROMPT            Send one request in the same conversation
   --home                   Initialize the private Git repository and print its path
   --onboard                Review or change the assistant model
@@ -27,12 +28,15 @@ export async function runAssistant(
   args: readonly string[],
   launch: (argv: readonly string[]) => Promise<number>,
 ): Promise<number> {
+  const channels = args[0] === '--channels';
+  if (channels) args = args.slice(1);
   const [action, ...rest] = args;
   if (action === '--help' || action === '-h') {
     process.stdout.write(help);
     return 0;
   }
-  if (action === '--add' || action === '--status' || action === '--check') return runPortfolio(assistantHome(), args);
+  if (action === '--add' || action === '--status' || action === '--check')
+    return runPortfolio(assistantHome(channels), args);
   let prompt = args;
   const serverArgs: string[] = [];
   if (action === '--once' || action === '--') {
@@ -41,8 +45,11 @@ export async function runAssistant(
   } else if (action === '--server') {
     const {
       values: { port, name },
-    } = parseArgs({ args: rest, options: { port: { type: 'string', default: '3001' }, name: { type: 'string' } } });
-    if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new UsageError(help);
+    } = parseArgs({
+      args: rest,
+      options: { port: { type: 'string', default: channels ? '3002' : '3001' }, name: { type: 'string' } },
+    });
+    if (!/^\d+$/.test(port) || Number(port) < (channels ? 0 : 1) || Number(port) > 65535) throw new UsageError(help);
     serverArgs.push('--port', port);
     if (name !== undefined) {
       if (!/^[a-z0-9][a-z0-9_-]{0,47}$/i.test(name)) throw new UsageError(help);
@@ -55,7 +62,7 @@ export async function runAssistant(
     throw new UsageError(help);
   }
 
-  const desk = assistantHome();
+  const desk = assistantHome(channels);
   if (action === undefined || action === '--onboard') {
     const { configureAssistantModel } = await import('./choose-model.js');
     if (!(await configureAssistantModel(desk, action === '--onboard'))) return 130;

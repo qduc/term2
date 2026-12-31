@@ -4,7 +4,12 @@ import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { integrationCliPath } from '../helpers/integration-cli.js';
 import { spawnTerminal } from '../helpers/terminal-e2e.js';
-import { HARNESS_IDLE_ENV, waitForHarnessIdleGeneration, sendLine } from '../helpers/harness-waits.js';
+import {
+  HARNESS_IDLE_ENV,
+  readHarnessApplied,
+  waitForHarnessIdleGeneration,
+  sendLine,
+} from '../helpers/harness-waits.js';
 import {
   createWorld,
   removeWorld,
@@ -196,19 +201,27 @@ it.skipIf(process.platform === 'win32')(
         env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
       });
       const submit = (text: string) => sendLine(terminal, idle, text, { timeoutMs: 15000 });
+      const clear = async (outcome: 'rejected' | 'rolled_over') => {
+        const before = readHarnessApplied(idle)?.rolloverId;
+        await submit('/clear');
+        const applied = readHarnessApplied(idle);
+        expect(applied?.rolloverId).toBeTruthy();
+        expect(applied?.rolloverId).not.toBe(before);
+        expect(applied?.rolloverOutcome).toBe(outcome);
+      };
       try {
         await terminal.waitForOutput('type a model name to search');
         terminal.write('\r');
         await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
         await submit('Lantern on October 18. Scratch number 39402. password=fictional-example-1234');
-        await submit('/clear');
+        await clear('rejected');
         await terminal.waitForOutput('Context kept.');
         expect(fs.readFileSync(file, 'utf8')).toBe(prior);
-        await submit('/clear');
+        await clear('rejected');
         expect(fs.readFileSync(file, 'utf8')).toBe(prior);
-        await submit('/clear');
-        await terminal.waitForOutput('Working context cleared.');
+        await clear('rolled_over');
         expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ memory });
+        await terminal.waitForOutput('Working context cleared.');
         for (const request of provider.requests().slice(1, 4)) {
           expect(request.model).toBe('mock-beta');
           expect(request.tools ?? []).toHaveLength(0);
@@ -218,7 +231,7 @@ it.skipIf(process.platform === 'win32')(
           expect(sent).not.toContain('fictional-example-1234');
           expect(sent).toContain('Acknowledged the launch.');
         }
-        await submit('/clear');
+        await clear('rolled_over');
         expect(provider.requests()).toHaveLength(4);
         await submit('What matters now?');
       } finally {

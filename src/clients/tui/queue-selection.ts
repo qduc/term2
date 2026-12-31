@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { Key } from 'ink';
 import type { QueueItem, TuiState } from './state.js';
 import type { TuiConnection } from './integration.js';
+import type { AwaitApplied } from './use-client.js';
 import { queueAction } from './commands.js';
 
 /**
@@ -13,10 +14,12 @@ import { queueAction } from './commands.js';
 export function useQueueSelection(
   state: TuiState,
   connection: TuiConnection,
+  awaitApplied: AwaitApplied,
   actions: { readonly edit: (item: QueueItem) => void; readonly historyUp: () => void },
 ) {
   const [selectedId, setSelected] = useState<string | null>(null);
   const selectedRef = useRef<string | null>(null);
+  const retracting = useRef(new Set<string>());
   const setSelectedId = (id: string | null) => {
     selectedRef.current = id;
     setSelected(id);
@@ -52,15 +55,26 @@ export function useQueueSelection(
           actions.historyUp();
         }
       } else if (key.downArrow) setSelectedId(items[current + 1]?.id ?? null);
-      else if (input === 'e' || key.return) {
+      else if (retracting.current.has(item.id)) {
+        setNotice('Retraction in progress.');
+      } else if (input === 'e' || key.return) {
         setSelectedId(null);
         setNotice(null);
         actions.edit(item);
       } else if (input === 'd') {
         setSelectedId(null);
-        void queueAction(connection, 'retract', item.queueRevision, item.id).catch((error: unknown) =>
-          setNotice(error instanceof Error ? error.message : String(error)),
-        );
+        const pending = retracting.current;
+        pending.add(item.id);
+        void queueAction(connection, 'retract', item.queueRevision, item.id)
+          .then(async () => {
+            if (await awaitApplied((next) => !next.queue.some((entry) => entry.messageId === item.id)))
+              pending.delete(item.id);
+            else setNotice('Retraction accepted on the host. Reconnect to refresh the queue.');
+          })
+          .catch((error: unknown) => {
+            pending.delete(item.id);
+            setNotice(error instanceof Error ? error.message : String(error));
+          });
       }
       return true;
     },

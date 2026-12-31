@@ -17,7 +17,7 @@ const props = (connection: TuiConnection, inputHandler: { current: InteractionIn
   activeTurnId: 'turn',
   cancelInput: async () => '',
   setNotice: () => {},
-  onStopped: () => {},
+  confirmStop: async () => {},
   hide: () => {},
   editorValue: '',
   changeInput: () => {},
@@ -40,6 +40,31 @@ const request = (review?: object) => ({
   owner: 'turn' as const,
   agentName: 'Agent',
   backgroundCount: 0,
+});
+
+it('keeps a refused stop retryable and confirms only the accepted turn', async () => {
+  const send = vi.fn();
+  const connection = { sessionId: 'session', send } as unknown as TuiConnection;
+  const inputHandler = { current: null as InteractionInputHandler | null };
+  const cancelInput = vi.fn(async () => '').mockResolvedValueOnce('Stop refused');
+  const confirmStop = vi.fn(async () => {});
+  const setNotice = vi.fn();
+  const base = { ...props(connection, inputHandler), cancelInput, confirmStop, setNotice };
+  const screen = render(<ApprovalHost {...base} request={request()} reviewing={[]} />);
+  try {
+    await vi.waitFor(() => expect(inputHandler.current).not.toBeNull());
+    inputHandler.current?.('y', { ctrl: true } as Key);
+    inputHandler.current?.('yes', {} as Key);
+    expect(send).not.toHaveBeenCalled();
+    inputHandler.current?.('', { escape: true } as Key);
+    await vi.waitFor(() => expect(setNotice).toHaveBeenCalledWith('Stop refused'));
+    expect(confirmStop).not.toHaveBeenCalled();
+    inputHandler.current?.('', { escape: true } as Key);
+    await vi.waitFor(() => expect(confirmStop).toHaveBeenCalledWith('turn'));
+    expect(cancelInput).toHaveBeenCalledTimes(2);
+  } finally {
+    screen.unmount();
+  }
 });
 
 it('shows a session review without options, ignores focus events, and takes it over on Esc', async () => {

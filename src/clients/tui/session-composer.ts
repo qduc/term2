@@ -1,3 +1,4 @@
+import type { AwaitApplied } from './use-client.js';
 /** Per-session draft, attachment echo reconciliation and input-list ownership snapshots.
  * Installs no keyboard listener; the session retains modal/composer activation.
  */
@@ -285,7 +286,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
    * text the user entered after submitting the edit: it goes into the restored draft at the draft's cursor, where
    * typing would have landed had the draft been restored the instant the edit was applied.
    */
-  const cancelQueueEdit = (typed = '') => {
+  const cancelQueueEdit = (typed = '', addedImages: readonly ImageRef[] = []) => {
     if (!editing) return false;
     const { restoreText, restoreCursor } = editing;
     // With no draft set aside the typed text already is the restored composer: remounting the input would only
@@ -296,7 +297,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
       const at = Math.min(Math.max(restoreCursor ?? restoreText.length, 0), restoreText.length);
       replaceInput(`${restoreText.slice(0, at)}${typed}${restoreText.slice(at)}`, at + typed.length);
     } else replaceInput(restoreText, restoreCursor);
-    setImages(editing.restoreImages);
+    setImages([...editing.restoreImages, ...addedImages]);
     setOtherParts(editing.restoreOther);
     setOriginalParts(editing.restoreOriginal);
     setEditing(null);
@@ -305,6 +306,7 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
   /** Enter while editing a queued message: replaces it and returns the notice to show (null when superseded). */
   const submitQueueEdit = async (
     connection: TuiConnection,
+    awaitApplied: AwaitApplied,
     clean: string,
     submittedImages: readonly ImageRef[],
     epoch: number,
@@ -323,13 +325,18 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
         withSkillPrefix(editing.skillPrefix, clean),
         changed ? parts : undefined,
       );
+      // Acceptance checks this exact queue revision. An unrelated session event
+      // cannot advance it. Keep merging new typing until the edit is applied.
+      const revision = editing.queueRevision;
+      const applied = revision === undefined || (await awaitApplied((next) => (next.queueRevision ?? 0) > revision));
       if (await wasEditInvalidatedAfter(epoch, editing.id)) return null;
-      // Enter cleared the composer, but the edit's batch reaches the TUI before this answer, so the user may have
-      // typed since: that text is newer than the draft set aside and must survive the restore.
-      await Promise.resolve();
       const current = editor.current();
+      const submitted = activeSubmission.current;
+      const unchanged = submitted && editor.revision() === submitted.revision && current === submitted.input;
+      const addedImages = attachmentSnapshot.current.images.filter((image) => !submitted?.imageIds.includes(image.id));
+      cancelQueueEdit(unchanged ? '' : current, addedImages);
+      if (!applied) return 'Edit accepted on the host. Reconnect to refresh the queue.';
       noteQueueEditApplied();
-      cancelQueueEdit(current === clean ? '' : current);
       return null; // legacy saves a queued edit without a line
     } catch (error) {
       if (await wasEditInvalidatedAfter(epoch, editing.id, true)) return null;

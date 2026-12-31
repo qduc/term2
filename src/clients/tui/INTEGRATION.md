@@ -1,5 +1,13 @@
 # Direct TUI integration
 
+## Command completion
+
+Host acceptance, committed TUI state and terminal output are distinct. `/clear` waits for its own terminal rollover receipt in the committed view before anchoring a confirmation. Queue edits use the revision checked by the host, not a newer unrelated session sequence. A retraction follows the selected message until it leaves the queue. A disconnected or stale view must not cause an accepted mutation to be sent again. The opt-in harness reports the projected queue revision and latest rollover ID and outcome, not message contents.
+
+An edit restores the draft using the editor revision, so retyping the same text still counts as new input. A foreground approval reports `Stopped` only after the original turn has a committed cancellation result. A refused stop leaves the prompt actionable.
+
+## Protocol and presentation
+
 This subtree targets the staged direct protocol at `82d37ded91705090bc6b253301c7411ac5d5e389` and native command writer `f14c9baa`. The app owns connection, theme/skin providers, exit, host commands and session switching. Missing capabilities surface their real errors; the TUI does not call Session/Engine or create a fallback runtime.
 
 The client folds `reduceWireEvent` into a fresh snapshot or a retained snapshot at the exact replay cursor. The app must retain state and cursor from the same consumption cut. Closing detaches without cancelling. Mixed transcript order is used only when supplied by `timeline`; unmatched tool results and other unordered items are identified separately. Images in tool results are placeholders.

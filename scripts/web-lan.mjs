@@ -257,7 +257,7 @@ async function manage(req, res, auth, origin, admin, current, expected) {
   res.end(JSON.stringify(result));
 }
 
-export function configureLan(address, value, { noAuth, noTls, verbose, files }) {
+export function configureLan(address, value, { noAuth, noTls, verbose, files, desk }) {
   const ips = Object.values(networkInterfaces())
     .flat()
     .filter((i) => !i.internal && i.family === 'IPv4' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address))
@@ -269,7 +269,9 @@ export function configureLan(address, value, { noAuth, noTls, verbose, files }) 
   if (!/^\d+$/.test(value) || port < 1 || port > 65535) throw new Error('--lan requires a port from 1 to 65535');
   const origin = new URL(`${noTls ? 'http' : 'https'}://${ip}:${port}`).origin;
   const local = new URL(`http://127.0.0.1:${port}`).origin;
-  const directory = path.join(homedir(), '.term2', 'web-lan', `${ip}-${port}`);
+  // A browser paired to a desk must never acquire coding access when the port is reused.
+  const scope = desk ? `desk-${createHash('sha256').update(desk).digest('hex')}` : '';
+  const directory = path.join(homedir(), '.term2', 'web-lan', scope, `${ip}-${port}`);
   const servers = [];
   let auth, ui;
   return {

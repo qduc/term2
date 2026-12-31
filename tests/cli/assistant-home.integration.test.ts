@@ -26,6 +26,32 @@ afterEach(() => {
   world = undefined;
 });
 
+it('reserves bare commands and sends command-like prompts only when requested', async () => {
+  const w = (world = createWorld('term2-entrypoint'));
+  const cli = integrationCliPath();
+  const provider = await startLoopbackProvider({ turns: [{ text: 'First.' }, { text: 'Second.' }] });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const unknown = await runCli(w, cli, ['explain this']);
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toContain('--prompt');
+    const network = await runCli(w, cli, ['assistant', '--network']);
+    expect(network.stderr).toMatch(/--lan.*--remote/);
+    expect(provider.requests()).toHaveLength(0);
+    for (const args of [
+      ['--prompt', 'assistant'],
+      ['--', '--remote'],
+    ]) {
+      const result = await runCli(w, cli, args);
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.stringify(provider.requests().at(-1)?.messages.at(-1))).toContain(args[1]);
+    }
+    expect(provider.requests()).toHaveLength(2);
+  } finally {
+    await provider.close();
+  }
+}, 30_000);
+
 it.skipIf(process.platform === 'win32')(
   'honors the local shell sandbox choice on first assistant launch and explicit retry after resume',
   async () => {
@@ -119,7 +145,7 @@ it.skipIf(process.platform === 'win32')(
         agent: { smartModel: [{ provider: 'mockprov', model: 'mock-beta' }] },
       });
       const cli = integrationCliPath();
-      const seed = await runCli(w, cli, ['Private orchard conversation'], { cwd: w.outside });
+      const seed = await runCli(w, cli, ['--prompt', 'Private orchard conversation'], { cwd: w.outside });
       expect(seed.status, seed.stderr).toBe(0);
       const git = (...args: string[]) => execFileSync('git', args, { cwd: w.workspace, env: w.env });
       git('init', '-q', '-b', 'feature/harvest');
@@ -134,7 +160,7 @@ it.skipIf(process.platform === 'win32')(
         'Private harvest forecast',
       );
       const idle = path.join(w.root, 'assistant-idle');
-      const terminal = spawnTerminal('node', [cli, '--assistant'], {
+      const terminal = spawnTerminal('node', [cli, 'assistant'], {
         cwd: w.workspace,
         env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
       });
@@ -209,7 +235,7 @@ it.skipIf(process.platform === 'win32')(
       const prior = JSON.stringify({ memory: 'Earlier launch plan.' });
       fs.writeFileSync(file, prior);
       const idle = path.join(w.root, 'assistant-idle');
-      const terminal = spawnTerminal('node', [cli, '--assistant'], {
+      const terminal = spawnTerminal('node', [cli, 'assistant'], {
         cwd: w.workspace,
         env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
       });
@@ -297,7 +323,7 @@ it('keeps earlier work context private to the desk and preserves custom instruct
       expect(sent).toContain(clue);
     expect(sent).not.toContain('activityKeys');
     expect(fs.readFileSync(file, 'utf8')).toBe(saved);
-    const regular = await runCli(w, cli, ['Ordinary chat']);
+    const regular = await runCli(w, cli, ['--prompt', 'Ordinary chat']);
     expect(regular.status, regular.stderr).toBe(0);
     const ordinary = JSON.stringify(provider.requests()[1].messages);
     expect(ordinary).not.toContain('chief of staff');
@@ -391,7 +417,7 @@ it.skipIf(process.platform === 'win32')(
       }
       expect(provider.requests()).toHaveLength(1);
       await askAssistant('what is the name?');
-      const regular = await runCli(w, integrationCliPath(), ['ordinary chat']);
+      const regular = await runCli(w, integrationCliPath(), ['--prompt', 'ordinary chat']);
       expect(regular.status, regular.stderr).toBe(0);
       const requests = provider.requests();
       expect(requests[0].model).toBe('mock-alpha');
@@ -450,7 +476,7 @@ it('publishes only tell_user messages by default, continues working, and resumes
     const notes = path.join(home.stdout.trim(), 'desk', 'NOTES.md');
     fs.writeFileSync(notes, `# Notes\n\n${notesMarker}\n`);
 
-    const result = await runCli(w, cli, ['--assistant', '--once', 'Check the Assistant desk.']);
+    const result = await runCli(w, cli, ['assistant', '--prompt', 'Check the Assistant desk.']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(tellMessage);
     for (const privateText of [
@@ -583,7 +609,7 @@ it('keeps ordinary coding chats unchanged: normal prose is published and channel
     writeWorldSettings(w, provider.baseUrl);
     const cli = integrationCliPath();
     fs.writeFileSync(path.join(w.workspace, 'NOTES.md'), `# Notes\n\n${notesMarker}\n`);
-    const result = await runCli(w, cli, ['Check the notes.']);
+    const result = await runCli(w, cli, ['--prompt', 'Check the notes.']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('Normal assistant reply.');
     expect(provider.requests()).toHaveLength(2);

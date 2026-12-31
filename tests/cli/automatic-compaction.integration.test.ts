@@ -243,19 +243,19 @@ async function converse(options: {
   const logs = () => fs.readdirSync(conversations).filter((name) => name.endsWith('.jsonl'));
   const mark = () => requests.length;
 
-  const first = await launch([PROMPTS.alpha]);
+  const first = await launch(['--prompt', PROMPTS.alpha]);
   expect(first.status, first.stderr).toBe(0);
   const logName = logs();
   expect(logName).toHaveLength(1);
   const id = logName[0]!.replace(/\.jsonl$/, '');
   const beforeBravo = mark();
   const resumeArgs = options.sharedDesk ? [] : ['--resume', id];
-  const second = await launch([...resumeArgs, PROMPTS.bravo]);
+  const second = await launch([...resumeArgs, '--prompt', PROMPTS.bravo]);
   if (options.overflow === 'always') expect(second.status).not.toBe(0);
   else expect(second.status, second.stderr).toBe(0);
   const bravoRequests = requests.slice(beforeBravo);
   const beforeCharlie = mark();
-  const third = options.resume ? await launch([...resumeArgs, PROMPTS.charlie]) : undefined;
+  const third = options.resume ? await launch([...resumeArgs, '--prompt', PROMPTS.charlie]) : undefined;
   if (third) expect(third.status, third.stderr).toBe(options.resumeStatus ?? 0);
   expect(logs()).toEqual(logName);
 

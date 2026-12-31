@@ -14,13 +14,15 @@ import { fileURLToPath } from 'node:url';
 const dev = process.env.TERM2_WEB_DEV === '1';
 const project = fileURLToPath(new URL(dev ? '../web-client/' : './web-client/', import.meta.url));
 const personal = process.argv[2] === '--server';
-const argv = process.argv.slice(personal ? 3 : 2);
+const unified = personal || process.argv[2] === '--web';
+const argv = process.argv.slice(unified ? 3 : 2);
+const deskArgs = unified ? (await import('./personal-server.mjs')).deskArgs : [];
 if (argv.includes('--help') || argv.includes('-h')) {
   console.log(
     [
       personal
-        ? 'Usage: term2 --server [--port <port>] [--read-only] [--origin <url>] [--name <machine>]'
-        : 'Usage: term2-web [options]',
+        ? 'Usage: term2 --remote [--port <port>] [--read-only] [--origin <url>] [--name <machine>]'
+        : 'Usage: term2 --web [options] or term2 --lan [IPv4] [options]',
       'Start the local term2 gateway and web interface (PORT defaults to 3000).',
       '',
       'Options:',
@@ -34,7 +36,7 @@ if (argv.includes('--help') || argv.includes('-h')) {
             '  --desk-model <provider/model>  Right after --desk <directory>. Start chats with medium effort',
             '',
             'Remote access is optional. Keep the terminal open while using the foreground server.',
-            'Background service (Linux/macOS): term2 --server install|status|stop|uninstall',
+            'Background service (Linux/macOS): term2 --remote install|status|stop|uninstall',
           ]
         : [
             '  --lan [IPv4]               Also serve HTTPS on a private LAN address with device pairing',
@@ -49,7 +51,7 @@ if (argv.includes('--help') || argv.includes('-h')) {
   process.exit(0);
 }
 let allowWrite = true;
-let portOverride;
+let portOverride = deskArgs.length ? '3001' : undefined;
 let lan;
 let noAuth = false;
 let noTls = false;
@@ -57,13 +59,19 @@ let verbose = false;
 const files = {};
 const enrollment = [];
 for (let index = 0; index < argv.length; index += 1) {
-  const token = argv[index];
+  let token = argv[index];
+  if (token.startsWith('--port=') || token.startsWith('--name=')) {
+    const equals = token.indexOf('=');
+    argv.splice(index + 1, 0, token.slice(equals + 1));
+    token = token.slice(0, equals);
+  }
   if (personal && (token === '--origin' || token === '--name')) {
     const value = argv[++index];
     if (!value || value.startsWith('-')) throw new Error(`${token} requires a value`);
+    if (token === '--name' && !/^[a-z0-9][a-z0-9_-]{0,47}$/i.test(value)) throw new Error('Invalid machine name');
     enrollment.push(token, value);
   } else if (token === '--lan') {
-    if (personal) throw new Error('Use term2-web for LAN sharing, not --server');
+    if (personal) throw new Error('Choose --lan for your private network or --remote for Connect, not both');
     lan = argv[index + 1] && !argv[index + 1].startsWith('-') ? argv[++index] : '';
   } else if (token === '--no-auth') {
     noAuth = true;
@@ -74,7 +82,7 @@ for (let index = 0; index < argv.length; index += 1) {
   } else if (token === '--cert' || token === '--key') {
     const value = argv[++index];
     if (!value || value.startsWith('-')) {
-      console.error(`term2-web: ${token} requires a PEM file`);
+      console.error(`term2 --web: ${token} requires a PEM file`);
       process.exit(1);
     }
     files[token.slice(2)] = value;
@@ -84,14 +92,14 @@ for (let index = 0; index < argv.length; index += 1) {
     // The default since read-and-write became opt-out; still accepted for existing scripts.
   } else if (token === '--port') {
     const value = argv[index + 1];
-    if (!value || !/^\d+$/.test(value)) {
-      console.error('term2-web: --port requires a numeric port');
+    if (!value || !/^\d+$/.test(value) || Number(value) > 65535) {
+      console.error('term2 --web: --port requires a numeric port');
       process.exit(1);
     }
     portOverride = value;
     index += 1;
   } else {
-    console.error(`term2-web: unknown option "${token}" (use --help for usage)`);
+    console.error(`term2 --web: unknown option "${token}" (use --help for usage)`);
     process.exit(1);
   }
 }
@@ -105,9 +113,9 @@ if (lan !== undefined || noAuth || noTls || files.cert || files.key) {
     if (dev) throw new Error('--lan requires the packaged production web build');
     const { configureLan } = await import('./web-lan.mjs');
     portOverride ??= process.env.PORT || '3000';
-    network = configureLan(lan, portOverride, { noAuth, noTls, verbose, files });
+    network = configureLan(lan, portOverride, { noAuth, noTls, verbose, files, desk: deskArgs[1] });
   } catch (error) {
-    console.error(`term2-web: ${error.message}`);
+    console.error(`term2 --web: ${error.message}`);
     process.exit(1);
   }
 }
@@ -145,7 +153,7 @@ function start(args, options) {
   done.then(
     (code) => stop(code || 1),
     (error) => {
-      console.error(`term2-web: ${error.message}`);
+      console.error(`term2 --web: ${error.message}`);
       stop(1);
     },
   );
@@ -212,7 +220,7 @@ try {
   const serveArgs = [
     cli,
     'serve',
-    ...(personal ? (await import('./personal-server.mjs')).deskArgs : []),
+    ...deskArgs,
     ...(tls ? ['--listen', '127.0.0.1:0', '--tls-cert', tls.certPath, '--tls-key', tls.keyPath] : ['--socket', socket]),
     '--local-owner',
     owner,
@@ -244,7 +252,7 @@ try {
       const port = line.match(/\btransport=tls host=127\.0\.0\.1 port=([1-9]\d*)\b/)?.[1];
       if (port) resolve({ port, daemonVersion });
       else {
-        console.error('term2-web: gateway did not report its bound loopback port');
+        console.error('term2 --web: gateway did not report its bound loopback port');
         stop(1);
       }
     });

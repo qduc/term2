@@ -25,8 +25,8 @@ daemon cannot be reached, the error names `--in-process` as the way out.
 | Client | Behaviour |
 | --- | --- |
 | Interactive terminal | `term2` uses the daemon for a local session. A session launched with `--ssh` uses the existing SSH path. |
-| Headless | `term2 "<prompt>"` uses the daemon for a local run. A run launched with `--ssh` uses the existing SSH path. |
-| Web and gateway | `term2-web` passes the environment to `term2 serve`. The daemon hosts the gateway listener while the serve client holds its lease. Serve with a custom issuer or audience uses the in-process host. |
+| Headless | `term2 --prompt "<prompt>"` uses the daemon for a local run. A run launched with `--ssh` uses the existing SSH path. |
+| Web and gateway | `term2 --web` passes the environment to `term2 serve`. The daemon hosts the gateway listener while the serve client holds its lease. Serve with a custom issuer or audience uses the in-process host. |
 | ACP | `term2 acp` uses the daemon for ACP v2 clients. ACP v1 clients, which choose Assisted or Unattended approval mode, run in-process. |
 
 ## Leave a session and come back
@@ -123,7 +123,7 @@ interrupted.
 A daemon started by
 another term2 version is replaced by the next client when it is idle, and keeps
 serving, with a notice on stderr, while it is in use (an active turn or another
-attached client). `term2-web` shows its version next to the sidebar wordmark. If
+attached client). `term2 --web` shows its version next to the sidebar wordmark. If
 the versions differ, a dismissible banner shows both versions and restart
 instructions. The warning does not block chats or stop the daemon. Replacement
 compares version strings only, so a development rebuild of the same version

@@ -18,7 +18,7 @@ let file = join(directory, 'machine.json');
 export const deskArgs = [];
 const instruction = (command) =>
   process.env.TERM2_ASSISTANT_DESK && deskArgs.length
-    ? 'term2 --assistant ' + command
+    ? 'term2 assistant ' + command
     : 'term2 ' + command + (deskArgs.length ? ' --desk <directory>' : '');
 const validName = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 
@@ -67,10 +67,10 @@ async function login(args, signal) {
   console.log(`Open ${origin}/account and enter code ${code} to register ${name}.`);
   console.log('Sign in and confirm the matching code within five minutes.');
   console.log(
-    'Only approve in your own account. You are trusting this coordinator and signed-in account to control Term2 when --server runs.',
+    'Only approve in your own account. You are trusting this coordinator and signed-in account to control Term2 when --remote runs.',
   );
   console.log(
-    'If direct WebRTC fails, the coordinator can offer encrypted relays. Set TERM2_CONNECT_DIRECT_ONLY=1 when starting --server to require direct connections.',
+    'If direct WebRTC fails, the coordinator can offer encrypted relays. Set TERM2_CONNECT_DIRECT_ONLY=1 when starting --remote to require direct connections.',
   );
   openAccount(origin, code);
   const end = Date.now() + 300000;
@@ -85,10 +85,10 @@ async function login(args, signal) {
     if (result.name !== name) throw Error('Machine name mismatch');
     validateLink(origin, result.token);
     writeFileSync(file, JSON.stringify({ name, origin, token: result.token }), { mode: 0o600, flag: 'wx' });
-    console.log(`Registered ${name}.` + (signal ? '' : ` Run ${instruction('--server')} to enable remote control.`));
+    console.log(`Registered ${name}.` + (signal ? '' : ` Run ${instruction('--remote')} to enable remote control.`));
     return;
   }
-  throw Error(`Registration expired. Run ${instruction(signal ? '--server' : '--login-connect')} again.`);
+  throw Error(`Registration expired. Run ${instruction(signal ? '--remote' : '--login-connect')} again.`);
 }
 
 export async function run([command, ...args]) {
@@ -156,7 +156,7 @@ export async function connect(local, scratch, args, signal) {
       console.log(
         deskArgs.length
           ? 'Local only. Restart this desk in a terminal and choose y to enable remote control.'
-          : 'Local only. Run term2 --login-connect and restart --server to enable remote control.',
+          : 'Local only. Run term2 --login-connect and restart --remote to enable remote control.',
       );
       return;
     }
@@ -179,7 +179,7 @@ export async function connect(local, scratch, args, signal) {
       QRCode.toString(`${registration.origin}/account`, { type: 'terminal', small: true }, (error, qr) => {
         if (!error && stripVTControlCharacters(qr.split('\n')[0]).length < process.stdout.columns) console.log(qr);
       });
-      if (!deskArgs.length) console.log('To run in the background, stop this server and run term2 --server install.');
+      if (!deskArgs.length) console.log('To run in the background, stop this server and run term2 --remote install.');
     },
   });
 }

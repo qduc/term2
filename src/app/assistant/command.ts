@@ -1,21 +1,24 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 import envPaths from 'env-paths';
-import { UsageError } from '../cli-args.js';
+import { accessArgs, UsageError } from '../cli-args.js';
 import { assistantHome } from './home.js';
 import { runPortfolio } from './portfolio.js';
 import { refreshGuide } from './model-guide.js';
 import { assistantModel } from './model-choice.js';
 
-const help = `Usage: term2 --assistant [prompt]
-  --once PROMPT            Send one request in the same conversation
+const help = `Usage: term2 assistant [options]
+  --prompt TEXT            Send one request in the same conversation and exit
+  --web                    Local browser only (default port 3001)
+  --lan [IPv4]             Local browser and paired devices on your private network (HTTPS)
+  --remote                 Local browser and optional remote access through Term2 Connect
+  --port PORT              Override the port after an access option
+  --name NAME              Machine name for --remote registration
   --home                   Initialize the private Git repository and print its path
   --onboard                Review or change the assistant model
   --add NAME REPO [REF]    Create a worktree from a trusted local repository
   --status | --check       Show the project board or check it against Git
   --models                 Refresh and print model routing and billing estimates
-  --server [--port PORT] [--name NAME]   Serve this assistant separately through Connect
   --logout-connect         Forget only this assistant's registration
 
 Local shell commands use your sandbox and approval settings. With the sandbox
@@ -28,29 +31,23 @@ export async function runAssistant(
   launch: (argv: readonly string[]) => Promise<number>,
 ): Promise<number> {
   const [action, ...rest] = args;
-  if (action === '--help' || action === '-h') {
+  const access = accessArgs(args);
+  if (action === '--help' || action === '-h' || (access && (rest.includes('--help') || rest.includes('-h')))) {
     process.stdout.write(help);
     return 0;
   }
   if (action === '--add' || action === '--status' || action === '--check') return runPortfolio(assistantHome(), args);
   let prompt = args;
-  const serverArgs: string[] = [];
-  if (action === '--once' || action === '--') {
-    prompt = rest;
+  const inline = action?.startsWith('--prompt=');
+  const once = action === '--once' || action === '--prompt' || inline;
+  if (once || action === '--') {
+    if (action === '--prompt' && (rest.length !== 1 || rest[0]?.startsWith('--'))) throw new UsageError(help);
+    if (inline && rest.length) throw new UsageError(help);
+    prompt = inline ? [action.slice('--prompt='.length)] : rest;
     if (!prompt.join(' ').trim()) throw new UsageError(help);
-  } else if (action === '--server') {
-    const {
-      values: { port, name },
-    } = parseArgs({
-      args: rest,
-      options: { port: { type: 'string', default: '3001' }, name: { type: 'string' } },
-    });
-    if (!/^\d+$/.test(port) || Number(port) > 65535) throw new UsageError(help);
-    serverArgs.push('--port', port);
-    if (name !== undefined) {
-      if (!/^[a-z0-9][a-z0-9_-]{0,47}$/i.test(name)) throw new UsageError(help);
-      serverArgs.push('--name', name);
-    }
+  } else if (access) {
+    if (rest.some((arg) => ['--desk', '--desk-model', '--no-auth', '--no-tls', '--origin'].includes(arg)))
+      throw new UsageError(help);
   } else if (
     action?.startsWith('-') &&
     (rest.length || !['--home', '--models', '--logout-connect', '--onboard'].includes(action))
@@ -106,15 +103,15 @@ export async function runAssistant(
         }
       } catch (error) {
         throw new Error(
-          'Assistant preference saved. Could not update the open conversation. Reopen term2 --assistant when idle. ' +
+          'Assistant preference saved. Could not update the open conversation. Reopen term2 assistant when idle. ' +
             (error instanceof Error ? error.message : ''),
         );
       }
     }
     return 0;
   }
-  if (action === '--server') {
-    return launch([action, '--desk', desk, ...serverArgs]);
+  if (access) {
+    return launch([access[0]!, '--desk', desk, ...access.slice(1)]);
   }
-  return launch(prompt.length ? [...(action === '--once' ? [] : ['--interactive']), '--', prompt.join(' ')] : []);
+  return launch(prompt.length ? [...(once ? [] : ['--interactive']), '--', prompt.join(' ')] : []);
 }

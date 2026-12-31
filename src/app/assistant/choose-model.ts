@@ -54,7 +54,7 @@ async function ask() {
 
 export async function configureAssistantModel(desk: string, explicit: boolean): Promise<boolean> {
   if (!stdin.isTTY || !stdout.isTTY) {
-    if (explicit) throw new Error('Run term2 --assistant --onboard in an interactive terminal.');
+    if (explicit) throw new Error('Run term2 assistant --onboard in an interactive terminal.');
     return true;
   }
   const prior = assistantModel(desk);
@@ -107,7 +107,7 @@ async function chooseAssistantModel(previous?: ModelSelection): Promise<ModelSel
   if (picked.status !== 'selected') return null;
   const model = { provider: picked.selection.provider, model: picked.selection.modelId };
   if (!available(settings, model))
-    throw new Error('Connect that provider in Term2 first, then run term2 --assistant --onboard.');
+    throw new Error('Connect that provider in Term2 first, then run term2 assistant --onboard.');
   console.log('Assistant · ' + modelName(model) + ' · ' + billingLabel(settings, model));
   return model;
 }

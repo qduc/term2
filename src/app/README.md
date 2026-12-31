@@ -466,7 +466,7 @@ catalog notifications target the new runtime.
 
 ## Assistant home
 
-`term2 --assistant` enters through `assistant/command.ts`. It initializes a
+`term2 assistant` enters through `assistant/command.ts`. It initializes a
 local Git repo at `envPaths('term2').data/assistant`. `--home` prints the path.
 `assistant/home.ts` seeds missing files without replacing edits. Keep customer
 instructions in `desk/AGENTS.md`, handoffs in `desk/STATUS.md`, user-requested

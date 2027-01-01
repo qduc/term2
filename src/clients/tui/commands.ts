@@ -401,8 +401,12 @@ export async function clearAssistant(
 }
 
 /** Reset has a direct successor response; rollover uses the keyed native command. */
-export async function resetSession(connection: TuiConnection): Promise<string> {
-  const result = await connection.send({ type: 'reset' });
+export async function resetSession(connection: TuiConnection, keepGoal: boolean): Promise<string> {
+  // Older daemons reject unknown fields. Never retry a fresh chat with a goal-preserving reset.
+  const result = await connection.send(keepGoal ? { type: 'reset' } : { type: 'reset', keepGoal: false });
+  if (!keepGoal && !result.ok && result.code === 'invalid_command') {
+    throw new Error('This daemon does not support /new. Update and restart the Assistant daemon, then try again.');
+  }
   if (!result.ok) throw new WireCommandFailure(result.code, result.message);
   if (result.kind !== 'session_changed') throw new Error(`Unexpected session response: ${result.kind}`);
   return result.sessionId;

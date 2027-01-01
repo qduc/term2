@@ -163,7 +163,7 @@ async function dispatch(
       return {
         ok: true,
         kind: 'session_changed',
-        ...(await requireOperation(operations.reset, 'reset').call(operations)),
+        ...(await requireOperation(operations.reset, 'reset').call(operations, command.keepGoal !== false)),
       };
     case 'preview':
       // Term2 no longer holds a send for confirmation. A TUI from before that change still asks first, and

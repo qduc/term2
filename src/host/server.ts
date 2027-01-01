@@ -297,6 +297,7 @@ async function createSession(
     return publicError(403, 'workspace_forbidden', 'workspace access denied');
   const connection = await dependencies.host.createSession(principal, grant, {
     assistantInstructions: body?.assistantInstructions ?? INHERITED_ASSISTANT_INSTRUCTIONS,
+    ...(body?.freshDesk ? { freshDesk: true } : {}),
     ...(body?.initialToolToggles ? { initialToolToggles: body.initialToolToggles } : {}),
   });
   try {

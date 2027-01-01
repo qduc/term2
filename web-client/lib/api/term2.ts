@@ -777,7 +777,7 @@ export const term2Client = {
   },
   createSession(
     workspaceId: string,
-    options: { assistantInstructions?: AssistantInstructions; initialToolToggles?: SessionToolToggles } = {},
+    options: { assistantInstructions?: AssistantInstructions; initialToolToggles?: SessionToolToggles; freshDesk?: true } = {},
     signal?: AbortSignal,
   ) {
     if (options.assistantInstructions !== undefined && !isAssistantInstructions(options.assistantInstructions))

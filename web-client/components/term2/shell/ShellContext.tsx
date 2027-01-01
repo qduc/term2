@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useStoreSelector } from '../../../hooks/useStoreSelector';
 import type { ChatFacts } from '../../../lib/term2/shell/chat-facts';
 import type { ServerData } from '../../../lib/term2/data/server-data';
+import { isAssistantDesk } from '../../../lib/term2/data/folder-info';
 import { createShellRuntime, type ShellRuntime } from '../../../lib/term2/shell/shell-runtime';
 import type { ShellState } from '../../../lib/term2/shell-machine';
 import type { Term2SessionView } from '../../../lib/term2/types';
@@ -92,9 +93,7 @@ export function useSessionView<T>(selector: (view: Term2SessionView) => T, isEqu
 }
 
 export function useAssistantDesk() {
-  return useStoreSelector(useShell().data.folders, ({ data }) =>
-    data.length === 1 && data[0]?.workspaceId === 'desk' && data[0]?.label === 'Assistant',
-  );
+  return useStoreSelector(useShell().data.folders, ({ data }) => isAssistantDesk(data));
 }
 
 export function useChatFacts<T>(selector: (facts: ChatFacts) => T, isEqual?: (a: T, b: T) => boolean): T {

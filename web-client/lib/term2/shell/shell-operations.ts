@@ -13,6 +13,7 @@ import { term2Client } from '../../api/term2';
 import type { BrowserPrefs } from '../browser-prefs';
 import { fileToComposerImage, goalCommandText } from '../composer-text';
 import { isSettingsConflict } from '../data/server-data';
+import { isAssistantDesk } from '../data/folder-info';
 import type { ServerData } from '../data/server-data';
 import * as navigation from '../navigation';
 import {
@@ -178,7 +179,10 @@ export function createShellOperations(runtime: {
       const targetWorkspace = workspaceOverride ?? selectedWorkspaceId;
       if (!targetWorkspace || startingChat) return;
       // NEW_DRAFT also clears the page's error banner.
-      dispatch({ type: 'NEW_DRAFT', workspaceId: targetWorkspace });
+      dispatch({
+        type: 'NEW_DRAFT', workspaceId: targetWorkspace,
+        ...(isAssistantDesk(data.folders.get().data) ? { freshDesk: true } : {}),
+      });
       if (window.innerWidth < 768) dispatch({ type: 'SIDEBAR_SET', open: false });
       window.setTimeout(focusComposerIfIdle, 50);
     },

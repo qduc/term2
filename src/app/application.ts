@@ -552,12 +552,13 @@ function writeGoal(
   }
 }
 
-/** A new session that keeps this one's workspace, owner, settings and goal. Its log is left alone. */
+/** A new session that keeps this one's workspace, owner and settings. Its log is left alone. */
 async function successor(
   store: DirectLocalStore,
   runtimes: DirectRuntimes,
   session: DirectSession,
   state: DirectSessionState,
+  keepGoal: boolean,
 ): Promise<DirectSession> {
   const { model } = state;
   const metadata = store.metadata(session.id);
@@ -570,14 +571,14 @@ async function successor(
     }),
   );
   const { goal } = state.context.goal;
-  if (goal) writeGoal(next, goal, 'launcher');
+  if (goal && keepGoal) writeGoal(next, goal, 'launcher');
   return next;
 }
 
 /**
  * `reset` is a new session in the same workspace, not a change to this one: the
  * old log stays intact and other clients stay attached to it. It keeps the old
- * session's owner and its goal, which `/clear` always retained. Waiting for the
+ * session's owner. Ordinary `/clear` also retains its goal. Waiting for the
  * current turn is the caller's job, as it is for the old `/clear`.
  */
 function applicationCapabilities(
@@ -587,10 +588,10 @@ function applicationCapabilities(
 ): DirectCommandCapabilities {
   return {
     // Guards are rebuilt from the Session's own snapshot on every call.
-    async reset() {
+    async reset(keepGoal) {
       const state = stateOf(session);
       if (state.activeTurnId !== null) throw new DirectProtocolError('rejected', 'Stop the running turn first.');
-      return { sessionId: (await successor(store, runtimes, session, state)).id };
+      return { sessionId: (await successor(store, runtimes, session, state, keepGoal)).id };
     },
     async controlTask(taskId, action) {
       const tasks = runtimes.get(session.id)?.tasks();

@@ -1,6 +1,10 @@
 /** How a folder is named on screen: from what a folder pick returned, else its saved label. No React here. */
 import type { WorkspaceAlias } from '../types';
 
+export function isAssistantDesk(folders: readonly WorkspaceAlias[]) {
+  return folders.length === 1 && folders[0]?.workspaceId === 'desk' && folders[0]?.label === 'Assistant';
+}
+
 export type FolderDetail = { readonly displayName: string; readonly fullPath: string; readonly access?: string };
 export type FolderInfo = { readonly displayName: string; readonly fullPath: string; readonly access: string };
 

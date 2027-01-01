@@ -9,8 +9,10 @@ export class DeskConversation {
   #tail: Promise<void> = Promise.resolve();
   constructor(readonly root: string, private readonly conversations: string) {}
 
-  async open<T>(app: DirectApplication, launch: (id?: string) => Promise<T>): Promise<T> {
+  async open<T>(app: DirectApplication, launch: (id?: string) => Promise<T>, fresh = false): Promise<T> {
     const pending = this.#tail.then(async () => {
+      // An explicit new chat must work even when the previous transcript cannot be reopened.
+      if (fresh) return launch();
       const { sessions } = await app.listStoredSessions();
       const latest = sessions
         .filter((s) => s.workspace.target === 'local' && s.workspace.root === this.root)

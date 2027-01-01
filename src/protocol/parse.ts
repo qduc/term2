@@ -433,8 +433,12 @@ export function parseWireCommand(raw: unknown): WireCommand {
     case 'queue_discard':
       fields(value, ['type', 'expectedQueueRevision']);
       return { type: value.type, ...queuePrecondition(value) };
-    case 'list_rewind_targets':
     case 'reset':
+      fields(value, ['type', 'keepGoal']);
+      if (value.keepGoal === false) return { type: 'reset', keepGoal: false };
+      if (value.keepGoal !== undefined) return invalid('Expected keepGoal to be false or omitted');
+      return { type: 'reset' };
+    case 'list_rewind_targets':
       fields(value, ['type']);
       return { type: value.type };
     default:

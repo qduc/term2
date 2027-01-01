@@ -9,5 +9,5 @@ export type DirectCommandCapabilities = {
     taskId: string,
     action: 'cancel' | 'check_in' | 'foreground' | 'background',
   ): Promise<DirectTaskControlResult | { readonly ok: true }>;
-  reset?(): Promise<{ readonly sessionId: string }>;
+  reset?(keepGoal: boolean): Promise<{ readonly sessionId: string }>;
 };

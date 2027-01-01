@@ -20,16 +20,22 @@ export function isSessionCreateBody(
   workspaceId: string | undefined,
 ): body is {
   workspaceId: string;
+  freshDesk?: true;
   assistantInstructions?: AssistantInstructions;
   initialToolToggles?: Partial<Record<ToolToggleKey, boolean>>;
 } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const value = body as Record<string, unknown>;
-  if (Object.keys(value).some((key) => !['workspaceId', 'assistantInstructions', 'initialToolToggles'].includes(key)))
+  if (
+    Object.keys(value).some(
+      (key) => !['workspaceId', 'assistantInstructions', 'initialToolToggles', 'freshDesk'].includes(key),
+    )
+  )
     return false;
   return (
     typeof value.workspaceId === 'string' &&
     value.workspaceId === workspaceId &&
+    (value.freshDesk === undefined || (workspaceId === 'desk' && value.freshDesk === true)) &&
     (value.assistantInstructions === undefined || isAssistantInstructions(value.assistantInstructions)) &&
     (value.initialToolToggles === undefined || isToolToggles(value.initialToolToggles))
   );

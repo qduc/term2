@@ -61,6 +61,7 @@ export function createCommandRunner(deps: {
         void term2Client.createSession(command.workspaceId, {
           assistantInstructions: command.assistantInstructions,
           initialToolToggles: command.initialToolToggles,
+          ...(command.freshDesk ? { freshDesk: true } : {}),
         }).then(
           (projection) => {
             data.chatCreated(projection);

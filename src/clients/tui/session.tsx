@@ -149,6 +149,7 @@ export function TuiSession({
   const submitRef = useRef<(input: string) => void>(() => undefined);
   const runCommand = useCallback((text: string) => submitRef.current(text), []);
   const menuStack = useMenuStack({
+    assistantDesk: integration.assistantDesk,
     menus: integration.menus,
     sessionId: connection.sessionId,
     composer: { value: editor.value, cursor: editor.cursor, replace: replaceInput },
@@ -187,6 +188,7 @@ export function TuiSession({
   const { waitUntilRenderFlush } = useApp();
   // Legacy clearInputBeforeReset paints the emptied composer, then printUsage writes under that frame.
   const resetHooks = {
+    keepGoal: !integration.assistantDesk,
     leave: () => waitUntilRenderFlush().then(() => integration.printUsage?.()),
     begin: beginNewConversation,
   };
@@ -280,7 +282,7 @@ export function TuiSession({
         return;
       }
       // Legacy resolves a typed command by exact name in any case or by a unique prefix, and refuses the rest.
-      const typed = resolveTypedCommand(input);
+      const typed = resolveTypedCommand(input, integration.assistantDesk);
       if (typed.kind === 'refused') throw new Error(typed.notice);
       const command = typed.kind === 'command' ? typed.input : input;
       if (typed.kind === 'command' && submittedImages.length)
@@ -306,7 +308,7 @@ export function TuiSession({
         setNotice(await runBridgeCommand(integration, command));
       } else if (command.trim() === '/clear' && integration.assistantDesk) {
         setNotice(await clearAssistant(connection, client.awaitApplied, setNotice, state.historyCut));
-      } else if (command.trim() === '/clear') {
+      } else if (command.trim() === (integration.assistantDesk ? '/new' : '/clear')) {
         const failure = await replaceSession(connection, switchSession, resetHooks);
         if (failure !== null) {
           setNotice(failure);

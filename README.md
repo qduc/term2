@@ -111,7 +111,7 @@ Hosted providers receive the conversation context and tool results for your requ
 ## Assistant mode
 
 On Linux and macOS, run `term2 assistant` from any folder. Give the assistant
-a goal or just say hello. It resumes one conversation, automatically
+a goal or just say hello. It resumes the most recently updated chat, automatically
 summarizes older turns and keeps a short project handoff. Ordinary Term2 chats
 stay separate. The assistant uses your Term2 providers and reasoning settings.
 
@@ -170,6 +170,14 @@ While the assistant server runs, both clients use a sandboxed shell. If you
 have an unsandboxed terminal open, close it first, start the server, then
 reopen the terminal. To return to local shell access, stop the server and
 reopen the assistant. The conversation stays the same.
+
+If a conversation stops answering, choose **New chat** in the Assistant
+header or type `/new` in the Assistant terminal when idle. Neither action
+asks the model for a handoff. The new chat starts without the old messages
+or goal. Both chats share desk files, notes and any saved handoff.
+In the browser, the first send creates the chat. Open **Assistant ▾** to
+return to chat history. In the terminal, use `/resume`. Other open clients
+and existing work stay with their original chat.
 
 In the assistant terminal, `/clear` starts a fresh working context in the same
 chat. An open Connect client follows along. The active model reviews the

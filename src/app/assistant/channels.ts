@@ -39,6 +39,29 @@ const policy = `Assistant desk communication:
 const recovery =
   'The user still needs an answer. Call tell_user once with the answer or blocker (progress=false) based on the existing conversation and results. Do not repeat work, send a plan or call other tools.';
 
+// Older desk generations published plain prose after reconfiguration. Counter that
+// example beside the new question without editing the journal or inventing a tool call.
+function remindAfterPlainReply(input: ModelRequest['input']): ModelRequest['input'] {
+  const question = input.at(-1);
+  if (question?.type !== 'user_message') return input;
+  for (let i = input.length - 2; i >= 0; i--) {
+    const item = input[i];
+    if (item.type !== 'assistant_message') continue;
+    if (item.id.startsWith(ASSISTANT_DELIVERY_PREFIX)) return input;
+    return [
+      ...input.slice(0, -1),
+      {
+        type: 'summary',
+        id: `${question.id}:delivery` as ItemId,
+        replaces: [],
+        text: '[Assistant desk] Earlier plain replies are from a previous session configuration. Only tell_user delivers messages now. Call tell_user(progress=true) before work and tell_user(progress=false) with the answer.',
+      },
+      question,
+    ];
+  }
+  return input;
+}
+
 function acknowledgement(tool: string): string {
   switch (tool) {
     case 'read_file':
@@ -86,6 +109,7 @@ export function withChannels(models: ModelRegistry, human: boolean) {
     const events = model.stream(
       {
         ...request,
+        input: human && delivery === 'waiting' ? remindAfterPlainReply(request.input) : request.input,
         instructions: `${request.instructions}\n\n${recovering ? recovery : policy}`,
         tools: recovering ? [send] : request.tools,
         disableChaining: true,

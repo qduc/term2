@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -593,6 +594,40 @@ it('separates messages delivered together and does not print their tool receipts
     await provider.close();
   }
 });
+
+it('reminds a reopened desk after a plain reply without persisting the reminder', async () => {
+  const w = (world = createWorld('term2-plain-history'));
+  const provider = await startLoopbackProvider({
+    turns: [{ text: 'The launch is Friday.' }, ...delivered('Friday.'), ...delivered('Yes.')],
+  });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    // Seed the old unwrapped path with the ordinary CLI so the saved reply has no delivery receipt.
+    const desk = 'desk-' + createHash('sha256').update(w.workspace).digest('hex');
+    const env = { ...w.env, TERM2_CONVERSATIONS_DIR: path.join(w.root, desk, 'conversations') };
+    const cli = integrationCliPath();
+    const seed = await runCli({ ...w, env }, cli, ['--in-process', '--prompt', 'When do we launch?']);
+    expect(seed.status, seed.stderr).toBe(0);
+    const shared = {
+      ...env,
+      TERM2_DAEMON_MODE: '1',
+      TERM2_ASSISTANT_DESK: w.workspace,
+      TERM2_ASSISTANT_MODEL: 'mockprov/mock-alpha',
+    };
+    for (const question of ['Repeat the day.', 'Is that confirmed?']) {
+      const answer = await runCli({ ...w, env: shared }, cli, ['--prompt', question]);
+      expect(answer.status, answer.stderr).toBe(0);
+    }
+    const requests = provider.requests();
+    expect(JSON.stringify(requests[1].messages)).toMatch(
+      /The launch is Friday.*Only tell_user delivers messages now.*Repeat the day/,
+    );
+    expect(JSON.stringify(requests[3].messages)).toContain('The launch is Friday.');
+    expect(JSON.stringify(requests[3].messages)).not.toContain('Only tell_user delivers messages now');
+  } finally {
+    await provider.close();
+  }
+}, 30_000);
 
 it('recovers a missing direct reply once through tell_user without publishing the private draft', async () => {
   const w = (world = createWorld('term2-channel-missing-tool'));

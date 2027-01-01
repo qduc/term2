@@ -128,10 +128,24 @@ test('a broken Assistant chat can be left without a handoff and reopened from hi
   await page.route('**/api/agent/sessions', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     creates.push(route.request().postDataJSON().freshDesk);
-    if (creates.length === 1) return route.fulfill({ status: 400, json: { message: 'Unsupported session option' } });
+    if (creates.length === 1)
+      return route.fulfill({
+        status: 400,
+        json: {
+          error: {
+            code: 'validation_error',
+            message: 'Invalid request',
+            retryable: false,
+            requestId: 'test-rejection',
+          },
+        },
+      });
     await route.continue();
   });
   await send(page, fresh);
+  const guidance = page.getByText(/restart the Assistant daemon/i);
+  await expect(guidance).toBeInViewport({ timeout: 3000 });
+  expect(await guidance.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled();
   await expect(input).toHaveValue(fresh);
   expect(app.model.turn(fresh)).toHaveLength(0);

@@ -138,6 +138,13 @@ warns on launch and checks again on the next launch. Close other clients
 after work finishes to allow the new build to take over. The web sidebar
 banner still compares package versions.
 
+For example, an older Assistant daemon can list chats but reject **New chat**
+with HTTP 400 (`validation_error`) because it does not recognize `freshDesk`.
+Check the daemon serving the Assistant's own `TERM2_CONVERSATIONS_DIR` before
+restarting. Once work is idle, stop that daemon and relaunch the Assistant
+web app from the updated build. Retry the draft with `freshDesk` intact.
+Omitting it can resume the conversation the user meant to leave.
+
 Which variables are forwarded to a daemon the client starts: the named list in
 `daemon-bootstrap.ts` (proxies, provider endpoints, credential homes, logging),
 every `TERM2_*` variable, and by prefix or suffix `OPENAI_*`, `ANTHROPIC_*`,

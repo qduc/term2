@@ -11,10 +11,12 @@ export function StatusBanner({
   status,
   error,
   onRetry,
+  wrap = false,
 }: {
   status: Term2ConnectionStatus;
   error: string | null;
   onRetry?: () => void;
+  wrap?: boolean;
 }) {
   const label =
     error ||
@@ -42,7 +44,7 @@ export function StatusBanner({
         className={
           quiet
             ? 'sr-only'
-            : `t2-enter pointer-events-auto ${attention ? '' : '[animation-delay:700ms]'} flex max-w-full items-center gap-2 rounded-full border py-1 pl-3 text-ui ${
+            : `t2-enter pointer-events-auto ${attention ? '' : '[animation-delay:700ms]'} flex max-w-full items-center gap-2 border pl-3 text-ui ${wrap ? 'rounded-control py-2' : 'rounded-full py-1'} ${
                 showRetry ? 'pr-1' : 'pr-3'
               } ${
                 attention
@@ -57,7 +59,7 @@ export function StatusBanner({
           ) : BUSY.has(status) ? (
             <Spinner className="h-3.5 w-3.5 shrink-0" />
           ) : null)}
-        <span className="truncate">{label}</span>
+        <span className={wrap ? 'min-w-0 break-words' : 'truncate'}>{label}</span>
         {showRetry && (
           <button
             type="button"

@@ -72,7 +72,15 @@ export function createCommandRunner(deps: {
             session.open(projection.id);
             dispatch({ type: 'SESSION_CREATED', tag: command.tag, sessionId: projection.id });
           },
-          (error: unknown) => failDraftStart(command.tag, error),
+          (error: unknown) => {
+            // A retained daemon can reject freshDesk even when both builds report the same version.
+            // Retrying without it could send this draft into the chat the user just left.
+            const rejected = command.freshDesk && error instanceof Term2ApiError &&
+              error.status === 400 && error.code === 'validation_error';
+            failDraftStart(command.tag, rejected
+              ? new Error('Could not start a chat. Restart the Assistant daemon and web app from the same build, then send again.')
+              : error);
+          },
         );
         return;
       case 'applyDraftConfig': {

@@ -57,6 +57,7 @@ export function ChatColumn() {
             <StatusBanner
               status={status}
               error={pageError ?? viewError}
+              wrap={assistant && isEmptyDraft && !!pageError}
               onRetry={() => {
                 if (shell.store.get().pageError) void shell.ops.reloadLists();
                 else void shell.session.refresh();

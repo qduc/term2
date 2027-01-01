@@ -81,6 +81,7 @@ Protocol versions MUST match `/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/` (`<major>.<m
   - `protocolVersion`: negotiated version string
   - `daemonId`: `OpaqueId` (opaque per-process boot identifier)
   - `daemonVersion`: `ControlFreeString`
+  - `daemonBuildId`: optional 64 lowercase hex digits identifying the daemon build at startup
   - `pid`: optional `PositiveInt` (included for `owner` on local transports; omitted for `scoped` principals)
   - `capabilities`: array of negotiated capability strings
   - `upgradeRecommended`: optional boolean (advisory only; true when `clientVersion !== daemonVersion` within a compatible protocol version)
@@ -90,9 +91,9 @@ Protocol versions MUST match `/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/` (`<major>.<m
   - `details: { daemonProtocolVersion: string, daemonMinSupportedVersion: string, daemonVersion: string, activeTurnCount?: NonNegativeInt }` (`activeTurnCount` included for `owner` principals only).
 
 ### 3.4 Daemon Control (`daemon.status`, `daemon.shutdown`, `daemon.draining`)
-- **`daemon.status` (`C -> H`, `owner` only):** Params `{}`. Returns `{ daemonId, daemonVersion, protocolVersion, pid, startedAt: UtcTimestamp, activeSessionCount: NonNegativeInt, activeTurnCount: NonNegativeInt, activeBackgroundTaskCount: NonNegativeInt, attachedClientCount: NonNegativeInt }`.
+- **`daemon.status` (`C -> H`, `owner` only):** Params `{}`. Returns `{ daemonId, daemonVersion, daemonBuildId?, protocolVersion, pid, startedAt: UtcTimestamp, activeSessionCount: NonNegativeInt, activeTurnCount: NonNegativeInt, activeBackgroundTaskCount: NonNegativeInt, attachedClientCount: NonNegativeInt }`.
 - **`daemon.shutdown` (`C -> H`, `owner` only, local transport):** Params `{ mode: "graceful" | "immediate", whenIdle?: boolean, timeoutMs?: PositiveInt, onTimeout?: "cancel" | "abort" }`.
-  - If `mode === "graceful"` and `whenIdle === true` and `activeTurnCount > 0`, Host MUST NOT enter draining state and MUST return `busy` (`details: { activeTurnCount }`).
+  - When `whenIdle === true`, Host MUST return `busy` (`details: { activeTurnCount, activeBackgroundTaskCount, attachedClientCount }`) without draining if a turn, background task or another negotiated client remains. A pre-handshake recovery caller is excluded from the attached count and cannot claim an existing attachment as its own.
   - Otherwise Host enters draining state (refusing new turn admissions with `closed`), broadcasts `daemon.draining` (`{ reason: "shutdown" | "restart", gracePeriodMs: NonNegativeInt }`) to all attached clients, and returns `{}`.
   - Under `"graceful"`, Host waits up to `timeoutMs` (default `10_000`) for active turns to finish. If `timeoutMs` expires: `onTimeout: "cancel"` (default) cancels remaining turns and exits; `onTimeout: "abort"` exits draining state only if no sessions were torn down (or cancels if already shutting down).
   - Under `"immediate"`, Host cancels active turns, releases locks, and exits promptly.

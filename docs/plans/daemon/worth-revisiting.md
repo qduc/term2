@@ -396,9 +396,9 @@ Decisions, trade-offs, security questions, and deferred items logged during auto
       the scenario. The late-steer rejection was then the designed outcome for a steer that reaches a stopped turn;
       since then the TUI resends it as a follow-up unless it cancelled (`src/clients/tui/INTEGRATION.md`).
 
-31. **Daemon replacement compares version strings only, and `TERM2_SETTINGS_DIR` is not part of the daemon identity** *(Step 14f verifier findings F5 and F6)*:
-    - `replaceIdleDaemonOfOtherVersion` compares the client's and the daemon's version strings, so a
-      development rebuild of the same version is not replaced; stop it with `term2 daemon stop`.
+31. **Daemon build and settings identity** *(Step 14f verifier findings F5 and F6)*:
+    - Resolved F5. Launchers compare the daemon's startup build ID as well as the package version.
+      See [idle replacement](../../reference/local-daemon.md) for active clients and legacy daemons.
     - `TERM2_SETTINGS_DIR` is forwarded to the daemon by the `TERM2_` prefix rule and read only in
       `startTerm2Daemon`; in-process hosts ignore it. The socket is derived from the conversation store,
       so two clients with different settings directories and one store share the first one's daemon.

@@ -104,11 +104,11 @@ paths are resolved in each process's working directory first. If the daemon
 reports a mismatch, the launch stops without replacing the daemon or starting
 a turn. Use the matching shell, stop the daemon first, or use `--in-process`.
 
-If a daemon from another installed version cannot verify the proof, the next
-launch tries to replace it when its status shows no active work or other
-attached clients. The shutdown request rechecks active work but not attachments,
-so a client attaching between the status check and shutdown can still be
-disconnected. If replacement is unavailable, retry when the daemon is idle or
+If a daemon from another build cannot verify the proof, the next launch tries
+to replace it when its status shows no active work or other attached clients.
+Current daemons recheck work and attachments at shutdown. Older daemons may
+miss a client attaching after the status check.
+If replacement is unavailable, retry when the daemon is idle or
 stop it with `term2 daemon stop`. The replacement must verify the proof before
 the launch proceeds. Other variables, such as `PATH`, `GITHUB_TOKEN`
 or `VIRTUAL_ENV`, are not compared: the daemon's tools keep the values from the
@@ -120,14 +120,23 @@ launch or model listing; a custom provider removed from the file is unregistered
 then. A session that is already open keeps its runtime, and an active turn is not
 interrupted.
 
-A daemon started by
-another term2 version is replaced by the next client when it is idle, and keeps
-serving, with a notice on stderr, while it is in use (an active turn or another
-attached client). `term2 --web` shows its version next to the sidebar wordmark. If
-the versions differ, a dismissible banner shows both versions and restart
-instructions. The warning does not block chats or stop the daemon. Replacement
-compares version strings only, so a development rebuild of the same version
-does not replace a running daemon (worth-revisiting item 31).
+On launch, Term2 compares the package version and build ID with the running
+daemon. `term2 daemon status` shows the daemon's startup ID as `daemonBuildId`.
+The ID covers the compiled CLI, runtime assets and dependency lockfile. A
+rebuilt CLI can therefore detect stale code even at the same package version.
+For example, an older Assistant gateway can list conversations but reject a
+new session option with HTTP 400.
+
+If the version or build differs, the launcher gracefully replaces the idle
+daemon on the same socket. A built client also replaces a legacy daemon that
+reports no ID. Clients without a build ID compare versions only. Status and
+stop commands never trigger replacement.
+
+An active turn, background task or another attached client keeps the daemon
+running. An open web server counts as a client even between messages. Term2
+warns on launch and checks again on the next launch. Close other clients
+after work finishes to allow the new build to take over. The web sidebar
+banner still compares package versions.
 
 Which variables are forwarded to a daemon the client starts: the named list in
 `daemon-bootstrap.ts` (proxies, provider endpoints, credential homes, logging),

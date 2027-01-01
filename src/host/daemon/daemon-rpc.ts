@@ -52,7 +52,7 @@ export type DaemonControlPort = {
   readonly pid: number;
   readonly capabilities: readonly string[];
   status(): DaemonStatusResult;
-  shutdown(params: DaemonShutdownParams): Promise<void>;
+  shutdown(params: DaemonShutdownParams, callerAttached: boolean): Promise<void>;
   resolveCwdGrant(principal: Principal, cwd: string): Promise<WorkspaceGrant>;
   resolveWorkspaceGrant?(principal: Principal, workspaceId: string): Promise<WorkspaceGrant>;
   /** Runs `create` so that only the session it creates takes `policy`; a concurrent open of another session does not. */
@@ -156,7 +156,8 @@ export class DaemonRpc {
         return { ...this.deps.control.status(), protocolVersion: CLIENT_API_VERSION };
       case 'daemon.shutdown': {
         const parsed = parseStrict(CLIENT_API_SCHEMAS.daemonShutdownParams, params, 'daemon.shutdown');
-        await this.deps.control.shutdown(parsed);
+        // A pre-hello recovery socket is not counted as an attached client.
+        await this.deps.control.shutdown(parsed, !!context?.connection);
         return {};
       }
       case 'session.list':

@@ -478,8 +478,8 @@ that fails on `716f6ec23` over the daemon and passes in-process.
   `term2 serve` and ACP compose no hooks in-process either, so they need no hook check.
   The public-hook and OSC 7501 rows describe the initial default switch; #497 later moved hooks
   into the daemon and status output into the launching client (see worth-revisiting item 27).
-- **Choice: an idle daemon of another term2 version is replaced** by the next client
-  (`replaceIdleDaemonOfOtherVersion`: no turn, no background task, no other client). A
+- **Choice: the next launcher replaces an idle daemon of another version or build**
+  (`replaceIdleDaemon` requires no turn, no background task and no other client). A
   busy one keeps serving and the client says so. Before, an upgrade kept running the old
   daemon's code. This needs `socket.resume()` in `sendSingleRpc`, because the handshake
   leaves the socket paused.

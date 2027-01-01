@@ -122,6 +122,10 @@
           "minLength": 1,
           "pattern": "^[^\\x00-\\x1F\\x7F]+$"
         },
+        "daemonBuildId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
         "pid": {
           "type": "integer",
           "minimum": 1,
@@ -157,6 +161,10 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\x00-\\x1F\\x7F]+$"
+        },
+        "daemonBuildId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         },
         "protocolVersion": {
           "type": "string",

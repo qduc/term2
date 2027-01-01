@@ -412,6 +412,29 @@ describe('Singleton Unix Daemon Conformance (Client API v1.0)', () => {
     expect(welcome.ok).toBe(true);
     if (welcome.ok) CLIENT_API_SCHEMAS.protocolWelcomeResult.parse(welcome.result);
 
+    // A second client races the upgrade after the first saw an idle status.
+    const idleCheck = await healthy.request('daemon.status');
+    expect(idleCheck).toMatchObject({ ok: true, result: { attachedClientCount: 1 } });
+    const newcomer = new TestUnixRpcClient(await connectRaw(socketPath));
+    cleanups.push(() => newcomer.close());
+    const whenIdle = { mode: 'graceful', whenIdle: true };
+    const busy = { ok: false, error: { code: 'busy', details: { activeTurnCount: 0, activeBackgroundTaskCount: 0 } } };
+    // Pre-hello recovery cannot discount the one negotiated client as itself.
+    expect(await newcomer.request('daemon.shutdown', whenIdle)).toMatchObject(busy);
+    expect(
+      (
+        await newcomer.request('protocol.hello', {
+          protocolVersion: '1.1',
+          minSupportedVersion: '1.1',
+          clientKind: 'tui',
+          clientVersion: '1.0.0',
+        })
+      ).ok,
+    ).toBe(true);
+    expect(await healthy.request('daemon.shutdown', whenIdle)).toMatchObject(busy);
+    expect((await newcomer.request('protocol.ping')).ok).toBe(true);
+    newcomer.close();
+
     const abusiveSock = await connectRaw(socketPath);
     abusiveSock.on('error', () => undefined);
     const abusiveClosed = new Promise<void>((resolve) => abusiveSock.once('close', () => resolve()));

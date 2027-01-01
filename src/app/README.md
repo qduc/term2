@@ -559,10 +559,11 @@ Reattaching a terminal carries its last live sandbox setting, even when the
 saved preference differs. A local user can change it with `/sandbox`. While
 the sandbox is on, requesting an unsandboxed retry does not grant the
 assistant host access. A server lease or explicit isolation requirement
-also prevents changing that setting. Rebuilding the CLI without changing
-the package version leaves an existing daemon running its previous code.
-Check the assistant store's daemon startup time and live session settings
-when diagnosing a retry after an upgrade.
+also prevents changing that setting. A rebuilt CLI replaces a different
+daemon build on the next idle launch, including at the same package version.
+A web server holds a lease that prevents replacement. Check the assistant
+store's daemon build ID, attached clients and live session settings when
+diagnosing a retry after an upgrade.
 
 Daemon mode is the default (D017). `daemonModeEnabled()` in
 `src/app/daemon/host-mode/daemon-mode.ts` is false for `--in-process` (stripped

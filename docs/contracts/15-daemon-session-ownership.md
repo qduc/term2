@@ -67,6 +67,11 @@ and opens it again from disk, provided nothing uses it (the test
 `closeSessionIfUnused` applies). A session still in use keeps its refused writer
 until it is idle and unattached ([D013](../plans/daemon/decisions.md)).
 
+A launcher with a different package version or build ID can replace an idle
+daemon on the discovered socket. The daemon captures its ID at startup and
+returns it in the Unix welcome and status. An idle-only shutdown rechecks
+turns, background tasks and other attached clients before it starts draining.
+
 Graceful shutdown starts draining the daemon and gives active turns and
 background tasks time to finish. The daemon then closes transports and the
 application before relinquishing singleton authority. On reopen, the native

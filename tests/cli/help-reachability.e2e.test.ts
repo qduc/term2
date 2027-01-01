@@ -1,4 +1,5 @@
 import { resolveSettingsDirectory } from '../../src/config/settings/settings-path.js';
+import { commandsFor } from '../../src/clients/tui/menus/legacy-commands.js';
 import { expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -115,16 +116,13 @@ for (const [cols, rows] of [
       expect(helpOutput).toContain('/retry tool continues from the last tool result');
       expect(helpOutput).toContain('/settings reset <key>');
       expect(helpOutput.lastIndexOf('Keyboard shortcuts')).toBeGreaterThan(helpOutput.lastIndexOf('/help —'));
-      // Every browsable command should appear in help.
-      const table = fs.readFileSync(
-        fileURLToPath(new URL('../../src/clients/tui/menus/legacy-commands.ts', import.meta.url)),
-        'utf8',
-      );
-      const commands = [...table.matchAll(/name: '([^']+)'/g)].map((match) => match[1]!);
+      // Check the menu for this ordinary terminal. Assistant adds /new only on its desk.
+      const commands = commandsFor(false).filter(({ alias }) => !alias);
       expect(commands.length).toBeGreaterThan(20);
-      for (const command of commands.filter((name) => !['undo', 'retry-turn', 'retry-tool'].includes(name))) {
-        expect(helpOutput).toContain(`/${command} —`);
+      for (const { name } of commands) {
+        expect(helpOutput).toContain(`/${name} —`);
       }
+      expect(helpOutput).not.toContain('/new —');
       expect(helpOutput).not.toMatch(/\/(?:undo|retry-tool|retry-turn) —/);
       // Dropped by owner scope, or never in legacy.
       for (const command of [

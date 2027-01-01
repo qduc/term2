@@ -236,7 +236,7 @@ it.skipIf(process.platform === 'win32')(
         terminal.write('\r');
         await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
         await submit('/help');
-        await terminal.waitForOutput('Start a new chat without a model handoff');
+        await terminal.waitForOutput('/new — Start a new chat without a model handoff');
         await submit('/goal set Carry the old goal');
         await submit('/new');
         await submit('/goal show');

@@ -479,6 +479,21 @@ The local desk’s main prompt in `agent.ts` names the assistant Term2 Assistant
 unless the user has chosen another name. The identity stays with the desk when
 the model changes and applies to existing homes without rewriting `AGENTS.md`.
 
+The desk binds `assistant/channels.ts` to each root turn through `rootDelivery`.
+Wrapping only the initial model registry loses delivery rules when a model or
+setting change replaces the registry. On reopening an older desk, the model
+can follow the example of earlier plain replies even with the policy restored.
+If the latest assistant message lacks the delivery prefix, the adapter puts a
+request-only reminder beside the next human question. It leaves the saved
+messages and tool receipts intact. A validated `tell_user` message with
+`progress: true` or sent alongside work leaves the result outstanding.
+For human requests the host supplies a missing update before dispatching work
+or on a text or reasoning delta after five seconds. Drafts remain private.
+On an unanswered normal stop the engine can take one more model step with
+only `tell_user` advertised. The adapter accepts its validated answer directly
+and forwards no calls for execution. Background wakeups and worker requests
+do not trigger this recovery.
+
 On the first bare interactive launch, `assistant/choose-model.ts` suggests a
 configured model with billing guidance. The user can accept it or search
 with the existing picker. `--onboard` revisits only that choice. Prompted

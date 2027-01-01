@@ -120,7 +120,8 @@ test('a silent Assistant reply offers a draft without replaying work or replacin
   await expect(page.getByText('Here is your answer.')).toBeVisible();
   await expectNoRunningTurn(page);
   await expect(button).toHaveCount(0);
-  expect(app.model.turn(prompt)).toHaveLength(1);
+  expect(app.model.turn(prompt)).toHaveLength(2);
+  expect(app.model.unscripted()).toEqual([]);
 });
 
 test('an intentional silent handoff waits for the worker instead of offering a retry', async ({ page, launch }) => {
@@ -142,6 +143,9 @@ test('an intentional silent handoff waits for the worker instead of offering a r
   const retry = page.getByRole('button', { name: 'Draft a retry' });
   try {
     await app.model.held('worker');
+    await expect(
+      page.getByText('I’ll ask a worker to look into this and review the result.', { exact: true }),
+    ).toBeVisible();
     await expectNoRunningTurn(page);
     await expect(page.getByRole('button', { name: 'Open work activity' })).toHaveAccessibleDescription('1 running');
     await expect(retry).toHaveCount(0);
@@ -187,6 +191,7 @@ test('the Assistant keeps a pending decision in chat across reload without expos
     app.model.release('before-approval');
   }
   const approval = page.getByRole('region', { name: 'Run this command?' });
+  await expect(page.getByText('I’ll work on this and report back.', { exact: true })).toBeVisible();
   await expect(approval).toContainText('echo desk-approval-check');
   await expect(working).toHaveCount(0);
   await page.reload();

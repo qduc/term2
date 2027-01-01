@@ -578,7 +578,8 @@ export function createDirectRuntimes(
       };
       return {
         deps: {
-          models: assistantDesk ? withChannels(models) : models,
+          models,
+          ...(assistantDesk ? { rootDelivery: withChannels } : {}),
           tools: runtime.tools,
           toolContext: runtime.toolContext,
           maxParallelToolCalls: runtime.maxParallelToolCalls,

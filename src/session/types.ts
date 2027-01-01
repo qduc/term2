@@ -12,7 +12,7 @@ import type {
   DirectQueueMutation,
 } from './queue-types.js';
 import type { DirectAdmission } from './facade-types.js';
-import type { ModelError } from '../model/index.js';
+import type { ModelError, ModelRegistry } from '../model/index.js';
 import type { Fact, SubmissionMetadata } from './facts.js';
 import type { ConversationLog } from './log.js';
 
@@ -113,6 +113,15 @@ export type ConversationDeps = Omit<TurnDeps<Term2ToolAppContext>, 'toolContext'
     readonly toolContext?: ToolContextSeed;
     readonly log: ConversationLog;
     readonly context?: DirectContextFactory;
+    /** Bind the current model generation to one root turn, never to a worker or auxiliary request. */
+    readonly rootDelivery?: (
+      models: ModelRegistry,
+      human: boolean,
+    ) => {
+      readonly models: ModelRegistry;
+      /** Optional delivery-only continuation after the normal stop policy permits a stop. */
+      recover(): string | undefined;
+    };
     /** Prepare without installation/publication; Session drains and owns acceptance. */
     readonly configure?: (
       configuration: import('./commands/command-types.js').DirectCommandConfiguration,

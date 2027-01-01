@@ -23,7 +23,7 @@ import { bindDirectCapabilities } from './capabilities.js';
 import type { DirectPreparedConfiguration } from './configuration.js';
 import { type DirectContextFact } from './context.js';
 import { planDirectTiming } from './time-gap.js';
-import { parseDirectOrigin } from './origin.js';
+import { isDirectHumanOrigin, parseDirectOrigin } from './origin.js';
 import type { DirectQueueEffect } from './queue-types.js';
 import { planDirectQueue } from './queue.js';
 import { directRolloverAtBoundary } from './rollover.js';
@@ -286,6 +286,11 @@ function conversation(
     const turnContinuity = generation.continuity;
     try {
       const runNested = background!.nested(turnDeps, turnId, request.submission?.origin);
+      // Delivery belongs to this session even when configure replaces its model registry.
+      const delivery = deps.rootDelivery?.(
+        turnDeps.models,
+        hasHumanInput && !planned?.silent && isDirectHumanOrigin(request.submission?.origin),
+      );
       const backingSession = deps.rotationBoundary?.().sessionId ?? id;
       if (compactionHoldSession !== backingSession) {
         compactionHoldSession = backingSession;
@@ -307,6 +312,7 @@ function conversation(
         },
         bindTerm2ToolContext({
           ...turnDeps,
+          models: delivery?.models ?? turnDeps.models,
           onTurnBoundary: ({ turnId }) => tasks!.releaseParent(turnId),
           continuity: turnContinuity,
           takeSteering: boundary,
@@ -315,7 +321,13 @@ function conversation(
             await workspaceSnapshot.take();
             return capabilities!.prepareRequest(request, input);
           },
-          normalStop: capabilities!.normalStop,
+          normalStop: async (input) => {
+            const stop = await capabilities!.normalStop(input);
+            if (!delivery || stop.action !== 'stop' || stop.terminalCause || stop.notice) return stop;
+            if (tasks.list().some((task) => task.parentTurnId === turnId && !task.result)) return stop;
+            const reminder = delivery.recover();
+            return reminder ? { action: 'continue', reminder } : stop;
+          },
           // The reminder tells the model to call session_rollover, so only where that tool is offered.
           ...(generation.supplied?.contextMilestones &&
           (generation.supplied.modelRollover !== false || generation.supplied.statusLine === true)

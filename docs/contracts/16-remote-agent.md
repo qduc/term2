@@ -63,7 +63,7 @@ bytes and background transcripts out of the default activity feed. A command
 requiring approval is a deliberate disclosure to its decision maker. User
 prompts and public messages can themselves quote files or output.
 
-Publish accepted Assistant `tell_user` messages immediately, retaining the same
+Publish accepted Assistant `tell_user` messages and host acknowledgements immediately, retaining the same
 row on settlement and reconnect. Never infer delivery from tool inputs or draft
 text. Ordinary model messages and older unmarked history remain final-only.
 

@@ -12,6 +12,7 @@ import {
 } from '../../protocol/client-api/client-api-schema.js';
 import { CLIENT_API_MIN_SUPPORTED_VERSION, CLIENT_API_VERSION } from '../../protocol/client-api/version-negotiation.js';
 import { installationVersion } from '../../model/providers/fetch/logging-middleware.js';
+import { buildMismatch } from './lifecycle/build-identity.js';
 import { probeSocketConnectable, resolveDaemonPaths, verifySocketOwnership } from './daemon-paths.js';
 import { buildDaemonEnv, createLaunchEnvironmentProof } from './launches/launch-environment.js';
 
@@ -43,7 +44,7 @@ export type DaemonBootstrapOptions = {
   readonly deadlineMs?: number;
   readonly checkLaunchEnvironment?: boolean;
   readonly env?: NodeJS.ProcessEnv;
-  /** Told when a daemon of another term2 version stays in use because it is busy. */
+  /** Told when a daemon of another build stays in use because it is busy. */
   readonly onNotice?: (message: string) => void;
 };
 
@@ -246,14 +247,8 @@ type HandshakeAttempt = (
   | { readonly ok: false; readonly error: ClientApiError; readonly socketPath: string }
 >;
 
-/**
- * A daemon started by another term2 installation (an upgrade or downgrade) speaks a compatible
- * protocol but runs that installation's code. Before the flip an upgrade took effect at the
- * next launch; to keep that, an idle daemon is shut down and this client's own is started.
- * Status screens for turns, background tasks and other clients. Legacy whenIdle rechecks
- * work but not attachments, so a client that attaches after the status check can disconnect.
- */
-async function replaceIdleDaemonOfOtherVersion(
+/** Only the launch client counts as attached. Older daemons recheck work but not attachments. */
+async function replaceIdleDaemon(
   connected: ConnectedDaemonSocket,
   attemptHandshake: HandshakeAttempt,
 ): Promise<ConnectedDaemonSocket | undefined> {
@@ -341,14 +336,12 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
 
   const first = await attemptHandshake();
   if (first.ok) {
-    if (first.connected.welcome.daemonVersion === clientVersion || !allowIdleUpgrade || !allowAutoStart) {
-      return first.connected;
-    }
-    const next = await replaceIdleDaemonOfOtherVersion(first.connected, attemptHandshake);
+    const mismatch = buildMismatch(first.connected.welcome, clientVersion);
+    if (!mismatch || !allowIdleUpgrade || !allowAutoStart) return first.connected;
+    const next = await replaceIdleDaemon(first.connected, attemptHandshake);
     if (next) return next;
     options.onNotice?.(
-      `the running term2 daemon is version ${first.connected.welcome.daemonVersion} and this term2 is ${clientVersion}; ` +
-        'it is in use (an active turn or another attached client), so it keeps serving until you run term2 daemon stop',
+      `${mismatch}. It is still in use. Term2 will retry on the next launch when no work or other clients remain.`,
     );
     return first.connected;
   }
@@ -361,8 +354,8 @@ export async function connectOrStartDaemon(options: DaemonBootstrapOptions): Pro
       if (probe?.ok) {
         const candidate = probe.connected;
         try {
-          if (candidate.welcome.daemonVersion !== clientVersion) {
-            const next = await replaceIdleDaemonOfOtherVersion(candidate, attemptHandshake);
+          if (buildMismatch(candidate.welcome, clientVersion)) {
+            const next = await replaceIdleDaemon(candidate, attemptHandshake);
             if (next) return next;
             throw new Error(
               `the running term2 daemon (${candidate.welcome.daemonVersion}) cannot verify this launch environment ` +

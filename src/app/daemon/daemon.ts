@@ -14,6 +14,7 @@
  */
 import { mayCloseUnattached } from './launches/close-unattached.js';
 import { startIdleExit } from './lifecycle/idle-exit.js';
+import { daemonBuildId } from './lifecycle/build-identity.js';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -320,6 +321,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       return {
         daemonId,
         daemonVersion,
+        daemonBuildId,
         protocolVersion: CLIENT_API_VERSION,
         pid: process.pid,
         startedAt,
@@ -440,16 +442,14 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
         pid: process.pid,
         capabilities: advertisedCapabilities,
         status,
-        async shutdown(params) {
+        async shutdown(params, callerAttached) {
           if (params.whenIdle === true) {
-            const counts = getCounts();
-            if (counts.activeTurnCount > 0 || counts.activeBackgroundTaskCount > 0) {
-              throw new ClientApiRpcError('busy', 'Daemon has active turns or background tasks.', {
+            // A client can attach after the upgrader checks status. Recheck before marking draining.
+            const { activeTurnCount, activeBackgroundTaskCount, attachedClientCount } = status();
+            if (activeTurnCount || activeBackgroundTaskCount || attachedClientCount > (callerAttached ? 1 : 0)) {
+              throw new ClientApiRpcError('busy', 'Daemon has active work or other attached clients.', {
                 retryable: true,
-                details: {
-                  activeTurnCount: counts.activeTurnCount,
-                  activeBackgroundTaskCount: counts.activeBackgroundTaskCount,
-                },
+                details: { activeTurnCount, activeBackgroundTaskCount, attachedClientCount },
               });
             }
           }
@@ -483,6 +483,7 @@ export async function startTerm2Daemon(options: StartTerm2DaemonOptions = {}): P
       localOwnerPrincipal: LOCAL_PRINCIPAL,
       daemonId,
       daemonVersion,
+      daemonBuildId,
       pid: process.pid,
       capabilities: advertisedCapabilities,
       activeTurnCount: () => getCounts().activeTurnCount,

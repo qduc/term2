@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { connectOrStartDaemon, sendSingleRpc } from '../../src/app/daemon/daemon-bootstrap.js';
 import { spawnTerminal } from '../helpers/terminal-e2e.js';
 import { copyBuiltCli } from '../helpers/copy-built-cli.js';
 import { integrationCliPath } from '../helpers/integration-cli.js';
@@ -47,6 +48,7 @@ function daemonStatus(env: NodeJS.ProcessEnv, cwd: string) {
     return JSON.parse(result.stdout) as {
       pid: number;
       daemonVersion: string;
+      daemonBuildId?: string;
       activeSessionCount: number;
       attachedClientCount: number;
     };
@@ -112,6 +114,50 @@ it(
     await expect.poll(() => fs.existsSync(socket), { timeout: 10_000, interval: 50 }).toBe(false);
   },
 );
+
+it('replaces a same-version rebuild only after the last other client leaves', { timeout: 60_000 }, async () => {
+  const w = await prepare();
+  const env = { ...w.env, TERM2_IN_PROCESS: '0' };
+  const cwd = w.workspace;
+  const installation = path.join(w.root, 'installation');
+  const dist = path.join(installation, 'dist');
+  copyBuiltCli(path.join(projectRoot, 'dist'), dist);
+  fs.copyFileSync(path.join(projectRoot, 'package.json'), path.join(installation, 'package.json'));
+  fs.symlinkSync(path.join(projectRoot, 'node_modules'), path.join(installation, 'node_modules'), 'dir');
+  const entry = path.join(dist, 'cli.js');
+  const receipt = path.join(dist, '.term2-build-provenance.json');
+  const original = fs.readFileSync(receipt, 'utf8');
+  const build = JSON.parse(original) as { daemonBuildId: string };
+  expect(build.daemonBuildId).toMatch(/^[a-f0-9]{64}$/);
+  const previous = 'a'.repeat(64);
+  fs.writeFileSync(receipt, JSON.stringify({ ...build, daemonBuildId: previous }));
+  const launch = () => runCli({ ...w, env }, entry, ['--profile', 'bare', 'Say something']);
+  const held = await connectOrStartDaemon({ env, clientKind: 'tui', cliEntrypoint: entry, allowIdleUpgrade: false });
+  const before = await daemonStatus(env, cwd);
+  try {
+    expect(held.welcome.daemonBuildId).toBe(previous);
+    // Simulate rebuilding in place. The running process must keep its startup identity.
+    fs.writeFileSync(receipt, original);
+    const busy = await launch();
+    expect(busy.status, busy.stderr).toBe(0);
+    expect(busy.stderr).toContain('different build');
+    expect(await daemonStatus(env, cwd)).toMatchObject({ pid: before.pid, daemonBuildId: previous });
+    expect((await sendSingleRpc(held.socket, 'still-here', 'protocol.ping', {})).ok).toBe(true);
+  } finally {
+    held.socket.destroy();
+  }
+  // Status itself must not trigger an upgrade.
+  expect(await daemonStatus(env, cwd)).toMatchObject({ pid: before.pid, attachedClientCount: 1 });
+  const upgraded = await launch();
+  expect(upgraded.status, upgraded.stderr).toBe(0);
+  expect(upgraded.stdout).toContain(ANSWER);
+  const after = await daemonStatus(env, cwd);
+  expect(after).toMatchObject({ daemonVersion: before.daemonVersion, daemonBuildId: build.daemonBuildId });
+  expect(after.pid).not.toBe(before.pid);
+  const again = await launch();
+  expect(again.status, again.stderr).toBe(0);
+  expect((await daemonStatus(env, cwd)).pid).toBe(after.pid);
+});
 
 it(
   'exits an auto-start daemon after its idle window and removes its socket and pointer',

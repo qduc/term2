@@ -94,10 +94,13 @@ const ProtocolHelloParamsSchema = z.strictObject({
   launchEnvironmentProof: LaunchEnvironmentProofSchema.optional(),
 });
 
+const DaemonBuildId = z.string().regex(/^[a-f0-9]{64}$/);
+
 const ProtocolWelcomeResultSchema = z.looseObject({
   protocolVersion: VersionString,
   daemonId: OpaqueId,
   daemonVersion: ControlFreeString,
+  daemonBuildId: DaemonBuildId.optional(),
   pid: PositiveInt.optional(),
   capabilities: z.array(ControlFreeString),
   upgradeRecommended: z.boolean().optional(),
@@ -107,6 +110,7 @@ const ProtocolWelcomeResultSchema = z.looseObject({
 const DaemonStatusResultSchema = z.looseObject({
   daemonId: OpaqueId,
   daemonVersion: ControlFreeString,
+  daemonBuildId: DaemonBuildId.optional(),
   protocolVersion: VersionString,
   pid: PositiveInt,
   startedAt: UtcTimestamp,

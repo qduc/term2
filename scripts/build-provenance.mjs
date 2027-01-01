@@ -51,6 +51,12 @@ export function buildInputs(root, kind) {
   };
 }
 
+// Stable across checkouts. The full output also contains Git display metadata and
+// generated package-manager shims with absolute paths. Neither identifies the daemon.
+function daemonBuildId(root) {
+  return digest(root, ['dist/src', 'pnpm-lock.yaml']);
+}
+
 /** Last build step only: refuse observed input changes, then certify emitted bytes. */
 export function writeBuildReceipt(root, kind, before) {
   const after = buildInputs(root, kind);
@@ -59,7 +65,7 @@ export function writeBuildReceipt(root, kind, before) {
   const outputDigest = digest(directory, ['.'], `./${receiptName}`);
   fs.writeFileSync(
     path.join(directory, receiptName),
-    JSON.stringify({ version: 1, kind, inputs: before, outputDigest }) + '\n',
+    JSON.stringify({ version: 1, kind, inputs: before, outputDigest, daemonBuildId: daemonBuildId(root) }) + '\n',
   );
 }
 
@@ -75,6 +81,9 @@ export function assertFreshBuild(root, kind) {
   if (receipt.version !== 1 || receipt.kind !== kind) throw new Error(`${kind} build has unknown provenance`);
   if (JSON.stringify(receipt.inputs) !== JSON.stringify(buildInputs(root, kind)))
     throw new Error(`${kind} build is stale: HEAD or input contents differ`);
-  if (receipt.outputDigest !== digest(directory, ['.'], `./${receiptName}`))
+  if (
+    receipt.daemonBuildId !== daemonBuildId(root) ||
+    receipt.outputDigest !== digest(directory, ['.'], `./${receiptName}`)
+  )
     throw new Error(`${kind} build is stale: emitted contents differ`);
 }

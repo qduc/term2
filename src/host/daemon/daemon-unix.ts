@@ -94,6 +94,7 @@ export type DaemonUnixServerOptions = {
   readonly localOwnerPrincipal: Principal;
   readonly daemonId: string;
   readonly daemonVersion: string;
+  readonly daemonBuildId?: string;
   readonly pid: number;
   readonly capabilities: readonly string[];
   readonly activeTurnCount: () => number;
@@ -396,6 +397,7 @@ export class DaemonUnixServer {
       protocolVersion: negotiated.version,
       daemonId: this.options.daemonId,
       daemonVersion: this.options.daemonVersion,
+      daemonBuildId: this.options.daemonBuildId,
       pid: this.options.pid,
       capabilities,
       launchEnvironmentVerified: proof !== undefined && this.options.checkLaunchEnvironment ? true : undefined,

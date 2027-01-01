@@ -124,8 +124,6 @@ On launch, Term2 compares the package version and build ID with the running
 daemon. `term2 daemon status` shows the daemon's startup ID as `daemonBuildId`.
 The ID covers the compiled CLI, runtime assets and dependency lockfile. A
 rebuilt CLI can therefore detect stale code even at the same package version.
-For example, an older Assistant gateway can list conversations but reject a
-new session option with HTTP 400.
 
 If the version or build differs, the launcher gracefully replaces the idle
 daemon on the same socket. A built client also replaces a legacy daemon that
@@ -138,12 +136,12 @@ warns on launch and checks again on the next launch. Close other clients
 after work finishes to allow the new build to take over. The web sidebar
 banner still compares package versions.
 
-For example, an older Assistant daemon can list chats but reject **New chat**
+An older Assistant daemon can list chats but reject **New chat**
 with HTTP 400 (`validation_error`) because it does not recognize `freshDesk`.
-Check the daemon serving the Assistant's own `TERM2_CONVERSATIONS_DIR` before
-restarting. Once work is idle, stop that daemon and relaunch the Assistant
-web app from the updated build. Retry the draft with `freshDesk` intact.
-Omitting it can resume the conversation the user meant to leave.
+Once work finishes, close the Assistant clients and relaunch the web app
+from the updated build. If the issue persists, check the daemon serving the
+Assistant's own `TERM2_CONVERSATIONS_DIR`. Retry the draft with `freshDesk`
+intact. Omitting it can resume the conversation the user meant to leave.
 
 Which variables are forwarded to a daemon the client starts: the named list in
 `daemon-bootstrap.ts` (proxies, provider endpoints, credential homes, logging),

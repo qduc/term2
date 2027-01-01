@@ -168,6 +168,9 @@ export function createHeadlessOutput(options: DirectHeadlessOptions, storedId: s
       // particular, an empty retry must not fall back to its withdrawn attempt.
       completedText = terminalText;
     },
+    get missingReply(): boolean {
+      return !!messagesOnly && lastMessageId === undefined;
+    },
     finish(): string {
       if (output === 'plain') {
         if (!messagesOnly || lastMessageId !== undefined) io.stdout.write('\n');

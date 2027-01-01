@@ -20,6 +20,10 @@ import {
   type World,
 } from '../helpers/loopback-chat-world.js';
 
+function delivered(message: string) {
+  return [{ call: { tool: 'tell_user', args: { message } } }, { text: 'Idle.' }];
+}
+
 let world: World | undefined;
 afterEach(() => {
   removeWorld(world);
@@ -63,11 +67,11 @@ it.skipIf(process.platform === 'win32')(
     const provider = await startLoopbackProvider({
       turns: [
         { call: { tool: 'shell', args: { command } } },
-        { text: 'Checked.' },
+        ...delivered('Checked.'),
         { call: { tool: 'shell', args: { command, sandbox: 'unsandboxed' } } },
-        { text: 'Retried.' },
+        ...delivered('Retried.'),
         { call: { tool: 'shell', args: { command, sandbox: 'unsandboxed' } } },
-        { text: 'Blocked.' },
+        ...delivered('Blocked.'),
       ],
     });
     try {
@@ -75,12 +79,12 @@ it.skipIf(process.platform === 'win32')(
       for (const prompt of ['Check the fixture.', 'Retry outside the sandbox.']) {
         const result = await runCli(w, integrationCliPath(), ['--assistant', '--once', prompt]);
         expect(result.status, result.stderr).toBe(0);
-        expect(toolResults(provider.requests().at(-1)!).at(-1)?.text).toContain('disposable-login');
+        expect(toolResults(provider.requests().at(-2)!).at(-1)?.text).toContain('disposable-login');
       }
       w.env.SANDBOX_ENABLED = 'true';
       const locked = await runCli(w, integrationCliPath(), ['--assistant', '--once', 'Retry after tightening.']);
       expect(locked.status, locked.stderr).toBe(0);
-      expect(toolResults(provider.requests().at(-1)!).at(-1)?.text).toContain('explicit outside-sandbox grant');
+      expect(toolResults(provider.requests().at(-2)!).at(-1)?.text).toContain('explicit outside-sandbox grant');
     } finally {
       await provider.close();
     }
@@ -94,7 +98,7 @@ it.skipIf(process.platform === 'win32')(
     const w = (world = createWorld('term2-desk-toggle'));
     const probe = { call: { tool: 'shell', args: { command: 'echo fixture-ran', sandbox: 'unsandboxed' } } };
     const provider = await startLoopbackProvider({
-      turns: [probe, { text: 'First.' }, probe, { text: 'Second.' }, probe, { text: 'Third.' }],
+      turns: [probe, ...delivered('First.'), probe, ...delivered('Second.'), probe, ...delivered('Third.')],
     });
     try {
       writeWorldSettings(w, provider.baseUrl, { sandbox: { enabled: false }, shell: { autoApproveMode: 'always' } });
@@ -104,7 +108,7 @@ it.skipIf(process.platform === 'win32')(
         env: { ...w.env, SANDBOX_ENABLED: 'true', [HARNESS_IDLE_ENV]: idle },
       });
       const submit = (text: string) => sendLine(terminal, idle, text, { timeoutMs: 15000 });
-      const lastResult = () => toolResults(provider.requests().at(-1)!).at(-1)?.text;
+      const lastResult = () => toolResults(provider.requests().at(-2)!).at(-1)?.text;
       try {
         await terminal.waitForOutput('type a model name to search');
         terminal.write('\r');
@@ -137,7 +141,7 @@ it.skipIf(process.platform === 'win32')(
         { text: 'private ordinary reply' },
         { call: { tool: 'tell_user', args: { message: 'Which launch matters most?' } } },
         { text: 'Idle.' },
-        { text: 'Understood.' },
+        ...delivered('Understood.'),
       ],
     });
     try {
@@ -222,8 +226,8 @@ it.skipIf(process.platform === 'win32')(
         // Redacting this synthetic credential expands a valid 6000-character response beyond the read limit.
         { text: JSON.stringify({ memory: 'a'.repeat(5982) + ' password=12345678' }) },
         { text: JSON.stringify({ memory }) },
-        { text: 'New segment reply.' },
-        { text: 'Resumed.' },
+        ...delivered('New segment reply.'),
+        ...delivered('Resumed.'),
       ],
     });
     try {
@@ -278,7 +282,7 @@ it.skipIf(process.platform === 'win32')(
       }
       const resume = await runCli(w, cli, ['--assistant', '--once', 'Continue.']);
       expect(resume.status, resume.stderr).toBe(0);
-      expect(provider.requests()).toHaveLength(7);
+      expect(provider.requests()).toHaveLength(9);
       for (const request of provider.requests().slice(5)) {
         const sent = JSON.stringify(request.messages);
         expect(sent).toContain(memory);
@@ -295,7 +299,7 @@ it.skipIf(process.platform === 'win32')(
 
 it('keeps earlier work context private to the desk and preserves custom instructions', async () => {
   const w = (world = createWorld('term2-existing-desk'));
-  const provider = await startLoopbackProvider({ turns: [{ text: 'Ready.' }, { text: 'Hello.' }] });
+  const provider = await startLoopbackProvider({ turns: [...delivered('Ready.'), { text: 'Hello.' }] });
   try {
     writeWorldSettings(w, provider.baseUrl);
     const cli = integrationCliPath();
@@ -325,10 +329,10 @@ it('keeps earlier work context private to the desk and preserves custom instruct
     expect(fs.readFileSync(file, 'utf8')).toBe(saved);
     const regular = await runCli(w, cli, ['--prompt', 'Ordinary chat']);
     expect(regular.status, regular.stderr).toBe(0);
-    const ordinary = JSON.stringify(provider.requests()[1].messages);
+    const ordinary = JSON.stringify(provider.requests()[2].messages);
     expect(ordinary).not.toContain('chief of staff');
     expect(ordinary).not.toContain('Delegate substantial implementation');
-    expect(provider.requests()[1].tools?.find((tool) => tool.function.name === 'run_subagent')?.function).toMatchObject(
+    expect(provider.requests()[2].tools?.find((tool) => tool.function.name === 'run_subagent')?.function).toMatchObject(
       {
         description: expect.stringContaining('Do the work yourself by default'),
       },
@@ -394,7 +398,7 @@ it.skipIf(process.platform === 'win32')(
     const w = (world = createWorld('term2-home-chat'));
     const provider = await startLoopbackProvider({
       models: ['mock-alpha', 'favorite'],
-      turns: [{ text: 'first response' }, { text: 'second response' }, { text: 'regular response' }],
+      turns: [...delivered('first response'), ...delivered('second response'), { text: 'regular response' }],
     });
     try {
       writeWorldSettings(w, provider.baseUrl, { agent: { favoriteModels: ['mockprov/favorite'] } });
@@ -415,20 +419,22 @@ it.skipIf(process.platform === 'win32')(
       } finally {
         terminal.dispose();
       }
-      expect(provider.requests()).toHaveLength(1);
+      expect(provider.requests()).toHaveLength(2);
       await askAssistant('what is the name?');
       const regular = await runCli(w, integrationCliPath(), ['--prompt', 'ordinary chat']);
       expect(regular.status, regular.stderr).toBe(0);
       const requests = provider.requests();
+      expect(requests).toHaveLength(5);
+      expect(JSON.stringify(requests[2].messages)).toContain('Assistant desk communication');
       expect(requests[0].model).toBe('mock-alpha');
-      expect(requests[1].model).toBe('favorite');
-      expect(requests[2].model).toBe('mock-alpha');
+      expect(requests[2].model).toBe('favorite');
+      expect(requests[4].model).toBe('mock-alpha');
       expect(JSON.stringify(requests[0].messages)).toContain('## Continuity');
       expect(JSON.stringify(requests[0].messages)).toContain('You are Term2 Assistant');
-      expect(JSON.stringify(requests[1].messages)).toContain('You are Term2 Assistant');
-      expect(JSON.stringify(requests[2].messages)).not.toContain('You are Term2 Assistant');
-      expect(JSON.stringify(requests[1].messages)).toContain('callisto');
-      expect(JSON.stringify(requests[2].messages)).not.toContain('callisto');
+      expect(JSON.stringify(requests[2].messages)).toContain('You are Term2 Assistant');
+      expect(JSON.stringify(requests[4].messages)).not.toContain('You are Term2 Assistant');
+      expect(JSON.stringify(requests[2].messages)).toContain('callisto');
+      expect(JSON.stringify(requests[4].messages)).not.toContain('callisto');
       expect(fs.readdirSync(w.conversations).filter((f) => f.endsWith('.jsonl'))).toHaveLength(1);
       const models = await runCli(w, integrationCliPath(), ['--assistant', '--models']);
       expect(models.stdout).toContain('Assistant model: mockprov/favorite');
@@ -459,6 +465,7 @@ it('publishes only tell_user messages by default, continues working, and resumes
         reasoning: 'private silent reasoning',
         text: 'private silent prose',
       },
+      { call: { tool: 'tell_user', args: { message: 'Notes checked.' } } },
       {
         reasoning: 'private resumed reasoning',
         text: 'private resumed prose',
@@ -486,8 +493,10 @@ it('publishes only tell_user messages by default, continues working, and resumes
       'private silent prose',
     ])
       expect(result.stdout).not.toContain(privateText);
-    // A response without calls ends the turn without a further provider request.
-    expect(provider.requests()).toHaveLength(2);
+    // The first delivery predates the read result. Recover the missing answer without another read.
+    expect(result.stdout).toBe(tellMessage + '\n\nNotes checked.\n');
+    expect(provider.requests()).toHaveLength(3);
+    expect(provider.requests()[2].tools?.map((tool) => tool.function.name)).toEqual(['tell_user']);
     const first = provider.requests()[0];
     const toolNames = first.tools?.map((tool) => tool.function.name) ?? [];
     expect(toolNames).not.toContain('finish_silently');
@@ -513,11 +522,12 @@ it('publishes only tell_user messages by default, continues working, and resumes
     expect(resumed.stdout).not.toContain(tellMessage);
     for (const privateText of ['private channel prose', 'private resumed reasoning', 'private resumed prose'])
       expect(resumed.stdout).not.toContain(privateText);
-    expect(provider.requests()).toHaveLength(4);
-    const resumedRequest = provider.requests()[2];
+    expect(provider.requests()).toHaveLength(5);
+    const resumedRequest = provider.requests()[3];
     const resumedSent = JSON.stringify(resumedRequest.messages);
     expect(resumedSent).toContain('Check the Assistant desk.');
     expect(resumedSent).toContain(tellMessage);
+    expect(resumedSent).toContain('Notes checked.');
     expect(resumedSent).not.toContain('private silent prose');
     expect(resumedSent).toContain(notesMarker);
     expect(resumedSent).toContain('Continue the desk check.');
@@ -584,16 +594,64 @@ it('separates messages delivered together and does not print their tool receipts
   }
 });
 
-it('goes idle successfully without publishing a plain-text response', async () => {
+it('recovers a missing direct reply once through tell_user without publishing the private draft', async () => {
   const w = (world = createWorld('term2-channel-missing-tool'));
-  const provider = await startLoopbackProvider({ turns: [{ text: 'unpublished answer' }] });
+  const provider = await startLoopbackProvider({
+    turns: [
+      { text: 'unpublished answer' },
+      {
+        call: { tool: 'tell_user', args: { message: 'Hello there.' } },
+        calls: [{ tool: 'read_file', args: { path: 'NOTES.md' } }],
+      },
+    ],
+  });
   try {
     writeWorldSettings(w, provider.baseUrl);
     const result = await runCli(w, integrationCliPath(), ['--assistant', '--once', 'Hello']);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toBe('');
+    expect(result.stdout).toBe('Hello there.\n');
     expect(result.stdout + result.stderr).not.toContain('unpublished answer');
-    expect(provider.requests()).toHaveLength(1);
+    expect(provider.requests()).toHaveLength(2);
+    const recovery = provider.requests()[1];
+    expect(recovery.tools?.map((tool) => tool.function.name)).toEqual(['tell_user']);
+    expect(JSON.stringify(recovery.messages)).not.toContain('unpublished answer');
+  } finally {
+    await provider.close();
+  }
+});
+
+it('reports failure instead of silently succeeding when the delivery attempt also misses', async () => {
+  const w = (world = createWorld('term2-delivery-exhausted'));
+  const provider = await startLoopbackProvider({ turns: [{ text: 'private draft' }, { text: 'private retry' }] });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const result = await runCli(w, integrationCliPath(), ['assistant', '--prompt', 'What is missing?']);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('finished without a reply');
+    expect(result.stderr).not.toContain('private');
+    expect(provider.requests()).toHaveLength(2);
+  } finally {
+    await provider.close();
+  }
+});
+
+it('recovers a substantial answer when only a plan reached the user', async () => {
+  const w = (world = createWorld('term2-delivery-plan'));
+  const provider = await startLoopbackProvider({
+    turns: [
+      { call: { tool: 'tell_user', args: { message: 'I’ll compare the options.', progress: true } } },
+      { text: 'private draft comparison' },
+      { call: { tool: 'tell_user', args: { message: 'Choose the smaller plan.', progress: false } } },
+    ],
+  });
+  try {
+    writeWorldSettings(w, provider.baseUrl);
+    const result = await runCli(w, integrationCliPath(), ['assistant', '--prompt', 'Compare two release plans.']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe('I’ll compare the options.\n\nChoose the smaller plan.\n');
+    expect(provider.requests()).toHaveLength(3);
+    expect(provider.requests()[2].tools?.map((tool) => tool.function.name)).toEqual(['tell_user']);
   } finally {
     await provider.close();
   }

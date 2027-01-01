@@ -15,6 +15,13 @@ background-delivery predicate and OpenAI compaction checkpoint. The package
 itself ships neutral defaults for each. `tool-context.ts` binds workspace/settings
 and task capabilities to a physical execution.
 
+An optional `ConversationDeps.rootDelivery` binds the current registry for
+one root turn. Session checks human origin at admission and runs the normal
+goal policy first. When it permits a clean stop and the turn has no pending
+background task, delivery can request a reminder through the engine's normal
+stop hook. This keeps the extra request in the same turn with ordinary
+accounting, cancellation and replay.
+
 `agent-runtime/` contains the existing Term2 model/agent resolution, permission
 scopes and execution budgets consumed by Session and delegation. It does not
 implement another turn loop or task lifecycle. `completion-verification/` and

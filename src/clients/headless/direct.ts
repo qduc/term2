@@ -130,7 +130,14 @@ export async function runDirectHeadless(
     return ended;
   };
 
-  const finish = (): Promise<DirectHeadlessResult> => settledResult(result('completed', 0, presentation.finish()));
+  const finish = (): Promise<DirectHeadlessResult> => {
+    // Unlike Connect, a one-shot caller has no retry button after a silent response.
+    if (presentation.missingReply) {
+      errorText('The Assistant finished without a reply. Ask for the result without repeating the work.');
+      return settledResult(result('failed', 1));
+    }
+    return settledResult(result('completed', 0, presentation.finish()));
+  };
 
   // Old --json records are emitted only from exact native/public data. A missing
   // final window on an old/recovered terminal was already rebuilt read-only from

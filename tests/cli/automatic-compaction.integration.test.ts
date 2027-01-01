@@ -155,27 +155,29 @@ async function converse(options: {
           );
           return;
         }
-        if (prompt === PROMPTS.alpha) response = reply(ALPHA_REPLY, 400);
-        else if (prompt === PROMPTS.charlie && options.sharedDesk && seen === 1) {
+        const deskAnswer =
+          prompt === PROMPTS.alpha ? ALPHA_REPLY : prompt === PROMPTS.charlie ? CHARLIE_REPLY : BRAVO_REPLY;
+        if (options.sharedDesk && seen === (prompt === PROMPTS.bravo ? 3 : 1)) {
           response = frames(
             {
               role: 'assistant',
               tool_calls: [
                 {
                   index: 0,
-                  id: 'call_charlie',
+                  id: 'call_desk_' + n,
                   type: 'function',
-                  function: { name: 'tell_user', arguments: JSON.stringify({ message: CHARLIE_REPLY }) },
+                  function: { name: 'tell_user', arguments: JSON.stringify({ message: deskAnswer }) },
                 },
               ],
             },
             'tool_calls',
             400,
           );
-        } else if (prompt === PROMPTS.charlie) response = reply(options.sharedDesk ? '' : CHARLIE_REPLY, 400);
+        } else if (prompt === PROMPTS.alpha) response = reply(options.sharedDesk ? '' : ALPHA_REPLY, 400);
+        else if (prompt === PROMPTS.charlie) response = reply(options.sharedDesk ? '' : CHARLIE_REPLY, 400);
         else if (seen === 1) response = read('one.txt', 400);
         else if (seen === 2) response = read('two.txt', options.usage);
-        else response = reply(BRAVO_REPLY, options.bravoFinalUsage ?? 400);
+        else response = reply(options.sharedDesk ? '' : BRAVO_REPLY, options.bravoFinalUsage ?? 400);
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(sse(response));

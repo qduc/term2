@@ -139,18 +139,20 @@ it prints. Use `term2 assistant` for the same desk in the terminal. Both
 continue your existing Assistant conversation and use its workspace.
 
 For quick questions, the Assistant answers directly. For longer requests,
-it’s instructed to tell you what it’ll do first, then get to work.
-The Assistant sends explicit messages with `tell_user`, can keep working or
-delegate after an update, and goes idle without sending anything when the
-model stops calling tools. A new message or worker notification can wake it.
+it should tell you what it’ll do first, then report the result. If it starts
+work without an update, Term2 adds a short acknowledgement. If it ends your
+turn without an answer, Term2 asks the model once more to send just the
+answer through `tell_user`. That extra request uses your model allowance
+and cannot run work tools. A pending background task can finish later and
+wake the Assistant to report back.
 Open **Work** for delegated tasks and recent actions. Approvals stay in the
 conversation. Ordinary model prose is discarded, not stored as a scratchpad.
 This separation is not an access boundary. Tool inputs and results can still
 appear in activity and session history.
 
 For a one-off request, run `term2 assistant --prompt 'Review my open commitments'`.
-Only explicit messages go to standard output, separated by blank lines. A silent
-turn can succeed with empty output; check the exit status for errors. For a
+Public messages go to standard output, separated by blank lines. A run that
+finishes without a reply exits with an error. For a
 worker that must use a specific model, ask for a background review and name
 the model and the files it needs. The worker's file scope still applies.
 

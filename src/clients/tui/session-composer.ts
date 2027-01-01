@@ -291,8 +291,9 @@ export function useSessionComposer(state: TuiState, historySize: number, onNotic
     const { restoreText, restoreCursor } = editing;
     // With no draft set aside the typed text already is the restored composer: remounting the input would only
     // risk the keys that follow it.
-    if (typed && !restoreText) {
-      // Leave the composer as typed.
+    if (!restoreText && editor.current() === typed) {
+      // The restored draft is already in the editor, including the empty case.
+      // Remounting it here can drop input arriving during the handoff.
     } else if (typed) {
       const at = Math.min(Math.max(restoreCursor ?? restoreText.length, 0), restoreText.length);
       replaceInput(`${restoreText.slice(0, at)}${typed}${restoreText.slice(at)}`, at + typed.length);

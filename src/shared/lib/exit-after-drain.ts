@@ -34,13 +34,15 @@ function drained(stream: NodeJS.WriteStream): Promise<void> {
  * starts (a usage error) have no run-level handlers and the default action
  * would kill the process by signal (130/143). When run-level handlers exist
  * too, whichever runs first exits with the same settled code. The temporary
- * handlers are removed if the drain completes.
+ * handlers are removed if the drain completes. Queue final output in the
+ * callback so the handlers are already installed when the first byte is written.
  */
-export async function exitAfterDrain(code: number): Promise<never> {
+export async function exitAfterDrain(code: number, writeFinalOutput?: () => void): Promise<never> {
   settled = code;
   const onSignal = (): void => process.exit(code);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
+  writeFinalOutput?.();
   await Promise.all([drained(stdout), drained(stderr)]);
   process.off('SIGINT', onSignal);
   process.off('SIGTERM', onSignal);

@@ -3,6 +3,7 @@ import { constants, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 import { testCliPath } from '../../tests/helpers/terminal-e2e.js';
 import { createIsolatedWorkspaceLease } from './provider-test-harness.js';
@@ -268,6 +269,56 @@ it.each(['json', 'text'] as const)(
 // than the pipe buffer and the reader never reads, so the exit stays in the stdout/stderr drain.
 // A SIGINT/SIGTERM then must exit with the decided code, not die by signal (130/143).
 const PIPE_BUFFER_BYTES = 65_536;
+
+it.skipIf(process.platform === 'win32').each(['SIGINT', 'SIGTERM'] as const)(
+  'preserves the decided code when %s arrives as the pre-run error is written',
+  async (signal) => {
+    const lease = await createIsolatedWorkspaceLease();
+    const preload = join(lease.root, 'signal-on-error.mjs');
+    const marker = join(lease.root, 'signal-sent');
+    const fifo = join(lease.root, 'stderr.fifo');
+    execFileSync('mkfifo', [fifo]);
+    const readEnd = await open(fifo, constants.O_RDONLY | constants.O_NONBLOCK);
+    const writeEnd = await open(fifo, constants.O_WRONLY);
+    await writeFile(
+      preload,
+      `
+      import { writeFileSync } from 'node:fs';
+      const original = process.stderr.write;
+      process.stderr.write = function (chunk, ...args) {
+        if (String(chunk).startsWith('Error: Unknown provider')) {
+          writeFileSync(${JSON.stringify(marker)}, 'sent');
+          process.kill(process.pid, ${JSON.stringify(signal)});
+        }
+        return original.call(this, chunk, ...args);
+      };
+    `,
+    );
+    const child = spawn(
+      process.execPath,
+      [testCliPath(join(process.cwd(), 'dist/cli.js')), '--json', '--provider', 'U'.repeat(100_000), 'hi'],
+      {
+        cwd: lease.root,
+        env: { ...lease.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
+        stdio: ['ignore', 'ignore', writeEnd.fd],
+      },
+    );
+    await writeEnd.close();
+    const deadline = setTimeout(() => child.kill('SIGKILL'), 20_000);
+    try {
+      const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
+        child.once('exit', (code, sig) => resolve({ code, signal: sig })),
+      );
+      expect(await readFile(marker, 'utf8')).toBe('sent');
+      expect(exit).toEqual({ code: 1, signal: null });
+    } finally {
+      clearTimeout(deadline);
+      await readEnd.close();
+      await lease.cleanup();
+    }
+  },
+  30_000,
+);
 
 /** Bytes the process has written so far (`/proc/<pid>/io` wchar), or 0 if unreadable. */
 async function bytesWritten(pid: number): Promise<number> {

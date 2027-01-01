@@ -281,8 +281,9 @@ async function runHeadless(prompt: string, options: SessionOptions): Promise<num
   const logger = settings.getLoggingService();
   const modelOverrides = await applyModelOverrides(options, settings, logger, false);
   if (typeof modelOverrides === 'string') {
-    stderr.write(`${modelOverrides}\n`);
-    return 1;
+    return exitAfterDrain(1, () => {
+      stderr.write(`${modelOverrides}\n`);
+    });
   }
   // Resolve compatibility flags before creating or restoring the session.
   chooseProfile(options, settings);
@@ -353,8 +354,9 @@ async function runInteractive(
   const pickerEligible = Boolean(stdin.isTTY && stdout.isTTY) && !options.output.json && !process.env[HARNESS_IDLE_ENV];
   const modelOverrides = await applyModelOverrides(options, settings, logger, pickerEligible);
   if (typeof modelOverrides === 'string') {
-    stderr.write(`${modelOverrides}\n`);
-    return 1;
+    return exitAfterDrain(1, () => {
+      stderr.write(`${modelOverrides}\n`);
+    });
   }
   chooseProfile(options, settings);
 
@@ -505,7 +507,8 @@ async function main(args: readonly string[]): Promise<number> {
 void main(process.argv.slice(2)).then(
   (code) => exitAfterDrain(code),
   (error: unknown) => {
-    stderr.write(error instanceof ResumeRefusal ? `${error.message}\n` : `error ${errorMessage(error)}\n`);
-    return exitAfterDrain(error instanceof UsageError ? error.exitCode : 1);
+    return exitAfterDrain(error instanceof UsageError ? error.exitCode : 1, () => {
+      stderr.write(error instanceof ResumeRefusal ? `${error.message}\n` : `error ${errorMessage(error)}\n`);
+    });
   },
 );

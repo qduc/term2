@@ -99,7 +99,7 @@ export type WireCommand =
       readonly targetId: string;
       readonly content: readonly WireContent[];
     } & WireCommandPreconditions)
-  | { readonly type: 'reset' }
+  | { readonly type: 'reset'; readonly keepGoal?: false }
   | ({ readonly type: 'rollover'; readonly commandId: string } & WireCommandPreconditions)
   | { readonly type: 'preview'; readonly text: string; readonly attachments?: readonly WireContent[] };
 export type WireCommandErrorCode =

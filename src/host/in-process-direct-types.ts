@@ -58,7 +58,7 @@ export interface DirectHost {
   createSession(
     principal: Principal,
     grant: WorkspaceGrant,
-    options?: DirectSessionCreateOptions,
+    options?: DirectSessionCreateOptions & { readonly freshDesk?: true },
   ): Promise<DirectConnection>;
   connect(principal: Principal, sessionId: string): Promise<DirectConnection>;
   connect(principal: Principal, sessionId: string, fromSeq: number): Promise<DirectReplayConnection>;

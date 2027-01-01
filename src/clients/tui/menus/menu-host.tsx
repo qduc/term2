@@ -27,6 +27,7 @@ type Composer = {
 };
 
 export function useMenuStack(options: {
+  readonly assistantDesk: boolean | undefined;
   readonly menus: TuiMenus | undefined;
   readonly sessionId: string;
   readonly composer: Composer;
@@ -50,7 +51,10 @@ export function useMenuStack(options: {
     },
     [controller, menus],
   );
-  const commands = useMemo(() => legacySlashCommands(actions.runCommand, openFrame), [actions.runCommand, openFrame]);
+  const commands = useMemo(
+    () => legacySlashCommands(actions.runCommand, openFrame, options.assistantDesk),
+    [actions.runCommand, openFrame, options.assistantDesk],
+  );
   useEffect(() => {
     if (!menus) return;
     controller.setTriggerRegistry(createDefaultTriggerRegistry(commands, MENU_RULE_IDS, menus.schema));

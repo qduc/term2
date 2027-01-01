@@ -386,9 +386,11 @@ export class DaemonServeLeaseManager {
           host: desk
             ? {
                 ...scopedHost,
-                createSession: (caller, grant, options) =>
-                  desk.open(app, (id) =>
-                    id ? scopedHost.connect(caller, id) : scopedHost.createSession(caller, grant, options),
+                createSession: (caller, grant, { freshDesk, ...options } = {}) =>
+                  desk.open(
+                    app,
+                    (id) => (id ? scopedHost.connect(caller, id) : scopedHost.createSession(caller, grant, options)),
+                    freshDesk,
                   ),
               }
             : scopedHost,

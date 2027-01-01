@@ -555,8 +555,12 @@ is saved, unattended runs keep their usual Term2 defaults. External launchers
 can explicitly override the model with `TERM2_ASSISTANT_MODEL`.
 This combination requires the same local daemon on both surfaces. Its
 `daemon.serve.start` lease requires a matching `desk` and state directory.
-Ordinary launches and web chat creation serialize selection of the latest
-desk conversation, respecting web deletions. The desk uses automatic context
+Ordinary launches and first sends serialize selection of the latest
+desk conversation, respecting web deletions. An explicit web New chat
+uses the same queue with `freshDesk: true` and creates through the existing
+workspace grant without opening the old log. Terminal `/new` uses reset
+without copying the old goal. Each creates a separate session with no
+model handoff. The desk uses automatic context
 compaction and skips rollover reminders. Settings overrides are in memory.
 Standalone `--server --desk` without this environment remains in-process.
 

@@ -88,6 +88,93 @@ test('the Assistant desk delivers explicit updates before work ends and reloads 
   expect(app.model.unscripted()).toEqual([]);
 });
 
+test('a broken Assistant chat can be left without a handoff and reopened from history', async ({ page, launch }) => {
+  const old = 'Investigate the broken build';
+  const fresh = 'What is my first question here?';
+  const app = await launch({
+    assistant: true,
+    scripts: {
+      [old]: [{ text: 'undelivered' }],
+      [fresh]: [{ call: { tool: 'tell_user', args: { message: 'This is the first question.' } } }, { text: '' }],
+    },
+  });
+  // Connect injects its own transport and uses the compact view of the running desk.
+  await page.route(`${app.origin}/?*`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('<html', '<html data-term2-remote') });
+  });
+  await page.addInitScript(() => {
+    Object.assign(window, { __TERM2_TRANSPORT__: (request: Request) => fetch(request) });
+  });
+  const landing = `${app.origin}/?machine=test&account=1&term2=1`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(landing);
+  await send(page, old);
+  await expect(page.getByRole('button', { name: 'Draft a retry' })).toBeVisible();
+  const oldUrl = page.url();
+  const input = page.getByRole('textbox', { name: 'Message' });
+  await input.fill('Keep this in the old conversation');
+  const start = page.getByRole('button', { name: 'New chat', exact: true });
+  await expect(start).toBeInViewport({ timeout: 3000 });
+  await start.press('Enter');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('');
+  await expect(page.getByText(old, { exact: true })).toBeHidden();
+  const list = async () => (await (await page.request.get(app.origin + '/api/agent/sessions')).json()).sessions;
+  expect(await list()).toHaveLength(1);
+  expect(app.model.turn(old)).toHaveLength(2);
+  // An older gateway can reject the option. A retry must never silently resume the broken chat.
+  const creates: unknown[] = [];
+  await page.route('**/api/agent/sessions', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    creates.push(route.request().postDataJSON().freshDesk);
+    if (creates.length === 1)
+      return route.fulfill({
+        status: 400,
+        json: {
+          error: {
+            code: 'validation_error',
+            message: 'Invalid request',
+            retryable: false,
+            requestId: 'test-rejection',
+          },
+        },
+      });
+    await route.continue();
+  });
+  await send(page, fresh);
+  const guidance = page.getByText(/restart the Assistant daemon/i);
+  await expect(guidance).toBeInViewport({ timeout: 3000 });
+  expect(await guidance.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled();
+  await expect(input).toHaveValue(fresh);
+  expect(app.model.turn(fresh)).toHaveLength(0);
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText('This is the first question.', { exact: true })).toBeVisible();
+  expect(creates).toEqual([true, true]);
+  await expectNoRunningTurn(page);
+  expect(new URL(page.url()).searchParams.get('agentSession')).not.toBe(
+    new URL(oldUrl).searchParams.get('agentSession'),
+  );
+  expect(JSON.stringify(app.model.turn(fresh)[0])).not.toContain(old);
+  expect(await list()).toHaveLength(2);
+  await page.goto(landing);
+  await expect(page.getByText('This is the first question.', { exact: true })).toBeVisible();
+  const history = page.getByRole('button', { name: 'Chat history' });
+  await history.click();
+  const previous = page.getByRole('menuitem', { name: new RegExp(old) });
+  await expect(previous).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  await history.click();
+  await previous.click();
+  await expect(page).toHaveURL(oldUrl);
+  await expect(page.getByRole('button', { name: 'Draft a retry' })).toBeVisible();
+  await expect(input).toHaveValue('Keep this in the old conversation');
+  expect(app.model.turn(old)).toHaveLength(2);
+  expect(app.model.unscripted()).toEqual([]);
+});
+
 test('a silent Assistant reply offers a draft without replaying work or replacing existing input', async ({
   page,
   launch,

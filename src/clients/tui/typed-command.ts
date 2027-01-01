@@ -4,7 +4,7 @@
  * a unique prefix, runs that command; several prefix matches are "Ambiguous"; none is "Unknown", with
  * legacy's nearby-name suggestions. Text whose first word is not command-like (`/tmp/x`) is a message.
  */
-import { LEGACY_COMMANDS } from './menus/legacy-commands.js';
+import { commandsFor } from './menus/legacy-commands.js';
 
 /** Typed commands this client still runs by their exact name although legacy's table does not list them. */
 // /plan, /mentor and /orchestrator switched to dropped profiles (#149), so they resolve like any unknown name.
@@ -34,22 +34,24 @@ const editDistance = (left: string, right: string): number => {
 };
 
 /** Legacy's ". Did you mean …?" tail: up to three names within its edit-distance bound. */
-function suggestions(typed: string): string {
-  const nearby = LEGACY_COMMANDS.map(({ name }) => ({ name, distance: editDistance(typed, name.toLowerCase()) }))
+function suggestions(typed: string, commands: ReturnType<typeof commandsFor>): string {
+  const nearby = commands
+    .map(({ name }) => ({ name, distance: editDistance(typed, name.toLowerCase()) }))
     .filter(({ distance }) => distance <= Math.max(2, Math.floor(typed.length / 3)))
     .sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name))
     .slice(0, 3);
   return nearby.length ? `. Did you mean ${nearby.map(({ name }) => `/${name}`).join(', ')}?` : '';
 }
 
-export function resolveTypedCommand(input: string): TypedCommand {
+export function resolveTypedCommand(input: string, assistantDesk = false): TypedCommand {
   const commandLike = /^\/([A-Za-z0-9][A-Za-z0-9-]*)(?:\s|$)/.exec(input);
   if (!commandLike) return { kind: 'message' };
   const name = commandLike[1]!;
   const rest = input.slice(1 + name.length);
   const lower = name.toLowerCase();
-  const exact = LEGACY_COMMANDS.find((command) => command.name.toLowerCase() === lower);
-  const candidates = exact ? [exact] : LEGACY_COMMANDS.filter((command) => command.name.startsWith(lower));
+  const commands = commandsFor(assistantDesk);
+  const exact = commands.find((command) => command.name.toLowerCase() === lower);
+  const candidates = exact ? [exact] : commands.filter((command) => command.name.startsWith(lower));
   if (candidates.length === 1) {
     const entry = candidates[0]!;
     // Normalize just the named retry modes before the session's rewind parser sees /retry.
@@ -63,5 +65,5 @@ export function resolveTypedCommand(input: string): TypedCommand {
       kind: 'refused',
       notice: `Ambiguous command /${name}: ${candidates.map((command) => `/${command.name}`).join(', ')}`,
     };
-  return { kind: 'refused', notice: `Unknown command /${name}${suggestions(lower)}` };
+  return { kind: 'refused', notice: `Unknown command /${name}${suggestions(lower, commands)}` };
 }

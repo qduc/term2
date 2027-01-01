@@ -329,8 +329,9 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
     if (remote) throw new Error('MCP servers are not available over SSH in this executable.');
   };
 
+  const assistantDesk = !remote && !!process.env.TERM2_ASSISTANT_DESK;
   return {
-    assistantDesk: !remote && !!process.env.TERM2_ASSISTANT_DESK,
+    assistantDesk,
     printUsage: () => printUsage(latest()),
     async command(connection, input) {
       const [name, ...rest] = input.trim().slice(1).split(/\s+/);
@@ -340,7 +341,7 @@ export function createDirectTuiCommands(options: DirectTuiCommandOptions): TuiIn
         return { draft: { text: `/${name} `, attachments: [] } };
       switch (name) {
         case 'help':
-          return { message: helpText() };
+          return { message: helpText(assistantDesk) };
         case 'quit':
           return { exit: true };
         case 'detach':

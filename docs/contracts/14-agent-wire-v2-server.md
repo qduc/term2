@@ -108,6 +108,10 @@ does not know `composed` cannot open a log that carries it. The `composed`
 feature flag `runCode` is optional; a client sending it requires a gateway
 that recognizes it, because both validators reject unknown feature keys.
 
+For the Assistant workspace `desk`, `freshDesk: true` requests a separate
+conversation on first send. Omitting it preserves the shared resume behavior.
+The flag selects a conversation only and is never saved as a session setting.
+
 Creation also accepts `initialToolToggles`, a sparse map of known tool-group
 keys to booleans. The gateway persists these overrides in the same start fact
 as the instructions, before the chat can be listed or sent to. This does not

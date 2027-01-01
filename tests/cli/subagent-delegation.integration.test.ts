@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (home) fs.rmSync(home, { recursive: true, force: true });
+  if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const text = (content: string): Reply => ({

@@ -214,6 +214,64 @@ it.skipIf(process.platform === 'win32')(
 );
 
 it.skipIf(process.platform === 'win32')(
+  'starts a new Assistant chat without a handoff or goal and keeps the old log',
+  async () => {
+    const w = (world = createWorld('term2-desk-new'));
+    const provider = await startLoopbackProvider({
+      turns: [...delivered('Old response.'), ...delivered('Fresh response.'), ...delivered('Resumed.')],
+    });
+    try {
+      writeWorldSettings(w, provider.baseUrl);
+      const cli = integrationCliPath();
+      const first = await runCli(w, cli, ['--assistant', '--once', 'Old chat marker 82741']);
+      expect(first.status, first.stderr).toBe(0);
+      const idle = path.join(w.root, 'assistant-idle');
+      const terminal = spawnTerminal('node', [cli, 'assistant'], {
+        cwd: w.workspace,
+        env: { ...w.env, [HARNESS_IDLE_ENV]: idle },
+      });
+      const submit = (text: string) => sendLine(terminal, idle, text, { timeoutMs: 15000 });
+      try {
+        await terminal.waitForOutput('type a model name to search');
+        terminal.write('\r');
+        await waitForHarnessIdleGeneration(idle, { timeoutMs: 15000 });
+        await submit('/help');
+        await terminal.waitForOutput('/new — Start a new chat without a model handoff');
+        await submit('/goal set Carry the old goal');
+        await submit('/new');
+        await submit('/goal show');
+        await terminal.waitForOutput('No durable goal is set.');
+        expect(provider.requests()).toHaveLength(2);
+        await submit('Fresh chat marker 43921');
+        await terminal.waitForOutput('Fresh response.');
+      } finally {
+        terminal.dispose();
+      }
+      const resume = await runCli(w, cli, ['--assistant', '--once', 'Continue.']);
+      expect(resume.status, resume.stderr).toBe(0);
+      expect(provider.requests()).toHaveLength(6);
+      for (const request of provider.requests().slice(2)) {
+        const sent = JSON.stringify(request.messages);
+        expect(sent).toContain('Fresh chat marker 43921');
+        expect(sent).not.toContain('Old chat marker 82741');
+        expect(sent).not.toContain('Carry the old goal');
+      }
+      const logs = fs
+        .readdirSync(w.home, { recursive: true, encoding: 'utf8' })
+        .filter((file) => file.endsWith('.jsonl') && path.basename(path.dirname(file)) === 'conversations')
+        .map((file) => fs.readFileSync(path.join(w.home, file), 'utf8'));
+      expect(logs).toHaveLength(2);
+      const old = logs.find((log) => log.includes('Old chat marker 82741'));
+      expect(old).toContain('Carry the old goal');
+      expect(old).not.toContain('Fresh chat marker 43921');
+    } finally {
+      await provider.close();
+    }
+  },
+  60000,
+);
+
+it.skipIf(process.platform === 'win32')(
   'clears the shared desk only after the active model saves a handoff, with no extra turn on reopen',
   async () => {
     const w = (world = createWorld('term2-desk-clear'));

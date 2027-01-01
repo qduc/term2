@@ -88,6 +88,8 @@ export type ShellState = {
     readonly config: DraftConfig;
     readonly assistantInstructions: AssistantInstructions;
     readonly createdSessionId?: string;
+    /** Explicit New chat only. A landing draft still joins a concurrent first send. */
+    readonly freshDesk?: true;
   } | null;
   /** A draft's first send is in progress (creating the chat, applying its picks). */
   readonly starting: boolean;
@@ -134,7 +136,7 @@ export type SendContext = { readonly runningTurnId: string | null };
 
 export type ShellAction =
   | { readonly type: 'URL_CHANGED'; readonly sessionId: string | null }
-  | { readonly type: 'NEW_DRAFT'; readonly workspaceId: string }
+  | { readonly type: 'NEW_DRAFT'; readonly workspaceId: string; readonly freshDesk?: true }
   /** Back to the welcome screen: no draft and no chat. */
   | { readonly type: 'DRAFT_DISCARDED' }
   | { readonly type: 'FOLDER_CHOSEN'; readonly workspaceId: string | null }
@@ -209,6 +211,7 @@ export type ShellCommand =
       readonly workspaceId: string;
       readonly assistantInstructions: AssistantInstructions;
       readonly initialToolToggles?: DraftConfig['toolToggles'];
+      readonly freshDesk?: true;
     }
   | { readonly type: 'applyDraftConfig'; readonly tag: Tag; readonly sessionId: string; readonly config: DraftSetup }
   /**

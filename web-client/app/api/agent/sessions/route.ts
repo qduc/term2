@@ -32,7 +32,8 @@ export async function POST(request: Request) {
   try {
     const body = await readJsonBody(request);
     if (
-      Object.keys(body).some((key) => !['workspaceId', 'assistantInstructions', 'initialToolToggles'].includes(key)) ||
+      Object.keys(body).some((key) => !['workspaceId', 'assistantInstructions', 'initialToolToggles', 'freshDesk'].includes(key)) ||
+      (body.freshDesk !== undefined && (body.workspaceId !== 'desk' || body.freshDesk !== true)) ||
       typeof body.workspaceId !== 'string' ||
       (body.assistantInstructions !== undefined && !isAssistantInstructions(body.assistantInstructions)) ||
       (body.initialToolToggles !== undefined && !isSessionToolToggles(body.initialToolToggles))
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
       workspaceId: validateOpaqueId(body.workspaceId, 'workspace ID'),
       body: {
         workspaceId: body.workspaceId,
+        ...(body.freshDesk ? { freshDesk: true } : {}),
         assistantInstructions,
         ...(body.initialToolToggles ? { initialToolToggles: body.initialToolToggles } : {}),
       },

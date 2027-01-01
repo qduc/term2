@@ -200,6 +200,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
           pageError: null,
           draft: {
             workspaceId: action.workspaceId,
+            ...(action.freshDesk ? { freshDesk: true as const } : {}),
             // The reused chat's context is its instructions and its tool switches together.
             config:
               created && state.draft?.config.toolToggles ? { toolToggles: state.draft.config.toolToggles } : {},
@@ -275,6 +276,7 @@ export function step(state: ShellState, action: ShellAction): { state: ShellStat
               type: 'createSession',
               tag,
               workspaceId: state.draft.workspaceId,
+              ...(state.draft.freshDesk ? { freshDesk: true } : {}),
               assistantInstructions: state.draft.assistantInstructions,
               ...(toolToggles ? { initialToolToggles: toolToggles } : {}),
             },

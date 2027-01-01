@@ -63,6 +63,13 @@ bytes and background transcripts out of the default activity feed. A command
 requiring approval is a deliberate disclosure to its decision maker. User
 prompts and public messages can themselves quote files or output.
 
+Assistant opens the most recently updated desk chat by default. Explicit
+**New chat** starts a local draft. Its first send adds `freshDesk: true` to
+session creation for the `desk` workspace. This asks the workstation to
+create a distinct chat without a handoff or changes to earlier chats.
+An unsupported request must fail and keep the draft. Never retry the
+creation without the flag, which could append the message to the old chat.
+
 Publish accepted Assistant `tell_user` messages and host acknowledgements immediately, retaining the same
 row on settlement and reconnect. Never infer delivery from tool inputs or draft
 text. Ordinary model messages and older unmarked history remain final-only.

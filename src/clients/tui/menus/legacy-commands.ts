@@ -9,7 +9,7 @@ type Entry = Readonly<Pick<SlashCommand, 'name' | 'description' | 'expectsArgs' 
   readonly opens?: 'providers';
 };
 
-export const COMMAND_SECTIONS: readonly (readonly [string, readonly Entry[]])[] = [
+const COMMAND_SECTIONS: readonly (readonly [string, readonly Entry[]])[] = [
   [
     'Setup',
     [
@@ -90,16 +90,40 @@ export const COMMAND_SECTIONS: readonly (readonly [string, readonly Entry[]])[] 
   ],
 ];
 
-export const LEGACY_COMMANDS = COMMAND_SECTIONS.flatMap(([section, commands]) =>
-  commands.map((entry) => ({ ...entry, section })),
-);
+export function commandSections(assistantDesk = false): typeof COMMAND_SECTIONS {
+  if (!assistantDesk) return COMMAND_SECTIONS;
+  return COMMAND_SECTIONS.map(([section, commands]) => [
+    section,
+    commands.flatMap((entry) =>
+      entry.name === 'clear'
+        ? [
+            { name: 'new', description: 'Start a new chat without a model handoff' },
+            { name: 'clear', description: 'Save a handoff and clear this chat’s context' },
+          ]
+        : [entry],
+    ),
+  ]);
+}
+
+function flatten(assistantDesk: boolean) {
+  return commandSections(assistantDesk).flatMap(([section, commands]) =>
+    commands.map((entry) => ({ ...entry, section })),
+  );
+}
+
+const ordinaryCommands = flatten(false);
+const assistantCommands = flatten(true);
+export function commandsFor(assistantDesk = false) {
+  return assistantDesk ? assistantCommands : ordinaryCommands;
+}
 
 /** `run(text)` executes `/name [args]` through the session; picker commands without arguments keep their trigger. */
 export function legacySlashCommands(
   run: (text: string) => void,
   open: (frame: 'providers') => boolean = () => false,
+  assistantDesk = false,
 ): SlashCommand[] {
-  return LEGACY_COMMANDS.map(({ opens, ...entry }) => ({
+  return commandsFor(assistantDesk).map(({ opens, ...entry }) => ({
     ...entry,
     action: (args?: string) => {
       // Legacy's /providers ignores arguments and opens the manager (use-app-commands openProvidersMenu).

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Keep the tree's size visible: allowlisted layer-crossing edges may only shrink, and
 // long files need a recorded reason. Budgets live in complexity-budget.json.
+// fileSizeExclusions skip the line limit for exact generated-artifact paths.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,8 +55,17 @@ for (const folder of ['app', 'components', 'contexts', 'hooks', 'lib']) walkWeb(
 
 // The line limit is a prompt to look for a second job, not a target: a file that
 // reads better whole keeps a ceiling, with the reason written next to it.
+// Generated artifacts listed by exact path in fileSizeExclusions are not handwritten
+// modules, so the line limit does not apply to them.
+const fileSizeExclusions = budget.fileSizeExclusions ?? {};
+for (const [file, info] of Object.entries(fileSizeExclusions)) {
+  if (reasonProblem(info?.reason)) size(`${file} exclusion ${reasonProblem(info.reason)}`);
+  if (budget.fileCeilings[file]) size(`${file} is both a file-size exclusion and a ceiling; keep only the exclusion`);
+  if (!fs.existsSync(path.join(repo, file))) hints.push(`remove the file-size exclusion for missing ${file}`);
+}
 for (const full of files.sort()) {
   const file = path.relative(repo, full).split(path.sep).join('/');
+  if (fileSizeExclusions[file]) continue;
   const lines = fs.readFileSync(full, 'utf8').split('\n').length - 1;
   const ceiling = budget.fileCeilings[file];
   if (ceiling && reasonProblem(ceiling.reason)) size(`${file} ceiling ${reasonProblem(ceiling.reason)}`);
@@ -89,5 +99,6 @@ reportAndExit(
   failures,
   `complexity check passed (${edges.length} layer edges, ${files.length} files, ` +
     `${Object.keys(budget.fileCeilings).length} over ${budget.maxLines} lines, ` +
+    `${Object.keys(fileSizeExclusions).length} file-size exclusion(s), ` +
     `${Object.keys(folderCeilings).length} folders over ${maxFolderFiles} files)`,
 );

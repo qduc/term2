@@ -30,9 +30,9 @@ for (const [id, rule] of Object.entries(RULES)) {
   console.log(`  why the rule exists: ${rule.why}`);
   for (const d of reasoned)
     console.log(
-      `  - ${d.key}${d.lines ? ` (ceiling ${d.lines})` : ''}${d.files ? ` (ceiling ${d.files} files)` : ''}\n      ${
-        d.reason
-      }`,
+      `  - ${d.key}${d.lines ? ` (ceiling ${d.lines})` : ''}${d.files ? ` (ceiling ${d.files} files)` : ''}${
+        d.excluded ? ' (no line limit)' : ''
+      }\n      ${d.reason}`,
     );
   if (legacy.length) {
     console.log(`  legacy entries: ${legacy[0].legacyReason ?? 'predate per-entry reasons.'}`);

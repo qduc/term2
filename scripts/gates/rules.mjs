@@ -156,10 +156,12 @@ export const RULES = {
     avoid:
       'Do not split just to get under the number. Files that only make sense together (a *-policy, *-capability ' +
       'and *-registry for one idea, or a factory for one call site) cost readers more than one long file. If there ' +
-      'is no second job, record a ceiling instead.',
+      'is no second job, record a ceiling instead. A generated data artifact that grows with its source may be ' +
+      'listed by exact path in fileSizeExclusions; do not use that list for handwritten files.',
     exceptions: {
       file: 'scripts/complexity-budget.json',
-      entry: 'fileCeilings: "<path>": { "lines": N, "reason": "..." }',
+      entry:
+        'fileCeilings: "<path>": { "lines": N, "reason": "..." }; or fileSizeExclusions: "<exact generated path>": { "reason": "..." }',
       note: 'when raising an existing ceiling, rewrite its reason to cover the new lines',
     },
   },
@@ -573,6 +575,15 @@ export function readDeviations(read) {
       reason: info.reason ?? null,
       legacy: false,
       lines: info.lines,
+    });
+  for (const [file, info] of Object.entries(budget?.fileSizeExclusions ?? {}))
+    deviations.push({
+      rule: 'file-size',
+      file: 'scripts/complexity-budget.json',
+      key: file,
+      reason: info?.reason ?? null,
+      legacy: false,
+      excluded: true,
     });
   for (const [folder, info] of Object.entries(budget?.folderCeilings ?? {}))
     deviations.push({

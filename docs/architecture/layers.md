@@ -111,7 +111,8 @@ When a gate fails, in order:
 
 1. **Fix the violation** if the rule's reason applies here. It usually does.
 2. **Record a deviation** if you judge the rule wrong for this case: add the entry to the rule's exception file as
-   an object with a `reason` (or, for a long file, a ceiling with a reason). Write the reason for someone who was
+   an object with a `reason` (or, for a long file, a ceiling with a reason; a generated data artifact may be
+   listed by exact path in `fileSizeExclusions`). Write the reason for someone who was
    not there: what you weighed, why the fix would cost more, and what would let the entry go. Read precedent
    first with `node scripts/gate-exceptions.mjs <rule>`.
 3. **Ask the user** for rules with no exception route (`log-readers`, `one-fold`), for raising the global line

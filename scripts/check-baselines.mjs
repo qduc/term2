@@ -119,6 +119,9 @@ for (const d of current.deviations) {
       problem(`${where} is a new bare entry; write it as an object with a reason (${RULES[d.rule].exceptions?.entry})`);
     else if (reasonProblem(d.reason)) problem(`${where} ${reasonProblem(d.reason)}`);
     else accepted.push({ ...d, change: 'new exception' });
+  } else if (d.rule === 'file-size' && d.excluded && !before.excluded) {
+    if (reasonProblem(d.reason)) problem(`${where} ${reasonProblem(d.reason)}`);
+    else accepted.push({ ...d, change: 'new file-size exclusion' });
   } else if (d.rule === 'file-size' && d.lines > before.lines) {
     const delta = d.lines - before.lines;
     if (delta > 25 && (d.reason ?? '').trim() === (before.reason ?? '').trim())
